@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Nunito, Sora } from "next/font/google";
 import { DemoStoreProvider } from "@/lib/demo-store";
 import { GlassSurfaceProvider } from "@/components/liquid-glass";
+import { ThemeSync } from "@/components/ThemeSync";
+import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 const sora = Sora({
@@ -16,44 +18,63 @@ const nunito = Nunito({
   weight: ["400", "500", "600", "700", "800"],
 });
 
+const siteUrl = "https://travis.run";
+const title = "Travis — Travel, made multiplayer";
+const description =
+  "Everyone on the same wavelength. Start trip, invite friends, the group votes — Travis is travel, made multiplayer.";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
   title: {
-    default: "Travis — Travel, made multiplayer",
+    default: title,
     template: "%s · Travis",
   },
-  description:
-    "Everyone on the same wavelength. Start trip, invite friends, the group votes — Travis is travel, made multiplayer.",
+  description,
   applicationName: "Travis",
   manifest: "/site.webmanifest",
   icons: {
     icon: [
-      { url: "/brand/app-icons/favicon.svg", type: "image/svg+xml" },
-      { url: "/brand/app-icons/favicon-32.png", sizes: "32x32", type: "image/png" },
-      { url: "/brand/app-icons/favicon-16.png", sizes: "16x16", type: "image/png" },
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
     ],
-    apple: [{ url: "/brand/app-icons/apple-touch-icon-180.png", sizes: "180x180" }],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180" }],
   },
   openGraph: {
     type: "website",
+    locale: "en_US",
+    url: siteUrl,
     siteName: "Travis",
-    title: "Travis — Travel, made multiplayer",
-    description: "Everyone on the same wavelength.",
-    images: [{ url: "/brand/social/og-image.svg", width: 1200, height: 630 }],
+    title,
+    description,
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "Travis — Travel, made multiplayer",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Travis — Travel, made multiplayer",
-    description: "Everyone on the same wavelength.",
-    images: ["/brand/social/og-image.svg"],
+    title,
+    description,
+    images: ["/og-image.png"],
   },
   appleWebApp: {
     title: "Travis",
     statusBarStyle: "default",
   },
+  other: {
+    "color-scheme": "light dark",
+  },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#19C76B",
+  themeColor: "#073B30",
+  colorScheme: "light dark",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -61,8 +82,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${sora.variable} ${nunito.variable} h-full`}>
+    <html lang="en" className={`${sora.variable} ${nunito.variable} h-full`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
       <body className="min-h-full flex flex-col font-[family-name:var(--font-body)]">
+        <ThemeSync />
         <GlassSurfaceProvider surface="liquid">
           <DemoStoreProvider>{children}</DemoStoreProvider>
         </GlassSurfaceProvider>

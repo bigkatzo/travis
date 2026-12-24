@@ -125,7 +125,7 @@ export default function TripPage() {
             <div className="flex gap-2">
               <input
                 readOnly
-                className="min-w-0 flex-1 truncate rounded-lg border border-[var(--border)] bg-white/70 px-2 py-1.5 text-xs"
+                className="min-w-0 flex-1 truncate rounded-lg border border-[var(--border)] bg-[var(--card)]/80 px-2 py-1.5 text-xs"
                 value={inviteUrl}
               />
               <GlassButton
@@ -185,7 +185,7 @@ export default function TripPage() {
                   className={`rounded-full px-3 py-1.5 text-xs font-bold ${
                     filter === k
                       ? "bg-[var(--deep-forest)] text-white"
-                      : "bg-white/70 text-[var(--deep-forest)]"
+                      : "bg-[var(--card)]/80 text-[var(--deep-forest)]"
                   }`}
                 >
                   {label}
@@ -262,7 +262,7 @@ export default function TripPage() {
                   .map((o) => (
                     <li
                       key={o.id}
-                      className="flex items-center justify-between rounded-xl bg-white/60 px-3 py-2"
+                      className="flex items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2"
                     >
                       <span className="text-sm font-semibold">{o.title}</span>
                       <span className="text-xs text-[var(--travis-green)]">
@@ -345,13 +345,13 @@ export default function TripPage() {
             <GlassCard className="space-y-3 p-5" surface="frosted">
               <h3 className="font-display font-bold">Add expense</h3>
               <input
-                className="w-full rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
                 placeholder="What was it?"
                 value={expDesc}
                 onChange={(e) => setExpDesc(e.target.value)}
               />
               <input
-                className="w-full rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
                 placeholder="Amount"
                 inputMode="decimal"
                 value={expAmount}
@@ -495,7 +495,7 @@ export default function TripPage() {
                   className={`max-w-[90%] rounded-2xl px-3 py-2 text-sm ${
                     m.role === "user"
                       ? "ml-auto bg-[var(--travis-green)] text-white"
-                      : "bg-white/80 text-[var(--deep-forest)]"
+                      : "bg-[var(--card)]/90 text-[var(--deep-forest)]"
                   }`}
                 >
                   {m.content}
@@ -512,7 +512,7 @@ export default function TripPage() {
               }}
             >
               <input
-                className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+                className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
                 placeholder="I do not want to travel on Saturday…"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}

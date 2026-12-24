@@ -1,5 +1,5 @@
 var FLIGHT_MONTHS = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
-import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS, PACKAGES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS } from "/plan/data.js";
+import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS } from "/plan/data.js";
 
 /* ------------------------------------------------------------------
    Motion libraries (vendored in /vendor so the static deploy is self-contained)
@@ -76,7 +76,7 @@ function renderCalendar() {
     return '<div class="cal-day"><div class="cal-date"><div class="dw">' + dw + '</div><div class="dn">' + dd + '</div><div class="dm">' + monthLabel(day.date) + "</div>" + tag + '</div><div class="cal-items">' + items.join("") + "</div></div>";
   }).join("");
   const w = selectedWindow();
-  el.innerHTML = '<div class="plan-head"><h2>Calendar</h2><p>Group events on this trip · ' + esc(all ? "all trip dates" : w.label) + "</p></div>" + html;
+  el.innerHTML = '<div class="plan-head"><h2>Calendar</h2><p>' + esc(all ? "All trip dates" : w.label) + "</p></div>" + html;
   el.querySelectorAll("[data-goto-slot]").forEach(b => b.addEventListener("click", () => {
     setPlanTab("activities");
     requestAnimationFrame(() => document.getElementById("slot-" + b.dataset.gotoSlot)?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" }));
@@ -272,7 +272,7 @@ function renderActivities() {
       '<div class="act-list">' + cards + "</div></div>";
   }).join("") : '<div class="empty">No voted activities yet.<br><button type="button" class="empty-btn" data-act-reset>Show all activities</button></div>';
 
-  el.innerHTML = '<div class="plan-head"><h2>Activities</h2><p>Vote on free-time ideas or propose your own</p></div>' + filterBar + body;
+  el.innerHTML = '<div class="plan-head"><h2>Activities</h2><p>Vote or propose ideas</p></div>' + filterBar + body;
 
   el.querySelector("[data-act-most]")?.addEventListener("click", () => { state.actMostVoted = !state.actMostVoted; renderActivities(); });
   el.querySelector("[data-act-voted]")?.addEventListener("click", () => { state.actVotedOnly = !state.actVotedOnly; renderActivities(); });
@@ -357,7 +357,7 @@ function renderPicks() {
     if (others.length && f !== "couple") body += '<div class="rec-group">More picks</div><div class="rec-grid">' + others.map(recCard).join("") + "</div>";
   }
   const nCouple = RECOMMENDATIONS.filter(r => r.couple).length;
-  el.innerHTML = '<div class="plan-head"><h2>Picks</h2><p>' + nCouple + " from Hosts · " + COUPLE_ROUTES.length + " of their routes · " + RECOMMENDATIONS.filter(r => !r.couple).length + " more from curators</p></div>" + pills + body;
+  el.innerHTML = '<div class="plan-head"><h2>Picks</h2><p>' + nCouple + " host picks · " + RECOMMENDATIONS.filter(r => !r.couple).length + " more</p></div>" + pills + body;
   el.querySelectorAll("[data-recf]").forEach(b => b.addEventListener("click", () => { state.recFilter = b.dataset.recf; renderPicks(); }));
 }
 
@@ -837,11 +837,11 @@ function setStaysView(mode) {
   document.getElementById("staysMap").classList.toggle("hidden", !mapOn);
   document.getElementById("staysGrid").classList.toggle("hidden", mapOn);
   document.getElementById("stayDeck").classList.toggle("map-hidden", mapOn);
-  document.getElementById("view-stays").classList.toggle("map-mode", mapOn);
+  document.getElementById("explore-stays")?.classList.toggle("map-mode", mapOn);
   const fab = document.getElementById("staysViewFab");
   if (fab) fab.innerHTML = mapOn ? LIST_SVG + "List" : MAP_SVG + "Map";
   if (mapOn) {
-    const top = document.getElementById("view-stays").getBoundingClientRect().top + window.scrollY - 70;
+    const top = (document.getElementById("explore-stays") || document.getElementById("view-explore")).getBoundingClientRect().top + window.scrollY - 70;
     window.scrollTo({ top: Math.max(0, top), behavior: "auto" });
     renderMap();
   } else renderStays();
@@ -911,7 +911,7 @@ function migrateLegacyVotes(votes) {
 
 
 const UI_KEY = "travis_ui_state";
-const UI_FIELDS = ["nav", "dates", "tier", "pkgSort", "fltStops", "fltSort", "fltVotedOnly", "stayCat", "staySort", "stayVotedOnly", "actMostVoted", "actVotedOnly", "areas", "planTab", "recFilter", "staysView", "resTab", "resSort", "resVotedOnly", "resNoVeto", "feedFilter"];
+const UI_FIELDS = ["nav", "dates", "tier", "pkgSort", "fltStops", "fltSort", "fltVotedOnly", "stayCat", "staySort", "stayVotedOnly", "actMostVoted", "actVotedOnly", "areas", "planTab", "recFilter", "staysView", "resTab", "resSort", "resVotedOnly", "resNoVeto", "feedFilter", "exploreTab", "foodFilter"];
 function readUiState() {
   try {
     const raw = JSON.parse(localStorage.getItem(UI_KEY) || "null");
@@ -932,13 +932,22 @@ function applySavedUiState() {
     if (!(k in saved)) continue;
     if (k === "nav" && params.get("tab")) continue;
     if (k === "planTab" && params.get("plan")) continue;
+    if (k === "exploreTab" && params.get("explore")) continue;
     if (k === "areas") {
       if (Array.isArray(saved.areas)) state.areas = saved.areas.filter(a => typeof a === "string").slice(0, 20);
       continue;
     }
     state[k] = saved[k];
   }
-  if (!VIEWS.includes(state.nav)) state.nav = "flights";
+  migrateLegacyNav();
+  const exploreParam = params.get("explore");
+  if (EXPLORE_TABS.includes(exploreParam)) state.exploreTab = exploreParam;
+  if (!VIEWS.includes(state.nav)) state.nav = "explore";
+  if (!EXPLORE_TABS.includes(state.exploreTab)) state.exploreTab = "flights";
+}
+function migrateLegacyNav() {
+  if (state.nav === "flights") { state.nav = "explore"; state.exploreTab = "flights"; }
+  else if (state.nav === "stays" || state.nav === "packages") { state.nav = "explore"; state.exploreTab = "stays"; }
 }
 function syncFilterControls() {
   document.querySelectorAll("#stayCatPills [data-scat]").forEach(b => b.classList.toggle("active", b.dataset.scat === state.stayCat));
@@ -955,7 +964,7 @@ function syncFilterControls() {
 const state = {
   profileId: renameLegacyProfile(new URLSearchParams(location.search).get("profile") || localStorage.getItem("travis_profile") || null) || null,
   currency: "USD",
-  nav: new URLSearchParams(location.search).get("tab") || "flights",
+  nav: new URLSearchParams(location.search).get("tab") || "explore",
   dates: "all",
   tier: "all",
   pkgSort: "recommended",
@@ -970,6 +979,8 @@ const state = {
   areas: [],
   planTab: "calendar",
   recFilter: "all",
+  exploreTab: "flights",
+  foodFilter: "all",
   mapLayers: { stays: true, picks: false, sights: false },
   staysView: "list",
   mapArea: false,
@@ -993,9 +1004,16 @@ const state = {
   checkedAt: null
 };
 
-const NAVS = ["flights", "stays", "plan", "results"];
+const NAVS = ["explore", "plan", "results", "tab"];
 const VIEWS = ["home", ...NAVS];
+const EXPLORE_TABS = ["flights", "stays", "food", "activities"];
 const PLAN_TABS = ["calendar", "activities", "picks"];
+const TRAVIS_CHIPS = [
+  "Cheapest nonstop flight",
+  "Best stay for 7 near Chueca",
+  "What's leading the vote?",
+  "Add a constraint",
+];
 const planParam = new URLSearchParams(location.search).get("plan");
 const getProfile = id => PROFILES.find(p => p.id === id) || null;
 
@@ -1378,10 +1396,11 @@ function showPicker() {
   });
   if (!M) return;
   anim(ov, { opacity: [0, 1] }, { duration: 0.22 });
-  anim(".picker-brand, .picker-edition", { opacity: [0, 1], y: [-8, 0] }, { duration: 0.35, ease: "easeOut" });
+  anim(".picker-voyager-wrap, .picker-eyebrow, .picker-brand, .picker-choose", { opacity: [0, 1], y: [-10, 0] }, { duration: 0.38, ease: "easeOut" });
+  anim(".picker-glass", { opacity: [0, 1], y: [16, 0] }, { duration: 0.4, delay: 0.08, ease: [0.22, 1, 0.36, 1] });
   const tiles = document.querySelectorAll(".profile-tile");
-  anim(tiles, { opacity: [0, 1], scale: [0.7, 1], y: [18, 0] }, { ...SPRING_SOFT, delay: M.stagger ? M.stagger(0.045, { startDelay: 0.05 }) : 0 });
-  anim("#pickerSkip", { opacity: [0, 1] }, { duration: 0.3, delay: 0.3 });
+  anim(tiles, { opacity: [0, 1], scale: [0.78, 1], y: [14, 0] }, { ...SPRING_SOFT, delay: M.stagger ? M.stagger(0.04, { startDelay: 0.12 }) : 0 });
+  anim("#pickerSkip", { opacity: [0, 1] }, { duration: 0.3, delay: 0.32 });
 }
 
 function hidePicker() {
@@ -1512,7 +1531,7 @@ async function fetchPrices(manual = false) {
         const t = Number.isNaN(d.getTime())
           ? "just now"
           : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        asOf.textContent = `Prices per person · updated ${t}`;
+        asOf.dataset.liveStamp = t;
       }
       if (manual) showToast("Rates & fares checked", "check");
       renderAll();
@@ -2498,7 +2517,15 @@ function renderDateStrip() {
 }
 
 function currentList() {
-  return document.getElementById({ packages: "staysGrid", flights: "flightsList", stays: "staysGrid", results: "rankList", plan: "plan-" + state.planTab }[state.nav]);
+  if (state.nav === "explore") {
+    return document.getElementById({
+      flights: "flightsList",
+      stays: "staysGrid",
+      food: "foodList",
+      activities: "exploreActList",
+    }[state.exploreTab]);
+  }
+  return document.getElementById({ results: "rankList", plan: "plan-" + state.planTab, tab: "tabExpenseList" }[state.nav]);
 }
 
 function enterList(el, dy = 14, dx = 0) {
@@ -2508,12 +2535,45 @@ function enterList(el, dy = 14, dx = 0) {
   anim(kids, { opacity: [0, 1], y: [dy, 0], x: [dx, 0] }, { duration: 0.38, ease: [0.22, 1, 0.36, 1], delay: M.stagger ? M.stagger(0.035) : 0 });
 }
 
+function syncExplorePanels() {
+  document.querySelectorAll("#exploreTabs .explore-tab").forEach(b => {
+    const on = b.dataset.explore === state.exploreTab;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", String(on));
+  });
+  EXPLORE_TABS.forEach(tab => {
+    document.getElementById("explore-" + tab)?.classList.toggle("hidden", tab !== state.exploreTab);
+  });
+}
+
+function setExploreTab(tab, { scroll = true } = {}) {
+  if (!EXPLORE_TABS.includes(tab)) tab = "flights";
+  const changed = tab !== state.exploreTab;
+  state.exploreTab = tab;
+  if (state.nav !== "explore") state.nav = "explore";
+  syncExplorePanels();
+  document.querySelectorAll("[data-nav]").forEach(b => b.classList.toggle("active", b.dataset.nav === "explore"));
+  document.getElementById("view-explore")?.classList.remove("hidden");
+  [...VIEWS].forEach(v => {
+    if (v === "explore") return;
+    document.getElementById("view-" + v)?.classList.add("hidden");
+  });
+  if (scroll) window.scrollTo({ top: 0, behavior: "auto" });
+  renderAll();
+  if (changed) enterList(currentList(), 10, 0);
+}
+
 function setNav(nav, dir = 0) {
-  if (!VIEWS.includes(nav)) nav = "flights";
+  if (nav === "flights" || nav === "stays" || nav === "food" || nav === "activities") {
+    setExploreTab(nav);
+    return;
+  }
+  if (!VIEWS.includes(nav)) nav = "explore";
   const changed = nav !== state.nav;
   state.nav = nav;
   document.querySelectorAll("[data-nav]").forEach(b => b.classList.toggle("active", b.dataset.nav === nav));
-  [ ...VIEWS].forEach(v => { const el = document.getElementById("view-" + v); if (el) el.classList.toggle("hidden", v !== nav); });
+  [...VIEWS].forEach(v => { const el = document.getElementById("view-" + v); if (el) el.classList.toggle("hidden", v !== nav); });
+  if (nav === "explore") syncExplorePanels();
   document.getElementById("brandHome")?.classList.toggle("is-home", nav === "home");
   window.scrollTo({ top: 0, behavior: "auto" });
   renderAll();
@@ -2570,7 +2630,7 @@ function syncFlightFilterButtons(votedCnt) {
   if (vo) {
     vo.classList.toggle("active", state.fltVotedOnly);
     vo.setAttribute("aria-pressed", String(state.fltVotedOnly));
-    vo.innerHTML = "Voted only" + (votedCnt ? `<span class="pill-cnt">· ${votedCnt}</span>` : "");
+    vo.innerHTML = "Voted" + (votedCnt ? `<span class="pill-cnt">· ${votedCnt}</span>` : "");
   }
   if (sel && sel.value !== state.fltSort) sel.value = state.fltSort;
 }
@@ -2592,6 +2652,12 @@ function renderFlights() {
 
   const cnt = document.getElementById("fltCount");
   if (cnt) cnt.textContent = `${list.length} flight${list.length === 1 ? "" : "s"}`;
+  const asOf = document.getElementById("pricesAsOfText");
+  if (asOf && !asOf.dataset.liveStamp) {
+    asOf.textContent = `${list.length} flight${list.length === 1 ? "" : "s"} · prices per person`;
+  } else if (asOf && asOf.dataset.liveStamp) {
+    asOf.textContent = `${list.length} flight${list.length === 1 ? "" : "s"} · updated ${asOf.dataset.liveStamp}`;
+  }
 
   const wrap = document.getElementById("flightsList");
   if (!list.length) {
@@ -2707,7 +2773,7 @@ function renderStaysInner() {
   if (voBtn) {
     voBtn.classList.toggle("active", state.stayVotedOnly);
     voBtn.setAttribute("aria-pressed", String(state.stayVotedOnly));
-    voBtn.innerHTML = "Voted only" + (votedInScope ? `<span class="pill-cnt">· ${votedInScope}</span>` : "");
+    voBtn.innerHTML = "Voted" + (votedInScope ? `<span class="pill-cnt">· ${votedInScope}</span>` : "");
   }
   if (sSel && sSel.value !== state.staySort) sSel.value = state.staySort;
 
@@ -2722,7 +2788,7 @@ function renderStaysInner() {
   const sCnt = document.getElementById("stayCount");
   renderAreaPills();
   renderMapAreaNote();
-  if (meta) meta.textContent = `${list.length} option${list.length === 1 ? "" : "s"} · ${roomCount()} rooms · ${nights} night${nights === 1 ? "" : "s"}`;
+  if (meta) meta.textContent = `${list.length} stay${list.length === 1 ? "" : "s"} · ${nights} night${nights === 1 ? "" : "s"}`;
   if (sCnt) sCnt.textContent = `${list.length} stay${list.length === 1 ? "" : "s"}`;
 
   const grid = document.getElementById("staysGrid");
@@ -3786,7 +3852,6 @@ function renderResults() {
     <div class="part ${p.done ? "done" : ""}" title="${esc(p.label)} · ${p.cnt} vote${p.cnt === 1 ? "" : "s"}">
       <button type="button" class="part-av${p.avatar ? " has-photo" : ""}" data-open-choices="${esc(p.id)}" style="background:${p.color}" aria-label="${esc("View " + p.label + "'s choices")}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : esc(p.initials)}${p.done ? `<span class="part-check">${ICON.check}</span>` : ""}</button>
       <div class="part-name">${esc(p.label)}</div>
-      <div class="part-sub">${p.cnt ? p.cnt + " vote" + (p.cnt === 1 ? "" : "s") : "Waiting"}</div>
     </div>
   `).join("");
 
@@ -3808,7 +3873,17 @@ function renderResults() {
       return { id: stay.id, kind: "stay", title: stay.name, sub: `Stay · ${stay.categoryLabel} · ${stay.area} · ${tot != null ? `${fmt(tot / groupSize())} per person (${nights} nights)` : GROUP_RATE}`, priceUsd: tot != null ? tot / groupSize() : null, t: getTally(stay.id), open: () => openStaySheet(stay.id) };
     });
     const acts = getAllActivityItems();
-    items = [...flights, ...stays, ...acts];
+    const food = exploreFoodItems().map(r => ({
+      id: r.id, kind: "food", title: r.name,
+      sub: `Food · ${[r.area, r.tag].filter(Boolean).join(" · ")}`,
+      priceUsd: null, t: getTally(r.id), open: () => setExploreTab("food")
+    }));
+    const xp = (EXPLORE_ACTIVITIES || []).map(a => ({
+      id: a.id, kind: "activity", title: a.name,
+      sub: `Activity · ${[a.area, a.tag].filter(Boolean).join(" · ")}`,
+      priceUsd: null, t: getTally(a.id), open: () => setExploreTab("activities")
+    }));
+    items = [...flights, ...stays, ...food, ...xp, ...acts];
   } else if (state.resTab === "flights") {
     items = FLIGHTS.map(f => ({
       id: f.id, kind: "flight", title: `${f.airline} · ${f.dates}`,
@@ -3835,7 +3910,7 @@ function renderResults() {
   if (voBtn) {
     voBtn.classList.toggle("active", state.resVotedOnly);
     voBtn.setAttribute("aria-pressed", String(state.resVotedOnly));
-    voBtn.innerHTML = "Voted only" + (votedInTab ? `<span class="pill-cnt">· ${votedInTab}</span>` : "");
+    voBtn.innerHTML = "Voted" + (votedInTab ? `<span class="pill-cnt">· ${votedInTab}</span>` : "");
   }
   if (nvBtn) {
     nvBtn.classList.toggle("active", state.resNoVeto);
@@ -3858,7 +3933,6 @@ function renderResults() {
   const rCnt = document.getElementById("resCount");
   if (rCnt) rCnt.textContent = `${shown.length} option${shown.length === 1 ? "" : "s"}`;
 
-  const voteIcon = { yes: ICON.check, maybe: ICON.maybe, no: ICON.x };
   const listEl = document.getElementById("rankList");
 
   if (!shown.length) {
@@ -3900,17 +3974,7 @@ function renderResults() {
             <span class="m">${ICON.maybe}${item.t.maybePpl}</span>
             <span class="n">${ICON.x}${item.t.noPpl}</span>
           </div>
-          ${item.t.details.length ? `
-            <div class="voter-chips">
-              ${item.t.details.map(d => `<span class="vchip ${d.vote}">${voteIcon[d.vote]}${esc(d.p.label)}</span>`).join("")}
-            </div>
-          ` : '<div style="font-size:13px;color:var(--muted)">No votes yet</div>'}
           ${item.kind === "activity" ? renderTimeChips(item.t, item.id, false) : ""}
-          ${item.t.comments.length ? `
-            <div class="rank-comments">
-              ${item.t.comments.map(c => `<div class="rank-comment"><strong>${esc(c.p.label)}:</strong> ${esc(c.text)}</div>`).join("")}
-            </div>
-          ` : ""}
           ${voteButtons(item.id, myVote, "data-rvote")}
         </article>
       `;
@@ -3970,14 +4034,414 @@ async function copyGroupSummary() {
   }
 }
 
+/* ---------------- Tab (Splitwise-style demo expenses) ---------------- */
+function loadTabExpenses() {
+  try {
+    const raw = JSON.parse(localStorage.getItem("travis_tab_expenses") || "null");
+    if (Array.isArray(raw) && raw.length) return raw;
+  } catch {}
+  return DEMO_EXPENSES.map(e => ({ ...e, splitIds: [...e.splitIds] }));
+}
+function saveTabExpenses(list) {
+  try { localStorage.setItem("travis_tab_expenses", JSON.stringify(list)); } catch {}
+}
+let tabExpenses = loadTabExpenses();
+
+function eurMinorToUsd(minor) {
+  const eur = (Number(minor) || 0) / 100;
+  return eur / (FX.EUR.rate || 0.9365);
+}
+function formatTabMoney(eurMinor) {
+  return money(eurMinorToUsd(eurMinor));
+}
+function tabBalances() {
+  const bal = {};
+  for (const p of PROFILES) bal[p.id] = 0;
+  for (const e of tabExpenses) {
+    const payer = e.payerId;
+    const splits = (e.splitIds || []).filter(id => bal[id] != null);
+    if (!splits.length) continue;
+    const each = Math.round(e.amountMinor / splits.length);
+    if (bal[payer] != null) bal[payer] += e.amountMinor;
+    for (const id of splits) bal[id] -= each;
+  }
+  return bal;
+}
+function simplifyTabDebts(bal) {
+  const creditors = [];
+  const debtors = [];
+  for (const [id, v] of Object.entries(bal)) {
+    if (v > 1) creditors.push({ id, amt: v });
+    else if (v < -1) debtors.push({ id, amt: -v });
+  }
+  creditors.sort((a, b) => b.amt - a.amt);
+  debtors.sort((a, b) => b.amt - a.amt);
+  const out = [];
+  let i = 0, j = 0;
+  while (i < debtors.length && j < creditors.length) {
+    const pay = Math.min(debtors[i].amt, creditors[j].amt);
+    out.push({ from: debtors[i].id, to: creditors[j].id, amountMinor: pay });
+    debtors[i].amt -= pay;
+    creditors[j].amt -= pay;
+    if (debtors[i].amt <= 1) i++;
+    if (creditors[j].amt <= 1) j++;
+  }
+  return out;
+}
+function profileLabel(id) {
+  return getProfile(id)?.label || id;
+}
+function tabCurrencySym() {
+  return state.currency === "EUR" ? "€" : state.currency === "ILS" ? "₪" : "$";
+}
+function submitTabExpense() {
+  const desc = (document.getElementById("tabDesc")?.value || "").trim();
+  const amtRaw = Number(String(document.getElementById("tabAmount")?.value || "").replace(/[^0-9.]/g, ""));
+  const payerId = document.getElementById("tabPayer")?.value || PROFILES[0]?.id;
+  if (!desc || !(amtRaw > 0)) { showToast("Add a description and amount"); return false; }
+  const usd = state.currency === "USD" ? amtRaw : amtRaw / ((FX[state.currency] || FX.USD).rate || 1);
+  const eurMinor = Math.round(usd * (FX.EUR.rate || 0.9365) * 100);
+  tabExpenses = [{
+    id: "exp_local_" + Date.now(),
+    description: desc,
+    category: "general",
+    amountMinor: eurMinor,
+    currency: "EUR",
+    expenseDate: new Date().toISOString().slice(0, 10),
+    payerId,
+    splitIds: PROFILES.map(p => p.id),
+  }, ...tabExpenses];
+  saveTabExpenses(tabExpenses);
+  return true;
+}
+function openTabExpenseSheet() {
+  const content = document.getElementById("sheetContent");
+  if (!content) return;
+  content.innerHTML = `
+    ${SHEET_TOP}
+    <div class="sheet-head tab-expense-sheet">
+      <div>
+        <div class="sheet-title">Add expense</div>
+        <div class="sheet-sub">Split equally across the group</div>
+      </div>
+      ${CLOSE_BTN}
+    </div>
+    <div class="tab-expense-sheet">
+      <input id="tabDesc" class="tab-field" type="text" placeholder="What was it?" maxlength="80" autocomplete="off" />
+      <input id="tabAmount" class="tab-field" type="text" inputmode="decimal" placeholder="Amount (${tabCurrencySym()})" autocomplete="off" />
+      <select id="tabPayer" class="tab-field" aria-label="Paid by">${PROFILES.map(p => `<option value="${esc(p.id)}" ${p.id === state.profileId ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select>
+      <button type="button" class="travis-btn" id="tabAddBtn" style="width:100%;margin-top:4px">Split equally</button>
+      <p class="tab-sheet-note">Demo tracking only — no real payments.</p>
+    </div>
+  `;
+  showSheet();
+  document.getElementById("closeSheetBtn")?.addEventListener("click", closeSheet);
+  document.getElementById("tabAddBtn")?.addEventListener("click", () => {
+    if (!submitTabExpense()) return;
+    closeSheet();
+    renderTab();
+    showToast("Expense added", "check");
+  });
+  requestAnimationFrame(() => document.getElementById("tabDesc")?.focus());
+}
+function renderTab() {
+  const sumEl = document.getElementById("tabSummary");
+  const listEl = document.getElementById("tabExpenseList");
+  const addBtn = document.getElementById("tabAddExpenseBtn");
+  if (!sumEl || !listEl) return;
+  const bal = tabBalances();
+  const debts = simplifyTabDebts(bal);
+  const me = state.profileId && bal[state.profileId] != null ? state.profileId : null;
+  const myBal = me ? (bal[me] || 0) : 0;
+  const netCls = myBal > 1 ? "pos" : myBal < -1 ? "neg" : "zero";
+  const netLabel = !me
+    ? "Pick a traveler to see your balance"
+    : myBal > 1 ? "You're owed" : myBal < -1 ? "You owe" : "You're settled up";
+  const netAmt = !me
+    ? "—"
+    : (myBal > 1 ? "+" : myBal < -1 ? "−" : "") + formatTabMoney(Math.abs(myBal));
+  const settleDebts = me
+    ? debts.filter(d => d.from === me || d.to === me)
+    : debts;
+  const settleRows = settleDebts.length
+    ? `<ul class="tab-settle">${settleDebts.map(d => {
+        const youPay = me && d.from === me;
+        const youGet = me && d.to === me;
+        const fromLbl = profileLabel(d.from);
+        const toLbl = profileLabel(d.to);
+        const plural = /&/.test(fromLbl);
+        const line = youPay
+          ? `You owe ${esc(toLbl)}`
+          : youGet
+            ? `${esc(fromLbl)} owe${plural ? "" : "s"} you`
+            : `${esc(fromLbl)} → ${esc(toLbl)}`;
+        return `<li><span class="ts-muted">${line}</span><span class="ts-amt">${formatTabMoney(d.amountMinor)}</span></li>`;
+      }).join("")}</ul>`
+    : (me && Math.abs(myBal) <= 1
+      ? ""
+      : `<ul class="tab-settle"><li><span class="ts-muted">${me ? "No open settlements with you" : "Everyone is settled"}</span><span class="ts-amt"></span></li></ul>`);
+
+  sumEl.innerHTML =
+    `<div class="tab-summary">
+      <div class="tab-net">
+        <div class="tab-net-label">${netLabel}</div>
+        <div class="tab-net-amt ${netCls}">${netAmt}</div>
+        ${me ? `<div class="tab-net-hint">${esc(profileLabel(me))}</div>` : ""}
+      </div>
+      ${settleRows}
+    </div>`;
+
+  if (addBtn && !addBtn.dataset.wired) {
+    addBtn.dataset.wired = "1";
+    addBtn.addEventListener("click", openTabExpenseSheet);
+  }
+
+  listEl.innerHTML = tabExpenses.map(e => `
+    <div class="tab-expense-row">
+      <div>
+        <div class="te-desc">${esc(e.description)}</div>
+        <div class="te-meta">${esc(profileLabel(e.payerId))} · ${esc(e.expenseDate)}</div>
+      </div>
+      <div class="te-amt">${formatTabMoney(e.amountMinor)}</div>
+    </div>
+  `).join("") || '<div class="empty">No expenses yet.</div>';
+}
+
+/* ---------------- Travis Assistant (demo, in-planner) ---------------- */
+let travisOpen = false;
+let travisThread = [];
+let travisConstraints = [];
+
+function travelerName() {
+  return getProfile(state.profileId)?.label || "traveler";
+}
+function openTravisAssistant() {
+  travisOpen = true;
+  const sheet = document.getElementById("travisSheet");
+  const bd = document.getElementById("travisBackdrop");
+  if (!sheet || !bd) return;
+  bd.classList.remove("hidden");
+  sheet.classList.remove("hidden");
+  bd.setAttribute("aria-hidden", "false");
+  document.querySelectorAll("[data-open-travis]").forEach(b => b.setAttribute("aria-pressed", "true"));
+  const sub = document.getElementById("travisAssistSub");
+  if (sub) sub.textContent = state.profileId ? `Helping ${travelerName()} · Madrid May 2027` : "Madrid wedding · May 2027";
+  renderTravisChips();
+  if (!travisThread.length) {
+    travisThread.push({
+      role: "bot",
+      html: greetTravisHtml(),
+    });
+  }
+  renderTravisMsgs();
+  document.getElementById("travisInput")?.focus();
+}
+function closeTravisAssistant() {
+  travisOpen = false;
+  document.getElementById("travisSheet")?.classList.add("hidden");
+  document.getElementById("travisBackdrop")?.classList.add("hidden");
+  document.getElementById("travisBackdrop")?.setAttribute("aria-hidden", "true");
+  document.querySelectorAll("[data-open-travis]").forEach(b => b.setAttribute("aria-pressed", "false"));
+}
+function greetTravisHtml() {
+  const name = travelerName();
+  const nFlt = FLIGHTS.length;
+  const nStay = STAYS.length;
+  const nRec = RECOMMENDATIONS.length;
+  const wed = (WEDDING_EVENTS || []).length;
+  return `Hey ${esc(name)} — I'm your Travis for the Rafa &amp; Maia Madrid wedding. I've got <strong>${nFlt} flights</strong>, <strong>${nStay} stays</strong>, <strong>${nRec} recs</strong>, and <strong>${wed} wedding events</strong> loaded · currency ${esc(state.currency)}. Ask me anything, or tap a chip.`;
+}
+function renderTravisChips() {
+  const el = document.getElementById("travisChips");
+  if (!el) return;
+  el.innerHTML = TRAVIS_CHIPS.map(c => `<button type="button" class="travis-chip" data-chip="${esc(c)}">${esc(c)}</button>`).join("");
+  el.querySelectorAll("[data-chip]").forEach(b => b.addEventListener("click", () => sendTravisMessage(b.dataset.chip)));
+}
+function renderTravisMsgs() {
+  const el = document.getElementById("travisMsgs");
+  if (!el) return;
+  el.innerHTML = travisThread.map(m => {
+    if (m.role === "user") return `<div class="travis-msg user">${esc(m.text)}</div>`;
+    return `<div class="travis-msg bot">${m.html}</div>`;
+  }).join("");
+  el.querySelectorAll("[data-jump-flight]").forEach(b => b.addEventListener("click", () => {
+    closeTravisAssistant();
+    setExploreTab("flights");
+    openFlightSheet(b.dataset.jumpFlight);
+  }));
+  el.querySelectorAll("[data-jump-stay]").forEach(b => b.addEventListener("click", () => {
+    closeTravisAssistant();
+    setExploreTab("stays");
+    openStaySheet(b.dataset.jumpStay);
+  }));
+  el.querySelectorAll("[data-jump-votes]").forEach(b => b.addEventListener("click", () => {
+    closeTravisAssistant();
+    setNav("results");
+  }));
+  el.querySelectorAll("[data-assist-vote]").forEach(b => b.addEventListener("click", () => {
+    const [id, v] = b.dataset.assistVote.split(":");
+    castVote(id, v);
+    showToast("Voted " + v, "check");
+  }));
+  el.scrollTop = el.scrollHeight;
+}
+function optionCardHtml(kind, id, title, sub) {
+  const jump = kind === "flight"
+    ? `data-jump-flight="${esc(id)}"`
+    : `data-jump-stay="${esc(id)}"`;
+  return `<div class="opt"><div class="opt-title">${esc(title)}</div><div class="opt-sub">${esc(sub)}</div><div class="opt-actions"><button type="button" ${jump}>Jump</button><button type="button" class="ghost" data-assist-vote="${esc(id)}:yes">Vote Yes</button><button type="button" class="ghost" data-assist-vote="${esc(id)}:maybe">Maybe</button></div></div>`;
+}
+function replyCheapestNonstop() {
+  const list = FLIGHTS.filter(f => f.stops === 0).slice().sort((a, b) => a.ppUsd - b.ppUsd).slice(0, 3);
+  if (!list.length) return "I couldn't find nonstop options in the Madrid set.";
+  return `Here are the cheapest <strong>nonstop</strong> flights (per person, ${esc(state.currency)}):` +
+    list.map(f => optionCardHtml("flight", f.id, `${f.airline} · ${f.dates}`, `${moneyText(f.ppUsd)} pp · ${f.outDep}→${f.outArr} · ${getTally(f.id).yesPpl}/${groupSize()} yes`)).join("");
+}
+function replyChuecaStay() {
+  const nights = getSelectedNights() || 7;
+  const list = STAYS
+    .filter(s => /chueca/i.test(s.area || "") || /chueca/i.test(s.hood || "") || /chueca/i.test(s.name || ""))
+    .map(s => ({ s, tot: getStayCostForNights(s, nights), t: getTally(s.id) }))
+    .sort((a, b) => (b.t.score - a.t.score) || ((a.tot ?? Infinity) - (b.tot ?? Infinity)))
+    .slice(0, 3);
+  if (!list.length) return "No Chueca stays matched — try Malasaña or Chamberí from Stays.";
+  return `Best stays near <strong>Chueca</strong> for the group of 7 (${nights} nights):` +
+    list.map(({ s, tot, t }) => optionCardHtml(
+      "stay",
+      s.id,
+      s.name,
+      `${s.area} · ${tot != null ? moneyText(tot / groupSize()) + " pp" : "group rate"} · ${t.yesPpl}/${groupSize()} yes`
+    )).join("");
+}
+function replyLeadingVote() {
+  const topF = FLIGHTS.map(f => ({ f, t: getTally(f.id) })).sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.f.ppUsd - b.f.ppUsd)[0];
+  const nights = getSelectedNights() || 7;
+  const topS = STAYS.map(s => ({ s, tot: getStayCostForNights(s, nights), t: getTally(s.id) }))
+    .sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || ((a.tot ?? Infinity) - (b.tot ?? Infinity)))[0];
+  let html = `Here's what's leading the ballot right now (${esc(state.currency)}):`;
+  if (topF && topF.t.yesPpl > 0) {
+    html += optionCardHtml("flight", topF.f.id, `Flight · ${topF.f.airline}`, `${topF.f.dates} · ${moneyText(topF.f.ppUsd)} pp · ${topF.t.yesPpl}/${groupSize()} yes`);
+  } else html += `<div class="opt"><div class="opt-sub">No flight has a Yes yet — cast the first vote.</div></div>`;
+  if (topS && topS.t.yesPpl > 0) {
+    html += optionCardHtml("stay", topS.s.id, `Stay · ${topS.s.name}`, `${topS.s.area} · ${topS.t.yesPpl}/${groupSize()} yes`);
+  } else html += `<div class="opt"><div class="opt-sub">No stay has a Yes yet.</div></div>`;
+  html += `<div class="opt-actions" style="margin-top:8px"><button type="button" data-jump-votes>Open Votes</button></div>`;
+  return html;
+}
+function replyConstraint(text) {
+  const note = text.replace(/add a constraint[:\s]*/i, "").trim() || text.trim();
+  if (!note || /^add a constraint$/i.test(note)) {
+    return `Tell me a hard no or must-do (e.g. “no overnight returns” or “must be near Chamberí”) and I'll keep it for ${esc(travelerName())} on this device.`;
+  }
+  travisConstraints.push({ at: Date.now(), text: note, who: state.profileId || "anon" });
+  try { localStorage.setItem("travis_constraints_local", JSON.stringify(travisConstraints)); } catch {}
+  return `Got it — saved constraint for ${esc(travelerName())}: <strong>${esc(note)}</strong>. Demo-only on this device; I'll bias suggestions around it next.`;
+}
+function replyWedding() {
+  const events = (WEDDING_EVENTS || []).slice(0, 4);
+  if (!events.length) return "Wedding schedule is in Plan → Calendar.";
+  return `Wedding anchors:` + events.map(ev => {
+    const when = [ev.date, ev.start].filter(Boolean).join(" · ");
+    return `<div class="opt"><div class="opt-title">${esc(ev.title || "Event")}</div><div class="opt-sub">${esc(when)}${ev.place ? " · " + esc(ev.place) : ""}${ev.note ? " · " + esc(ev.note) : ""}</div></div>`;
+  }).join("");
+}
+function travisReply(text) {
+  const q = String(text || "").toLowerCase();
+  if (/cheap|nonstop|flight/.test(q) && !/stay|hotel|apartment/.test(q)) return replyCheapestNonstop();
+  if (/chueca|stay|hotel|apartment|best stay/.test(q)) return replyChuecaStay();
+  if (/lead|vote|ballot|winning|winning/.test(q) || /what'?s leading/.test(q)) return replyLeadingVote();
+  if (/constraint|hard no|must-do|must do/.test(q)) return replyConstraint(text);
+  if (/wedding|schedule|viñuelas|vinuelas|ceremony/.test(q)) return replyWedding();
+  if (/currency|shekel|euro|dollar|₪|€|\$/.test(q)) {
+    return `Prices show in <strong>${esc(state.currency)}</strong> right now. Use the ₪ / € / $ switcher in the header — everything converts live.`;
+  }
+  // Default: mix of cheap nonstop + top stay
+  return `I can dig into flights, stays, votes, the wedding schedule, or save a constraint. Try a chip — or ask “cheapest nonstop” / “Chueca stay” / “what's leading?”.`;
+}
+function sendTravisMessage(text) {
+  const msg = String(text || "").trim();
+  if (!msg) return;
+  travisThread.push({ role: "user", text: msg });
+  travisThread.push({ role: "bot", html: travisReply(msg) });
+  renderTravisMsgs();
+}
+
+try {
+  const c = JSON.parse(localStorage.getItem("travis_constraints_local") || "[]");
+  if (Array.isArray(c)) travisConstraints = c;
+} catch {}
+
+function foodMatches(r, f) {
+  if (f === "all") return true;
+  if (f === "hosts") return !!r.couple;
+  if (f === "eat") return r.kind === "eat";
+  if (f === "drink") return r.kind === "drink" || r.kind === "coffee" || r.kind === "bar";
+  return true;
+}
+function exploreFoodItems() {
+  return RECOMMENDATIONS
+    .filter(r => r.kind === "eat" || r.kind === "drink" || r.kind === "coffee" || r.kind === "bar")
+    .filter(r => foodMatches(r, state.foodFilter))
+    .slice()
+    .sort((a, b) => Number(!!b.couple) - Number(!!a.couple) || (a.num || 99) - (b.num || 99) || a.name.localeCompare(b.name));
+}
+function pickCardHtml(item, voteAttr) {
+  const myVote = state.profileId ? state.votes[state.profileId]?.[item.id]?.vote : null;
+  const badge = item.couple
+    ? '<span class="pick-card-badge host">Hosts</span>'
+    : (item.tag ? `<span class="pick-card-badge">${esc(item.tag)}</span>` : "");
+  const meta = [item.area, item.tag && item.couple ? item.tag : null].filter(Boolean).join(" · ");
+  const note = [item.note, item.order].filter(Boolean).join(" ");
+  const tally = actScore(getTally(item.id));
+  return `
+    <article class="pick-card" data-pick-id="${esc(item.id)}">
+      <div class="pick-card-top">
+        <div>
+          <div class="pick-card-title">${esc(item.name)}</div>
+          ${meta ? `<div class="pick-card-meta">${esc(meta)}${tally ? " · " + esc(tally) : ""}</div>` : (tally ? `<div class="pick-card-meta">${esc(tally)}</div>` : "")}
+          ${note ? `<div class="pick-card-note">${esc(note)}</div>` : ""}
+        </div>
+        ${badge}
+      </div>
+      ${voteButtons(item.id, myVote, voteAttr)}
+    </article>`;
+}
+function renderExploreFood() {
+  const list = document.getElementById("foodList");
+  const meta = document.getElementById("foodMeta");
+  if (!list) return;
+  document.querySelectorAll("#foodFilterPills [data-foodf]").forEach(b => {
+    b.classList.toggle("active", b.dataset.foodf === state.foodFilter);
+  });
+  const items = exploreFoodItems();
+  if (meta) meta.textContent = `${items.length} food & drink pick${items.length === 1 ? "" : "s"}`;
+  list.innerHTML = items.map(r => pickCardHtml(r, "data-foodvote")).join("") || '<div class="empty">No food picks match this filter.</div>';
+  wireVotes(list, "data-foodvote");
+}
+function renderExploreActivities() {
+  const list = document.getElementById("exploreActList");
+  const meta = document.getElementById("exploreActMeta");
+  if (!list) return;
+  const items = EXPLORE_ACTIVITIES || [];
+  if (meta) meta.textContent = `${items.length} experience${items.length === 1 ? "" : "s"}`;
+  list.innerHTML = items.map(a => pickCardHtml(a, "data-xpvote")).join("") || '<div class="empty">No activities yet.</div>';
+  wireVotes(list, "data-xpvote");
+}
+function renderExplore() {
+  syncExplorePanels();
+  if (state.exploreTab === "flights") renderFlights();
+  else if (state.exploreTab === "stays") { renderStays(); if (state.staysView === "map") renderMap(); }
+  else if (state.exploreTab === "food") renderExploreFood();
+  else if (state.exploreTab === "activities") renderExploreActivities();
+}
+
 function renderAll() {
   if (state.nav === "home") renderHome();
   renderSummaries();
-  if (state.nav === "packages") renderPackages();
-  if (state.nav === "flights") renderFlights();
-  if (state.nav === "stays") { renderStays(); if (state.staysView === "map") renderMap(); }
+  if (state.nav === "explore") renderExplore();
   if (state.nav === "results") renderResults();
   if (state.nav === "plan") renderPlan();
+  if (state.nav === "tab") renderTab();
   if (pendingConfirm) requestAnimationFrame(confirmVote);
   refreshSheetVotes();
   if (settingsOpen && !travelerDraft) renderSettings();
@@ -4099,16 +4563,27 @@ document.getElementById("openPickerBtn").addEventListener("click", () => { if (s
 document.getElementById("notiBellBtn")?.addEventListener("click", openNotiPanel);
 document.getElementById("notiCloseBtn")?.addEventListener("click", closeNotiPanel);
 document.getElementById("notiBackdrop")?.addEventListener("click", closeNotiPanel);
-document.addEventListener("keydown", e => { if (e.key === "Escape") closeNotiPanel(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { closeTravisAssistant(); closeNotiPanel(); } });
 document.getElementById("brandHome").addEventListener("click", () => setNav("home"));
 document.getElementById("brandHome").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setNav("home"); } });
 document.querySelectorAll("[data-home-go]").forEach(b => b.addEventListener("click", () => setNav(b.dataset.homeGo)));
+document.querySelectorAll("[data-open-travis]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); openTravisAssistant(); }));
+document.getElementById("travisCloseBtn")?.addEventListener("click", closeTravisAssistant);
+document.getElementById("travisBackdrop")?.addEventListener("click", closeTravisAssistant);
+document.getElementById("travisCompose")?.addEventListener("submit", e => {
+  e.preventDefault();
+  const input = document.getElementById("travisInput");
+  const text = input?.value || "";
+  if (input) input.value = "";
+  sendTravisMessage(text);
+});
 document.getElementById("sheetBackdrop").addEventListener("click", e => {
   if (e.target.id === "sheetBackdrop") { settingsOpen = false; closeSheet(); }
 });
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  if (!document.getElementById("choicesBackdrop")?.classList.contains("hidden")) closeChoicesView();
+  if (!document.getElementById("travisSheet")?.classList.contains("hidden")) closeTravisAssistant();
+  else if (!document.getElementById("choicesBackdrop")?.classList.contains("hidden")) closeChoicesView();
   else closeSheet();
 });
 document.getElementById("choicesBackdrop")?.addEventListener("click", e => {
@@ -4198,6 +4673,17 @@ if (planParam === "map") { state.staysView = "map"; }
 document.querySelectorAll("#planTabs .plan-tab").forEach(btn => {
   btn.addEventListener("click", () => { if (btn.dataset.plan !== state.planTab) setPlanTab(btn.dataset.plan); });
 });
+document.querySelectorAll("#exploreTabs .explore-tab").forEach(btn => {
+  btn.addEventListener("click", () => {
+    if (btn.dataset.explore !== state.exploreTab || state.nav !== "explore") setExploreTab(btn.dataset.explore);
+  });
+});
+document.querySelectorAll("#foodFilterPills [data-foodf]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.foodFilter = btn.dataset.foodf;
+    renderExploreFood();
+  });
+});
 if (PLAN_TABS.includes(planParam)) state.planTab = planParam;
 document.getElementById("staySort").addEventListener("change", e => {
   state.staySort = e.target.value;
@@ -4245,7 +4731,7 @@ setInterval(() => fetchPrices(false), 3 * 60 * 60 * 1000); // refresh prices & a
 fetchVotes().then(() => { if (state.profileId) markJoined(state.profileId); });
 if (state.nav === "plan") setPlanTab(state.planTab);
 
-if (planParam === "map") { setNav("stays"); setStaysView("map"); }
+if (planParam === "map") { setExploreTab("stays"); setStaysView("map"); }
 
 /* ================= Option detail modals for flights & activities ================= */
 function openOption(itemId) {
@@ -4253,6 +4739,10 @@ function openOption(itemId) {
   if (getStay(itemId)) return openStaySheet(itemId);
   if (getFlight(itemId)) return openFlightSheet(itemId);
   if (String(itemId).startsWith("act-")) return openActivitySheet(itemId);
+  if (RECOMMENDATIONS.some(r => r.id === itemId) || (EXPLORE_ACTIVITIES || []).some(a => a.id === itemId)) {
+    setExploreTab(RECOMMENDATIONS.some(r => r.id === itemId) ? "food" : "activities");
+    return;
+  }
 }
 
 /* ---------------- flight fare, bags & class ---------------- */
@@ -4914,6 +5404,16 @@ function renderSettings() {
     </div>
 
     <div class="set-sec">
+      <h4>Appearance</h4>
+      <p class="set-note">Matches your device by default. Choose Light or Dark to lock it in.</p>
+      <div class="appear-seg" id="appearSeg" role="group" aria-label="Appearance">
+        <button type="button" data-theme-pref="system" aria-pressed="false">System</button>
+        <button type="button" data-theme-pref="light" aria-pressed="false">Light</button>
+        <button type="button" data-theme-pref="dark" aria-pressed="false">Dark</button>
+      </div>
+    </div>
+
+    <div class="set-sec">
       <h4>Notifications</h4>
       <form class="set-fields" id="settingsContactForm">
         <label class="set-label">Email
@@ -4950,6 +5450,7 @@ function renderSettings() {
     const fd = new FormData(e.currentTarget);
     saveContact(String(fd.get("email") || "").trim(), String(fd.get("whatsapp") || "").trim());
   });
+  bindAppearanceSeg(content.querySelector("#appearSeg"));
   content.querySelectorAll("[data-roster-type]").forEach(b => b.addEventListener("click", () => {
     const idx = b.dataset.rosterType.lastIndexOf(":");
     setTravelerType(b.dataset.rosterType.slice(0, idx), b.dataset.rosterType.slice(idx + 1));
@@ -4957,6 +5458,43 @@ function renderSettings() {
   content.querySelectorAll("[data-roster-edit]").forEach(b => b.addEventListener("click", () => openTravelerForm("edit", b.dataset.rosterEdit, "settings")));
   document.getElementById("setAddTraveler").addEventListener("click", () => openTravelerForm("add", null, "settings"));
   if (travelerDraft?.host === "settings") renderTravelerForm();
+}
+
+function readThemePref() {
+  try {
+    const v = localStorage.getItem("travis_theme");
+    if (v === "light" || v === "dark" || v === "system") return v;
+  } catch {}
+  return "system";
+}
+function applyThemePref(pref) {
+  if (window.TravisTheme?.apply) return window.TravisTheme.apply(pref);
+  try { localStorage.setItem("travis_theme", pref); } catch {}
+  const dark =
+    pref === "dark" ||
+    (pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const resolved = dark ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", resolved);
+  document.documentElement.style.colorScheme = resolved;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", resolved === "dark" ? "#171921" : "#073B30");
+  return { preference: pref, resolved };
+}
+function bindAppearanceSeg(root) {
+  if (!root) return;
+  const sync = () => {
+    const pref = readThemePref();
+    root.querySelectorAll("[data-theme-pref]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", btn.dataset.themePref === pref ? "true" : "false");
+    });
+  };
+  root.querySelectorAll("[data-theme-pref]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyThemePref(btn.dataset.themePref);
+      sync();
+    });
+  });
+  sync();
 }
 
 
@@ -4981,3 +5519,93 @@ function flightEngineLinks(f) {
     <div class="f-engines-row"><a class="f-engine" href="${esc(google)}" target="_blank" rel="noopener noreferrer" data-engine-link>Google Flights <span aria-hidden="true">↗</span></a></div>
   </div>`;
 }
+
+/* ---------- Smart header chrome: hide on scroll down, show on scroll up ---------- */
+(function initHeaderChromeScroll() {
+  const header = document.querySelector(".header");
+  if (!header) return;
+  const CHROME_THRESHOLD = 48;
+  const DELTA = 10;
+  const TOP_REVEAL = 8;
+  let lastY = window.scrollY || 0;
+  let hidden = false;
+  let ticking = false;
+
+  function visibleTabsBand() {
+    const exploreView = document.getElementById("view-explore");
+    const planView = document.getElementById("view-plan");
+    if (exploreView && !exploreView.classList.contains("hidden")) {
+      return document.getElementById("exploreTabsBand") || document.getElementById("exploreTabs");
+    }
+    if (planView && !planView.classList.contains("hidden")) {
+      return document.getElementById("planTabsBand") || document.querySelector(".plan-tabs");
+    }
+    return null;
+  }
+
+  function syncStickyOffsets() {
+    const h = header.offsetHeight || 0;
+    document.documentElement.style.setProperty("--plan-header-h", `${h}px`);
+    const tabs = visibleTabsBand();
+    const th = tabs && !tabs.classList.contains("hidden") ? tabs.offsetHeight : 0;
+    document.documentElement.style.setProperty("--plan-tabs-h", `${th}px`);
+  }
+
+  function setChromeHidden(next) {
+    if (hidden === next) {
+      syncStickyOffsets();
+      return;
+    }
+    hidden = next;
+    header.classList.toggle("is-chrome-hidden", hidden);
+    header.setAttribute("data-chrome", hidden ? "hidden" : "visible");
+    // Wait a frame for max-height transition to affect layout, then measure
+    requestAnimationFrame(() => {
+      syncStickyOffsets();
+      requestAnimationFrame(syncStickyOffsets);
+    });
+  }
+
+  function onScroll() {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false;
+      const y = window.scrollY || document.documentElement.scrollTop || 0;
+      const dy = y - lastY;
+
+      // Ignore rubber-band / overscroll jitter near edges
+      const maxY = Math.max(0, (document.documentElement.scrollHeight || 0) - window.innerHeight);
+      if (y <= 0 || y >= maxY) {
+        if (y <= TOP_REVEAL) setChromeHidden(false);
+        lastY = y;
+        return;
+      }
+
+      if (y <= TOP_REVEAL) {
+        setChromeHidden(false);
+      } else if (y > CHROME_THRESHOLD && dy > DELTA) {
+        setChromeHidden(true);
+      } else if (dy < -DELTA) {
+        setChromeHidden(false);
+      }
+      lastY = y;
+    });
+  }
+
+  window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", syncStickyOffsets, { passive: true });
+  header.addEventListener("transitionend", (e) => {
+    if (e.target === header.querySelector(".header-top") || e.propertyName === "max-height") {
+      syncStickyOffsets();
+    }
+  });
+
+  // Keep offsets correct when switching primary nav / explore tabs
+  const mo = new MutationObserver(() => syncStickyOffsets());
+  mo.observe(document.body, { attributes: true, subtree: true, attributeFilter: ["class", "hidden"] });
+
+  syncStickyOffsets();
+  setChromeHidden(false);
+})();
+

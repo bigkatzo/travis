@@ -2734,6 +2734,40 @@ export const STAYS = [
 /** Packages removed — keep empty export for app.js import compatibility. */
 export const PACKAGES = [];
 
+/** Splitwise-style demo Tab expenses for the Madrid wedding trip (amounts in EUR minor units). */
+export const DEMO_EXPENSES = [
+  {
+    id: "exp_madrid_1",
+    description: "Stay deposit · Chamberí apartment",
+    category: "stay",
+    amountMinor: 42000,
+    currency: "EUR",
+    expenseDate: "2026-12-20",
+    payerId: "Arik",
+    splitIds: ["Arik", "Batya", "Adina", "Eitan & Gabi", "Noy & Sebas"],
+  },
+  {
+    id: "exp_madrid_2",
+    description: "Welcome dinner · Malasaña",
+    category: "food",
+    amountMinor: 21000,
+    currency: "EUR",
+    expenseDate: "2026-12-22",
+    payerId: "Batya",
+    splitIds: ["Arik", "Batya", "Adina", "Eitan & Gabi", "Noy & Sebas"],
+  },
+  {
+    id: "exp_madrid_3",
+    description: "Toledo day-trip tickets",
+    category: "activity",
+    amountMinor: 9800,
+    currency: "EUR",
+    expenseDate: "2026-12-23",
+    payerId: "Arik",
+    splitIds: ["Arik", "Batya", "Adina", "Eitan & Gabi"],
+  },
+];
+
 export const VENUE = { "id": "venue", "name": "Castillo de Viñuelas", "lat": 40.60769, "lng": -3.64669 };
 
 export const ATTRACTIONS = [
@@ -2747,6 +2781,22 @@ export const ATTRACTIONS = [
   { "id": "att-malasana", "name": "Malasaña", "lat": 40.42671, "lng": -3.70423, "area": true },
   { "id": "att-chamberi", "name": "Chamberí", "lat": 40.43896, "lng": -3.7053, "area": true },
   { "id": "att-olavide", "name": "Plaza de Olavide", "lat": 40.43277, "lng": -3.70103, "couple": true }
+];
+
+/** Voteable Explore → Activities catalog (non-food experiences). */
+export const EXPLORE_ACTIVITIES = [
+  { id: "xp-toledo", name: "Day trip to Toledo", area: "Toledo", tag: "Day trip", note: "Wedding group outing · Thu 27 May", couple: true },
+  { id: "xp-prado", name: "Museo del Prado", area: "Retiro", tag: "Museum", note: "Spain's landmark art museum — go early", couple: false, lat: 40.41379, lng: -3.69204 },
+  { id: "xp-thyssen", name: "Thyssen-Bornemisza", area: "Paseo del Prado", tag: "Museum", note: "Pair with Prado for a full art morning", couple: true },
+  { id: "xp-retiro", name: "El Retiro Park", area: "Retiro", tag: "Park", note: "Puerta de Alcalá to Palacio de Cristal", couple: true, lat: 40.41495, lng: -3.68328 },
+  { id: "xp-debod", name: "Sunset at Temple of Debod", area: "Parque del Oeste", tag: "Sunset", note: "Hosts' favourite sunset ritual", couple: true, lat: 40.42407, lng: -3.71761 },
+  { id: "xp-palace", name: "Royal Palace", area: "Ópera", tag: "Landmark", note: "Grand interiors + Plaza de Oriente", couple: false, lat: 40.41674, lng: -3.71362 },
+  { id: "xp-flamenco", name: "Flamenco night", area: "Lavapiés / Letras", tag: "Culture", note: "Tablao show with drinks — book ahead for May", couple: false },
+  { id: "xp-rooftop", name: "Rooftop views", area: "Centro / Chueca", tag: "Views", note: "Golden-hour drinks above the city", couple: false },
+  { id: "xp-olavide", name: "Plaza de Olavide stroll", area: "Chamberí", tag: "Neighborhood", note: "Slow coffee, then car-free Fuencarral Saturdays", couple: true, lat: 40.43277, lng: -3.70103 },
+  { id: "xp-vintage", name: "Vintage Letras → Chueca", area: "Letras / Chueca", tag: "Walk", note: "Santa Ana, Chueca, Salesas plazas", couple: true },
+  { id: "xp-shopping", name: "Serrano & Colón shopping", area: "Salamanca", tag: "Shopping", note: "Colón, Serrano, El Corte Inglés", couple: true },
+  { id: "xp-tourist", name: "Classic tourist loop", area: "Centro", tag: "Walk", note: "Plaza Mayor, San Miguel, Sol, Gran Vía", couple: true }
 ];
 
 // Curated recommendations. couple: true = from Maia & Rafael's wedding site (The MaiaLin Guide / What to Do)

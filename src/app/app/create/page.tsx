@@ -184,7 +184,7 @@ export default function CreateTripPage() {
             occasion…
           </p>
           <textarea
-            className="min-h-[160px] w-full rounded-2xl border border-[var(--border)] bg-white/80 p-4 text-[15px] outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+            className="min-h-[160px] w-full rounded-2xl border border-[var(--border)] bg-[var(--card)]/90 p-4 text-[15px] outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
             value={raw}
             onChange={(e) => setRaw(e.target.value)}
             placeholder={SAMPLE}
@@ -233,7 +233,7 @@ export default function CreateTripPage() {
                     className={`rounded-full px-3 py-1.5 text-sm font-semibold transition ${
                       answers[q.id] === opt
                         ? "bg-[var(--travis-green)] text-white"
-                        : "bg-white/70 text-[var(--deep-forest)]"
+                        : "bg-[var(--card)]/80 text-[var(--deep-forest)]"
                     }`}
                   >
                     {opt}
@@ -242,7 +242,7 @@ export default function CreateTripPage() {
               </div>
               {q.allowFreeText && (
                 <input
-                  className="w-full rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
                   placeholder="Something else…"
                   value={freeText[q.id] || ""}
                   onChange={(e) =>
@@ -272,7 +272,7 @@ export default function CreateTripPage() {
                 {i === 0 ? " · You" : ""}
               </p>
               <input
-                className="w-full rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2.5 font-semibold outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2.5 font-semibold outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
                 placeholder="Name"
                 value={t.displayName}
                 onChange={(e) => {
@@ -282,7 +282,7 @@ export default function CreateTripPage() {
                 }}
               />
               <input
-                className="w-full rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
                 placeholder="Role (finance guy, party guy…)"
                 value={t.role}
                 onChange={(e) => {
@@ -292,7 +292,7 @@ export default function CreateTripPage() {
                 }}
               />
               <textarea
-                className="w-full rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
                 placeholder="Lore — who are they on this trip?"
                 rows={2}
                 value={t.loreDescription}
@@ -323,7 +323,7 @@ export default function CreateTripPage() {
               Friends must enter this PIN to join. Only you see the invite link.
             </p>
             <input
-              className="w-full rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2.5 tracking-[0.3em] outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2.5 tracking-[0.3em] outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
               placeholder="····"
               inputMode="numeric"
               maxLength={8}
@@ -375,7 +375,7 @@ export default function CreateTripPage() {
               <div className="flex gap-2">
                 <input
                   readOnly
-                  className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2 text-xs"
+                  className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-xs"
                   value={inviteUrl}
                 />
                 <GlassButton

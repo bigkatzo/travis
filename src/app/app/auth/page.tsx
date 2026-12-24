@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard } from "@/components/liquid-glass";
+import { AppearanceControl } from "@/components/AppearanceControl";
 import { useDemoStore } from "@/lib/demo-store";
 
 function AuthInner() {
@@ -24,6 +25,9 @@ function AuthInner() {
           <p className="text-sm text-[var(--muted-foreground)]">{currentUser.email}</p>
         )}
         <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
+          <GlassCard className="p-4" surface="frosted">
+            <AppearanceControl />
+          </GlassCard>
           <GlassButton
             size="lg"
             material="tinted"
@@ -60,7 +64,7 @@ function AuthInner() {
         <label className="block text-sm font-semibold">
           Display name
           <input
-            className="mt-1 w-full rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2.5 outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+            className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2.5 outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Your name"
@@ -70,7 +74,7 @@ function AuthInner() {
         <label className="block text-sm font-semibold">
           Email <span className="font-normal text-[var(--muted-foreground)]">(optional)</span>
           <input
-            className="mt-1 w-full rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2.5 outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+            className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2.5 outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
@@ -96,21 +100,21 @@ function AuthInner() {
         <button
           type="button"
           disabled
-          className="rounded-xl border border-[var(--border)] bg-white/50 px-4 py-3 text-sm font-semibold"
+          className="rounded-xl border border-[var(--border)] bg-[var(--card)]/60 px-4 py-3 text-sm font-semibold"
         >
           Sign in with Apple — soon
         </button>
         <button
           type="button"
           disabled
-          className="rounded-xl border border-[var(--border)] bg-white/50 px-4 py-3 text-sm font-semibold"
+          className="rounded-xl border border-[var(--border)] bg-[var(--card)]/60 px-4 py-3 text-sm font-semibold"
         >
           Sign in with Google — soon
         </button>
         <button
           type="button"
           disabled
-          className="rounded-xl border border-[var(--border)] bg-white/50 px-4 py-3 text-sm font-semibold"
+          className="rounded-xl border border-[var(--border)] bg-[var(--card)]/60 px-4 py-3 text-sm font-semibold"
         >
           Email / WhatsApp code — soon
         </button>
