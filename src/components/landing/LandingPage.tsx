@@ -214,7 +214,7 @@ function Hero() {
 
       <motion.div style={{ y: drift }} className="pointer-events-none absolute inset-0" aria-hidden>
         <FlightTrail
-          className="absolute left-[4%] top-[38%] hidden w-[min(440px,42vw)] opacity-35 lg:block xl:left-[6%] xl:top-[36%]"
+          className="absolute left-[2%] top-[32%] hidden w-[min(400px,38vw)] opacity-30 lg:block xl:left-[4%] xl:top-[30%] xl:w-[min(420px,36vw)]"
           tone="light"
         />
         <div
@@ -246,17 +246,21 @@ function Hero() {
           transition={{ duration: 0.9, ease: EASE }}
           className="flex flex-col items-center text-center lg:items-start lg:text-left"
         >
-          <div className="flex flex-col items-center lg:flex-row lg:items-center lg:gap-4 xl:gap-5">
+          <div className="flex flex-col items-center lg:flex-row lg:items-center lg:gap-3 xl:gap-4">
             <motion.div
               animate={reduce ? undefined : { y: [0, -10, 0], rotate: [-4, -2, -4] }}
               transition={{ duration: 4.8, repeat: Infinity, ease: "easeInOut" }}
-              className="mb-1 shrink-0 lg:mb-0"
+              className="mb-1 shrink-0 lg:mb-0 lg:translate-y-3"
             >
               <span className="inline-flex lg:hidden">
                 <Voyager size={112} expression="idle" pose="lift-off" color="#19C76B" />
               </span>
-              <span className="hidden lg:inline-flex">
-                <Voyager size={88} expression="idle" pose="lift-off" color="#19C76B" />
+              {/* Desktop: match capital "T" cap height (~116–128px box next to 7rem Travis) */}
+              <span className="hidden lg:inline-flex xl:hidden">
+                <Voyager size={116} expression="idle" pose="lift-off" color="#19C76B" />
+              </span>
+              <span className="hidden xl:inline-flex">
+                <Voyager size={128} expression="idle" pose="lift-off" color="#19C76B" />
               </span>
             </motion.div>
             <h1 className="font-display text-[clamp(3.5rem,12vw,7rem)] font-extrabold leading-[0.9] tracking-[-0.045em] text-white">
