@@ -397,12 +397,12 @@
     .tab-trigger.active svg { stroke: #fff; }
 
     .header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-    .curr-switch { position: relative; display: inline-flex; background: var(--surface-2); border-radius: var(--pill); padding: 3px; }
+    .curr-switch { position: relative; display: inline-flex; background: var(--surface-2); border-radius: var(--pill); padding: 3px; max-width: min(176px, 46vw); }
     .curr-thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; width: 30px; border-radius: var(--pill); background: var(--thumb); box-shadow: 0 1px 3px rgba(0,0,0,0.14); pointer-events: none; }
-    .curr-btn { position: relative; z-index: 1; border: none; background: transparent; color: var(--muted); font-size: 13px; font-weight: 700; width: 30px; height: 28px; border-radius: var(--pill); cursor: pointer; transition: color 0.2s; }
+    .curr-btn { position: relative; z-index: 1; border: none; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 700; min-width: 28px; width: auto; padding: 0 7px; height: 28px; border-radius: var(--pill); cursor: pointer; transition: color 0.2s; white-space: nowrap; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     .curr-btn.active { color: var(--text); }
     /* Plus Jakarta's shekel glyph is unreadable at UI sizes; use a system font for ₪ only */
-    .ils, .curr-btn[data-curr="ILS"] { font-family: "Noto Sans", "DejaVu Sans", "Segoe UI", Arial, sans-serif; font-weight: 600; }
+    .ils, .curr-btn[data-curr="ILS"], .set-curr-btn[data-curr="ILS"] .ils, .curr-edit-sym .ils { font-family: "Noto Sans", "DejaVu Sans", "Segoe UI", Arial, sans-serif; font-weight: 600; }
     .profile-btn {
       display: inline-flex; align-items: center; gap: 7px;
       background: var(--card); border: 1px solid var(--line); border-radius: var(--pill);
@@ -2102,6 +2102,69 @@
       background: var(--card); color: var(--text);
       box-shadow: 0 1px 2px rgba(0,0,0,0.12);
     }
+
+    /* ---------- Currency settings ---------- */
+    .set-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+    .set-sec-head h4 { margin: 0; }
+    .set-link-btn {
+      border: none; background: transparent; color: var(--travis-green, #19C76B);
+      font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; padding: 0;
+    }
+    .set-reset-link {
+      display: inline-block; margin-top: 10px; border: none; background: transparent;
+      color: var(--muted); font: inherit; font-size: 12px; font-weight: 700;
+      cursor: pointer; padding: 0; text-decoration: underline; text-underline-offset: 2px;
+    }
+    .set-curr-switch {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px;
+      background: transparent; padding: 0; max-width: none; border-radius: 0;
+    }
+    .set-curr-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+      font: inherit; font-size: 13px; font-weight: 700; padding: 8px 12px;
+      border-radius: var(--pill); cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s;
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    }
+    .set-curr-btn.active, .set-curr-btn[aria-pressed="true"] {
+      background: var(--travis-green, #19C76B); color: #fff; border-color: transparent;
+    }
+    .set-curr-code { font-size: 11.5px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.9; }
+    .curr-edit {
+      margin-top: 12px; padding: 12px; border-radius: 16px;
+      background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .curr-edit-search { width: 100%; margin: 0 0 8px; }
+    .curr-edit-hint { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
+    .curr-edit-list {
+      display: flex; flex-direction: column; gap: 4px;
+      max-height: 240px; overflow: auto; -webkit-overflow-scrolling: touch;
+    }
+    .curr-edit-row {
+      display: flex; align-items: center; gap: 10px; width: 100%;
+      border: 1px solid transparent; background: var(--card); color: var(--text);
+      border-radius: 12px; padding: 9px 10px; cursor: pointer; text-align: left; font: inherit;
+    }
+    .curr-edit-row.on {
+      border-color: color-mix(in srgb, var(--travis-green, #19C76B) 55%, var(--border));
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--travis-green, #19C76B) 35%, transparent);
+    }
+    .curr-edit-sym {
+      width: 42px; flex-shrink: 0; font-size: 14px; font-weight: 800;
+      color: var(--text); text-align: center;
+    }
+    .curr-edit-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .curr-edit-meta strong { font-size: 13.5px; font-weight: 800; letter-spacing: -0.01em; }
+    .curr-edit-meta small { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+    .curr-edit-check {
+      width: 22px; text-align: center; font-size: 14px; font-weight: 800;
+      color: var(--travis-green, #19C76B);
+    }
+    .curr-hold-hint { margin: 8px 0 0; }
+    .curr-replace-backdrop { z-index: 1200; }
+    .curr-replace-sheet { max-height: min(78vh, 640px); }
+    .curr-replace-list { max-height: min(52vh, 420px); }
+    .curr-edit-row.is-slot { outline: 1px solid var(--travis-green, #19C76B); }
 </style>
   <link rel="stylesheet" href="/plan/vendor/leaflet.css" />
   </head>
@@ -2159,11 +2222,8 @@
       </nav>
 
       <div class="header-actions">
-        <div class="curr-switch" role="group" aria-label="Currency">
+        <div class="curr-switch" id="currSwitch" role="group" aria-label="Currency">
           <span class="curr-thumb" id="currThumb" aria-hidden="true"></span>
-          <button class="curr-btn" data-curr="ILS" type="button"><span class="ils">₪</span></button>
-          <button class="curr-btn" data-curr="EUR" type="button">€</button>
-          <button class="curr-btn active" data-curr="USD" type="button">$</button>
         </div>
         <button id="openPickerBtn" class="profile-btn" type="button">
           <span id="pDot" class="p-dot" style="background:#19C76B">?</span>
@@ -2383,6 +2443,11 @@
   <!-- Detail sheet -->
   <div id="sheetBackdrop" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet" id="sheetContent"></div>
+  </div>
+
+  <!-- Long-press replace currency -->
+  <div id="currReplaceBackdrop" class="sheet-backdrop curr-replace-backdrop hidden" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Replace currency">
+    <div class="sheet curr-replace-sheet" id="currReplaceSheet"></div>
   </div>
 
   <!-- Mobile bottom navigation: Explore | Plan | Voyager | Votes | Tab -->
