@@ -81,7 +81,8 @@ export default function AppHomePage() {
             <div className="mt-8 flex w-full flex-col gap-3">
               <GlassButton
                 size="lg"
-                className="w-full font-bold"
+                material="tinted"
+                className="w-full bg-[var(--travis-green)] font-bold text-white"
                 onClick={() => router.push("/app/auth")}
               >
                 Sign in

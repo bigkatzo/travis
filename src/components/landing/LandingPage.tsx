@@ -257,7 +257,7 @@ function Hero() {
             Travel, made multiplayer.
           </p>
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
-            <CtaLink href="/app" variant="on-dark" className="min-w-[168px]">
+            <CtaLink href="/app" variant="primary" className="min-w-[168px]">
               Start trip
             </CtaLink>
             <CtaLink href="#group-chat" variant="ghost-dark" className="min-w-[140px]">
