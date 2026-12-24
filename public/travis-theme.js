@@ -31,8 +31,21 @@
     return systemDark() ? "dark" : "light";
   }
 
+  function isMarketingHome() {
+    try {
+      var path = global.location && global.location.pathname;
+      return path === "/" || path === "";
+    } catch (e) {
+      return false;
+    }
+  }
+
   function syncThemeColor(resolved) {
-    var color = resolved === "dark" ? DARK_COLOR : LIGHT_COLOR;
+    var color = isMarketingHome()
+      ? LIGHT_COLOR
+      : resolved === "dark"
+        ? DARK_COLOR
+        : LIGHT_COLOR;
     var nodes = document.querySelectorAll('meta[name="theme-color"]');
     if (!nodes.length) {
       var m = document.createElement("meta");
@@ -56,8 +69,13 @@
     }
     var resolved = resolve(preference);
     var root = document.documentElement;
+    var landing = isMarketingHome();
     root.setAttribute("data-theme", resolved);
-    root.style.colorScheme = resolved;
+    root.style.colorScheme = landing ? "light" : resolved;
+    if (landing) {
+      root.style.backgroundColor = "#F6F5EF";
+      if (document.body) document.body.style.backgroundColor = "#F6F5EF";
+    }
     syncThemeColor(resolved);
     try {
       global.dispatchEvent(

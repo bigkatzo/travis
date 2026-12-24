@@ -441,7 +441,64 @@ html[data-theme="dark"] {
   background: var(--canvas);
 }
 
-/* Landing benefit / closing bands — flat surfaces, no slop gradients */
+/*
+ * Marketing homepage (`/`) stays art-directed light even when the device /
+ * html[data-theme] is dark. App routes (`/app`, `/plan`) keep system dark mode.
+ */
+.landing-root {
+  color-scheme: light;
+  /* Travis brand — light editorial palette */
+  --travis-green: #19c76b;
+  --deep-forest: #073b30;
+  --sunshine: #ffda55;
+  --lavender: #a58bf6;
+  --sky: #65b8f5;
+  --tangerine: #ff9b62;
+  --canvas: #f6f5ef;
+
+  --background: var(--canvas);
+  --foreground: var(--deep-forest);
+  --card: #ffffff;
+  --card-foreground: var(--deep-forest);
+  --popover: #ffffff;
+  --popover-foreground: var(--deep-forest);
+  --primary: var(--travis-green);
+  --primary-foreground: #ffffff;
+  --secondary: #e8f7ee;
+  --secondary-foreground: var(--deep-forest);
+  --muted: #ebe9e0;
+  --muted-foreground: #3d5c52;
+  --accent: var(--sunshine);
+  --accent-foreground: var(--deep-forest);
+  --destructive: #c13515;
+  --border: #ddd9cc;
+  --input: #ddd9cc;
+  --ring: var(--travis-green);
+  --chart-1: var(--travis-green);
+  --chart-2: var(--sky);
+  --chart-3: var(--lavender);
+  --chart-4: var(--tangerine);
+  --chart-5: var(--sunshine);
+  --sidebar: #ffffff;
+  --sidebar-foreground: var(--deep-forest);
+  --sidebar-primary: var(--travis-green);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e8f7ee;
+  --sidebar-accent-foreground: var(--deep-forest);
+  --sidebar-border: #ddd9cc;
+  --sidebar-ring: var(--travis-green);
+
+  --shadow-soft: 0 1px 2px rgba(7, 59, 48, 0.05), 0 8px 24px rgba(7, 59, 48, 0.08);
+  --shadow-float: 0 12px 40px rgba(7, 59, 48, 0.16);
+  --glass: color-mix(in srgb, white 78%, transparent);
+  --glass-border: color-mix(in srgb, var(--deep-forest) 10%, transparent);
+
+  background-color: #f6f5ef;
+  color: var(--foreground);
+  min-height: 100dvh;
+}
+
+/* Landing benefit / closing bands — always light brand surfaces */
 .landing-band-canvas {
   background: #f6f5ef;
 }
@@ -454,25 +511,17 @@ html[data-theme="dark"] {
 .landing-band-soft {
   background: #f6f5ef;
 }
+
+/* App sign-in only follows dark theme — landing bands never remap */
 @media (prefers-color-scheme: dark) {
   html:not([data-theme="light"]) {
-    .landing-band-canvas,
-    .landing-band-soft,
     .app-signin-shell {
       background: #171921;
-    }
-    .landing-band-sky {
-      background: #1a1d26;
     }
   }
 }
 html[data-theme="dark"] {
-  .landing-band-canvas,
-  .landing-band-soft,
   .app-signin-shell {
     background: #171921;
-  }
-  .landing-band-sky {
-    background: #1a1d26;
   }
 }

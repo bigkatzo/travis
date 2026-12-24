@@ -11,6 +11,7 @@ import {
 } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
 import { LandingBotGathering } from "@/components/landing/LandingBotGathering";
+import { LandingChromeLock } from "@/components/landing/LandingChromeLock";
 import { ScrollVoyager } from "@/components/landing/ScrollVoyager";
 import { FlightTrail, HorizonGlow } from "@/components/landing/TravelMotifs";
 import {
@@ -286,7 +287,8 @@ export function LandingPage() {
   const reduce = useReducedMotion();
 
   return (
-    <div className="relative overflow-x-clip bg-[var(--canvas)]">
+    <div className="landing-root relative overflow-x-clip bg-[var(--canvas)]">
+      <LandingChromeLock />
       <ScrollVoyager />
       <Hero />
 
