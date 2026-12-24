@@ -15,16 +15,22 @@ async function shot(page, name) {
   console.log("wrote", path);
 }
 
-async function boot(page, { profile = "Arik", tab = "explore", explore = "flights", showPicker = false } = {}) {
+async function boot(page, { profile = "Arik", tab = "explore", explore = "flights", showPicker = false, keepSplash = false } = {}) {
   const qs = new URLSearchParams();
-  if (!showPicker) qs.set("profile", profile);
+  if (!showPicker && !keepSplash) qs.set("profile", profile);
   qs.set("tab", tab);
   if (explore) qs.set("explore", explore);
   await page.goto(`${base}?${qs.toString()}`, { waitUntil: "domcontentloaded" });
-  await page.evaluate(({ profile, showPicker, explore }) => {
+  await page.evaluate(({ profile, showPicker, explore, keepSplash }) => {
+    try { localStorage.removeItem("travis_ui_state"); } catch {}
+    if (keepSplash) {
+      try { localStorage.removeItem("travis_profile"); } catch {}
+      document.getElementById("splash")?.classList.remove("hidden", "leaving");
+      document.getElementById("pickerOverlay")?.classList.remove("hidden");
+      return;
+    }
     document.getElementById("splash")?.classList.add("hidden");
     document.getElementById("splash")?.remove();
-    try { localStorage.removeItem("travis_ui_state"); } catch {}
     if (showPicker) {
       try { localStorage.removeItem("travis_profile"); } catch {}
       document.getElementById("pickerOverlay")?.classList.remove("hidden");
@@ -35,11 +41,62 @@ async function boot(page, { profile = "Arik", tab = "explore", explore = "flight
         // fall through — URL params + applySavedUiState handle it
       }
     }
-  }, { profile, showPicker, explore });
+  }, { profile, showPicker, explore, keepSplash });
   await page.waitForTimeout(500);
 }
 
 const browser = await chromium.launch({ headless: true });
+
+// Splash + black picker (mobile + desktop) — dedicated capture for PR evidence
+{
+  const mobile = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const mPage = await mobile.newPage();
+  await mPage.addInitScript(() => {
+    try { localStorage.removeItem("travis_profile"); } catch {}
+  });
+  await boot(mPage, { showPicker: true, keepSplash: true, tab: "explore" });
+  await mPage.waitForSelector("#splash:not(.hidden) .splash-rm, #splash:not(.hidden) #splashTitle", { timeout: 8000 });
+  await mPage.waitForTimeout(900);
+  await shot(mPage, "plan-mobile-00-madrid-splash.png");
+  await mPage.evaluate(() => {
+    const splash = document.getElementById("splash");
+    splash?.classList.add("hidden");
+    splash?.classList.remove("leaving");
+    document.getElementById("pickerOverlay")?.classList.remove("hidden");
+  });
+  await mPage.waitForSelector(".picker-eyebrow, .picker-brand, .profile-tile", { timeout: 8000 });
+  await mPage.waitForTimeout(500);
+  await shot(mPage, "plan-mobile-01-profile-picker.png");
+  await mobile.close();
+
+  const desktop = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 1,
+  });
+  const dPage = await desktop.newPage();
+  await dPage.addInitScript(() => {
+    try { localStorage.removeItem("travis_profile"); } catch {}
+  });
+  await boot(dPage, { showPicker: true, keepSplash: true });
+  await dPage.waitForSelector("#splash:not(.hidden) .splash-rm, #splash:not(.hidden) #splashTitle", { timeout: 8000 });
+  await dPage.waitForTimeout(900);
+  await shot(dPage, "plan-desktop-00-madrid-splash.png");
+  await dPage.evaluate(() => {
+    const splash = document.getElementById("splash");
+    splash?.classList.add("hidden");
+    splash?.classList.remove("leaving");
+    document.getElementById("pickerOverlay")?.classList.remove("hidden");
+  });
+  await dPage.waitForSelector(".picker-eyebrow, .picker-brand, .profile-tile", { timeout: 8000 });
+  await dPage.waitForTimeout(500);
+  await shot(dPage, "plan-desktop-01-profile-picker.png");
+  await desktop.close();
+}
 
 // Mobile
 {

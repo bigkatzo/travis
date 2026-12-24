@@ -8,7 +8,6 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "typecheck": "tsc --noEmit",
     "verify:plan-layout": "node scripts/verify-plan-layout.mjs"
   },
   "dependencies": {
