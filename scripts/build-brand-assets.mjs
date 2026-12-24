@@ -367,7 +367,7 @@ const ogMascot = mascotSvg({
 write(
   "social/og-image.svg",
   `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="Travis — Travel with friends.">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="Travis — Travel, made multiplayer.">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="${COLORS.canvas}"/>
@@ -381,8 +381,8 @@ write(
   <g transform="translate(80 165)">
     ${lockupSvg({ mascotFill: COLORS.green, wordmarkFill: COLORS.forest }).replace(/^[\s\S]*?<title>[^<]*<\/title>/, "").replace(/<\/svg>$/, "")}
   </g>
-  <text x="80" y="340" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="42" font-weight="600" fill="${COLORS.forest}">Travel with friends.</text>
-  <text x="80" y="395" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="28" font-weight="500" fill="#557066">your group travel agent</text>
+  <text x="80" y="340" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="42" font-weight="600" fill="${COLORS.forest}">Travel, made multiplayer.</text>
+  <text x="80" y="395" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="28" font-weight="500" fill="#557066">Your group's travel agent.</text>
   <g transform="translate(880 175) scale(2.2)">
     ${ogMascot.replace(/^[\s\S]*?<g id="voyager">/, '<g id="voyager">').replace(/<\/svg>\s*$/, "")}
   </g>
