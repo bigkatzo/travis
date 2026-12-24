@@ -1,0 +1,494 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { Voyager } from "@/components/voyager/Voyager";
+import { cn } from "@/lib/utils";
+
+const EASE = [0.16, 1, 0.3, 1] as const;
+
+function PhoneChrome({
+  children,
+  className,
+  dark = false,
+}: {
+  children: ReactNode;
+  className?: string;
+  dark?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "relative mx-auto w-full max-w-[340px] overflow-hidden rounded-[2rem] border shadow-[0_28px_72px_rgba(7,59,48,0.24)] sm:max-w-[360px]",
+        dark
+          ? "border-white/10 bg-[#041f19]"
+          : "border-[var(--deep-forest)]/10 bg-[var(--canvas)]",
+        className,
+      )}
+    >
+      <div
+        className={cn(
+          "flex items-center justify-between px-5 pb-2 pt-3.5 text-[10px] font-semibold tracking-wide",
+          dark ? "text-white/55" : "text-[var(--muted-foreground)]",
+        )}
+      >
+        <span>9:41</span>
+        <span
+          className={cn(
+            "absolute left-1/2 top-2.5 h-5 w-20 -translate-x-1/2 rounded-full",
+            dark ? "bg-black/50" : "bg-[var(--deep-forest)]/90",
+          )}
+        />
+        <span className="flex gap-1">
+          <span className={cn("h-2 w-3 rounded-sm", dark ? "bg-white/40" : "bg-[var(--deep-forest)]/35")} />
+          <span className={cn("h-2 w-2 rounded-full", dark ? "bg-white/40" : "bg-[var(--deep-forest)]/35")} />
+        </span>
+      </div>
+      <div className="px-3 pb-4 pt-1">{children}</div>
+    </div>
+  );
+}
+
+function Avatar({
+  initials,
+  color,
+  size = "sm",
+}: {
+  initials: string;
+  color: string;
+  size?: "sm" | "md";
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-grid shrink-0 place-items-center rounded-full font-bold text-white",
+        size === "sm" ? "h-7 w-7 text-[10px]" : "h-9 w-9 text-xs",
+      )}
+      style={{ background: color }}
+    >
+      {initials}
+    </span>
+  );
+}
+
+/** Section 01 — chaotic group chat vs clean Travis plan. */
+export function MockGroupChat({ className }: { className?: string }) {
+  const reduce = useReducedMotion();
+  const bubbles = [
+    { who: "A", color: "#65B8F5", side: "left" as const, text: "anyone looked at flights??" },
+    { who: "M", color: "#A58BF6", side: "right" as const, text: "I sent 3 links last week 😅" },
+    { who: "J", color: "#FF9B62", side: "left" as const, text: "wait which weekend again" },
+    { who: "A", color: "#65B8F5", side: "left" as const, text: "can we just pick something" },
+  ];
+
+  return (
+    <div className={cn("relative", className)}>
+      <PhoneChrome>
+        <div className="mb-3 flex items-center gap-2 rounded-2xl bg-white/80 px-3 py-2 shadow-sm">
+          <span className="grid h-8 w-8 place-items-center rounded-full bg-[#ebe9e0]">
+            <span className="h-3 w-3 rounded-sm bg-[var(--deep-forest)]/35" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-xs font-bold text-[var(--deep-forest)]">Trip ideas (unread)</p>
+            <p className="text-[10px] text-[var(--muted-foreground)]">47 messages · pinned chaos</p>
+          </div>
+        </div>
+        <div className="flex flex-col gap-2">
+          {bubbles.map((b, i) => (
+            <motion.div
+              key={`${b.text}-${i}`}
+              className={cn("flex items-end gap-1.5", b.side === "right" && "flex-row-reverse")}
+              initial={reduce ? false : { opacity: 0, y: 10 }}
+              whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.45, delay: 0.08 * i, ease: EASE }}
+            >
+              <Avatar initials={b.who} color={b.color} />
+              <div
+                className={cn(
+                  "max-w-[78%] rounded-2xl px-3 py-2 text-[11px] leading-snug",
+                  b.side === "right"
+                    ? "rounded-br-md bg-[var(--deep-forest)] text-white"
+                    : "rounded-bl-md bg-white text-[var(--deep-forest)] shadow-sm",
+                )}
+              >
+                {b.text}
+              </div>
+            </motion.div>
+          ))}
+        </div>
+      </PhoneChrome>
+
+      <motion.div
+        className="absolute -bottom-6 -right-2 w-[78%] sm:-right-4 sm:w-[72%]"
+        initial={reduce ? false : { opacity: 0, y: 24, rotate: 4 }}
+        whileInView={reduce ? undefined : { opacity: 1, y: 0, rotate: 2 }}
+        viewport={{ once: true, margin: "-8%" }}
+        transition={{ duration: 0.7, delay: 0.25, ease: EASE }}
+      >
+        <div className="overflow-hidden rounded-2xl border border-[var(--travis-green)]/25 bg-white p-3 shadow-[0_18px_40px_rgba(7,59,48,0.18)]">
+          <div className="mb-2 flex items-center gap-2">
+            <Voyager size={28} expression="thinking" pose="cruise" animate={false} />
+            <div>
+              <p className="text-[11px] font-bold text-[var(--deep-forest)]">Travis plan</p>
+              <p className="text-[10px] text-[var(--muted-foreground)]">One thread. Everyone in.</p>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            {["Flights shortlist", "3 stays to vote", "Sat dinner pinned"].map((row) => (
+              <div
+                key={row}
+                className="flex items-center gap-2 rounded-xl bg-[var(--canvas)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--deep-forest)]"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--travis-green)]" />
+                {row}
+              </div>
+            ))}
+          </div>
+        </div>
+      </motion.div>
+    </div>
+  );
+}
+
+/** Section 02 — shared flight / stay options. */
+export function MockExplore({ className }: { className?: string }) {
+  const reduce = useReducedMotion();
+  const flights = [
+    {
+      route: "MEX → CLO",
+      meta: "Nonstop · 5h 10m",
+      price: "$289",
+      tag: "Group pick",
+      accent: "#19C76B",
+    },
+    {
+      route: "MEX → CLO",
+      meta: "1 stop · red-eye",
+      price: "$219",
+      tag: "Cheaper",
+      accent: "#65B8F5",
+    },
+  ];
+  const stay = {
+    title: "Casa Granada",
+    meta: "Whole house · rooftop · 8 beds",
+    price: "$640",
+    votes: 4,
+  };
+
+  return (
+    <div className={cn("relative", className)}>
+      <PhoneChrome>
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold text-[var(--deep-forest)]">Explore</p>
+            <p className="text-[10px] text-[var(--muted-foreground)]">Same options for everyone</p>
+          </div>
+          <Voyager size={32} expression="searching" pose="bank" animate={false} />
+        </div>
+
+        <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--travis-green)]">
+          Flights
+        </p>
+        <div className="mb-3 flex flex-col gap-2">
+          {flights.map((f, i) => (
+            <motion.div
+              key={f.route + f.price}
+              className="rounded-2xl bg-white p-3 shadow-sm"
+              initial={reduce ? false : { opacity: 0, x: 16 }}
+              whileInView={reduce ? undefined : { opacity: 1, x: 0 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.5, delay: 0.1 * i, ease: EASE }}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-sm font-bold text-[var(--deep-forest)]">{f.route}</p>
+                  <p className="text-[10px] text-[var(--muted-foreground)]">{f.meta}</p>
+                </div>
+                <p className="text-sm font-extrabold text-[var(--deep-forest)]">{f.price}</p>
+              </div>
+              <span
+                className="mt-2 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
+                style={{ background: f.accent }}
+              >
+                {f.tag}
+              </span>
+            </motion.div>
+          ))}
+        </div>
+
+        <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--sky)]">
+          Stays
+        </p>
+        <motion.div
+          className="overflow-hidden rounded-2xl bg-white shadow-sm"
+          initial={reduce ? false : { opacity: 0, y: 12 }}
+          whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.55, delay: 0.2, ease: EASE }}
+        >
+          <div
+            className="relative h-24 w-full bg-cover bg-center"
+            style={{
+              backgroundImage:
+                "linear-gradient(180deg, transparent 30%, rgba(7,59,48,0.55)), url(/plan/stays/casa-granada.jpg)",
+            }}
+          >
+            <span className="absolute bottom-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-[var(--deep-forest)]">
+              Stay
+            </span>
+          </div>
+          <div className="p-3">
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-sm font-bold text-[var(--deep-forest)]">{stay.title}</p>
+                <p className="text-[10px] text-[var(--muted-foreground)]">{stay.meta}</p>
+              </div>
+              <p className="text-sm font-extrabold">{stay.price}</p>
+            </div>
+            <div className="mt-2 flex -space-x-1.5">
+              {["#19C76B", "#A58BF6", "#FF9B62", "#65B8F5"].map((c, i) => (
+                <Avatar key={c} initials={["A", "M", "J", "S"][i]} color={c} />
+              ))}
+              <span className="ml-2 self-center text-[10px] font-semibold text-[var(--muted-foreground)]">
+                {stay.votes} looking
+              </span>
+            </div>
+          </div>
+        </motion.div>
+      </PhoneChrome>
+    </div>
+  );
+}
+
+/** Section 03 — organized trip plan timeline. */
+export function MockOrganize({ className }: { className?: string }) {
+  const reduce = useReducedMotion();
+  const days = [
+    { day: "Fri", items: ["Land CLO 14:25", "Casa check-in"], done: true },
+    { day: "Sat", items: ["City walk", "Andrés Carne"], done: true },
+    { day: "Sun", items: ["Salsa night", "Open afternoon"], done: false },
+  ];
+
+  return (
+    <div className={cn("relative", className)}>
+      <PhoneChrome dark>
+        <div className="mb-4 flex items-center justify-between px-1">
+          <div>
+            <p className="text-sm font-bold text-white">Cali weekend</p>
+            <p className="text-[10px] text-white/55">Travis keeps it moving</p>
+          </div>
+          <Voyager size={36} expression="found" pose="hover" color="#FFDA55" animate={false} />
+        </div>
+
+        <div className="space-y-3">
+          {days.map((d, i) => (
+            <motion.div
+              key={d.day}
+              className="rounded-2xl border border-white/10 bg-white/5 p-3 backdrop-blur-sm"
+              initial={reduce ? false : { opacity: 0, x: -14 }}
+              whileInView={reduce ? undefined : { opacity: 1, x: 0 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.5, delay: 0.1 * i, ease: EASE }}
+            >
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-xs font-bold text-[#FFDA55]">{d.day}</span>
+                <span
+                  className={cn(
+                    "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                    d.done ? "bg-[var(--travis-green)] text-white" : "bg-white/10 text-white/70",
+                  )}
+                >
+                  {d.done ? "Set" : "Open"}
+                </span>
+              </div>
+              <ul className="space-y-1.5">
+                {d.items.map((item) => (
+                  <li key={item} className="flex items-center gap-2 text-[11px] text-white/90">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--travis-green)]" />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </motion.div>
+          ))}
+        </div>
+
+        <motion.div
+          className="mt-3 flex items-center gap-2 rounded-2xl bg-[var(--travis-green)] px-3 py-2.5 text-[11px] font-bold text-white"
+          initial={reduce ? false : { opacity: 0, y: 10 }}
+          whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.5, delay: 0.35, ease: EASE }}
+        >
+          <Voyager size={22} expression="idle" pose="cruise" color="#FFDA55" animate={false} />
+          Invite sent · waiting on 2 votes
+        </motion.div>
+      </PhoneChrome>
+    </div>
+  );
+}
+
+/** Section 04 — group voting moment. */
+export function MockVote({ className }: { className?: string }) {
+  const reduce = useReducedMotion();
+  const options = [
+    { title: "Morning nonstop", votes: { yes: 4, maybe: 1, no: 0 }, lead: true },
+    { title: "Red-eye + save $70", votes: { yes: 1, maybe: 2, no: 2 }, lead: false },
+  ];
+
+  return (
+    <div className={cn("relative", className)}>
+      <PhoneChrome>
+        <div className="mb-3 flex items-center gap-2">
+          <Voyager size={34} expression="celebrating" pose="lift-off" animate={false} />
+          <div>
+            <p className="text-sm font-bold text-[var(--deep-forest)]">Flight vote</p>
+            <p className="text-[10px] text-[var(--muted-foreground)]">The group decides</p>
+          </div>
+        </div>
+
+        <div className="space-y-2.5">
+          {options.map((o, i) => (
+            <motion.div
+              key={o.title}
+              className={cn(
+                "rounded-2xl border p-3",
+                o.lead
+                  ? "border-[var(--travis-green)]/40 bg-[#eaf7ec]"
+                  : "border-transparent bg-white shadow-sm",
+              )}
+              initial={reduce ? false : { opacity: 0, scale: 0.96 }}
+              whileInView={reduce ? undefined : { opacity: 1, scale: 1 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.5, delay: 0.12 * i, ease: EASE }}
+            >
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-sm font-bold text-[var(--deep-forest)]">{o.title}</p>
+                {o.lead && (
+                  <span className="rounded-full bg-[var(--travis-green)] px-2 py-0.5 text-[10px] font-bold text-white">
+                    Leading
+                  </span>
+                )}
+              </div>
+              <div className="flex gap-2">
+                {(
+                  [
+                    ["Yes", o.votes.yes, "vote-yes"],
+                    ["Maybe", o.votes.maybe, "vote-maybe"],
+                    ["No", o.votes.no, "vote-no"],
+                  ] as const
+                ).map(([label, count, cls]) => (
+                  <span
+                    key={label}
+                    className={cn(
+                      "flex flex-1 items-center justify-center gap-1 rounded-full py-1.5 text-[10px] font-bold",
+                      cls,
+                    )}
+                  >
+                    {label} · {count}
+                  </span>
+                ))}
+              </div>
+            </motion.div>
+          ))}
+        </div>
+
+        <motion.div
+          className="mt-3 rounded-2xl bg-[var(--deep-forest)] px-3 py-3 text-center"
+          initial={reduce ? false : { opacity: 0, y: 12 }}
+          whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.55, delay: 0.3, ease: EASE }}
+        >
+          <p className="text-xs font-bold text-white">Book when everyone&apos;s in</p>
+          <p className="mt-0.5 text-[10px] text-white/65">Find. Agree. Book. Go.</p>
+        </motion.div>
+      </PhoneChrome>
+    </div>
+  );
+}
+
+/** Hero product preview — stacked voting + plan cards. */
+export function HeroProductPreview({ className }: { className?: string }) {
+  const reduce = useReducedMotion();
+
+  return (
+    <div className={cn("relative mx-auto w-full max-w-[380px]", className)}>
+      <motion.div
+        className="absolute -left-2 top-8 z-0 w-[70%] -rotate-6 sm:-left-6"
+        animate={reduce ? undefined : { y: [0, -8, 0] }}
+        transition={{ duration: 5.5, repeat: Infinity, ease: "easeInOut" }}
+      >
+        <div className="rounded-2xl border border-white/15 bg-white/10 p-3 backdrop-blur-md">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-[#FFDA55]">Stay vote</p>
+          <p className="mt-1 text-sm font-bold text-white">Casa Granada</p>
+          <div className="mt-2 flex gap-1">
+            <span className="rounded-full bg-[var(--travis-green)] px-2 py-0.5 text-[10px] font-bold text-white">
+              Yes 4
+            </span>
+            <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold text-white/80">
+              Maybe 1
+            </span>
+          </div>
+        </div>
+      </motion.div>
+
+      <motion.div
+        className="relative z-10"
+        initial={reduce ? false : { opacity: 0, y: 30 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.9, delay: 0.15, ease: EASE }}
+      >
+        <PhoneChrome className="shadow-[0_32px_80px_rgba(0,0,0,0.35)]">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <p className="text-sm font-bold text-[var(--deep-forest)]">Weekend plan</p>
+              <p className="text-[10px] text-[var(--muted-foreground)]">Invite friends · group votes</p>
+            </div>
+            <Voyager size={36} expression="idle" pose="hover" animate={false} />
+          </div>
+          <div className="space-y-2">
+            {[
+              { label: "Flight", value: "Morning nonstop", status: "Agreed" },
+              { label: "Stay", value: "Casa Granada", status: "Voting" },
+              { label: "Sat", value: "Dinner + salsa", status: "Pinned" },
+            ].map((row) => (
+              <div
+                key={row.label}
+                className="flex items-center justify-between rounded-xl bg-white px-3 py-2.5 shadow-sm"
+              >
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--travis-green)]">
+                    {row.label}
+                  </p>
+                  <p className="text-xs font-semibold text-[var(--deep-forest)]">{row.value}</p>
+                </div>
+                <span className="rounded-full bg-[var(--canvas)] px-2 py-0.5 text-[10px] font-bold text-[var(--deep-forest)]">
+                  {row.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </PhoneChrome>
+      </motion.div>
+
+      <motion.div
+        className="absolute -bottom-4 -right-1 z-20 w-[62%] rotate-3 sm:-right-5"
+        animate={reduce ? undefined : { y: [0, 6, 0] }}
+        transition={{ duration: 4.8, repeat: Infinity, ease: "easeInOut", delay: 0.4 }}
+      >
+        <div className="rounded-2xl bg-[var(--travis-green)] p-3 shadow-[0_16px_40px_rgba(25,199,107,0.45)]">
+          <div className="flex items-center gap-2">
+            <Voyager size={28} expression="celebrating" pose="lift-off" color="#FFDA55" animate={false} />
+            <div>
+              <p className="text-[11px] font-bold text-white">Everyone&apos;s in</p>
+              <p className="text-[10px] text-white/80">Ready to book</p>
+            </div>
+          </div>
+        </div>
+      </motion.div>
+    </div>
+  );
+}

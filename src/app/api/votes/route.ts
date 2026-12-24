@@ -19,7 +19,9 @@ type StoreState = {
   ok: boolean;
 };
 
-const CACHE = join("/tmp", "travis-demo-votes.json");
+/** Demo-only ballot file under /tmp — never a shared production store. */
+const CACHE = join("/tmp", "travis-demo-votes-v2.json");
+const SEED = join(process.cwd(), "src/lib/demo-votes-seed.json");
 const MAX_ACTIVITY = 150;
 const MAX_PROPOSALS = 100;
 
@@ -40,6 +42,29 @@ function emptyState(): StoreState {
   };
 }
 
+function seedFromSnapshot(): StoreState {
+  const base = emptyState();
+  try {
+    if (!existsSync(SEED)) return base;
+    const snap = JSON.parse(readFileSync(SEED, "utf8")) as Partial<StoreState> & {
+      presence?: StoreState["presence"];
+    };
+    return {
+      ...base,
+      votes: snap.votes && typeof snap.votes === "object" ? snap.votes : {},
+      notes: snap.notes && typeof snap.notes === "object" ? snap.notes : {},
+      activity: Array.isArray(snap.activity) ? snap.activity.slice(0, MAX_ACTIVITY) : [],
+      proposals: Array.isArray(snap.proposals) ? snap.proposals.slice(0, MAX_PROPOSALS) : [],
+      round2: snap.round2 || base.round2,
+      presence: snap.presence && typeof snap.presence === "object" ? snap.presence : {},
+      contactSaved: snap.contactSaved && typeof snap.contactSaved === "object" ? snap.contactSaved : {},
+      storage: "tmp-seeded",
+    };
+  } catch {
+    return base;
+  }
+}
+
 function load(): StoreState {
   try {
     if (existsSync(CACHE)) {
@@ -49,7 +74,9 @@ function load(): StoreState {
   } catch {
     /* ignore */
   }
-  return emptyState();
+  const seeded = seedFromSnapshot();
+  save(seeded);
+  return seeded;
 }
 
 function save(state: StoreState) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { cn } from "@/lib/utils";
 
 type MotifProps = {
@@ -10,11 +11,11 @@ type MotifProps = {
 function tones(tone: MotifProps["tone"] = "brand") {
   if (tone === "light") {
     return {
-      fill: "#F6F5EF",
+      fill: "rgba(246,245,239,0.88)",
       accent: "#FFDA55",
-      mid: "#D4E8DC",
-      deep: "#041f19",
-      husk: "#C9A86C",
+      mid: "rgba(212,232,220,0.55)",
+      deep: "rgba(4,31,25,0.55)",
+      husk: "#C4A574",
       huskDark: "#8B6914",
     };
   }
@@ -33,203 +34,116 @@ function tones(tone: MotifProps["tone"] = "brand") {
     accent: "#FFDA55",
     mid: "#0d6b4a",
     deep: "#073B30",
-    husk: "#8B6914",
-    huskDark: "#5C4510",
+    husk: "#A67C3D",
+    huskDark: "#6B4F24",
   };
 }
 
-/**
- * Palm tree — curved trunk, long drooping fronds, coconuts at the crown.
- * Reads as a palm at small and large sizes.
- */
+/** Premium palm — layered fronds, soft trunk shading, no sticker outline. */
 export function PalmTree({ className, tone = "brand" }: MotifProps) {
   const c = tones(tone);
+  const uid = useId();
+  const trunk = `${uid}-trunk`;
+  const frond = `${uid}-frond`;
   return (
     <svg viewBox="0 0 120 160" className={cn("overflow-visible", className)} aria-hidden>
-      {/* Trunk — S-curve */}
+      <defs>
+        <linearGradient id={trunk} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor={c.mid} />
+          <stop offset="100%" stopColor={c.deep} />
+        </linearGradient>
+        <linearGradient id={frond} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={c.fill} />
+          <stop offset="100%" stopColor={c.mid} />
+        </linearGradient>
+      </defs>
       <path
-        d="M62 156 C58 130 48 108 52 82 C55 62 68 52 70 40"
+        d="M62 156 C58 128 50 106 54 80 C57 60 68 50 70 38"
         fill="none"
-        stroke={c.deep}
-        strokeWidth="10"
+        stroke={`url(#${trunk})`}
+        strokeWidth="11"
         strokeLinecap="round"
       />
-      <path
-        d="M62 156 C58 130 48 108 52 82 C55 62 68 52 70 40"
-        fill="none"
-        stroke={c.mid}
-        strokeWidth="5"
-        strokeLinecap="round"
-        opacity="0.55"
-      />
-      {/* Coconuts at crown */}
-      <ellipse cx="64" cy="48" rx="7" ry="8" fill={c.husk} />
-      <ellipse cx="74" cy="50" rx="6.5" ry="7.5" fill={c.huskDark} />
-      <ellipse cx="56" cy="52" rx="6" ry="7" fill={c.huskDark} />
-      {/* Drooping fronds — long ribbons, not petals */}
-      <path
-        d="M70 42 C48 38 22 48 8 72 C28 62 50 52 70 44"
-        fill={c.fill}
-      />
-      <path
-        d="M70 42 C92 36 112 42 118 64 C100 54 84 46 70 44"
-        fill={c.fill}
-      />
-      <path
-        d="M68 46 C42 56 18 78 10 108 C32 90 52 68 68 50"
-        fill={c.mid}
-      />
-      <path
-        d="M72 46 C96 54 114 74 116 104 C98 86 84 66 72 50"
-        fill={c.mid}
-      />
-      <path
-        d="M70 40 C58 22 42 8 28 4 C48 14 62 28 70 42"
-        fill={c.fill}
-      />
-      <path
-        d="M70 40 C84 20 102 8 116 6 C98 16 82 28 70 42"
-        fill={c.fill}
-        opacity="0.92"
-      />
-      {/* Midrib lines for frond clarity */}
-      <path d="M70 44 C40 54 22 70 12 88" stroke={c.deep} strokeWidth="1.2" opacity="0.35" fill="none" />
-      <path d="M70 44 C98 52 110 68 114 88" stroke={c.deep} strokeWidth="1.2" opacity="0.35" fill="none" />
+      <ellipse cx="64" cy="46" rx="6" ry="7" fill={c.husk} opacity="0.9" />
+      <ellipse cx="73" cy="48" rx="5.5" ry="6.5" fill={c.huskDark} opacity="0.85" />
+      <path d="M70 40 C46 34 18 48 6 78 C30 64 52 50 70 42" fill={`url(#${frond})`} />
+      <path d="M70 40 C94 32 114 42 118 70 C98 58 84 46 70 42" fill={`url(#${frond})`} opacity="0.95" />
+      <path d="M68 44 C40 58 16 84 8 116 C34 94 54 68 68 48" fill={c.mid} opacity="0.85" />
+      <path d="M72 44 C98 56 116 80 118 112 C96 92 84 66 72 48" fill={c.mid} opacity="0.8" />
+      <path d="M70 38 C56 18 38 6 22 2 C46 14 62 28 70 40" fill={c.fill} opacity="0.9" />
+      <path d="M70 38 C86 16 106 6 118 4 C98 14 82 28 70 40" fill={c.fill} opacity="0.88" />
     </svg>
   );
 }
 
-/**
- * Coconut — husk texture + three “face” pores so it reads instantly.
- */
+/** Coconut husk — fiber texture, soft highlight. No cartoon face. */
 export function Coconut({ className, tone = "brand" }: MotifProps) {
   const c = tones(tone);
+  const uid = useId();
+  const grad = `${uid}-coco`;
   return (
     <svg viewBox="0 0 72 72" className={cn("overflow-visible", className)} aria-hidden>
-      <ellipse cx="36" cy="40" rx="24" ry="26" fill={c.husk} />
-      <ellipse cx="36" cy="40" rx="24" ry="26" fill="none" stroke={c.huskDark} strokeWidth="3" />
-      {/* Fiber arcs */}
-      <path d="M18 32 C28 28 36 30 44 26" stroke={c.huskDark} strokeWidth="2" fill="none" opacity="0.55" />
-      <path d="M20 48 C30 44 42 46 52 42" stroke={c.huskDark} strokeWidth="2" fill="none" opacity="0.45" />
-      <path d="M22 38 C32 36 40 38 50 34" stroke={c.huskDark} strokeWidth="1.5" fill="none" opacity="0.4" />
-      {/* Three pores — classic coconut face */}
-      <circle cx="30" cy="34" r="2.8" fill={c.deep} />
-      <circle cx="42" cy="34" r="2.8" fill={c.deep} />
-      <circle cx="36" cy="44" r="2.8" fill={c.deep} />
-      {/* Shine */}
-      <ellipse cx="26" cy="28" rx="6" ry="4" fill={c.accent} opacity="0.35" />
+      <defs>
+        <radialGradient id={grad} cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stopColor={c.husk} />
+          <stop offset="70%" stopColor={c.huskDark} />
+          <stop offset="100%" stopColor="#4A3418" />
+        </radialGradient>
+      </defs>
+      <ellipse cx="36" cy="40" rx="23" ry="25" fill={`url(#${grad})`} />
+      <path d="M18 34 C28 30 38 32 48 28" stroke="#5C4510" strokeWidth="1.6" fill="none" opacity="0.35" />
+      <path d="M20 46 C32 42 42 44 52 40" stroke="#5C4510" strokeWidth="1.4" fill="none" opacity="0.28" />
+      <ellipse cx="26" cy="30" rx="7" ry="4.5" fill="#F6F5EF" opacity="0.18" />
     </svg>
   );
 }
 
-/** Mountain range — sharp peaks, clear snow caps. */
+/** Mountain range with soft depth and snow. */
 export function Mountains({ className, tone = "brand" }: MotifProps) {
   const c = tones(tone);
+  const uid = useId();
+  const front = `${uid}-mtn`;
   return (
     <svg viewBox="0 0 220 110" className={cn("overflow-visible", className)} aria-hidden>
-      {/* Back range */}
+      <defs>
+        <linearGradient id={front} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={c.fill} />
+          <stop offset="100%" stopColor={c.mid} />
+        </linearGradient>
+      </defs>
       <path
         d="M0 110 L36 58 L58 78 L98 28 L132 62 L168 40 L220 88 V110 Z"
         fill={c.mid}
-        opacity="0.55"
+        opacity="0.45"
       />
-      {/* Front peaks */}
-      <path d="M0 110 L48 52 L78 78 L120 22 L170 78 L220 48 V110 Z" fill={c.fill} />
-      {/* Snow caps */}
-      <path d="M120 22 L132 40 L120 36 L108 42 Z" fill={c.accent} />
-      <path d="M48 52 L58 64 L48 60 L40 66 Z" fill={c.accent} opacity="0.9" />
-      <path d="M168 40 L178 52 L168 48 L160 54 Z" fill={c.accent} opacity="0.75" />
-      {/* Ridge lines */}
-      <path d="M120 36 L150 78" stroke={c.deep} strokeWidth="1.5" opacity="0.25" fill="none" />
-      <path d="M48 60 L70 78" stroke={c.deep} strokeWidth="1.2" opacity="0.2" fill="none" />
+      <path d="M0 110 L48 52 L78 78 L120 22 L170 78 L220 48 V110 Z" fill={`url(#${front})`} />
+      <path d="M120 22 L134 42 L120 38 L106 44 Z" fill={c.accent} opacity="0.95" />
+      <path d="M48 52 L60 66 L48 62 L38 68 Z" fill={c.accent} opacity="0.85" />
+      <path d="M168 40 L180 54 L168 50 L158 56 Z" fill={c.accent} opacity="0.7" />
     </svg>
   );
 }
 
-/**
- * Crossed skis + poles — X layout with tip curls, bindings, and baskets.
- * Intentionally not an “A”: skis cross mid-shaft and keep separate tip curls.
- */
+/** Crossed skis — soft snow, refined tips. */
 export function SkiMark({ className, tone = "brand" }: MotifProps) {
   const c = tones(tone);
   return (
     <svg viewBox="0 0 120 120" className={cn("overflow-visible", className)} aria-hidden>
-      {/* Soft snow */}
-      <ellipse cx="60" cy="108" rx="42" ry="8" fill={c.mid} opacity="0.22" />
-
-      {/* Pole left — behind skis */}
-      <path d="M22 98 L38 22" stroke={c.deep} strokeWidth="2.8" strokeLinecap="round" />
-      <ellipse cx="24" cy="94" rx="7" ry="3.5" fill="none" stroke={c.accent} strokeWidth="2.2" />
-      <circle cx="38" cy="22" r="3.2" fill={c.accent} />
-
-      {/* Pole right — behind skis */}
-      <path d="M98 98 L82 22" stroke={c.deep} strokeWidth="2.8" strokeLinecap="round" />
-      <ellipse cx="96" cy="94" rx="7" ry="3.5" fill="none" stroke={c.accent} strokeWidth="2.2" />
-      <circle cx="82" cy="22" r="3.2" fill={c.accent} />
-
-      {/* Ski A: bottom-left → top-right, with tip curl at top */}
-      <path
-        d="M26 96 L78 28"
-        fill="none"
-        stroke={c.fill}
-        strokeWidth="8"
-        strokeLinecap="round"
-      />
-      {/* Tip curl (reads as ski tip, not peak join) */}
-      <path
-        d="M78 28 C86 18 96 20 94 30"
-        fill="none"
-        stroke={c.fill}
-        strokeWidth="7"
-        strokeLinecap="round"
-      />
-      {/* Binding on ski A */}
-      <rect
-        x="44"
-        y="58"
-        width="18"
-        height="9"
-        rx="2"
-        fill={c.accent}
-        transform="rotate(-38 53 62.5)"
-      />
-
-      {/* Ski B: bottom-right → top-left, with tip curl at top */}
-      <path
-        d="M94 96 L42 28"
-        fill="none"
-        stroke={c.fill}
-        strokeWidth="8"
-        strokeLinecap="round"
-      />
-      <path
-        d="M42 28 C34 18 24 20 26 30"
-        fill="none"
-        stroke={c.fill}
-        strokeWidth="7"
-        strokeLinecap="round"
-      />
-      {/* Binding on ski B */}
-      <rect
-        x="58"
-        y="58"
-        width="18"
-        height="9"
-        rx="2"
-        fill={c.accent}
-        transform="rotate(38 67 62.5)"
-      />
-
-      {/* Snow dots */}
-      <circle cx="16" cy="40" r="2.2" fill={c.accent} />
-      <circle cx="104" cy="44" r="2" fill={c.accent} opacity="0.85" />
-      <circle cx="30" cy="18" r="1.6" fill={c.accent} opacity="0.7" />
-      <circle cx="90" cy="16" r="1.8" fill={c.accent} opacity="0.75" />
+      <ellipse cx="60" cy="108" rx="40" ry="7" fill={c.mid} opacity="0.2" />
+      <path d="M24 96 L40 24" stroke={c.deep} strokeWidth="2.4" strokeLinecap="round" opacity="0.7" />
+      <path d="M96 96 L80 24" stroke={c.deep} strokeWidth="2.4" strokeLinecap="round" opacity="0.7" />
+      <ellipse cx="26" cy="92" rx="6" ry="3" fill="none" stroke={c.accent} strokeWidth="2" />
+      <ellipse cx="94" cy="92" rx="6" ry="3" fill="none" stroke={c.accent} strokeWidth="2" />
+      <path d="M28 94 L76 30" fill="none" stroke={c.fill} strokeWidth="7.5" strokeLinecap="round" />
+      <path d="M76 30 C84 20 94 22 92 32" fill="none" stroke={c.fill} strokeWidth="6.5" strokeLinecap="round" />
+      <path d="M92 94 L44 30" fill="none" stroke={c.fill} strokeWidth="7.5" strokeLinecap="round" />
+      <path d="M44 30 C36 20 26 22 28 32" fill="none" stroke={c.fill} strokeWidth="6.5" strokeLinecap="round" />
+      <rect x="44" y="58" width="16" height="8" rx="2" fill={c.accent} transform="rotate(-36 52 62)" />
+      <rect x="58" y="58" width="16" height="8" rx="2" fill={c.accent} transform="rotate(36 66 62)" />
     </svg>
   );
 }
 
-/** Soft plane trail / contrail arc. */
 export function FlightTrail({ className, tone = "light" }: MotifProps) {
   const c = tones(tone);
   return (
@@ -237,31 +151,34 @@ export function FlightTrail({ className, tone = "light" }: MotifProps) {
       <path
         d="M8 62 C60 12 120 8 180 28 C200 36 220 40 232 38"
         stroke={c.fill}
-        strokeWidth="2.5"
+        strokeWidth="2"
         strokeDasharray="2 10"
         strokeLinecap="round"
-        opacity="0.75"
+        opacity="0.55"
       />
-      <path d="M218 28 L238 36 L218 48 L224 36 Z" fill={c.accent} />
+      <path d="M218 28 L236 36 L218 46 L224 36 Z" fill={c.accent} opacity="0.9" />
     </svg>
   );
 }
 
-/** Soft dune / ground blob for section composition. */
-export function GroundBlob({ className, tone = "brand" }: MotifProps) {
-  const c = tones(tone);
+/** Soft horizon atmosphere for section backgrounds — not a sticker. */
+export function HorizonGlow({
+  className,
+  variant = "green",
+}: {
+  className?: string;
+  variant?: "green" | "sky" | "forest" | "sun";
+}) {
+  const bg =
+    variant === "sky"
+      ? "radial-gradient(ellipse 80% 60% at 70% 20%, rgba(101,184,245,0.35), transparent 60%), radial-gradient(ellipse 50% 40% at 20% 80%, rgba(25,199,107,0.12), transparent 55%)"
+      : variant === "forest"
+        ? "radial-gradient(ellipse 70% 50% at 50% 0%, rgba(25,199,107,0.28), transparent 65%), radial-gradient(ellipse 40% 35% at 90% 70%, rgba(255,218,85,0.12), transparent 50%)"
+        : variant === "sun"
+          ? "radial-gradient(ellipse 60% 45% at 80% 15%, rgba(255,218,85,0.28), transparent 55%), radial-gradient(ellipse 50% 40% at 10% 90%, rgba(25,199,107,0.15), transparent 50%)"
+          : "radial-gradient(ellipse 70% 55% at 30% 10%, rgba(25,199,107,0.2), transparent 60%), radial-gradient(ellipse 45% 35% at 90% 85%, rgba(101,184,245,0.14), transparent 55%)";
+
   return (
-    <svg viewBox="0 0 400 80" className={cn("overflow-visible", className)} aria-hidden preserveAspectRatio="none">
-      <path
-        d="M0 80 C60 30 120 20 200 36 C280 52 340 28 400 44 V80 Z"
-        fill={c.fill}
-        opacity="0.18"
-      />
-      <path
-        d="M0 80 C80 48 160 40 240 52 C300 60 360 44 400 56 V80 Z"
-        fill={c.mid}
-        opacity="0.22"
-      />
-    </svg>
+    <div className={cn("pointer-events-none absolute inset-0", className)} style={{ background: bg }} aria-hidden />
   );
 }

@@ -22,7 +22,7 @@ type TravelerDraft = {
 };
 
 const SAMPLE =
-  "We are going to Cali for a bachelor party of our friend Eitan in March, all men - we are 8, we want to party. We must hit Andres Carne de Res, no specific time. But we DO have another friend's birthday on the 9th. trip must go for 3-4 days. and try to spend the least possible, saving spending for the party and going wild.";
+  "Family trip to Madrid for Rafa and Maia's wedding at Castillo de Viñuelas, late May 2027. Seven of us: Arik, Batya, Adina, Eitan & Gabi, Noy & Sebas. Need flights TLV–MAD, stays near Chamberí / Malasaña, a Toledo day trip, and group dinners. Mix of couples and shared rooms.";
 
 export default function CreateTripPage() {
   const router = useRouter();
@@ -193,7 +193,7 @@ export default function CreateTripPage() {
             className="text-xs font-semibold text-[var(--sky)] underline"
             onClick={() => setRaw(SAMPLE)}
           >
-            Use sample (Eitan&apos;s bachelor in Cali)
+            Use sample (Madrid wedding)
           </button>
           <GlassButton
             size="lg"
