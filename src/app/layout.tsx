@@ -22,7 +22,7 @@ export const metadata: Metadata = {
     template: "%s · Travis",
   },
   description:
-    "Everyone on the same wavelength. Round up the crew, plan together, and keep the tab — Travis is group travel planning that actually works.",
+    "Everyone on the same wavelength. Start trip, invite friends, the group votes — Travis is travel, made multiplayer.",
   applicationName: "Travis",
   manifest: "/site.webmanifest",
   icons: {

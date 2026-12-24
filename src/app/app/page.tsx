@@ -51,10 +51,10 @@ export default function AppHomePage() {
       <div className="travis-shell flex min-h-dvh flex-col items-center justify-center px-5 py-10">
         <Voyager size={88} expression="idle" pose="hover" />
         <h1 className="mt-4 font-display text-3xl font-bold text-[var(--deep-forest)]">
-          Round up the crew
+          Start trip
         </h1>
         <p className="mt-2 max-w-sm text-center text-[var(--muted-foreground)]">
-          Sign in to start a trip or open one you&apos;ve been invited to.
+          Invite friends, or open a trip you&apos;ve been invited to.
         </p>
         <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
           <GlassButton
