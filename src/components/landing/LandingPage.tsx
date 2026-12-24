@@ -10,6 +10,8 @@ import {
   useTransform,
 } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
+import { LandingBotGathering } from "@/components/landing/LandingBotGathering";
+import { LandingChromeLock } from "@/components/landing/LandingChromeLock";
 import { ScrollVoyager } from "@/components/landing/ScrollVoyager";
 import { FlightTrail, HorizonGlow } from "@/components/landing/TravelMotifs";
 import {
@@ -29,7 +31,6 @@ const VOICE = [
   "Explore together.",
   "Let Travis organize.",
   "Find. Agree. Book. Go.",
-  "Everyone on the same wavelength.",
 ];
 
 const BENEFITS = [
@@ -212,7 +213,10 @@ function Hero() {
       <div className="landing-noise pointer-events-none absolute inset-0 opacity-40" aria-hidden />
 
       <motion.div style={{ y: drift }} className="pointer-events-none absolute inset-0" aria-hidden>
-        <FlightTrail className="absolute left-[10%] top-[16%] hidden w-[min(480px,46vw)] opacity-35 lg:block" tone="light" />
+        <FlightTrail
+          className="absolute left-[4%] top-[38%] hidden w-[min(440px,42vw)] opacity-35 lg:block xl:left-[6%] xl:top-[36%]"
+          tone="light"
+        />
         <div
           className="absolute inset-x-0 bottom-0 h-40 opacity-40"
           style={{
@@ -242,16 +246,23 @@ function Hero() {
           transition={{ duration: 0.9, ease: EASE }}
           className="flex flex-col items-center text-center lg:items-start lg:text-left"
         >
-          <motion.div
-            animate={reduce ? undefined : { y: [0, -10, 0], rotate: [-4, -2, -4] }}
-            transition={{ duration: 4.8, repeat: Infinity, ease: "easeInOut" }}
-            className="mb-1"
-          >
-            <Voyager size={112} expression="idle" pose="lift-off" color="#19C76B" />
-          </motion.div>
-          <h1 className="font-display text-[clamp(3.5rem,12vw,7rem)] font-extrabold leading-[0.9] tracking-[-0.045em] text-white">
-            Travis
-          </h1>
+          <div className="flex flex-col items-center lg:flex-row lg:items-center lg:gap-4 xl:gap-5">
+            <motion.div
+              animate={reduce ? undefined : { y: [0, -10, 0], rotate: [-4, -2, -4] }}
+              transition={{ duration: 4.8, repeat: Infinity, ease: "easeInOut" }}
+              className="mb-1 shrink-0 lg:mb-0"
+            >
+              <span className="inline-flex lg:hidden">
+                <Voyager size={112} expression="idle" pose="lift-off" color="#19C76B" />
+              </span>
+              <span className="hidden lg:inline-flex">
+                <Voyager size={88} expression="idle" pose="lift-off" color="#19C76B" />
+              </span>
+            </motion.div>
+            <h1 className="font-display text-[clamp(3.5rem,12vw,7rem)] font-extrabold leading-[0.9] tracking-[-0.045em] text-white">
+              Travis
+            </h1>
+          </div>
           <p className="mt-4 max-w-md font-display text-xl font-semibold tracking-tight text-[#FFDA55] sm:text-2xl">
             Travel, made multiplayer.
           </p>
@@ -286,20 +297,23 @@ export function LandingPage() {
   const reduce = useReducedMotion();
 
   return (
-    <div className="relative overflow-x-clip bg-[var(--canvas)]">
+    <div className="landing-root relative overflow-x-clip bg-[var(--canvas)]">
+      <LandingChromeLock />
       <ScrollVoyager />
       <Hero />
 
-      <div className="overflow-hidden border-y border-[var(--deep-forest)] bg-[var(--deep-forest)] py-3.5 text-[#FFDA55]">
+      <div className="overflow-hidden border-y border-[#5B3CE8] bg-[#6D4AFF] py-4 text-white">
         <div
-          className={`flex gap-10 whitespace-nowrap text-sm font-semibold tracking-wide ${
+          className={`flex gap-12 whitespace-nowrap font-display text-[13px] font-semibold tracking-[-0.01em] sm:text-sm sm:tracking-[-0.015em] ${
             reduce ? "" : "landing-marquee"
           }`}
         >
           {[...VOICE, ...VOICE].map((line, i) => (
-            <span key={`${line}-${i}`} className="inline-flex items-center gap-10">
+            <span key={`${line}-${i}`} className="inline-flex items-center gap-12">
               {line}
-              <span className="text-[var(--travis-green)]">✦</span>
+              <span aria-hidden className="text-[rgba(255,255,255,0.45)]">
+                ·
+              </span>
             </span>
           ))}
         </div>
@@ -312,16 +326,10 @@ export function LandingPage() {
       <section
         id="start"
         data-benefit="closing"
-        className="landing-band-soft relative flex min-h-[78dvh] flex-col items-center justify-center overflow-hidden px-5 py-24 text-center sm:px-8"
+        className="landing-band-soft relative flex min-h-[78dvh] flex-col items-center justify-center overflow-x-clip px-5 py-24 text-center sm:px-8"
       >
-        <Reveal className="relative z-10">
-          <motion.div
-            animate={reduce ? undefined : { y: [0, -10, 0], rotate: [-6, -3, -6] }}
-            transition={{ duration: 4.2, repeat: Infinity, ease: "easeInOut" }}
-            className="inline-block"
-          >
-            <Voyager size={104} expression="celebrating" pose="lift-off" />
-          </motion.div>
+        <Reveal className="relative z-10 w-full max-w-lg">
+          <LandingBotGathering className="mb-2" />
           <h2 className="mt-6 font-display text-4xl font-bold text-[var(--deep-forest)] sm:text-5xl">
             Start trip.
           </h2>

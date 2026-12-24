@@ -3,6 +3,7 @@ import { Nunito, Sora } from "next/font/google";
 import { DemoStoreProvider } from "@/lib/demo-store";
 import { GlassSurfaceProvider } from "@/components/liquid-glass";
 import { ThemeSync } from "@/components/ThemeSync";
+import { BodyScrollLockObserver } from "@/components/BodyScrollLockObserver";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -21,7 +22,7 @@ const nunito = Nunito({
 const siteUrl = "https://travis.run";
 const title = "Travis — Travel, made multiplayer";
 const description =
-  "Everyone on the same wavelength. Start trip, invite friends, the group votes — Travis is travel, made multiplayer.";
+  "Start trip, invite friends, the group votes — Travis is travel, made multiplayer.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -77,10 +78,16 @@ export const viewport: Viewport = {
   colorScheme: "light dark",
   width: "device-width",
   initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
   viewportFit: "cover",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
     <html lang="en" className={`${sora.variable} ${nunito.variable} h-full`} suppressHydrationWarning>
       <head>
@@ -88,6 +95,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-full flex flex-col font-[family-name:var(--font-body)]">
         <ThemeSync />
+        <BodyScrollLockObserver />
         <GlassSurfaceProvider surface="liquid">
           <DemoStoreProvider>{children}</DemoStoreProvider>
         </GlassSurfaceProvider>

@@ -2,13 +2,17 @@
  * Sourced from Oktoberhouse planner data; Packages removed; branding cleaned for Travis.
  */
 
-/** Trip-level chrome: invite picker + personalized splash.
- * Future trips set their own splash (title, artwork, theme) here. */
+/** Active trip chrome + destination.
+ * Currency defaults use city/country/currency; invite + splash are per-trip UI. */
 export const TRIP = {
   id: "rafa-maia-madrid-2027",
   name: "Rafa & Maia · Madrid",
   location: "Madrid",
   dateLabel: "May 2027",
+  city: "Madrid",
+  country: "Spain",
+  countryCode: "ES",
+  currency: "EUR",
   inviteEyebrow: "Madrid · May 2027",
   inviteChoose: "Who’s joining?",
   splash: {

@@ -1,15 +1,142 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Voyager, VoyagerFab } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
 import { computeBalances, simplifyDebts, formatMoney } from "@/lib/finance";
+import { useBodyScrollLock } from "@/lib/scroll-lock";
 import type { TripOption, VoteValue } from "@/lib/types";
 
 type Tab = "discover" | "plan" | "tab" | "crew";
+
+function todayISODate() {
+  const n = new Date();
+  return (
+    n.getFullYear() +
+    "-" +
+    String(n.getMonth() + 1).padStart(2, "0") +
+    "-" +
+    String(n.getDate()).padStart(2, "0")
+  );
+}
+
+function dayDiffISO(fromISO: string, toISO: string) {
+  const [fy, fm, fd] = fromISO.split("-").map(Number);
+  const [ty, tm, td] = toISO.split("-").map(Number);
+  const a = Date.UTC(fy, fm - 1, fd);
+  const b = Date.UTC(ty, tm - 1, td);
+  return Math.round((b - a) / 86400000);
+}
+
+function tripCountdownLabel(startDate?: string, endDate?: string) {
+  if (!startDate || !endDate) return { phase: "upcoming" as const, label: "Dates TBD" };
+  const today = todayISODate();
+  if (today < startDate) {
+    const days = dayDiffISO(today, startDate);
+    if (days <= 0) return { phase: "upcoming" as const, label: "Starts today" };
+    if (days === 1) return { phase: "upcoming" as const, label: "Starts tomorrow" };
+    if (days < 14) return { phase: "upcoming" as const, label: `Starts in ${days}d` };
+    return { phase: "upcoming" as const, label: `In ${days} days` };
+  }
+  if (today <= endDate) {
+    const left = dayDiffISO(today, endDate);
+    if (left <= 0) return { phase: "active" as const, label: "Active · Ends today" };
+    if (left === 1) return { phase: "active" as const, label: "Active · Ending tomorrow" };
+    return { phase: "active" as const, label: `Active · Ending in ${left} days` };
+  }
+  const ago = dayDiffISO(endDate, today);
+  return {
+    phase: "past" as const,
+    label: ago === 1 ? "Ended yesterday" : `${ago} days ago`,
+  };
+}
+
+function formatTripRange(startDate?: string, endDate?: string) {
+  if (!startDate || !endDate) return "Dates TBD";
+  const fmt = (iso: string) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
+  };
+  return `${fmt(startDate)} – ${fmt(endDate)}`;
+}
+
+function useVisualViewportPin(
+  active: boolean,
+  ref: RefObject<HTMLElement | null>,
+) {
+  useEffect(() => {
+    if (!active) return;
+    const el = ref.current;
+    if (!el) return;
+
+    const sync = () => {
+      if (window.matchMedia("(min-width: 640px)").matches) {
+        el.style.top = "";
+        el.style.height = "";
+        el.style.left = "";
+        el.style.right = "";
+        return;
+      }
+      const vv = window.visualViewport;
+      const top = vv ? vv.offsetTop : 0;
+      const height = vv && vv.height > 0 ? vv.height : null;
+      el.style.position = "fixed";
+      el.style.left = "0";
+      el.style.right = "0";
+      el.style.top = `${top}px`;
+      el.style.height = height != null ? `${height}px` : "100dvh";
+    };
+
+    sync();
+    const vv = window.visualViewport;
+    window.addEventListener("resize", sync);
+    vv?.addEventListener("resize", sync);
+    vv?.addEventListener("scroll", sync);
+    return () => {
+      window.removeEventListener("resize", sync);
+      vv?.removeEventListener("resize", sync);
+      vv?.removeEventListener("scroll", sync);
+      el.style.top = "";
+      el.style.height = "";
+      el.style.left = "";
+      el.style.right = "";
+    };
+  }, [active, ref]);
+}
+
+function useAssistantTouchGuard(active: boolean, shellRef: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!active) return;
+    const onTouchMove = (e: TouchEvent) => {
+      const t = e.target;
+      if (!(t instanceof Element)) {
+        e.preventDefault();
+        return;
+      }
+      if (t.closest("[data-assistant-scroll]")) return;
+      // Only guard while the event is inside the assistant shell
+      const shell = shellRef.current;
+      if (shell && !shell.contains(t)) return;
+      e.preventDefault();
+    };
+    document.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => document.removeEventListener("touchmove", onTouchMove);
+  }, [active, shellRef]);
+}
 
 export default function TripPage() {
   const { id } = useParams<{ id: string }>();
@@ -29,6 +156,12 @@ export default function TripPage() {
   const [expDesc, setExpDesc] = useState("");
   const [expAmount, setExpAmount] = useState("");
   const [chatInput, setChatInput] = useState("");
+  const [highlightOptionId, setHighlightOptionId] = useState<string | null>(null);
+  const assistantShellRef = useRef<HTMLDivElement>(null);
+
+  useBodyScrollLock(assistantOpen);
+  useVisualViewportPin(assistantOpen, assistantShellRef);
+  useAssistantTouchGuard(assistantOpen, assistantShellRef);
 
   const me = members.find((m) => m.userId === api.currentUser?.id);
   const isOwner = trip?.ownerId === api.currentUser?.id;
@@ -92,6 +225,18 @@ export default function TripPage() {
 
   const messages = me ? api.getAssistantMessages(id, me.id) : [];
   const missions = me ? api.getMissions(id, me.id) : [];
+  const countdown = tripCountdownLabel(trip.startDate, trip.endDate);
+  const votedMemberIds = new Set(votes.map((v) => v.memberId));
+  const pendingVoters = members.filter((m) => !votedMemberIds.has(m.id));
+  const totalSpend = expenses.reduce((s, e) => s + (e.amountMinor || 0), 0);
+  const myBal = me ? balances[me.id] || 0 : 0;
+  const leadingByType = (type: TripOption["type"]) =>
+    options
+      .filter((o) => o.type === type)
+      .map((o) => ({ o, yes: voteTally(o.id).yes }))
+      .sort((a, b) => b.yes - a.yes)[0];
+  const leadFlight = leadingByType("flight");
+  const leadStay = leadingByType("stay");
 
   return (
     <div className="travis-shell pb-28 pt-4">
@@ -109,10 +254,27 @@ export default function TripPage() {
             <Voyager size={36} expression="idle" color="#FFDA55" />
           </div>
           <div className="min-w-0 flex-1">
-            <h1 className="font-display text-xl font-bold leading-tight">{trip.name}</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-xl font-bold leading-tight">{trip.name}</h1>
+              <span
+                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-tight ${
+                  countdown.phase === "active"
+                    ? "border-[color-mix(in_srgb,var(--travis-green)_35%,transparent)] bg-[var(--green-bg,#eaf7ec)] text-[var(--travis-green)]"
+                    : countdown.phase === "past"
+                      ? "border-[var(--border)] bg-[var(--surface)] text-[var(--muted-foreground)]"
+                      : "border-[color-mix(in_srgb,#65B8F5_30%,transparent)] bg-[color-mix(in_srgb,#65B8F5_14%,transparent)] text-[var(--deep-forest)]"
+                }`}
+              >
+                {countdown.label}
+              </span>
+            </div>
             <p className="text-sm text-[var(--muted-foreground)]">
               {trip.destination}
-              {trip.vibe ? ` · ${trip.vibe}` : ""}
+              {trip.startDate && trip.endDate
+                ? ` · ${formatTripRange(trip.startDate, trip.endDate)}`
+                : trip.vibe
+                  ? ` · ${trip.vibe}`
+                  : ""}
             </p>
           </div>
         </div>
@@ -196,7 +358,12 @@ export default function TripPage() {
             {filtered.map((opt) => {
               const tally = voteTally(opt.id);
               return (
-                <GlassCard key={opt.id} className="p-4" surface="frosted">
+                <GlassCard
+                  key={opt.id}
+                  id={`opt-${opt.id}`}
+                  className={`p-4 ${highlightOptionId === opt.id ? "ring-2 ring-[var(--travis-green)]" : ""}`}
+                  surface="frosted"
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted-foreground)]">
@@ -249,10 +416,109 @@ export default function TripPage() {
         {tab === "plan" && (
           <div className="space-y-4">
             <GlassCard className="p-5" surface="frosted">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display font-bold">Trip summary</h3>
+                <span className="text-xs font-bold text-[var(--muted-foreground)]">
+                  {countdown.label}
+                </span>
+              </div>
+              <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+                {trip.destination}
+                {trip.startDate && trip.endDate
+                  ? ` · ${formatTripRange(trip.startDate, trip.endDate)}`
+                  : ""}
+                {` · ${members.length} travelers`}
+              </p>
+              <div className="mt-4 flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <span className="shrink-0 rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold">
+                  {votedMemberIds.size}/{members.length} voted
+                </span>
+                <span className="shrink-0 rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold">
+                  {formatMoney(totalSpend, trip.currency)} spent
+                </span>
+                <span className="shrink-0 rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold">
+                  {me
+                    ? myBal > 0
+                      ? `Owed ${formatMoney(myBal, trip.currency)}`
+                      : myBal < 0
+                        ? `Owe ${formatMoney(-myBal, trip.currency)}`
+                        : "Settled"
+                    : "Pick profile"}
+                </span>
+              </div>
+            </GlassCard>
+
+            <GlassCard className="p-5" surface="frosted">
+              <h3 className="font-display font-bold">Leading picks</h3>
+              <ul className="mt-3 space-y-2">
+                <li className="flex items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-sm">
+                  <span className="font-semibold">
+                    Flight · {leadFlight && leadFlight.yes > 0 ? leadFlight.o.title : "No lead yet"}
+                  </span>
+                  <span className="text-xs text-[var(--muted-foreground)]">
+                    {leadFlight && leadFlight.yes > 0 ? `${leadFlight.yes} yes` : "—"}
+                  </span>
+                </li>
+                <li className="flex items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-sm">
+                  <span className="font-semibold">
+                    Stay · {leadStay && leadStay.yes > 0 ? leadStay.o.title : "No lead yet"}
+                  </span>
+                  <span className="text-xs text-[var(--muted-foreground)]">
+                    {leadStay && leadStay.yes > 0 ? `${leadStay.yes} yes` : "—"}
+                  </span>
+                </li>
+              </ul>
+              <button
+                type="button"
+                className="mt-3 text-xs font-bold text-[var(--travis-green)]"
+                onClick={() => setTab("discover")}
+              >
+                Open Discover →
+              </button>
+            </GlassCard>
+
+            {(pendingVoters.length > 0 || debts.length > 0) && (
+              <GlassCard className="p-5" surface="frosted">
+                <h3 className="font-display font-bold">Pending</h3>
+                <ul className="mt-3 space-y-2">
+                  {pendingVoters.length > 0 && (
+                    <li>
+                      <button
+                        type="button"
+                        className="flex w-full items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-left text-sm"
+                        onClick={() => setTab("discover")}
+                      >
+                        <span className="font-semibold">
+                          {pendingVoters.length} traveler
+                          {pendingVoters.length === 1 ? "" : "s"} still need to vote
+                        </span>
+                        <span className="text-[var(--muted-foreground)]">›</span>
+                      </button>
+                    </li>
+                  )}
+                  {debts.length > 0 && (
+                    <li>
+                      <button
+                        type="button"
+                        className="flex w-full items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-left text-sm"
+                        onClick={() => setTab("tab")}
+                      >
+                        <span className="font-semibold">
+                          {debts.length} unsettled balance
+                          {debts.length === 1 ? "" : "s"} on Tab
+                        </span>
+                        <span className="text-[var(--muted-foreground)]">›</span>
+                      </button>
+                    </li>
+                  )}
+                </ul>
+              </GlassCard>
+            )}
+
+            <GlassCard className="p-5" surface="frosted">
               <h3 className="font-display font-bold">Together, not tied together</h3>
               <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                Group blocks from votes — free time stays yours. Full itinerary editor lands with
-                the itinerary phase; here&apos;s the working plan from top votes.
+                Group blocks from votes — free time stays yours. Working plan from top votes:
               </p>
               <ul className="mt-4 space-y-3">
                 {options
@@ -462,9 +728,26 @@ export default function TripPage() {
       )}
 
       {assistantOpen && me && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 p-3 sm:items-center">
-          <GlassCard className="flex max-h-[80dvh] w-full max-w-md flex-col p-0" surface="frosted">
-            <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
+        <div
+          ref={assistantShellRef}
+          className="fixed inset-0 z-50 flex h-dvh flex-col bg-black/30 p-0 sm:items-center sm:justify-center sm:p-3"
+          style={{ overscrollBehavior: "none", touchAction: "none" }}
+          data-scroll-lock="open"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Travis assistant"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setAssistantOpen(false);
+          }}
+        >
+          <GlassCard
+            className="flex h-full max-h-none w-full flex-col rounded-none p-0 sm:h-auto sm:max-h-[80dvh] sm:max-w-md sm:rounded-2xl"
+            surface="frosted"
+          >
+            <div
+              className="flex shrink-0 items-center justify-between border-b border-[var(--border)] px-4 py-3"
+              style={{ touchAction: "none" }}
+            >
               <div className="flex items-center gap-2">
                 <Voyager size={36} expression="idle" />
                 <div>
@@ -476,13 +759,18 @@ export default function TripPage() {
               </div>
               <button
                 type="button"
-                className="text-sm font-semibold"
+                className="text-sm font-semibold touch-manipulation"
                 onClick={() => setAssistantOpen(false)}
               >
                 Close
               </button>
             </div>
-            <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
+            <div
+              data-assistant-scroll
+              data-scroll-lock-scroll
+              className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3"
+              style={{ WebkitOverflowScrolling: "touch" }}
+            >
               {messages.length === 0 && (
                 <p className="text-sm text-[var(--muted-foreground)]">
                   Tell me hard no&apos;s, must-dos, or ask for options. Demo replies are local —
@@ -492,18 +780,89 @@ export default function TripPage() {
               {messages.map((m) => (
                 <div
                   key={m.id}
-                  className={`max-w-[90%] rounded-2xl px-3 py-2 text-sm ${
+                  className={`rounded-2xl px-3 py-2 text-sm ${
                     m.role === "user"
-                      ? "ml-auto bg-[var(--travis-green)] text-white"
-                      : "bg-[var(--card)]/90 text-[var(--deep-forest)]"
+                      ? "ml-auto max-w-[90%] bg-[var(--travis-green)] text-white"
+                      : m.previews?.length
+                        ? "w-full max-w-full bg-[var(--card)]/90 text-[var(--deep-forest)]"
+                        : "max-w-[90%] bg-[var(--card)]/90 text-[var(--deep-forest)]"
                   }`}
                 >
-                  {m.content}
+                  <p className={m.previews?.length ? "mb-2 font-semibold" : undefined}>
+                    {m.content}
+                  </p>
+                  {m.previews && m.previews.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      {m.previews.map((p) => (
+                        <button
+                          key={p.optionId}
+                          type="button"
+                          className="flex w-full min-w-0 items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--muted)]/40 px-2.5 py-2 text-left"
+                          onClick={() => {
+                            setAssistantOpen(false);
+                            setTab("discover");
+                            setFilter(
+                              p.kind === "flight" ||
+                                p.kind === "stay" ||
+                                p.kind === "restaurant" ||
+                                p.kind === "activity"
+                                ? p.kind
+                                : "all",
+                            );
+                            setHighlightOptionId(p.optionId);
+                            window.setTimeout(() => {
+                              document
+                                .getElementById(`opt-${p.optionId}`)
+                                ?.scrollIntoView({ block: "center", behavior: "smooth" });
+                            }, 80);
+                            window.setTimeout(() => setHighlightOptionId(null), 2000);
+                          }}
+                        >
+                          {p.imageUrl ? (
+                            <img
+                              src={p.imageUrl}
+                              alt=""
+                              width={40}
+                              height={40}
+                              className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                            />
+                          ) : null}
+                          <span className="min-w-0 flex-1">
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <span className="truncate text-[13px] font-bold">{p.title}</span>
+                              {p.tag ? (
+                                <span className="shrink-0 text-[10.5px] font-extrabold text-[var(--travis-green)]">
+                                  {p.tag}
+                                </span>
+                              ) : null}
+                            </span>
+                            {p.subtitle ? (
+                              <span className="mt-0.5 block truncate text-[12px] text-[var(--muted-foreground)]">
+                                {p.subtitle}
+                              </span>
+                            ) : null}
+                          </span>
+                          {p.priceAmount != null && p.priceAmount > 0 ? (
+                            <span className="shrink-0 text-[13px] font-extrabold tabular-nums">
+                              {formatMoney(
+                                Math.round(p.priceAmount * 100),
+                                p.priceCurrency || trip.currency,
+                              )}
+                            </span>
+                          ) : null}
+                          <span className="shrink-0 text-[var(--muted-foreground)]" aria-hidden>
+                            →
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
             <form
-              className="flex gap-2 border-t border-[var(--border)] p-3"
+              className="flex shrink-0 gap-2 border-t border-[var(--border)] p-3"
+              style={{ touchAction: "none" }}
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!chatInput.trim()) return;
@@ -512,7 +871,7 @@ export default function TripPage() {
               }}
             >
               <input
-                className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+                className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-base outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
                 placeholder="I do not want to travel on Saturday…"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}

@@ -216,115 +216,292 @@ const browser = await chromium.launch({ headless: true });
   await boot(page, { profile: "Arik", tab: "explore", explore: "flights" });
   await page.waitForSelector("#exploreTabs .explore-tab.active, #flightsList", { timeout: 15000 });
   await page.waitForTimeout(1100);
+
+  // At scrollY=0: top chrome visible, content starts below fixed header
+  const topState = await page.evaluate(() => {
+    const header = document.getElementById("planChrome") || document.querySelector(".header");
+    const top = document.querySelector(".header-top");
+    const dates = document.getElementById("dateStrip");
+    const pin = document.getElementById("planChromePin");
+    const main = document.querySelector(".main");
+    const flights = document.getElementById("flightsList");
+    const headerBox = header?.getBoundingClientRect();
+    const topBox = top?.getBoundingClientRect();
+    const datesBox = dates?.getBoundingClientRect();
+    const pinBox = pin?.getBoundingClientRect();
+    const mainPad = parseFloat(getComputedStyle(main).paddingTop) || 0;
+    const firstCard = flights?.querySelector(".fcard, article, .flight-card");
+    const cardTop = firstCard ? firstCard.getBoundingClientRect().top : null;
+    const style = header ? getComputedStyle(header) : null;
+    return {
+      scrollY: window.scrollY,
+      chromeHidden: header?.classList.contains("is-chrome-hidden") || false,
+      headerTop: headerBox ? Math.round(headerBox.top) : null,
+      topHeight: topBox ? Math.round(topBox.height) : null,
+      datesTop: datesBox ? Math.round(datesBox.top) : null,
+      pinTop: pinBox ? Math.round(pinBox.top) : null,
+      mainPad: Math.round(mainPad),
+      cardTop: cardTop != null ? Math.round(cardTop) : null,
+      position: style?.position || null,
+      transform: style?.transform || null,
+      actionsOrder: [...(document.querySelectorAll(".header-actions > *") || [])].map(
+        (el) => el.id || el.className?.toString?.().split(" ")[0] || el.tagName
+      ),
+      calendarVisible: !!document.getElementById("datesToggleBtn"),
+      datesPressed: document.getElementById("datesToggleBtn")?.getAttribute("aria-pressed"),
+    };
+  });
+  console.log("TOP_STATE", JSON.stringify(topState));
+  if (topState.scrollY !== 0 || topState.chromeHidden || (topState.topHeight ?? 0) < 40) {
+    console.error("FAIL: at scrollY=0 top chrome should be visible", topState);
+    process.exitCode = 1;
+  }
+  if (topState.position !== "fixed" || (topState.headerTop ?? 99) > 2) {
+    console.error("FAIL: header must be position:fixed at top:0", topState);
+    process.exitCode = 1;
+  }
+  if ((topState.cardTop ?? 0) < (topState.mainPad ?? 999) - 20) {
+    console.error("FAIL: content should start below fixed header (no overlap)", topState);
+    process.exitCode = 1;
+  }
+  const orderOk =
+    (topState.actionsOrder?.[0] === "datesToggleSlot" || topState.actionsOrder?.[0] === "datesToggleBtn") &&
+    (topState.actionsOrder?.[1] === "headerActionsCluster" ||
+      (topState.actionsOrder?.[1]?.includes("curr") &&
+        topState.actionsOrder?.[2] === "openPickerBtn" &&
+        topState.actionsOrder?.[3] === "notiBellBtn"));
+  if (!orderOk) {
+    console.error("FAIL: header actions order should be calendar slot → [currency · profile · bell]", topState.actionsOrder);
+    process.exitCode = 1;
+  }
+  const clusterOrder = await page.evaluate(() =>
+    [...(document.querySelectorAll("#headerActionsCluster > *, .header-actions-cluster > *") || [])].map(
+      (el) => el.id || el.className?.toString?.().split(" ")[0] || el.tagName
+    )
+  );
+  const clusterOk =
+    clusterOrder[0]?.includes("curr") &&
+    clusterOrder[1] === "openPickerBtn" &&
+    clusterOrder[2] === "notiBellBtn";
+  if (!clusterOk) {
+    console.error("FAIL: right cluster order should be currency → profile → bell", clusterOrder);
+    process.exitCode = 1;
+  }
+  if (!topState.calendarVisible || topState.datesPressed !== "true") {
+    console.error("FAIL: calendar toggle should be visible and dates open by default", topState);
+    process.exitCode = 1;
+  }
+  // Calendar must sit in the top header, immediately left of currency pills
+  const calPos = await page.evaluate(() => {
+    const cal = document.getElementById("datesToggleBtn");
+    const curr = document.querySelector(".header-actions .curr-switch");
+    const pin = document.getElementById("pinTabsRow");
+    const calBox = cal?.getBoundingClientRect();
+    const currBox = curr?.getBoundingClientRect();
+    const inHeader = !!cal?.closest(".header-actions");
+    const inPin = !!cal?.closest("#pinTabsRow, .pin-tabs-row");
+    return {
+      inHeader,
+      inPin,
+      calRight: calBox ? Math.round(calBox.right) : null,
+      currLeft: currBox ? Math.round(currBox.left) : null,
+      pinHasCalendar: !!pin?.querySelector("#datesToggleBtn"),
+    };
+  });
+  console.log("CALENDAR_POS", JSON.stringify(calPos));
+  if (!calPos.inHeader || calPos.inPin || calPos.pinHasCalendar) {
+    console.error("FAIL: calendar toggle must live in top header actions, not pin tabs row", calPos);
+    process.exitCode = 1;
+  }
+  if ((calPos.calRight ?? 999) > (calPos.currLeft ?? 0) + 2) {
+    console.error("FAIL: calendar icon must sit immediately left of currency pills", calPos);
+    process.exitCode = 1;
+  }
+  // Minimalist active style: same neutral shell as bell (no green ring/fill when open)
+  const calStyle = await page.evaluate(() => {
+    const cal = document.getElementById("datesToggleBtn");
+    const bell = document.getElementById("notiBellBtn");
+    if (!cal || !bell) return null;
+    const cs = getComputedStyle(cal);
+    const bs = getComputedStyle(bell);
+    return {
+      pressed: cal.getAttribute("aria-pressed"),
+      calBg: cs.backgroundColor,
+      bellBg: bs.backgroundColor,
+      calBorder: cs.borderTopColor,
+      bellBorder: bs.borderTopColor,
+      calColor: cs.color,
+      hasGreenClass: /19\s*,\s*199\s*,\s*107|34\s*,\s*197\s*,\s*94|travis-green/i.test(
+        `${cs.backgroundColor} ${cs.borderTopColor}`
+      ),
+    };
+  });
+  console.log("CALENDAR_STYLE", JSON.stringify(calStyle));
+  if (!calStyle || calStyle.pressed !== "true" || calStyle.hasGreenClass) {
+    console.error("FAIL: open calendar must keep neutral shell (no green ring/fill)", calStyle);
+    process.exitCode = 1;
+  }
+  if (calStyle.calBg !== calStyle.bellBg || calStyle.calBorder !== calStyle.bellBorder) {
+    console.error("FAIL: calendar shell should match bell shell", calStyle);
+    process.exitCode = 1;
+  }
+  await shot(page, "plan-mobile-dark-top.png");
   await shot(page, "plan-mobile-dark-explore.png");
 
-  // Scroll-away chrome: hide brand/avatar row on scroll down; dates + tabs stay pinned
+  // Scroll down: translate3d hides Row1+dates; pin (tabs+filters) flush at y=0
   await page.evaluate(async () => {
-    const step = 40;
-    for (let i = 0; i < 12; i++) {
+    const step = 24;
+    for (let i = 0; i < 20; i++) {
       window.scrollBy(0, step);
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     }
   });
-  await page.waitForTimeout(450);
+  await page.waitForTimeout(500);
   const chromeDown = await page.evaluate(() => {
-    const header = document.querySelector(".header");
+    const header = document.getElementById("planChrome") || document.querySelector(".header");
     const top = document.querySelector(".header-top");
-    const dates = document.querySelector(".date-strip");
+    const dates = document.getElementById("dateStrip");
+    const pin = document.getElementById("planChromePin");
     const tabsBand = document.getElementById("exploreTabsBand");
-    const filtersBand = document.querySelector("#explore-flights .sticky-band-filters");
-    const headerTopHidden = header?.classList.contains("is-chrome-hidden");
+    const filtersBand = document.getElementById("pinFiltersFlights");
+    const style = header ? getComputedStyle(header) : null;
     const topBox = top?.getBoundingClientRect();
-    const headerBox = header?.getBoundingClientRect();
+    const datesBox = dates?.getBoundingClientRect();
+    const pinBox = pin?.getBoundingClientRect();
     const tabsBox = tabsBand?.getBoundingClientRect();
     const filtersBox = filtersBand?.getBoundingClientRect();
-    const actions = [...(document.querySelectorAll(".header-actions > *") || [])].map(
-      (el) => el.id || el.className?.toString?.().split(" ")[0] || el.tagName
-    );
+    const collapseH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--collapse-h")) || 0;
     return {
-      headerTopHidden,
-      topHeight: topBox ? Math.round(topBox.height) : null,
-      datesTop: dates ? Math.round(dates.getBoundingClientRect().top) : null,
-      headerBottom: headerBox ? Math.round(headerBox.bottom) : null,
+      headerTopHidden: header?.classList.contains("is-chrome-hidden") || false,
+      transform: style?.transform || null,
+      collapseH: Math.round(collapseH),
+      topBottom: topBox ? Math.round(topBox.bottom) : null,
+      datesBottom: datesBox ? Math.round(datesBox.bottom) : null,
+      pinTop: pinBox ? Math.round(pinBox.top) : null,
       tabsTop: tabsBox ? Math.round(tabsBox.top) : null,
-      tabsBottom: tabsBox ? Math.round(tabsBox.bottom) : null,
-      tabsLeft: tabsBox ? Math.round(tabsBox.left) : null,
-      tabsWidth: tabsBox ? Math.round(tabsBox.width) : null,
       filtersTop: filtersBox ? Math.round(filtersBox.top) : null,
       scrollY: window.scrollY,
-      actionsOrder: actions,
-      bandBg: tabsBand ? getComputedStyle(tabsBand).backgroundColor : null,
     };
   });
   console.log("SCROLL_DOWN_CHROME", JSON.stringify(chromeDown));
-  if (!chromeDown.headerTopHidden || (chromeDown.topHeight ?? 99) > 4) {
-    console.error("FAIL: top chrome should be hidden after scroll down", chromeDown);
+  if (!chromeDown.headerTopHidden) {
+    console.error("FAIL: chrome should be hidden via is-chrome-hidden after scroll down", chromeDown);
     process.exitCode = 1;
   }
-  if ((chromeDown.datesTop ?? 99) > 12) {
-    console.error("FAIL: date strip should stay near top:0 when chrome hidden", chromeDown);
+  if ((chromeDown.topBottom ?? 99) > 2 || (chromeDown.datesBottom ?? 99) > 2) {
+    console.error("FAIL: top chrome + dates should be translated above y=0", chromeDown);
     process.exitCode = 1;
   }
-  const gapDatesTabs = (chromeDown.tabsTop ?? 0) - (chromeDown.headerBottom ?? 0);
-  const gapTabsFilters = (chromeDown.filtersTop ?? 0) - (chromeDown.tabsBottom ?? 0);
-  console.log("STICKY_GAPS", JSON.stringify({ gapDatesTabs, gapTabsFilters }));
-  if (Math.abs(gapDatesTabs) > 3 || Math.abs(gapTabsFilters) > 3) {
-    console.error("FAIL: sticky bars should abut without gaps", { gapDatesTabs, gapTabsFilters });
+  if (Math.abs(chromeDown.pinTop ?? 99) > 3) {
+    console.error("FAIL: pin (tabs+filters) must sit flush at y=0 (zero gap)", chromeDown);
     process.exitCode = 1;
   }
-  if ((chromeDown.tabsLeft ?? 99) > 2 || (chromeDown.tabsWidth ?? 0) < 380) {
-    console.error("FAIL: sticky tab band should be full-bleed", chromeDown);
-    process.exitCode = 1;
-  }
-  // Gutter beside the sub-tab pill must be the opaque sticky band (not a flight card)
-  const gutterCover = await page.evaluate(() => {
-    const band = document.getElementById("exploreTabsBand");
-    const y = Math.round(band.getBoundingClientRect().top + 20);
-    const left = document.elementsFromPoint(8, y).map((el) => el.id || el.className?.toString?.().split(" ")[0] || el.tagName);
-    const right = document.elementsFromPoint(382, y).map((el) => el.id || el.className?.toString?.().split(" ")[0] || el.tagName);
-    const hasCard = (stack) => stack.some((s) => String(s).includes("fcard") || s === "ARTICLE");
-    return { y, left: left.slice(0, 4), right: right.slice(0, 4), cardBleed: hasCard(left) || hasCard(right) };
+  // Topmost paint at y≈0 must be fixed chrome (cards may sit underneath in the hit stack)
+  const topBleed = await page.evaluate(() => {
+    const stack = document.elementsFromPoint(195, 4).map(
+      (el) => el.id || el.className?.toString?.().split(" ")[0] || el.tagName
+    );
+    const isChrome = (s) =>
+      s === "planChrome" ||
+      s === "HEADER" ||
+      s === "planChromePin" ||
+      s === "pinTabsRow" ||
+      String(s).includes("header") ||
+      String(s).includes("pin-");
+    const isCard = (s) => String(s).includes("fcard") || s === "ARTICLE" || String(s).includes("flight-list");
+    const top = stack[0] || "";
+    return {
+      stack: stack.slice(0, 6),
+      top,
+      chromeOnTop: isChrome(top),
+      cardOnTop: isCard(top),
+    };
   });
-  console.log("STICKY_GUTTER_COVER", JSON.stringify(gutterCover));
-  const covers = (stack) => stack.some((s) => String(s).includes("sticky-band") || s === "exploreTabsBand");
-  if (!covers(gutterCover.left) || !covers(gutterCover.right) || gutterCover.cardBleed) {
-    console.error("FAIL: sticky band should cover side gutters over scrolling cards", gutterCover);
-    process.exitCode = 1;
-  }
-  // Expect order: curr-switch, openPickerBtn, notiBellBtn
-  const orderOk =
-    chromeDown.actionsOrder?.[0]?.includes("curr") &&
-    chromeDown.actionsOrder?.[1] === "openPickerBtn" &&
-    chromeDown.actionsOrder?.[2] === "notiBellBtn";
-  if (!orderOk) {
-    console.error("FAIL: header actions order should be currency → profile → bell", chromeDown.actionsOrder);
+  console.log("TOP_BLEED", JSON.stringify(topBleed));
+  if (!topBleed.chromeOnTop || topBleed.cardOnTop) {
+    console.error("FAIL: fixed chrome must be topmost at y=0 (no card bleed)", topBleed);
     process.exitCode = 1;
   }
   await shot(page, "plan-mobile-dark-scrolled.png");
 
-  // Scroll up: chrome returns
+  // Scroll up: chrome returns (translate3d(0,0,0))
   await page.evaluate(async () => {
-    const step = 40;
-    for (let i = 0; i < 10; i++) {
+    const step = 24;
+    for (let i = 0; i < 16; i++) {
       window.scrollBy(0, -step);
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     }
   });
   await page.waitForTimeout(450);
   const chromeUp = await page.evaluate(() => {
-    const header = document.querySelector(".header");
+    const header = document.getElementById("planChrome") || document.querySelector(".header");
     const top = document.querySelector(".header-top");
     const topBox = top?.getBoundingClientRect();
+    const style = header ? getComputedStyle(header) : null;
     return {
-      headerTopHidden: header?.classList.contains("is-chrome-hidden"),
+      headerTopHidden: header?.classList.contains("is-chrome-hidden") || false,
       topHeight: topBox ? Math.round(topBox.height) : null,
+      topTop: topBox ? Math.round(topBox.top) : null,
+      transform: style?.transform || null,
       scrollY: window.scrollY,
     };
   });
   console.log("SCROLL_UP_CHROME", JSON.stringify(chromeUp));
-  if (chromeUp.headerTopHidden || (chromeUp.topHeight ?? 0) < 20) {
+  if (chromeUp.headerTopHidden || (chromeUp.topHeight ?? 0) < 40 || (chromeUp.topTop ?? 99) > 8) {
     console.error("FAIL: top chrome should reappear after scroll up", chromeUp);
     process.exitCode = 1;
+  }
+
+  // Calendar toggle collapses dates row
+  await page.locator("#datesToggleBtn").click({ force: true });
+  await page.waitForTimeout(350);
+  const datesCollapsed = await page.evaluate(() => {
+    const header = document.getElementById("planChrome");
+    const wrap = document.getElementById("dateStripWrap");
+    const btn = document.getElementById("datesToggleBtn");
+    return {
+      classCollapsed: header?.classList.contains("dates-collapsed") || false,
+      wrapHeight: wrap ? Math.round(wrap.getBoundingClientRect().height) : null,
+      pressed: btn?.getAttribute("aria-pressed"),
+    };
+  });
+  console.log("DATES_COLLAPSED", JSON.stringify(datesCollapsed));
+  if (!datesCollapsed.classCollapsed || (datesCollapsed.wrapHeight ?? 99) > 2 || datesCollapsed.pressed !== "false") {
+    console.error("FAIL: calendar toggle should collapse dates row", datesCollapsed);
+    process.exitCode = 1;
+  }
+  await page.locator("#datesToggleBtn").click({ force: true });
+  await page.waitForTimeout(350);
+
+  // Tab switches keep exact header spacing + no console errors
+  const navs = [
+    { sel: '.bottom-nav [data-nav="plan"]', view: "#view-plan:not(.hidden)" },
+    { sel: '.bottom-nav [data-nav="results"]', view: "#view-results:not(.hidden)" },
+    { sel: '.bottom-nav [data-nav="tab"]', view: "#view-tab:not(.hidden)" },
+    { sel: '.bottom-nav [data-nav="explore"]', view: "#view-explore:not(.hidden)" },
+  ];
+  for (const n of navs) {
+    await page.locator(n.sel).click({ force: true });
+    await page.waitForSelector(n.view, { timeout: 8000 });
+    await page.waitForTimeout(250);
+    const spacing = await page.evaluate(() => {
+      const header = document.getElementById("planChrome");
+      const main = document.querySelector(".main");
+      const pad = parseFloat(getComputedStyle(main).paddingTop) || 0;
+      const h = header ? header.getBoundingClientRect().height : 0;
+      return { pad: Math.round(pad), h: Math.round(h), gap: Math.round(pad - h) };
+    });
+    console.log("NAV_SPACING", n.sel, JSON.stringify(spacing));
+    if (Math.abs(spacing.gap) > 14) {
+      console.error("FAIL: main padding should match fixed header height", n.sel, spacing);
+      process.exitCode = 1;
+    }
+  }
+
+  // Explore sub-tabs
+  for (const tab of ["stays", "food", "activities", "flights"]) {
+    await page.locator(`#exploreTabs [data-explore="${tab}"]`).click({ force: true });
+    await page.waitForTimeout(200);
   }
 
   await page.locator('.bottom-nav [data-nav="tab"]').click({ force: true });
@@ -337,6 +514,87 @@ const browser = await chromium.launch({ headless: true });
   await page.waitForSelector("#appearSeg, .appear-seg", { timeout: 8000 });
   await page.waitForTimeout(500);
   await shot(page, "plan-mobile-dark-appearance.png");
+
+  // Currency section + edit options
+  await page.waitForSelector("#setCurrencySec, .set-curr-switch", { timeout: 8000 });
+  await page.evaluate(() => {
+    document.getElementById("setCurrencySec")?.scrollIntoView({ block: "center" });
+  });
+  await page.waitForTimeout(400);
+  await shot(page, "plan-mobile-dark-currency-settings.png");
+
+  await page.locator("#setCurrEditBtn").click({ force: true });
+  await page.waitForSelector("#currEditPanel, .curr-edit-list", { timeout: 8000 });
+  await page.waitForTimeout(400);
+  await shot(page, "plan-mobile-dark-currency-edit.png");
+
+  // Long-press a settings pill to open the replace sheet (tap must not change currency)
+  const eurPill = page.locator('#setCurrSwitch .set-curr-btn[data-curr="EUR"]');
+  await eurPill.waitFor({ timeout: 8000 });
+  const eurBox = await eurPill.boundingBox();
+  if (!eurBox) {
+    console.error("FAIL: EUR pill missing for long-press");
+    process.exitCode = 1;
+  } else {
+    await page.mouse.move(eurBox.x + eurBox.width / 2, eurBox.y + eurBox.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(520);
+    await page.mouse.up();
+    await page.waitForSelector("#currReplaceBackdrop:not(.hidden) #currReplaceSheet .sheet-title", { timeout: 8000 });
+    const replaceTitle = await page.locator("#currReplaceSheet .sheet-title").textContent();
+    console.log("REPLACE_TITLE", replaceTitle);
+    if (!/Replace EUR/.test(replaceTitle || "")) {
+      console.error("FAIL: long-press should open Replace EUR", replaceTitle);
+      process.exitCode = 1;
+    }
+    const stillEur = await page.locator('#setCurrSwitch .set-curr-btn[data-curr="EUR"]').count();
+    if (!stillEur) {
+      console.error("FAIL: long-press should not remove EUR");
+      process.exitCode = 1;
+    }
+    await page.waitForTimeout(300);
+    await shot(page, "plan-mobile-dark-currency-replace.png");
+    await page.locator("#currReplaceClose").click({ force: true });
+    await page.waitForFunction(() => document.getElementById("currReplaceBackdrop")?.classList.contains("hidden"));
+  }
+
+  // Toggle MXN into the picker and select it from settings
+  const mxnRow = page.locator('[data-toggle-curr="MXN"]');
+  if (await mxnRow.count()) {
+    const alreadyOn = await mxnRow.evaluate((el) => el.classList.contains("on"));
+    if (!alreadyOn) {
+      await mxnRow.click({ force: true });
+      await page.waitForTimeout(450);
+    }
+  }
+  const setMxn = page.locator('#setCurrSwitch .set-curr-btn[data-curr="MXN"]');
+  if (await setMxn.count()) {
+    await setMxn.click({ force: true });
+    await page.waitForTimeout(400);
+  } else {
+    console.error("FAIL: MXN should appear in settings currency segment after edit");
+    process.exitCode = 1;
+  }
+
+  // Close settings and verify header + live prices on Flights
+  await page.locator("#closeSheetBtn").click({ force: true });
+  await page.waitForTimeout(350);
+  await page.locator('.bottom-nav [data-nav="explore"]').click({ force: true });
+  await page.waitForSelector("#flightsList .amt, #explore-flights:not(.hidden)", { timeout: 10000 });
+  await page.waitForTimeout(700);
+
+  const headerHasMxn = await page.locator('#currSwitch .curr-btn[data-curr="MXN"]').count();
+  const active = await page.locator("#currSwitch .curr-btn.active").getAttribute("data-curr");
+  const priceSample = await page.locator(".amt").first().textContent().catch(() => null);
+  console.log("CURRENCY_VERIFY", JSON.stringify({ headerHasMxn, active, priceSample }));
+  if (!headerHasMxn || active !== "MXN") {
+    console.error("FAIL: header picker should include active MXN", { headerHasMxn, active });
+    process.exitCode = 1;
+  }
+  if (!priceSample || !/MX\$|MXN/.test(priceSample)) {
+    console.error("FAIL: flight/stay prices should show MXN symbol after switch", priceSample);
+    process.exitCode = 1;
+  }
 
   if (errors.length) {
     console.error("DARK_CONSOLE_ERRORS", errors);
