@@ -1088,6 +1088,10 @@ function moneyText(usd, curr = state.currency) {
 function fmt(usd) {
   return `<span class="amt" data-usd="${Number(usd) || 0}">${money(usd)}</span>`;
 }
+function fmtPrice(usd) {
+  if (usd == null || !Number.isFinite(Number(usd))) return "—";
+  return fmt(usd);
+}
 
 const rollers = [];
 function rollPrices(fromCurr) {
@@ -4872,45 +4876,116 @@ function renderTravisChips() {
   el.innerHTML = TRAVIS_CHIPS.map(c => `<button type="button" class="travis-chip" data-chip="${esc(c)}">${esc(c)}</button>`).join("");
   el.querySelectorAll("[data-chip]").forEach(b => b.addEventListener("click", () => sendTravisMessage(b.dataset.chip)));
 }
+function jumpFromTravisChat(tab, selector) {
+  closeTravisAssistant();
+  setExploreTab(tab, { scroll: false });
+  const go = () => {
+    const target = document.querySelector(selector);
+    if (!target) {
+      window.scrollTo({ top: 0, behavior: "auto" });
+      return;
+    }
+    target.scrollIntoView({ block: "center", behavior: reducedMotion ? "auto" : "smooth" });
+    target.classList.add("is-chat-target");
+    window.setTimeout(() => target.classList.remove("is-chat-target"), 2000);
+  };
+  requestAnimationFrame(() => requestAnimationFrame(go));
+}
+
 function renderTravisMsgs() {
   const el = document.getElementById("travisMsgs");
   if (!el) return;
   el.innerHTML = travisThread.map(m => {
     if (m.role === "user") return `<div class="travis-msg user">${esc(m.text)}</div>`;
-    return `<div class="travis-msg bot">${m.html}</div>`;
+    const hasPrev = /class="travis-prev/.test(m.html || "");
+    return `<div class="travis-msg bot${hasPrev ? " has-prev" : ""}">${m.html}</div>`;
   }).join("");
   el.querySelectorAll("[data-jump-flight]").forEach(b => b.addEventListener("click", () => {
-    closeTravisAssistant();
-    setExploreTab("flights");
-    openFlightSheet(b.dataset.jumpFlight);
+    jumpFromTravisChat("flights", `[data-open-flight="${CSS.escape(b.dataset.jumpFlight)}"]`);
   }));
   el.querySelectorAll("[data-jump-stay]").forEach(b => b.addEventListener("click", () => {
-    closeTravisAssistant();
-    setExploreTab("stays");
-    openStaySheet(b.dataset.jumpStay);
+    jumpFromTravisChat("stays", `[data-open-stay="${CSS.escape(b.dataset.jumpStay)}"]`);
+  }));
+  el.querySelectorAll("[data-jump-food]").forEach(b => b.addEventListener("click", () => {
+    jumpFromTravisChat("food", `[data-pick-id="${CSS.escape(b.dataset.jumpFood)}"]`);
+  }));
+  el.querySelectorAll("[data-jump-activity]").forEach(b => b.addEventListener("click", () => {
+    jumpFromTravisChat("activities", `[data-pick-id="${CSS.escape(b.dataset.jumpActivity)}"]`);
   }));
   el.querySelectorAll("[data-jump-votes]").forEach(b => b.addEventListener("click", () => {
     closeTravisAssistant();
     setNav("results");
   }));
-  el.querySelectorAll("[data-assist-vote]").forEach(b => b.addEventListener("click", () => {
-    const [id, v] = b.dataset.assistVote.split(":");
-    castVote(id, v);
-    showToast("Voted " + v, "check");
-  }));
   el.scrollTop = el.scrollHeight;
 }
-function optionCardHtml(kind, id, title, sub) {
-  const jump = kind === "flight"
-    ? `data-jump-flight="${esc(id)}"`
-    : `data-jump-stay="${esc(id)}"`;
-  return `<div class="opt"><div class="opt-title">${esc(title)}</div><div class="opt-sub">${esc(sub)}</div><div class="opt-actions"><button type="button" ${jump}>Jump</button><button type="button" class="ghost" data-assist-vote="${esc(id)}:yes">Vote Yes</button><button type="button" class="ghost" data-assist-vote="${esc(id)}:maybe">Maybe</button></div></div>`;
+
+function travisPrevHtml({ jumpAttr, thumb, kicker, tag, sub, priceHtml }) {
+  const thumbHtml = thumb
+    ? `<img class="travis-prev-thumb" src="${esc(thumb)}" alt="" width="40" height="40" loading="lazy" />`
+    : "";
+  const tagHtml = tag ? `<span class="travis-prev-tag">${esc(tag)}</span>` : "";
+  const price = priceHtml
+    ? `<span class="travis-prev-price">${priceHtml}</span>`
+    : "";
+  return `<button type="button" class="travis-prev" ${jumpAttr}>
+    ${thumbHtml}
+    <span class="travis-prev-main">
+      <span class="travis-prev-kicker"><span class="travis-prev-name">${esc(kicker)}</span>${tagHtml}</span>
+      ${sub ? `<span class="travis-prev-sub">${esc(sub)}</span>` : ""}
+    </span>
+    <span class="travis-prev-side">${price}<span class="travis-prev-go" aria-hidden="true">→</span></span>
+  </button>`;
 }
+
+function flightPrevHtml(f) {
+  const tag = f.stops === 0 ? "Nonstop" : "";
+  return travisPrevHtml({
+    jumpAttr: `data-jump-flight="${esc(f.id)}"`,
+    kicker: f.airline,
+    tag,
+    sub: `TLV ⇄ MAD · ${f.dates}`,
+    priceHtml: fmtPrice(f.ppUsd),
+  });
+}
+
+function stayPrevHtml(s) {
+  const nights = getSelectedNights() || 7;
+  const tot = getStayCostForNights(s, nights);
+  const votes = getTally(s.id).yesPpl;
+  const room = String(s.setup || s.categoryLabel || "").split(" · ")[0];
+  const bits = [s.hood || s.area, room, votes > 0 ? `${votes} yes` : null].filter(Boolean);
+  const thumb = s.photo || (Array.isArray(s.photos) ? s.photos[0] : "") || "";
+  return travisPrevHtml({
+    jumpAttr: `data-jump-stay="${esc(s.id)}"`,
+    thumb,
+    kicker: s.name,
+    sub: bits.join(" · "),
+    priceHtml: tot != null ? fmtPrice(tot / groupSize()) : "—",
+  });
+}
+
+function foodPrevHtml(r) {
+  return travisPrevHtml({
+    jumpAttr: `data-jump-food="${esc(r.id)}"`,
+    kicker: r.name,
+    tag: r.tag || "",
+    sub: [r.area, r.kind === "eat" ? "Eat" : r.kind].filter(Boolean).join(" · "),
+  });
+}
+
+function activityPrevHtml(a) {
+  return travisPrevHtml({
+    jumpAttr: `data-jump-activity="${esc(a.id)}"`,
+    kicker: a.name,
+    tag: a.tag || "",
+    sub: a.area || "",
+  });
+}
+
 function replyCheapestNonstop() {
   const list = FLIGHTS.filter(f => f.stops === 0).slice().sort((a, b) => a.ppUsd - b.ppUsd).slice(0, 3);
-  if (!list.length) return "I couldn't find nonstop options in the Madrid set.";
-  return `Here are the cheapest <strong>nonstop</strong> flights (per person, ${esc(state.currency)}):` +
-    list.map(f => optionCardHtml("flight", f.id, `${f.airline} · ${f.dates}`, `${moneyText(f.ppUsd)} pp · ${f.outDep}→${f.outArr} · ${getTally(f.id).yesPpl}/${groupSize()} yes`)).join("");
+  if (!list.length) return "No nonstop options in the Madrid set.";
+  return `<p class="travis-intro">Cheapest nonstop flights</p><div class="travis-prevs">${list.map(flightPrevHtml).join("")}</div>`;
 }
 function replyChuecaStay() {
   const nights = getSelectedNights() || 7;
@@ -4919,29 +4994,33 @@ function replyChuecaStay() {
     .map(s => ({ s, tot: getStayCostForNights(s, nights), t: getTally(s.id) }))
     .sort((a, b) => (b.t.score - a.t.score) || ((a.tot ?? Infinity) - (b.tot ?? Infinity)))
     .slice(0, 3);
-  if (!list.length) return "No Chueca stays matched — try Malasaña or Chamberí from Stays.";
-  return `Best stays near <strong>Chueca</strong> for the group of 7 (${nights} nights):` +
-    list.map(({ s, tot, t }) => optionCardHtml(
-      "stay",
-      s.id,
-      s.name,
-      `${s.area} · ${tot != null ? moneyText(tot / groupSize()) + " pp" : "group rate"} · ${t.yesPpl}/${groupSize()} yes`
-    )).join("");
+  if (!list.length) return "No Chueca stays matched.";
+  return `<p class="travis-intro">Best stays near Chueca · ${nights} nights</p><div class="travis-prevs">${list.map(({ s }) => stayPrevHtml(s)).join("")}</div>`;
+}
+function replyFoodPicks() {
+  const list = RECOMMENDATIONS
+    .filter(r => r.kind === "eat" || r.kind === "drink" || r.kind === "coffee" || r.kind === "bar")
+    .slice()
+    .sort((a, b) => Number(!!b.couple) - Number(!!a.couple) || (a.num || 99) - (b.num || 99))
+    .slice(0, 3);
+  if (!list.length) return "No food picks loaded.";
+  return `<p class="travis-intro">Food picks</p><div class="travis-prevs">${list.map(foodPrevHtml).join("")}</div>`;
+}
+function replyActivityPicks() {
+  const list = (EXPLORE_ACTIVITIES || []).slice(0, 3);
+  if (!list.length) return "No activities loaded.";
+  return `<p class="travis-intro">Things to do</p><div class="travis-prevs">${list.map(activityPrevHtml).join("")}</div>`;
 }
 function replyLeadingVote() {
   const topF = FLIGHTS.map(f => ({ f, t: getTally(f.id) })).sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.f.ppUsd - b.f.ppUsd)[0];
   const nights = getSelectedNights() || 7;
   const topS = STAYS.map(s => ({ s, tot: getStayCostForNights(s, nights), t: getTally(s.id) }))
     .sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || ((a.tot ?? Infinity) - (b.tot ?? Infinity)))[0];
-  let html = `Here's what's leading the ballot right now (${esc(state.currency)}):`;
-  if (topF && topF.t.yesPpl > 0) {
-    html += optionCardHtml("flight", topF.f.id, `Flight · ${topF.f.airline}`, `${topF.f.dates} · ${moneyText(topF.f.ppUsd)} pp · ${topF.t.yesPpl}/${groupSize()} yes`);
-  } else html += `<div class="opt"><div class="opt-sub">No flight has a Yes yet — cast the first vote.</div></div>`;
-  if (topS && topS.t.yesPpl > 0) {
-    html += optionCardHtml("stay", topS.s.id, `Stay · ${topS.s.name}`, `${topS.s.area} · ${topS.t.yesPpl}/${groupSize()} yes`);
-  } else html += `<div class="opt"><div class="opt-sub">No stay has a Yes yet.</div></div>`;
-  html += `<div class="opt-actions" style="margin-top:8px"><button type="button" data-jump-votes>Open Votes</button></div>`;
-  return html;
+  const cards = [];
+  if (topF && topF.t.yesPpl > 0) cards.push(flightPrevHtml(topF.f));
+  if (topS && topS.t.yesPpl > 0) cards.push(stayPrevHtml(topS.s));
+  if (!cards.length) return `<p class="travis-intro">Nothing is leading yet.</p>`;
+  return `<p class="travis-intro">Leading the vote</p><div class="travis-prevs">${cards.join("")}</div><div class="opt-actions"><button type="button" data-jump-votes>Open Votes</button></div>`;
 }
 function replyConstraint(text) {
   const note = text.replace(/add a constraint[:\s]*/i, "").trim() || text.trim();
@@ -4964,7 +5043,9 @@ function travisReply(text) {
   const q = String(text || "").toLowerCase();
   if (/cheap|nonstop|flight/.test(q) && !/stay|hotel|apartment/.test(q)) return replyCheapestNonstop();
   if (/chueca|stay|hotel|apartment|best stay/.test(q)) return replyChuecaStay();
-  if (/lead|vote|ballot|winning|winning/.test(q) || /what'?s leading/.test(q)) return replyLeadingVote();
+  if (/food|restaurant|eat|dinner|lunch|tapas/.test(q)) return replyFoodPicks();
+  if (/activit|museum|toledo|prado|park|do next|things to do/.test(q)) return replyActivityPicks();
+  if (/lead|vote|ballot|winning/.test(q) || /what'?s leading/.test(q)) return replyLeadingVote();
   if (/constraint|hard no|must-do|must do/.test(q)) return replyConstraint(text);
   if (/wedding|schedule|viñuelas|vinuelas|ceremony/.test(q)) return replyWedding();
   if (/currency|shekel|euro|dollar|₪|€|\$/.test(q)) {

@@ -138,6 +138,7 @@ export default function TripPage() {
   const [expDesc, setExpDesc] = useState("");
   const [expAmount, setExpAmount] = useState("");
   const [chatInput, setChatInput] = useState("");
+  const [highlightOptionId, setHighlightOptionId] = useState<string | null>(null);
   const assistantShellRef = useRef<HTMLDivElement>(null);
 
   useBodyScrollLock(assistantOpen);
@@ -310,7 +311,12 @@ export default function TripPage() {
             {filtered.map((opt) => {
               const tally = voteTally(opt.id);
               return (
-                <GlassCard key={opt.id} className="p-4" surface="frosted">
+                <GlassCard
+                  key={opt.id}
+                  id={`opt-${opt.id}`}
+                  className={`p-4 ${highlightOptionId === opt.id ? "ring-2 ring-[var(--travis-green)]" : ""}`}
+                  surface="frosted"
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted-foreground)]">
@@ -622,13 +628,83 @@ export default function TripPage() {
               {messages.map((m) => (
                 <div
                   key={m.id}
-                  className={`max-w-[90%] rounded-2xl px-3 py-2 text-sm ${
+                  className={`rounded-2xl px-3 py-2 text-sm ${
                     m.role === "user"
-                      ? "ml-auto bg-[var(--travis-green)] text-white"
-                      : "bg-[var(--card)]/90 text-[var(--deep-forest)]"
+                      ? "ml-auto max-w-[90%] bg-[var(--travis-green)] text-white"
+                      : m.previews?.length
+                        ? "w-full max-w-full bg-[var(--card)]/90 text-[var(--deep-forest)]"
+                        : "max-w-[90%] bg-[var(--card)]/90 text-[var(--deep-forest)]"
                   }`}
                 >
-                  {m.content}
+                  <p className={m.previews?.length ? "mb-2 font-semibold" : undefined}>
+                    {m.content}
+                  </p>
+                  {m.previews && m.previews.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      {m.previews.map((p) => (
+                        <button
+                          key={p.optionId}
+                          type="button"
+                          className="flex w-full min-w-0 items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--muted)]/40 px-2.5 py-2 text-left"
+                          onClick={() => {
+                            setAssistantOpen(false);
+                            setTab("discover");
+                            setFilter(
+                              p.kind === "flight" ||
+                                p.kind === "stay" ||
+                                p.kind === "restaurant" ||
+                                p.kind === "activity"
+                                ? p.kind
+                                : "all",
+                            );
+                            setHighlightOptionId(p.optionId);
+                            window.setTimeout(() => {
+                              document
+                                .getElementById(`opt-${p.optionId}`)
+                                ?.scrollIntoView({ block: "center", behavior: "smooth" });
+                            }, 80);
+                            window.setTimeout(() => setHighlightOptionId(null), 2000);
+                          }}
+                        >
+                          {p.imageUrl ? (
+                            <img
+                              src={p.imageUrl}
+                              alt=""
+                              width={40}
+                              height={40}
+                              className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                            />
+                          ) : null}
+                          <span className="min-w-0 flex-1">
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <span className="truncate text-[13px] font-bold">{p.title}</span>
+                              {p.tag ? (
+                                <span className="shrink-0 text-[10.5px] font-extrabold text-[var(--travis-green)]">
+                                  {p.tag}
+                                </span>
+                              ) : null}
+                            </span>
+                            {p.subtitle ? (
+                              <span className="mt-0.5 block truncate text-[12px] text-[var(--muted-foreground)]">
+                                {p.subtitle}
+                              </span>
+                            ) : null}
+                          </span>
+                          {p.priceAmount != null && p.priceAmount > 0 ? (
+                            <span className="shrink-0 text-[13px] font-extrabold tabular-nums">
+                              {formatMoney(
+                                Math.round(p.priceAmount * 100),
+                                p.priceCurrency || trip.currency,
+                              )}
+                            </span>
+                          ) : null}
+                          <span className="shrink-0 text-[var(--muted-foreground)]" aria-hidden>
+                            →
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

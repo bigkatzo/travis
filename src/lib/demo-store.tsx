@@ -12,6 +12,7 @@ import {
 import { nanoid } from "nanoid";
 import type {
   AssistantMessage,
+  AssistantPreview,
   DemoStore,
   Expense,
   IntakeQuestion,
@@ -541,7 +542,9 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
           content,
           createdAt: new Date().toISOString(),
         };
-        const reply = craftAssistantReply(content);
+        const tripOptions = store.options.filter((o) => o.tripId === tripId);
+        const tripVotes = store.votes.filter((v) => v.tripId === tripId);
+        const reply = craftAssistantReply(content, tripOptions, tripVotes);
         const assistantMsg: AssistantMessage = {
           id: `am_${nanoid(8)}`,
           tripId,
@@ -549,6 +552,7 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
           role: "assistant",
           content: reply.text,
           createdAt: new Date().toISOString(),
+          ...(reply.previews?.length ? { previews: reply.previews } : {}),
         };
         update((prev) => {
           let preferences = prev.preferences;
@@ -630,8 +634,42 @@ export function useDemoStore() {
   return ctx;
 }
 
-function craftAssistantReply(content: string): {
+function previewFromOption(opt: TripOption, votes: Vote[]): AssistantPreview {
+  const yes = votes.filter((v) => v.targetId === opt.id && v.value === "yes").length;
+  const tag =
+    opt.type === "flight" && /nonstop/i.test(opt.subtitle || "")
+      ? "Nonstop"
+      : opt.type === "stay" && yes > 0
+        ? `${yes} yes`
+        : undefined;
+  return {
+    optionId: opt.id,
+    kind: opt.type,
+    title: opt.title,
+    subtitle: opt.subtitle,
+    tag,
+    priceAmount: opt.priceAmount,
+    priceCurrency: opt.priceCurrency,
+    imageUrl: opt.imageUrl,
+  };
+}
+
+function pickPreviewKind(content: string): TripOption["type"] | null {
+  const q = content.toLowerCase();
+  if (/flight|nonstop|cheap/.test(q) && !/stay|hotel/.test(q)) return "flight";
+  if (/stay|hotel|chueca|airbnb/.test(q)) return "stay";
+  if (/food|restaurant|eat|dinner/.test(q)) return "restaurant";
+  if (/activit|do next|museum/.test(q)) return "activity";
+  return null;
+}
+
+function craftAssistantReply(
+  content: string,
+  options: TripOption[] = [],
+  votes: Vote[] = [],
+): {
   text: string;
+  previews?: AssistantPreview[];
   preference?: {
     kind: "must" | "preference" | "dealbreaker";
     category: string;
@@ -676,6 +714,28 @@ function craftAssistantReply(content: string): {
         visibility: "group",
       },
     };
+  }
+  const kind = pickPreviewKind(content);
+  if (kind) {
+    const matches = options
+      .filter((o) => o.type === kind)
+      .slice()
+      .sort((a, b) => (a.priceAmount ?? Infinity) - (b.priceAmount ?? Infinity))
+      .slice(0, 3);
+    if (matches.length) {
+      const intro =
+        kind === "flight"
+          ? "Cheapest flights"
+          : kind === "stay"
+            ? "Stay picks"
+            : kind === "restaurant"
+              ? "Food picks"
+              : "Things to do";
+      return {
+        text: intro,
+        previews: matches.map((o) => previewFromOption(o, votes)),
+      };
+    }
   }
   return {
     text: "I'm on it. In demo mode I can save preferences and talk through the plan — connect an AI model key later for live search. Anything else for your trip?",
