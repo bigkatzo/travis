@@ -1,24 +1,37 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import {
+  CURRENCY_META,
+  TRAVEL_CURRENCIES,
+  fetchFrankfurterRates,
+  normalizeCurrencyCodes,
+} from "@/lib/fx-currencies";
 
-/** Demo FX only — no live flight/stay scraping. Client keeps data.js prices. */
-export async function GET() {
-  let fx = { USD: 1, EUR: 0.92, ILS: 3.65 };
-  try {
-    const res = await fetch("https://api.frankfurter.app/latest?from=USD&to=EUR,ILS", {
-      next: { revalidate: 3600 },
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { rates?: { EUR?: number; ILS?: number } };
-      if (data.rates?.EUR) fx.EUR = data.rates.EUR;
-      if (data.rates?.ILS) fx.ILS = data.rates.ILS;
-    }
-  } catch {
-    /* keep defaults */
+/** Demo FX — live Frankfurter rates for travel currencies; client keeps data.js prices. */
+export async function GET(req: NextRequest) {
+  const extra = (req.nextUrl.searchParams.get("currencies") || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const codes = normalizeCurrencyCodes([
+    ...TRAVEL_CURRENCIES,
+    ...extra,
+  ]);
+
+  const { rates, date, source } = await fetchFrankfurterRates(codes);
+
+  const meta: Record<string, { symbol: string; name: string }> = {};
+  for (const code of Object.keys(rates)) {
+    if (CURRENCY_META[code]) meta[code] = CURRENCY_META[code];
   }
 
   return NextResponse.json({
     ok: true,
-    fx,
+    fx: rates,
+    fxMeta: meta,
+    fxDate: date,
+    fxSource: source,
+    // legacy shape used by older clients
+    date,
     flights: {},
     stays: {},
     apiFlights: 0,

@@ -1,6 +1,17 @@
 /** Travis demo trip data — Rafa & Maia wedding · Madrid, May 2027.
  * Sourced from Oktoberhouse planner data; Packages removed; branding cleaned for Travis.
  */
+
+/** Active trip destination — used for smart currency defaults (USD + local + trip FX). */
+export const TRIP = {
+  id: "rafa-maia-madrid-2027",
+  name: "Rafa & Maia · Madrid",
+  city: "Madrid",
+  country: "Spain",
+  countryCode: "ES",
+  currency: "EUR",
+};
+
 export const PROFILES = [
   { id: "Arik", label: "Arik", initials: "AK", people: 1, tag: "Solo room", roomType: "solo", color: "#FF385C", avatar: "/plan/avatars/arik.jpg" },
   { id: "Batya", label: "Batya", initials: "BT", people: 1, tag: "Shared room", roomType: "shared", color: "#008A05", avatar: "/plan/avatars/batya.jpg" },
