@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
+import { useBodyScrollLock } from "@/lib/scroll-lock";
 
 export function AppSplash({ onDone }: { onDone: () => void }) {
   const [show, setShow] = useState(true);
+  useBodyScrollLock(show);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -20,6 +22,7 @@ export function AppSplash({ onDone }: { onDone: () => void }) {
       {show && (
         <motion.div
           className="fixed inset-0 z-50 flex flex-col items-center justify-center"
+          data-scroll-lock="open"
           style={{
             background:
               "linear-gradient(160deg, #073B30 0%, #0d5c48 50%, #19C76B 100%)",

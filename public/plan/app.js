@@ -32,6 +32,11 @@ import {
   isHourCovered,
   minutesToTime,
 } from "/plan/calendar.js";
+import {
+  getBodyScrollLockCount,
+  installOverlayScrollLockObserver,
+  isScrollLockRestoring,
+} from "/plan/scroll-lock.js";
 
 /* ------------------------------------------------------------------
    Motion libraries (vendored in /vendor so the static deploy is self-contained)
@@ -2101,7 +2106,6 @@ function openCurrencyReplace(code) {
   if (!bd) return;
   bd.classList.remove("hidden");
   bd.setAttribute("aria-hidden", "false");
-  document.body.style.overflow = "hidden";
 }
 
 function closeCurrencyReplace() {
@@ -2112,10 +2116,6 @@ function closeCurrencyReplace() {
   }
   replaceTarget = null;
   replaceQuery = "";
-  const settingsOpenSheet = document.getElementById("sheetBackdrop");
-  if (!settingsOpenSheet || settingsOpenSheet.classList.contains("hidden")) {
-    document.body.style.overflow = "";
-  }
 }
 
 function replaceCurrencySlot(fromCode, toCode) {
@@ -3443,7 +3443,6 @@ function closeChoicesView() {
   const bd = document.getElementById("choicesBackdrop");
   if (!bd || bd.classList.contains("hidden")) return;
   bd.classList.add("hidden");
-  document.body.style.overflow = "";
   choicesOpenFor = null;
   choicesItemsCache = null;
 }
@@ -3471,7 +3470,6 @@ async function openChoicesView(voterId) {
     '<div class="choices-sub">Choices</div></div>';
   body.innerHTML = '<div class="choices-loading">Loading choices…</div>';
   bd.classList.remove("hidden");
-  document.body.style.overflow = "hidden";
 
   const result = await loadTravelerChoices(id);
   if (choicesOpenFor !== id) return;
@@ -4329,7 +4327,6 @@ function showSheet() {
   const sheet = document.getElementById("sheetContent");
   bd.classList.remove("hidden");
   sheet.scrollTop = 0;
-  document.body.style.overflow = "hidden";
   if (M) {
     anim(bd, { backgroundColor: ["rgba(0,0,0,0)", "rgba(0,0,0,0.45)"] }, { duration: 0.25 });
     if (window.innerWidth < 640) anim(sheet, { y: ["100%", "0%"] }, { type: "spring", stiffness: 380, damping: 38 });
@@ -4342,7 +4339,7 @@ function closeSheet() {
   const bd = document.getElementById("sheetBackdrop");
   if (bd.classList.contains("hidden") || sheetClosing) return;
   const sheet = document.getElementById("sheetContent");
-  const done = () => { destroyStayModalMap(); openSheetStayId = null; sheetClosing = false; bd.classList.add("hidden"); sheet.style.transform = ""; sheet.style.opacity = ""; document.body.style.overflow = ""; };
+  const done = () => { destroyStayModalMap(); openSheetStayId = null; sheetClosing = false; bd.classList.add("hidden"); sheet.style.transform = ""; sheet.style.opacity = ""; };
   if (!M) return done();
   sheetClosing = true;
   anim(bd, { backgroundColor: "rgba(0,0,0,0)" }, { duration: 0.22 });
@@ -4416,7 +4413,6 @@ function enableSheetDrag() {
         bd.style.backgroundColor = "";
         bd.classList.add("hidden");
         sheetClosing = false;
-        document.body.style.overflow = "";
       }, ms + 20);
     } else {
       sheet.style.transition = "transform 0.28s cubic-bezier(0.22, 0.8, 0.28, 1)";
@@ -5687,75 +5683,13 @@ function renderTab() {
   `).join("") || '<div class="empty">No expenses yet.</div>';
 }
 
-/* ---------------- Body scroll lock (iOS Safari-safe) ---------------- */
-let bodyScrollLockCount = 0;
-let bodyScrollLockY = 0;
-let bodyScrollLockStyles = null;
-/** True while restoring scroll after unlock — header chrome must ignore the jump. */
-let scrollLockRestoring = false;
-
-function lockBodyScroll() {
-  if (bodyScrollLockCount === 0) {
-    bodyScrollLockY = window.scrollY || document.documentElement.scrollTop || 0;
-    const html = document.documentElement;
-    const body = document.body;
-    bodyScrollLockStyles = {
-      htmlOverscroll: html.style.overscrollBehavior,
-      bodyOverscroll: body.style.overscrollBehavior,
-      bodyPosition: body.style.position,
-      bodyTop: body.style.top,
-      bodyLeft: body.style.left,
-      bodyRight: body.style.right,
-      bodyWidth: body.style.width,
-      bodyOverflow: body.style.overflow,
-    };
-    html.style.overscrollBehavior = "none";
-    body.style.overscrollBehavior = "none";
-    body.style.position = "fixed";
-    body.style.top = `-${bodyScrollLockY}px`;
-    body.style.left = "0";
-    body.style.right = "0";
-    body.style.width = "100%";
-    body.style.overflow = "hidden";
-  }
-  bodyScrollLockCount += 1;
-}
-
-function unlockBodyScroll() {
-  if (bodyScrollLockCount === 0) return;
-  bodyScrollLockCount -= 1;
-  if (bodyScrollLockCount > 0) return;
-  const y = bodyScrollLockY || 0;
-  const html = document.documentElement;
-  const body = document.body;
-  const saved = bodyScrollLockStyles;
-  if (saved) {
-    html.style.overscrollBehavior = saved.htmlOverscroll;
-    body.style.overscrollBehavior = saved.bodyOverscroll;
-    body.style.position = saved.bodyPosition;
-    body.style.top = saved.bodyTop;
-    body.style.left = saved.bodyLeft;
-    body.style.right = saved.bodyRight;
-    body.style.width = saved.bodyWidth;
-    body.style.overflow = saved.bodyOverflow;
-  }
-  bodyScrollLockStyles = null;
-  bodyScrollLockY = 0;
-  scrollLockRestoring = true;
-  window.scrollTo(0, y);
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      scrollLockRestoring = false;
-    });
-  });
-}
+/* Body scroll lock lives in /plan/scroll-lock.js (ref-counted + MutationObserver). */
 
 /* ---------------- Travis Assistant (demo, in-planner) ---------------- */
 let travisOpen = false;
 let travisThread = [];
 let travisConstraints = [];
 let travisVvCleanup = null;
-let travisTouchGuardCleanup = null;
 
 function isCoarsePointer() {
   try {
@@ -5823,34 +5757,6 @@ function stopTravisViewportPin() {
   if (travisVvCleanup) travisVvCleanup();
 }
 
-function travisAllowsTouchScroll(target) {
-  const node = target instanceof Element ? target : target?.parentElement;
-  if (!node) return false;
-  const msgs = document.getElementById("travisMsgs");
-  const chips = document.getElementById("travisChips");
-  if (msgs && (node === msgs || msgs.contains(node))) return true;
-  if (chips && (node === chips || chips.contains(node))) return true;
-  return false;
-}
-
-function startTravisTouchGuard() {
-  stopTravisTouchGuard();
-  const onTouchMove = (e) => {
-    if (!travisOpen) return;
-    if (travisAllowsTouchScroll(e.target)) return;
-    e.preventDefault();
-  };
-  document.addEventListener("touchmove", onTouchMove, { passive: false });
-  travisTouchGuardCleanup = () => {
-    document.removeEventListener("touchmove", onTouchMove);
-    travisTouchGuardCleanup = null;
-  };
-}
-
-function stopTravisTouchGuard() {
-  if (travisTouchGuardCleanup) travisTouchGuardCleanup();
-}
-
 function travelerName() {
   return getProfile(state.profileId)?.label || "traveler";
 }
@@ -5863,7 +5769,6 @@ function openTravisAssistant() {
     travisOpen = false;
     return;
   }
-  lockBodyScroll();
   bd.classList.remove("hidden");
   sheet.classList.remove("hidden");
   bd.setAttribute("aria-hidden", "false");
@@ -5879,7 +5784,6 @@ function openTravisAssistant() {
   }
   renderTravisMsgs();
   startTravisViewportPin();
-  startTravisTouchGuard();
   // Don't auto-focus on touch/mobile — avoids iOS keyboard jump + zoom on open
   if (!isCoarsePointer()) {
     document.getElementById("travisInput")?.focus();
@@ -5889,12 +5793,10 @@ function closeTravisAssistant() {
   if (!travisOpen) return;
   travisOpen = false;
   stopTravisViewportPin();
-  stopTravisTouchGuard();
   document.getElementById("travisSheet")?.classList.add("hidden");
   document.getElementById("travisBackdrop")?.classList.add("hidden");
   document.getElementById("travisBackdrop")?.setAttribute("aria-hidden", "true");
   document.querySelectorAll("[data-open-travis]").forEach(b => b.setAttribute("aria-pressed", "false"));
-  unlockBodyScroll();
 }
 function greetTravisHtml() {
   const name = travelerName();
@@ -6374,6 +6276,7 @@ document.addEventListener("click", e => {
   openChoicesView(hit.getAttribute("data-open-choices"));
 }, true);
 enableSheetDrag();
+installOverlayScrollLockObserver();
 setupDecks();
 
 document.querySelectorAll("[data-nav]").forEach(btn => {
@@ -6896,7 +6799,6 @@ function openNotiPanel() {
   panel.classList.remove("hidden");
   bd.classList.remove("hidden");
   document.getElementById("notiBellBtn")?.setAttribute("aria-expanded", "true");
-  document.body.style.overflow = "hidden";
   try { localStorage.setItem("travis_feed_seen_at", new Date().toISOString()); } catch {}
   updateBellBadge();
 }
@@ -6904,7 +6806,6 @@ function closeNotiPanel() {
   document.getElementById("notiPanel")?.classList.add("hidden");
   document.getElementById("notiBackdrop")?.classList.add("hidden");
   document.getElementById("notiBellBtn")?.setAttribute("aria-expanded", "false");
-  if (document.getElementById("sheetBackdrop")?.classList.contains("hidden")) document.body.style.overflow = "";
 }
 
 /* ================= Cartoon-style avatar conversion (client-side) ================= */
@@ -7343,7 +7244,7 @@ function flightEngineLinks(f) {
       const y = window.scrollY || document.documentElement.scrollTop || 0;
       // Ignore scroll while Travis (or other) body lock is active / restoring —
       // otherwise unlocking position:fixed → scrollTo jumps hide the header.
-      if (scrollLockRestoring || bodyScrollLockCount > 0) {
+      if (isScrollLockRestoring() || getBodyScrollLockCount() > 0) {
         lastY = y;
         accDown = 0;
         accUp = 0;

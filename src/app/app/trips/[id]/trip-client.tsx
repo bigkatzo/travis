@@ -13,6 +13,7 @@ import { Voyager, VoyagerFab } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
 import { computeBalances, simplifyDebts, formatMoney } from "@/lib/finance";
+import { useBodyScrollLock } from "@/lib/scroll-lock";
 import type { TripOption, VoteValue } from "@/lib/types";
 
 type Tab = "discover" | "plan" | "tab" | "crew";
@@ -71,45 +72,6 @@ function formatTripRange(startDate?: string, endDate?: string) {
     });
   };
   return `${fmt(startDate)} – ${fmt(endDate)}`;
-}
-
-function useBodyScrollLock(locked: boolean) {
-  const yRef = useRef(0);
-  useEffect(() => {
-    if (!locked) return;
-    const html = document.documentElement;
-    const body = document.body;
-    yRef.current = window.scrollY || html.scrollTop || 0;
-    const prev = {
-      htmlOverscroll: html.style.overscrollBehavior,
-      bodyOverscroll: body.style.overscrollBehavior,
-      position: body.style.position,
-      top: body.style.top,
-      left: body.style.left,
-      right: body.style.right,
-      width: body.style.width,
-      overflow: body.style.overflow,
-    };
-    html.style.overscrollBehavior = "none";
-    body.style.overscrollBehavior = "none";
-    body.style.position = "fixed";
-    body.style.top = `-${yRef.current}px`;
-    body.style.left = "0";
-    body.style.right = "0";
-    body.style.width = "100%";
-    body.style.overflow = "hidden";
-    return () => {
-      html.style.overscrollBehavior = prev.htmlOverscroll;
-      body.style.overscrollBehavior = prev.bodyOverscroll;
-      body.style.position = prev.position;
-      body.style.top = prev.top;
-      body.style.left = prev.left;
-      body.style.right = prev.right;
-      body.style.width = prev.width;
-      body.style.overflow = prev.overflow;
-      window.scrollTo(0, yRef.current);
-    };
-  }, [locked]);
 }
 
 function useVisualViewportPin(
@@ -770,6 +732,10 @@ export default function TripPage() {
           ref={assistantShellRef}
           className="fixed inset-0 z-50 flex h-dvh flex-col bg-black/30 p-0 sm:items-center sm:justify-center sm:p-3"
           style={{ overscrollBehavior: "none", touchAction: "none" }}
+          data-scroll-lock="open"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Travis assistant"
           onClick={(e) => {
             if (e.target === e.currentTarget) setAssistantOpen(false);
           }}
@@ -801,7 +767,9 @@ export default function TripPage() {
             </div>
             <div
               data-assistant-scroll
+              data-scroll-lock-scroll
               className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3"
+              style={{ WebkitOverflowScrolling: "touch" }}
             >
               {messages.length === 0 && (
                 <p className="text-sm text-[var(--muted-foreground)]">
