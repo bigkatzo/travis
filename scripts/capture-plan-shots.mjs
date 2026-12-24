@@ -48,8 +48,8 @@ const browser = await chromium.launch({ headless: true });
   const page = await ctx.newPage();
 
   await boot(page, { showPicker: true });
-  await page.waitForSelector(".picker-voyager, .picker-brand", { timeout: 8000 });
-  await page.waitForTimeout(400);
+  await page.waitForSelector(".picker-eyebrow, .picker-brand, .profile-tile", { timeout: 8000 });
+  await page.waitForTimeout(600);
   await shot(page, "plan-mobile-01-profile-picker.png");
 
   await boot(page, { profile: "Arik", tab: "flights" });
@@ -92,8 +92,8 @@ const browser = await chromium.launch({ headless: true });
   const page = await ctx.newPage();
 
   await boot(page, { showPicker: true });
-  await page.waitForSelector(".picker-voyager, .picker-brand", { timeout: 8000 });
-  await page.waitForTimeout(400);
+  await page.waitForSelector(".picker-eyebrow, .picker-brand, .profile-tile", { timeout: 8000 });
+  await page.waitForTimeout(600);
   await shot(page, "plan-desktop-01-profile-picker.png");
 
   await boot(page, { profile: "Arik", tab: "flights" });

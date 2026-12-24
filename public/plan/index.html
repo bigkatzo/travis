@@ -92,68 +92,153 @@
     .hidden { display: none !important; }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-    /* ---------- Profile picker (dark, streaming-style) ---------- */
+    /* ---------- Profile picker (trip invite) ---------- */
     .picker-overlay {
       position: fixed; inset: 0; z-index: 1000;
-      background: radial-gradient(120% 80% at 50% 0%, #0a5c42 0%, #073B30 42%, #041f19 100%);
       color: #fff;
       display: flex; align-items: center; justify-content: center;
-      padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+      padding: max(28px, env(safe-area-inset-top)) 18px max(28px, env(safe-area-inset-bottom));
       overflow-y: auto;
+      background:
+        radial-gradient(ellipse 90% 70% at 50% -10%, rgba(25, 199, 107, 0.28), transparent 55%),
+        radial-gradient(ellipse 55% 45% at 100% 85%, rgba(255, 218, 85, 0.16), transparent 50%),
+        radial-gradient(ellipse 50% 40% at 0% 70%, rgba(101, 184, 245, 0.12), transparent 50%),
+        linear-gradient(165deg, #041f19 0%, #073B30 48%, #052e26 100%);
     }
-    .picker-inner { width: 100%; max-width: 640px; text-align: center; }
+    .picker-overlay::before {
+      content: "";
+      position: absolute; inset: 0; pointer-events: none; opacity: 0.07;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+    .picker-inner {
+      position: relative; z-index: 1;
+      width: 100%; max-width: 560px; text-align: center;
+    }
+    .picker-voyager-wrap {
+      width: 96px; height: 96px; margin: 0 auto 18px;
+      display: grid; place-items: center;
+      border-radius: 50%;
+      background: radial-gradient(circle at 50% 40%, rgba(25, 199, 107, 0.35), transparent 68%);
+      filter: drop-shadow(0 16px 36px rgba(25, 199, 107, 0.4));
+    }
     .picker-voyager {
-      width: 88px; height: 88px; margin: 0 auto 14px; display: block;
-      filter: drop-shadow(0 12px 28px rgba(25, 199, 107, 0.35));
+      width: 84px; height: 84px; display: block;
       animation: voyager-float 4.5s ease-in-out infinite;
     }
     @keyframes voyager-float {
       0%, 100% { transform: translateY(0) rotate(-2deg); }
-      50% { transform: translateY(-6px) rotate(2deg); }
+      50% { transform: translateY(-7px) rotate(2deg); }
     }
     @media (prefers-reduced-motion: reduce) { .picker-voyager { animation: none; } }
-    .picker-brand { font-size: 30px; font-weight: 800; letter-spacing: -0.035em; margin: 0 0 6px; }
-    .picker-edition { font-size: 12px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255,255,255,0.5); margin: 0 0 38px; }
-    .picker-choose { font-size: 18px; font-weight: 600; color: rgba(255,255,255,0.85); margin: -14px 0 26px; }
+    .picker-eyebrow {
+      display: inline-flex; align-items: center; gap: 6px;
+      margin: 0 0 14px; padding: 6px 12px;
+      border-radius: var(--pill);
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.14);
+      backdrop-filter: blur(12px);
+      font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+      color: rgba(255,255,255,0.78);
+    }
+    .picker-eyebrow::before {
+      content: ""; width: 6px; height: 6px; border-radius: 50%;
+      background: var(--travis-green); box-shadow: 0 0 10px rgba(25, 199, 107, 0.8);
+    }
+    .picker-brand {
+      font-size: clamp(28px, 7vw, 40px); font-weight: 800;
+      letter-spacing: -0.04em; line-height: 1.1; margin: 0 0 8px;
+      color: #F6F5EF;
+    }
+    .picker-edition { display: none; }
+    .picker-choose {
+      font-size: 15px; font-weight: 500; color: rgba(255,255,255,0.72);
+      margin: 0 0 28px; letter-spacing: -0.01em;
+    }
     .profile-grid.hidden, .picker-skip.hidden, .picker-choose.hidden, #pickerTravelerForm.hidden, #settingsTravelerForm.hidden, .r2-body.hidden { display: none; }
+    .picker-glass {
+      margin: 0 auto 22px;
+      padding: 22px 16px 18px;
+      border-radius: 28px;
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.12);
+      backdrop-filter: blur(22px) saturate(140%);
+      -webkit-backdrop-filter: blur(22px) saturate(140%);
+      box-shadow: 0 24px 64px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.1);
+    }
     .profile-grid {
       display: flex; flex-wrap: wrap; justify-content: center;
-      gap: 26px 18px;
-      max-width: 360px; margin: 0 auto 36px;
+      gap: 20px 14px;
+      max-width: 380px; margin: 0 auto;
     }
     .profile-tile {
-      width: calc(33.333% - 12px);
+      width: calc(33.333% - 10px);
       background: none; border: 0; padding: 0;
       color: #fff; cursor: pointer;
-      display: flex; flex-direction: column; align-items: center; gap: 10px;
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
     }
-    .profile-tile:nth-child(n+4) { width: calc(50% - 12px); }
+    .profile-tile:nth-child(n+4) { width: calc(50% - 10px); }
     .has-photo { overflow: hidden; padding: 0; }
     .has-photo img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit; }
     .profile-avatar {
-      width: 84px; height: 84px; border-radius: 22px;
+      width: 80px; height: 80px; border-radius: 24px;
       display: grid; place-items: center;
-      font-weight: 800; font-size: 26px; color: #fff; letter-spacing: -0.03em;
-      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14), 0 10px 24px rgba(0,0,0,0.35);
-      transition: box-shadow 0.2s, transform 0.2s var(--ease-out);
+      font-weight: 800; font-size: 24px; color: #fff; letter-spacing: -0.03em;
+      box-shadow:
+        0 0 0 1px rgba(255,255,255,0.16),
+        0 12px 28px rgba(0,0,0,0.32);
+      transition: box-shadow 0.22s var(--ease-out), transform 0.22s var(--ease-out);
       will-change: transform;
     }
     .profile-tile:active .profile-avatar { transform: scale(0.94); }
-    .profile-tile:focus-visible .profile-avatar, .profile-tile:hover .profile-avatar { box-shadow: inset 0 0 0 3px #fff, 0 10px 24px rgba(0,0,0,0.35); }
-    .profile-tile.current .profile-avatar { box-shadow: inset 0 0 0 3px #fff, 0 10px 24px rgba(0,0,0,0.35); }
-    .profile-name { font-size: 14px; font-weight: 700; line-height: 1.2; color: rgba(255,255,255,0.92); }
-    .profile-tag { font-size: 12px; font-weight: 500; color: rgba(255,255,255,0.5); margin-top: -6px; }
-    .picker-skip {
-      background: transparent; border: 1px solid rgba(255,255,255,0.22);
-      color: rgba(255,255,255,0.78);
-      font-size: 13px; font-weight: 600; cursor: pointer;
-      padding: 10px 18px; border-radius: var(--pill);
+    .profile-tile:focus-visible .profile-avatar,
+    .profile-tile:hover .profile-avatar {
+      box-shadow:
+        0 0 0 3px rgba(25, 199, 107, 0.95),
+        0 0 0 6px rgba(25, 199, 107, 0.22),
+        0 14px 32px rgba(0,0,0,0.35);
     }
-    .picker-skip:active { background: rgba(255,255,255,0.08); }
+    .profile-tile.current .profile-avatar {
+      box-shadow:
+        0 0 0 3px #fff,
+        0 0 0 6px rgba(25, 199, 107, 0.35),
+        0 14px 32px rgba(0,0,0,0.35);
+    }
+    .profile-name { font-size: 13.5px; font-weight: 700; line-height: 1.2; color: rgba(255,255,255,0.94); }
+    .profile-tag { font-size: 11.5px; font-weight: 500; color: rgba(255,255,255,0.48); margin-top: -4px; }
+    .profile-avatar.add-avatar {
+      background: linear-gradient(160deg, rgba(255,255,255,0.12), rgba(255,255,255,0.04)) !important;
+      border: 1.5px dashed rgba(255,255,255,0.38);
+      box-shadow:
+        inset 0 1px 0 rgba(255,255,255,0.14),
+        0 8px 20px rgba(0,0,0,0.18) !important;
+      font-size: 28px; font-weight: 300; color: rgba(255,255,255,0.82);
+      backdrop-filter: blur(14px) saturate(140%);
+      -webkit-backdrop-filter: blur(14px) saturate(140%);
+    }
+    .add-tile:hover .profile-avatar.add-avatar,
+    .add-tile:focus-visible .profile-avatar.add-avatar {
+      border-style: solid;
+      border-color: rgba(25, 199, 107, 0.65);
+      box-shadow:
+        0 0 0 3px rgba(25, 199, 107, 0.35),
+        inset 0 1px 0 rgba(255,255,255,0.18),
+        0 12px 28px rgba(0,0,0,0.28) !important;
+    }
+    .add-tile .profile-name { font-weight: 600; color: rgba(255,255,255,0.7); font-size: 12.5px; }
+    .add-tile .profile-tag { display: none; }
+    .picker-skip {
+      background: transparent; border: 0;
+      color: rgba(255,255,255,0.52);
+      font-size: 13px; font-weight: 600; cursor: pointer;
+      padding: 4px 8px; text-decoration: underline; text-underline-offset: 3px;
+      text-decoration-color: rgba(255,255,255,0.22);
+    }
+    .picker-skip:hover, .picker-skip:active { color: rgba(255,255,255,0.9); text-decoration-color: rgba(255,255,255,0.55); }
     @media (min-width: 640px) {
-      .profile-grid { max-width: 640px; flex-wrap: nowrap; gap: 20px; }
-      .profile-tile, .profile-tile:nth-child(n+4) { width: 108px; }
-      .profile-avatar { width: 96px; height: 96px; }
+      .picker-glass { padding: 28px 24px 22px; }
+      .profile-grid { max-width: 640px; flex-wrap: nowrap; gap: 18px; }
+      .profile-tile, .profile-tile:nth-child(n+4) { width: 104px; }
+      .profile-avatar { width: 92px; height: 92px; border-radius: 26px; }
     }
 
     /* ---------- Header ---------- */
@@ -233,7 +318,7 @@
     .date-chip.active { background: var(--deep-forest); color: #fff; border-color: var(--deep-forest); }
 
     /* ---------- Main ---------- */
-    .main { max-width: 1200px; margin: 0 auto; padding: 14px 0 calc(118px + env(safe-area-inset-bottom)); }
+    .main { max-width: 1200px; margin: 0 auto; padding: 14px 0 calc(96px + env(safe-area-inset-bottom)); }
     @media (min-width: 860px) { .main { padding-bottom: 48px; } }
 
     /* Primary Travis buttons */
@@ -647,49 +732,69 @@
     .comment-box { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; font-size: 16px; resize: vertical; min-height: 64px; margin-top: 6px; }
     .save-comment-btn { margin-top: 8px; border: none; background: var(--travis-green); color: #fff; font-size: 14px; font-weight: 700; padding: 11px 18px; border-radius: var(--pill); cursor: pointer; box-shadow: 0 8px 22px rgba(25, 199, 107, 0.28); }
 
-    /* ---------- Bottom nav (floating Liquid Glass dock) ---------- */
+    /* ---------- Bottom nav (slim floating Liquid Glass dock) ---------- */
     .bottom-nav {
       position: fixed; z-index: 120;
-      left: 50%; bottom: calc(12px + env(safe-area-inset-bottom));
+      left: 50%; bottom: calc(10px + env(safe-area-inset-bottom));
       transform: translateX(-50%);
       width: min(440px, calc(100% - 20px));
       background: var(--glass);
       -webkit-backdrop-filter: saturate(180%) blur(22px);
       backdrop-filter: saturate(180%) blur(22px);
       border: 1px solid var(--glass-border);
-      border-radius: 28px;
+      border-radius: 20px;
       box-shadow: var(--shadow-float);
       display: grid; grid-template-columns: repeat(5, 1fr);
-      padding: 8px 6px 10px;
+      padding: 3px 4px 4px;
       align-items: end;
+      overflow: visible;
+      min-height: 48px;
     }
     @media (min-width: 860px) { .bottom-nav { display: none; } }
     .bnav-btn {
       border: none; background: transparent; color: #7a8a84;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: 3px; padding: 3px 2px; font-size: 10.5px; font-weight: 700;
+      display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+      gap: 1px; padding: 4px 2px 2px; min-height: 44px; font-size: 9.5px; font-weight: 700;
       white-space: nowrap; cursor: pointer; transition: color 0.2s;
+      overflow: visible;
     }
-    .bnav-btn svg { width: 22px; height: 22px; stroke-width: 1.9; transition: transform 0.25s var(--ease-out); }
+    .bnav-btn svg { width: 19px; height: 19px; stroke-width: 1.9; transition: transform 0.25s var(--ease-out); }
     .bnav-btn.active { color: var(--deep-forest); }
     .bnav-btn.active svg { transform: translateY(-1px); stroke-width: 2.2; color: var(--travis-green); }
     .bnav-travis {
-      position: relative; top: -18px; padding-bottom: 0;
+      position: relative;
+      margin-top: -30px;
+      margin-bottom: -2px;
+      padding: 0;
+      min-height: 0;
+      justify-content: flex-start;
+      z-index: 3;
+      overflow: visible;
     }
     .bnav-travis .voyager-dock {
       width: 58px; height: 58px; border-radius: 50%;
       background: #fff;
-      box-shadow: 0 10px 28px rgba(25, 199, 107, 0.38), 0 0 0 3px var(--travis-green);
+      box-shadow:
+        0 14px 32px rgba(25, 199, 107, 0.45),
+        0 6px 14px rgba(7, 59, 48, 0.16),
+        0 0 0 3px var(--travis-green),
+        0 0 0 7px #F6F5EF;
       display: grid; place-items: center;
       transition: transform 0.2s var(--ease-out);
     }
     .bnav-travis .voyager-dock img { width: 42px; height: 42px; filter: drop-shadow(0 2px 4px rgba(7,59,48,0.16)); }
     .bnav-travis:active .voyager-dock { transform: scale(0.94); }
-    .bnav-travis span.label { font-size: 10px; font-weight: 800; color: var(--deep-forest); margin-top: 2px; }
-    .bnav-travis[aria-pressed="true"] .voyager-dock { box-shadow: 0 10px 28px rgba(25, 199, 107, 0.5), 0 0 0 4px color-mix(in srgb, var(--travis-green) 45%, white); }
+    .bnav-travis span.label { font-size: 9px; font-weight: 800; color: var(--deep-forest); margin-top: 2px; line-height: 1; }
+    .bnav-travis[aria-pressed="true"] .voyager-dock {
+      box-shadow:
+        0 16px 36px rgba(25, 199, 107, 0.55),
+        0 6px 14px rgba(7, 59, 48, 0.18),
+        0 0 0 3px var(--travis-green),
+        0 0 0 8px color-mix(in srgb, var(--travis-green) 25%, #F6F5EF);
+    }
 
     .toast {
-      position: fixed; bottom: calc(96px + env(safe-area-inset-bottom)); left: 50%;
+      position: fixed; bottom: calc(78px + env(safe-area-inset-bottom)); left: 50%;
       transform: translateX(-50%);
       background: var(--deep-forest); color: #fff; padding: 11px 18px; border-radius: var(--pill);
       font-size: 13.5px; font-weight: 600; z-index: 2000; opacity: 0; pointer-events: none;
@@ -1513,7 +1618,7 @@
     .profile-tile { position: relative; }
     .tile-edit { position: absolute; top: -6px; right: 4px; width: 28px; height: 28px; border-radius: 50%; background: #fff; color: #111; display: grid; place-items: center; box-shadow: 0 2px 8px rgba(0,0,0,0.35); cursor: pointer; z-index: 2; }
     .tile-edit svg { width: 13px; height: 13px; }
-    .profile-avatar.add-avatar { background: rgba(255,255,255,0.06); border: 2px dashed rgba(255,255,255,0.4); box-shadow: none; font-size: 36px; font-weight: 400; color: rgba(255,255,255,0.85); }
+    /* add-avatar styles live with picker invite system */
     .traveler-form { margin: 6px auto 0; width: 100%; max-width: 400px; text-align: left; background: #fff; color: var(--text); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
     .traveler-form h3 { margin: 0; font-size: 18px; font-weight: 800; }
     .tf-photo { display: flex; align-items: center; gap: 14px; }
@@ -1681,12 +1786,17 @@
   <!-- Profile picker -->
   <div id="pickerOverlay" class="picker-overlay" role="dialog" aria-modal="true" aria-label="Select profile">
     <div class="picker-inner">
-      <img class="picker-voyager" src="/brand/mascot/expressions/idle.svg" width="88" height="88" alt="" />
-      <h1 class="picker-brand">Travis</h1>
-      <div class="picker-edition">Travel, made multiplayer · Madrid · May 2027</div>
-      <div class="picker-choose">Choose traveler:</div>
-      <div id="profileGrid" class="profile-grid"></div>
-      <div id="pickerTravelerForm" class="hidden"></div>
+      <div class="picker-voyager-wrap">
+        <img class="picker-voyager" src="/brand/mascot/expressions/idle.svg" width="84" height="84" alt="" />
+      </div>
+      <div class="picker-eyebrow">Madrid · May 2027</div>
+      <h1 class="picker-brand">Rafa &amp; Maia · Madrid</h1>
+      <div class="picker-edition" aria-hidden="true">Travel, made multiplayer</div>
+      <div class="picker-choose">Who&rsquo;s joining?</div>
+      <div class="picker-glass">
+        <div id="profileGrid" class="profile-grid"></div>
+        <div id="pickerTravelerForm" class="hidden"></div>
+      </div>
       <button id="pickerSkip" class="picker-skip" type="button">Browse without profile</button>
     </div>
   </div>

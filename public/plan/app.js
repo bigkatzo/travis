@@ -1384,10 +1384,11 @@ function showPicker() {
   });
   if (!M) return;
   anim(ov, { opacity: [0, 1] }, { duration: 0.22 });
-  anim(".picker-brand, .picker-edition", { opacity: [0, 1], y: [-8, 0] }, { duration: 0.35, ease: "easeOut" });
+  anim(".picker-voyager-wrap, .picker-eyebrow, .picker-brand, .picker-choose", { opacity: [0, 1], y: [-10, 0] }, { duration: 0.38, ease: "easeOut" });
+  anim(".picker-glass", { opacity: [0, 1], y: [16, 0] }, { duration: 0.4, delay: 0.08, ease: [0.22, 1, 0.36, 1] });
   const tiles = document.querySelectorAll(".profile-tile");
-  anim(tiles, { opacity: [0, 1], scale: [0.7, 1], y: [18, 0] }, { ...SPRING_SOFT, delay: M.stagger ? M.stagger(0.045, { startDelay: 0.05 }) : 0 });
-  anim("#pickerSkip", { opacity: [0, 1] }, { duration: 0.3, delay: 0.3 });
+  anim(tiles, { opacity: [0, 1], scale: [0.78, 1], y: [14, 0] }, { ...SPRING_SOFT, delay: M.stagger ? M.stagger(0.04, { startDelay: 0.12 }) : 0 });
+  anim("#pickerSkip", { opacity: [0, 1] }, { duration: 0.3, delay: 0.32 });
 }
 
 function hidePicker() {
