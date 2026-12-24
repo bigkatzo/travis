@@ -17,6 +17,62 @@ import type { TripOption, VoteValue } from "@/lib/types";
 
 type Tab = "discover" | "plan" | "tab" | "crew";
 
+function todayISODate() {
+  const n = new Date();
+  return (
+    n.getFullYear() +
+    "-" +
+    String(n.getMonth() + 1).padStart(2, "0") +
+    "-" +
+    String(n.getDate()).padStart(2, "0")
+  );
+}
+
+function dayDiffISO(fromISO: string, toISO: string) {
+  const [fy, fm, fd] = fromISO.split("-").map(Number);
+  const [ty, tm, td] = toISO.split("-").map(Number);
+  const a = Date.UTC(fy, fm - 1, fd);
+  const b = Date.UTC(ty, tm - 1, td);
+  return Math.round((b - a) / 86400000);
+}
+
+function tripCountdownLabel(startDate?: string, endDate?: string) {
+  if (!startDate || !endDate) return { phase: "upcoming" as const, label: "Dates TBD" };
+  const today = todayISODate();
+  if (today < startDate) {
+    const days = dayDiffISO(today, startDate);
+    if (days <= 0) return { phase: "upcoming" as const, label: "Starts today" };
+    if (days === 1) return { phase: "upcoming" as const, label: "Starts tomorrow" };
+    if (days < 14) return { phase: "upcoming" as const, label: `Starts in ${days}d` };
+    return { phase: "upcoming" as const, label: `In ${days} days` };
+  }
+  if (today <= endDate) {
+    const left = dayDiffISO(today, endDate);
+    if (left <= 0) return { phase: "active" as const, label: "Active · Ends today" };
+    if (left === 1) return { phase: "active" as const, label: "Active · Ending tomorrow" };
+    return { phase: "active" as const, label: `Active · Ending in ${left} days` };
+  }
+  const ago = dayDiffISO(endDate, today);
+  return {
+    phase: "past" as const,
+    label: ago === 1 ? "Ended yesterday" : `${ago} days ago`,
+  };
+}
+
+function formatTripRange(startDate?: string, endDate?: string) {
+  if (!startDate || !endDate) return "Dates TBD";
+  const fmt = (iso: string) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
+  };
+  return `${fmt(startDate)} – ${fmt(endDate)}`;
+}
+
 function useBodyScrollLock(locked: boolean) {
   const yRef = useRef(0);
   useEffect(() => {
@@ -207,6 +263,18 @@ export default function TripPage() {
 
   const messages = me ? api.getAssistantMessages(id, me.id) : [];
   const missions = me ? api.getMissions(id, me.id) : [];
+  const countdown = tripCountdownLabel(trip.startDate, trip.endDate);
+  const votedMemberIds = new Set(votes.map((v) => v.memberId));
+  const pendingVoters = members.filter((m) => !votedMemberIds.has(m.id));
+  const totalSpend = expenses.reduce((s, e) => s + (e.amountMinor || 0), 0);
+  const myBal = me ? balances[me.id] || 0 : 0;
+  const leadingByType = (type: TripOption["type"]) =>
+    options
+      .filter((o) => o.type === type)
+      .map((o) => ({ o, yes: voteTally(o.id).yes }))
+      .sort((a, b) => b.yes - a.yes)[0];
+  const leadFlight = leadingByType("flight");
+  const leadStay = leadingByType("stay");
 
   return (
     <div className="travis-shell pb-28 pt-4">
@@ -224,10 +292,27 @@ export default function TripPage() {
             <Voyager size={36} expression="idle" color="#FFDA55" />
           </div>
           <div className="min-w-0 flex-1">
-            <h1 className="font-display text-xl font-bold leading-tight">{trip.name}</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-xl font-bold leading-tight">{trip.name}</h1>
+              <span
+                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-tight ${
+                  countdown.phase === "active"
+                    ? "border-[color-mix(in_srgb,var(--travis-green)_35%,transparent)] bg-[var(--green-bg,#eaf7ec)] text-[var(--travis-green)]"
+                    : countdown.phase === "past"
+                      ? "border-[var(--border)] bg-[var(--surface)] text-[var(--muted-foreground)]"
+                      : "border-[color-mix(in_srgb,#65B8F5_30%,transparent)] bg-[color-mix(in_srgb,#65B8F5_14%,transparent)] text-[var(--deep-forest)]"
+                }`}
+              >
+                {countdown.label}
+              </span>
+            </div>
             <p className="text-sm text-[var(--muted-foreground)]">
               {trip.destination}
-              {trip.vibe ? ` · ${trip.vibe}` : ""}
+              {trip.startDate && trip.endDate
+                ? ` · ${formatTripRange(trip.startDate, trip.endDate)}`
+                : trip.vibe
+                  ? ` · ${trip.vibe}`
+                  : ""}
             </p>
           </div>
         </div>
@@ -369,10 +454,109 @@ export default function TripPage() {
         {tab === "plan" && (
           <div className="space-y-4">
             <GlassCard className="p-5" surface="frosted">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display font-bold">Trip summary</h3>
+                <span className="text-xs font-bold text-[var(--muted-foreground)]">
+                  {countdown.label}
+                </span>
+              </div>
+              <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+                {trip.destination}
+                {trip.startDate && trip.endDate
+                  ? ` · ${formatTripRange(trip.startDate, trip.endDate)}`
+                  : ""}
+                {` · ${members.length} travelers`}
+              </p>
+              <div className="mt-4 flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <span className="shrink-0 rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold">
+                  {votedMemberIds.size}/{members.length} voted
+                </span>
+                <span className="shrink-0 rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold">
+                  {formatMoney(totalSpend, trip.currency)} spent
+                </span>
+                <span className="shrink-0 rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold">
+                  {me
+                    ? myBal > 0
+                      ? `Owed ${formatMoney(myBal, trip.currency)}`
+                      : myBal < 0
+                        ? `Owe ${formatMoney(-myBal, trip.currency)}`
+                        : "Settled"
+                    : "Pick profile"}
+                </span>
+              </div>
+            </GlassCard>
+
+            <GlassCard className="p-5" surface="frosted">
+              <h3 className="font-display font-bold">Leading picks</h3>
+              <ul className="mt-3 space-y-2">
+                <li className="flex items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-sm">
+                  <span className="font-semibold">
+                    Flight · {leadFlight && leadFlight.yes > 0 ? leadFlight.o.title : "No lead yet"}
+                  </span>
+                  <span className="text-xs text-[var(--muted-foreground)]">
+                    {leadFlight && leadFlight.yes > 0 ? `${leadFlight.yes} yes` : "—"}
+                  </span>
+                </li>
+                <li className="flex items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-sm">
+                  <span className="font-semibold">
+                    Stay · {leadStay && leadStay.yes > 0 ? leadStay.o.title : "No lead yet"}
+                  </span>
+                  <span className="text-xs text-[var(--muted-foreground)]">
+                    {leadStay && leadStay.yes > 0 ? `${leadStay.yes} yes` : "—"}
+                  </span>
+                </li>
+              </ul>
+              <button
+                type="button"
+                className="mt-3 text-xs font-bold text-[var(--travis-green)]"
+                onClick={() => setTab("discover")}
+              >
+                Open Discover →
+              </button>
+            </GlassCard>
+
+            {(pendingVoters.length > 0 || debts.length > 0) && (
+              <GlassCard className="p-5" surface="frosted">
+                <h3 className="font-display font-bold">Pending</h3>
+                <ul className="mt-3 space-y-2">
+                  {pendingVoters.length > 0 && (
+                    <li>
+                      <button
+                        type="button"
+                        className="flex w-full items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-left text-sm"
+                        onClick={() => setTab("discover")}
+                      >
+                        <span className="font-semibold">
+                          {pendingVoters.length} traveler
+                          {pendingVoters.length === 1 ? "" : "s"} still need to vote
+                        </span>
+                        <span className="text-[var(--muted-foreground)]">›</span>
+                      </button>
+                    </li>
+                  )}
+                  {debts.length > 0 && (
+                    <li>
+                      <button
+                        type="button"
+                        className="flex w-full items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-left text-sm"
+                        onClick={() => setTab("tab")}
+                      >
+                        <span className="font-semibold">
+                          {debts.length} unsettled balance
+                          {debts.length === 1 ? "" : "s"} on Tab
+                        </span>
+                        <span className="text-[var(--muted-foreground)]">›</span>
+                      </button>
+                    </li>
+                  )}
+                </ul>
+              </GlassCard>
+            )}
+
+            <GlassCard className="p-5" surface="frosted">
               <h3 className="font-display font-bold">Together, not tied together</h3>
               <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                Group blocks from votes — free time stays yours. Full itinerary editor lands with
-                the itinerary phase; here&apos;s the working plan from top votes.
+                Group blocks from votes — free time stays yours. Working plan from top votes:
               </p>
               <ul className="mt-4 space-y-3">
                 {options
