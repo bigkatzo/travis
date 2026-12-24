@@ -1,5 +1,5 @@
 var FLIGHT_MONTHS = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
-import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS, TRIP } from "/plan/data.js";
+import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS, TRIP, PHOTOS } from "/plan/data.js";
 import {
   CURRENCY_CATALOG,
   MAX_CURRENCY_OPTIONS,
@@ -2139,15 +2139,7 @@ function replaceCurrencySlot(fromCode, toCode) {
 }
 
 
-/* ---------------- traveler summary (Home view + Choose traveler picker) ---------------- */
-const TRIP_STATUS_LABEL = {
-  none: "Not joined",
-  joined: "Joined",
-  voting: "Started voting",
-  proposed: "Proposed",
-  booked: "Booked",
-  canceled: "Canceled the trip"
-};
+/* ---------------- traveler summary (Home view) ---------------- */
 function summaryTravelers() {
   const list = PROFILES.map(p => ({ ...p }));
   // Travelers added on another device live only there, but show them here once they appear in the shared data.
@@ -2385,132 +2377,157 @@ function homePendingActions() {
   }
   return actions.slice(0, 5);
 }
-function summaryRowsHtml() {
-  const partById = Object.fromEntries(getParticipation().list.map(p => [p.id, p]));
-  return '<ul class="tsum-list">' + summaryTravelers().map(p => {
-    const st = travelerStatus(p.id);
-    const voted = !!(partById[p.id]?.done || travelerHasVote(p.id));
-    const you = p.id === state.profileId ? '<span class="tsum-you">(you)</span>' : "";
-    const voteLbl = voted ? "Voted" : "Pending";
-    return '<li class="tsum-row st-' + st + '" data-traveler="' + esc(p.id) + '" data-status="' + st + '" data-open-choices="' + esc(p.id) + '" role="button" tabindex="0" aria-label="' + esc("View " + p.label + "'s choices") + '">' +
-      '<button type="button" class="tsum-av" data-open-choices="' + esc(p.id) + '" style="background:' + esc(p.color || "#444") + '" aria-label="' + esc("View " + p.label + "'s choices") + '" title="' + esc("View " + p.label + "'s choices") + '">' + (p.avatar ? '<img src="' + esc(p.avatar) + '" alt="">' : esc(p.initials || "")) + '</button>' +
-      '<div class="tsum-main"><div class="tsum-name">' + esc(p.label) + you + '</div><div class="tsum-tag">' + esc(p.tag || TRIP_STATUS_LABEL[st] || "") + '</div></div>' +
-      '<span class="tsum-vote ' + (voted ? "voted" : "pending") + '">' + voteLbl + '</span>' +
-    '</li>';
-  }).join("") + '</ul>';
+const HOME_CHEV = '<span class="home-next-chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>';
+function travelerFirstName(p) {
+  const label = String(p?.label || p?.id || "").trim();
+  if (!label) return "?";
+  return label.split(/\s*&\s*/)[0].split(/\s+/)[0];
+}
+function travelerDotClass(st, voted) {
+  if (st === "canceled") return "none";
+  if (voted || st === "booked" || st === "voting" || st === "proposed") return "voted";
+  if (st === "none") return "none";
+  return "";
+}
+function homeMoodPhoto(seed = "") {
+  const pool = [PHOTOS.granVia, PHOTOS.plazaMayor, PHOTOS.sol, PHOTOS.palacio, PHOTOS.retiro, PHOTOS.alcala, PHOTOS.malasana, PHOTOS.centro];
+  let h = 0;
+  const s = String(seed);
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return pool[h % pool.length] || PHOTOS.granVia;
+}
+function homeAreaPhoto(area, seed) {
+  const a = String(area || "").toLowerCase();
+  if (a.includes("retiro") || a.includes("prado") || a.includes("letras")) return PHOTOS.retiro;
+  if (a.includes("sol") || a.includes("ópera") || a.includes("opera")) return PHOTOS.sol;
+  if (a.includes("malasa") || a.includes("chueca") || a.includes("chamber") || a.includes("salesas") || a.includes("justicia")) return PHOTOS.malasana;
+  if (a.includes("gran") || a.includes("centro")) return PHOTOS.granVia;
+  if (a.includes("palace") || a.includes("palacio") || a.includes("debod") || a.includes("sabatini")) return PHOTOS.palacio;
+  if (a.includes("plaza")) return PHOTOS.plazaMayor;
+  if (a.includes("toledo") || a.includes("alcal") || a.includes("ventas")) return a.includes("ventas") ? PHOTOS.lasVentas : PHOTOS.alcala;
+  return homeMoodPhoto(seed || area);
+}
+function homePickPhoto(p) {
+  if (p.kind === "stay" && p.id) {
+    const stay = getStay(p.id);
+    if (stay?.photo) return stay.photo;
+    if (stay?.photos?.[0]) return stay.photos[0];
+    return homeAreaPhoto(stay?.area || stay?.hood, p.id || p.title);
+  }
+  if (p.kind === "flight") return homeMoodPhoto(p.id || p.title);
+  if (p.kind === "food" && p.id) {
+    const rec = RECOMMENDATIONS.find(r => r.id === p.id);
+    return homeAreaPhoto(rec?.area || p.sub, p.id);
+  }
+  return homeAreaPhoto(p.sub, p.id || p.title);
+}
+function homePickPill(p) {
+  if (p.empty) return "Open";
+  const yes = String(p.sub || "").match(/(\d+)\s*\/\s*\d+\s*yes/);
+  if (yes) return yes[1] + " yes";
+  if (p.kind === "flight" && p.id) {
+    const f = getFlight(p.id);
+    if (f) return money(f.ppUsd) + " pp";
+  }
+  if (p.kind === "stay" && p.id) {
+    const nights = getSelectedNights() || 7;
+    const tot = getStayCostForNights(getStay(p.id), nights);
+    if (tot != null) return money(tot / groupSize()) + " pp";
+  }
+  const price = String(p.sub || "").match(/([$€₪]\S+)/);
+  if (price) return price[1];
+  return (p.kind === "flight" ? "Flight" : p.kind === "stay" ? "Stay" : p.kind === "food" ? "Food" : "Go");
+}
+function homePersonalTodos() {
+  const id = state.profileId;
+  const out = [];
+  if (!id) {
+    out.push({ title: "Pick profile", go: "picker" });
+    return out;
+  }
+  const votes = state.votes?.[id] || {};
+  if (!FLIGHTS.some(f => votes[f.id]?.vote)) out.push({ title: "Vote on flights", go: "flights" });
+  if (!STAYS.some(s => votes[s.id]?.vote)) out.push({ title: "Pick a stay", go: "stays" });
+  return out;
+}
+function shortActionTitle(a) {
+  if (a.id === "votes-pending") return "Finish votes";
+  if (a.id === "lead-flight") return "Vote on flights";
+  if (a.id === "lead-stay") return "Pick a stay";
+  if (a.id === "tab-settle") return "Settle Tab";
+  if (a.id === "tab-empty") return "Add expense";
+  if (a.id === "start-voting") return "Start voting";
+  if (String(a.id || "").startsWith("event-")) return a.title;
+  return String(a.title || "Open").split(/[·:—-]/)[0].trim().slice(0, 28) || "Open";
 }
 let tripStatusBusy = false;
 function myTripControlsHtml() {
   const me = getProfile(state.profileId);
-  if (!me) return '<div class="tsum-me"><div class="tsum-hint">Choose your traveler profile to mark yourself as booked or canceled.</div></div>';
+  if (!me) return "";
   const trip = state.presence?.[me.id]?.trip || null;
   const dis = tripStatusBusy ? " disabled" : "";
-  let title, actions;
+  let actions;
   if (trip === "booked") {
-    title = "You marked yourself as booked.";
-    actions = '<button class="tsum-btn" data-trip-status="" type="button"' + dis + '>Undo booked</button><button class="tsum-btn" data-trip-status="canceled" type="button"' + dis + '>I canceled the trip</button>';
+    actions = '<button class="tsum-btn" data-trip-status="" type="button"' + dis + '>Undo booked</button><button class="tsum-btn" data-trip-status="canceled" type="button"' + dis + '>Cancel</button>';
   } else if (trip === "canceled") {
-    title = "You marked yourself as canceled.";
-    actions = '<button class="tsum-btn" data-trip-status="" type="button"' + dis + '>Undo canceled</button>';
+    actions = '<button class="tsum-btn" data-trip-status="" type="button"' + dis + '>Undo cancel</button>';
   } else {
-    title = "Your trip status (" + esc(me.label) + ")";
-    actions = '<button class="tsum-btn primary" data-trip-status="booked" type="button"' + dis + '>I booked</button><button class="tsum-btn" data-trip-status="canceled" type="button"' + dis + '>I canceled the trip</button>';
+    actions = '<button class="tsum-btn primary" data-trip-status="booked" type="button"' + dis + '>Booked</button><button class="tsum-btn" data-trip-status="canceled" type="button"' + dis + '>Cancel</button>';
   }
-  return '<div class="tsum-me"><div class="tsum-me-title">' + title + '</div><div class="tsum-me-actions">' + actions + '</div></div>';
+  return '<div class="home-status">' + actions + "</div>";
 }
-function homeOverviewHtml(status) {
-  const nights = Math.max(1, dayDiffISO(status.start, status.end));
-  const days = nights + 1;
-  const range = formatTripRangeLabel(status.start, status.end);
-  return '<section class="home-card home-overview" aria-label="Trip overview">' +
-    '<div class="home-card-pad">' +
-      '<div class="home-overview-dest">Madrid</div>' +
-      '<div class="home-overview-dates">' + esc(range) + ' · ' + nights + ' night' + (nights === 1 ? "" : "s") + ' · ' + days + ' days</div>' +
-      '<div class="home-overview-chips" role="list">' +
-        '<span class="home-chip" role="listitem">Rafa &amp; Maia wedding</span>' +
-        '<span class="home-chip" role="listitem">' + esc(status.label) + '</span>' +
-        '<span class="home-chip" role="listitem">Castillo de Viñuelas</span>' +
-      '</div>' +
-    '</div></section>';
+function homePeopleHtml() {
+  const partById = Object.fromEntries(getParticipation().list.map(p => [p.id, p]));
+  return '<div class="home-people" role="list" aria-label="Travelers">' + summaryTravelers().map(p => {
+    const st = travelerStatus(p.id);
+    const voted = !!(partById[p.id]?.done || travelerHasVote(p.id));
+    const dot = travelerDotClass(st, voted);
+    const name = travelerFirstName(p);
+    return '<button type="button" class="home-person' + (st === "canceled" ? " is-canceled" : "") + '" role="listitem" data-open-choices="' + esc(p.id) + '" aria-label="' + esc("View " + p.label + "'s choices") + '">' +
+      '<span class="home-person-av" style="background:' + esc(p.color || "#444") + '">' +
+        (p.avatar ? '<img src="' + esc(p.avatar) + '" alt="" loading="lazy">' : esc(p.initials || name.slice(0, 2).toUpperCase())) +
+        '<span class="home-person-dot' + (dot ? " " + dot : "") + '" aria-hidden="true"></span>' +
+      "</span>" +
+      '<span class="home-person-name">' + esc(name) + "</span>" +
+    "</button>";
+  }).join("") + "</div>";
 }
 function homePicksHtml(picks) {
-  const cards = picks.map(p => {
+  const visible = (picks || []).filter(p => p && !p.empty);
+  const list = visible.length ? visible : (picks || []).slice(0, 4);
+  if (!list.length) return "";
+  return '<div class="home-section-label">Leading</div><div class="home-picks" role="list">' + list.map(p => {
     const kicker = p.kind === "flight" ? "Flight" : p.kind === "stay" ? "Stay" : p.kind === "food" ? "Food" : "Activity";
-    return '<button type="button" class="home-pick' + (p.empty ? " empty" : "") + '" data-home-jump="' + esc(p.go) + '">' +
-      '<div class="home-pick-kicker">' + kicker + '</div>' +
-      '<div class="home-pick-name">' + esc(p.title) + '</div>' +
-      '<div class="home-pick-sub">' + esc(p.sub) + '</div>' +
-    '</button>';
-  }).join("");
-  return '<section class="home-card" aria-label="Leading picks">' +
-    '<div class="home-card-pad">' +
-      '<div class="home-card-head"><h3 class="home-card-title">Leading picks</h3><span class="home-card-meta">Live votes</span></div>' +
-      '<div class="home-picks">' + cards + '</div>' +
-    '</div></section>';
+    return '<button type="button" class="home-pick" role="listitem" data-home-jump="' + esc(p.go) + '" aria-label="' + esc(kicker + ": " + p.title) + '">' +
+      '<img class="home-pick-img" src="' + esc(homePickPhoto(p)) + '" alt="" loading="lazy">' +
+      '<span class="home-pick-scrim" aria-hidden="true"></span>' +
+      '<span class="home-pick-body">' +
+        '<span class="home-pick-kicker">' + esc(kicker) + "</span>" +
+        '<span class="home-pick-title">' + esc(p.title) + "</span>" +
+        '<span class="home-pick-pill">' + homePickPill(p) + "</span>" +
+      "</span>" +
+    "</button>";
+  }).join("") + "</div>";
 }
-function homeScheduleHtml(events) {
-  if (!events.length) return "";
-  const rows = events.map(e => {
-    const when = formatShortTripDate(e.date) + (e.start ? "\n" + e.start : "");
-    const place = [e.note, e.place].filter(Boolean).join(" · ");
-    return '<li><div class="home-sched-when">' + esc(when).replace("\n", "<br>") + '</div><div><div class="home-sched-title">' + esc(e.title) + '</div>' +
-      (place ? '<div class="home-sched-place">' + esc(place) + '</div>' : "") + '</div></li>';
-  }).join("");
-  return '<section class="home-card" aria-label="Upcoming schedule">' +
-    '<div class="home-card-pad">' +
-      '<div class="home-card-head"><h3 class="home-card-title">Upcoming</h3><button type="button" class="home-card-meta" data-home-jump="plan" style="border:0;background:transparent;cursor:pointer;padding:0">Full calendar</button></div>' +
-      '<ul class="home-sched">' + rows + '</ul>' +
-    '</div></section>';
-}
-function homeTravelersHtml(crew) {
-  const meta = crew.people + " people · " + crew.units + " unit" + (crew.units === 1 ? "" : "s") +
-    (crew.couples ? " · " + crew.couples + " couple" + (crew.couples === 1 ? "" : "s") : "") +
-    " · " + crew.votedUnits + "/" + crew.units + " voted";
-  return '<section class="home-card" aria-label="Travelers">' +
-    '<div class="home-card-pad" style="padding-bottom:8px">' +
-      '<div class="home-card-head"><h3 class="home-card-title">Travelers</h3><span class="home-card-meta">' + crew.rooms + " room" + (crew.rooms === 1 ? "" : "s") + '</span></div>' +
-      '<div class="home-traveler-meta">' + esc(meta) + '</div>' +
-    '</div>' +
-    summaryRowsHtml() +
-    myTripControlsHtml() +
-  '</section>';
-}
-function homeExpensesHtml(exp) {
-  const netCls = !exp.me ? "zero" : exp.myBal > 1 ? "pos" : exp.myBal < -1 ? "neg" : "zero";
-  const netLabel = !exp.me ? "Your balance" : exp.myBal > 1 ? "You're owed" : exp.myBal < -1 ? "You owe" : "Settled";
-  const netAmt = !exp.me
-    ? "—"
-    : (exp.myBal > 1 ? "+" : exp.myBal < -1 ? "−" : "") + formatTabMoney(Math.abs(exp.myBal));
-  const hint = !exp.me
-    ? "Pick a traveler profile to see your balance"
-    : (exp.unsettled ? exp.unsettled + " open settlement" + (exp.unsettled === 1 ? "" : "s") + " · tap for Tab" : "Tap to open Tab");
-  return '<section class="home-card" aria-label="Expenses">' +
-    '<button type="button" class="home-exp-btn" data-home-jump="tab">' +
-      '<div class="home-card-pad">' +
-        '<div class="home-card-head"><h3 class="home-card-title">Tab</h3><span class="home-card-meta">' + esc(state.currency) + '</span></div>' +
-        '<div class="home-exp-grid">' +
-          '<div class="home-exp-cell"><div class="home-exp-lbl">Group spend</div><div class="home-exp-val">' + formatTabMoney(exp.totalMinor) + '</div></div>' +
-          '<div class="home-exp-cell"><div class="home-exp-lbl">Per person</div><div class="home-exp-val">' + formatTabMoney(exp.avgMinor) + '</div></div>' +
-          '<div class="home-exp-cell"><div class="home-exp-lbl">' + esc(netLabel) + '</div><div class="home-exp-val ' + netCls + '">' + netAmt + '</div></div>' +
-        '</div>' +
-        '<div class="home-exp-hint">' + esc(hint) + '</div>' +
-      '</div>' +
-    '</button></section>';
-}
-function homeActionsHtml(actions) {
-  if (!actions.length) {
-    return '<section class="home-card" aria-label="Pending actions"><div class="home-empty-actions">You\'re caught up — nothing pending right now.</div></section>';
+function homeNextHtml(events, actions, personal) {
+  const rows = [];
+  for (const e of (events || []).slice(0, 2)) {
+    const d = new Date((e.date || "") + "T12:00:00");
+    const pill = Number.isNaN(d.getTime()) ? "Soon" : (MONTH_SHORT[d.getMonth()] + " " + d.getDate());
+    rows.push('<button type="button" class="home-next-row" data-home-jump="plan">' +
+      '<span class="home-next-ico">' + esc(pill) + "</span>" +
+      '<span class="home-next-title">' + esc(e.title) + "</span>" + HOME_CHEV +
+    "</button>");
   }
-  const rows = actions.map(a =>
-    '<button type="button" class="home-action" data-home-jump="' + esc(a.go) + '">' +
-      '<span class="home-action-ico ' + esc(a.icoCls) + '" aria-hidden="true">' + esc(a.ico) + '</span>' +
-      '<span class="home-action-main"><span class="home-action-title">' + esc(a.title) + '</span><span class="home-action-sub">' + esc(a.sub) + '</span></span>' +
-      '<span class="home-action-go" aria-hidden="true">›</span>' +
-    '</button>'
-  ).join("");
-  return '<section class="home-card" aria-label="Pending actions">' +
-    '<div class="home-card-pad" style="padding-bottom:4px"><div class="home-card-head"><h3 class="home-card-title">Pending</h3><span class="home-card-meta">' + actions.length + '</span></div></div>' +
-    '<div class="home-actions">' + rows + '</div></section>';
+  const todos = [...(personal || []), ...(actions || []).filter(a => !String(a.id || "").startsWith("event-"))].slice(0, 2);
+  for (const a of todos) {
+    rows.push('<button type="button" class="home-next-row" data-home-jump="' + esc(a.go || "explore") + '">' +
+      '<span class="home-next-ico act">To do</span>' +
+      '<span class="home-next-title">' + esc(shortActionTitle(a)) + "</span>" + HOME_CHEV +
+    "</button>");
+  }
+  if (!rows.length) return "";
+  return '<div class="home-section-label">Up next</div><div class="home-next">' + rows.join("") + "</div>";
 }
 function wireHomeSummary(root) {
   if (!root) return;
@@ -2522,64 +2539,68 @@ function wireHomeSummary(root) {
     e.preventDefault();
     e.stopPropagation();
     const go = b.dataset.homeJump;
-    if (go === "flights" || go === "stays" || go === "food" || go === "activities") setExploreTab(go);
+    if (go === "picker") showPicker();
+    else if (go === "flights" || go === "stays" || go === "food" || go === "activities") setExploreTab(go);
     else if (go === "plan") { setNav("plan"); setPlanTab("calendar"); }
     else if (go) setNav(go);
   }));
-  root.querySelectorAll(".tsum-row[data-open-choices]").forEach(row => {
-    row.addEventListener("keydown", e => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        openChoicesView(row.getAttribute("data-open-choices"));
-      }
-    });
-  });
+  root.querySelectorAll("[data-home-todo]").forEach(b => b.addEventListener("click", () => {
+    const first = homePersonalTodos()[0] || homePendingActions()[0];
+    if (!first) { setNav("results"); return; }
+    const go = first.go;
+    if (go === "picker") showPicker();
+    else if (go === "flights" || go === "stays" || go === "food" || go === "activities") setExploreTab(go);
+    else if (go === "plan") { setNav("plan"); setPlanTab("calendar"); }
+    else setNav(go || "results");
+  }));
 }
 function renderSummaries() {
+  const home = document.getElementById("homeSummary");
+  if (!home) return;
   const status = tripCountdownStatus();
-  const crew = homeCrewStats();
   const picks = homeLeadingPicks();
-  const events = homeScheduleHighlights(3);
+  const events = homeScheduleHighlights(2);
   const exp = homeExpenseSnapshot();
   const actions = homePendingActions();
+  const personal = homePersonalTodos();
+  const todoCount = personal.length || actions.filter(a => !String(a.id || "").startsWith("event-")).length;
+  const cdCls = status.phase === "active" ? "is-active" : status.phase === "past" ? "is-past" : "";
+  const heroPhoto = PHOTOS.granVia || PHOTOS.plazaMayor || PHOTOS.centro;
+  const tripName = (TRIP && TRIP.name) || "Rafa & Maia · Madrid";
+  const tripMeta = ((TRIP && TRIP.dateLabel) || "May 2027") + " · " + ((TRIP && TRIP.location) || "Madrid");
+  const balCls = !exp.me ? "zero" : exp.myBal > 1 ? "pos" : exp.myBal < -1 ? "neg" : "zero";
+  const balPill = !exp.me
+    ? "—"
+    : (exp.myBal > 1 ? "+" : exp.myBal < -1 ? "−" : "") + formatTabMoney(Math.abs(exp.myBal));
+  const spendUsd = eurMinorToUsd(exp.totalMinor || 0);
+  const spendHtml = '<span class="amt" data-usd="' + spendUsd + '">' + money(spendUsd) + "</span>";
 
-  const pill = document.getElementById("homeStatusPill");
-  if (pill) {
-    pill.className = "home-status-pill phase-" + status.phase;
-    pill.textContent = status.label;
-  }
-  const sub = document.getElementById("homeSub");
-  if (sub) {
-    sub.textContent = "Rafa & Maia · Madrid · " + formatTripRangeLabel(status.start, status.end);
-  }
+  home.innerHTML =
+    '<article class="home-hero" aria-label="Trip hero">' +
+      '<img class="home-hero-img" src="' + esc(heroPhoto) + '" alt="Madrid" loading="eager">' +
+      '<div class="home-hero-scrim" aria-hidden="true"></div>' +
+      '<div class="home-hero-body">' +
+        '<span class="home-countdown ' + cdCls + '" id="homeStatusPill">' + esc(status.label) + "</span>" +
+        '<h1 class="home-hero-title">' + esc(tripName) + "</h1>" +
+        '<div class="home-hero-meta">' + esc(tripMeta) + "</div>" +
+      "</div>" +
+    "</article>" +
+    '<div class="home-bento">' +
+      '<button type="button" class="home-tile" data-home-jump="tab" aria-label="Open Tab">' +
+        '<span class="home-tile-label">Tab<span class="home-tile-pill ' + balCls + '">' + balPill + "</span></span>" +
+        '<span class="home-tile-value">' + spendHtml + "</span>" +
+      "</button>" +
+      '<button type="button" class="home-tile" data-home-todo="1" aria-label="Open to-dos">' +
+        '<span class="home-tile-label">To do</span>' +
+        '<span class="home-tile-value">' + todoCount + "</span>" +
+      "</button>" +
+    "</div>" +
+    homePeopleHtml() +
+    homePicksHtml(picks) +
+    homeNextHtml(events, actions, personal) +
+    myTripControlsHtml();
 
-  const counts = document.getElementById("homeCounts");
-  if (counts) {
-    const all = summaryTravelers().map(p => travelerStatus(p.id));
-    const joined = all.filter(s => s !== "none").length;
-    const booked = all.filter(s => s === "booked").length;
-    const canceled = all.filter(s => s === "canceled").length;
-    counts.innerHTML =
-      '<span class="home-count" role="listitem">' + crew.people + " people</span>" +
-      '<span class="home-count" role="listitem">' + crew.units + " unit" + (crew.units === 1 ? "" : "s") + "</span>" +
-      (crew.couples ? '<span class="home-count" role="listitem">' + crew.couples + " couple" + (crew.couples === 1 ? "" : "s") + "</span>" : "") +
-      '<span class="home-count" role="listitem">' + crew.peopleVoted + "/" + groupSize() + " voted</span>" +
-      '<span class="home-count" role="listitem">' + joined + "/" + all.length + " joined</span>" +
-      (booked ? '<span class="home-count" role="listitem">' + booked + " booked</span>" : "") +
-      (canceled ? '<span class="home-count" role="listitem">' + canceled + " canceled</span>" : "");
-  }
-
-  const home = document.getElementById("homeSummary");
-  if (home) {
-    home.innerHTML =
-      homeOverviewHtml(status) +
-      homePicksHtml(picks) +
-      homeScheduleHtml(events) +
-      homeTravelersHtml(crew) +
-      homeExpensesHtml(exp) +
-      homeActionsHtml(actions);
-    wireHomeSummary(home);
-  }
+  wireHomeSummary(home);
 }
 let homeCountdownTimer = null;
 function renderHome() {
@@ -2590,7 +2611,8 @@ function renderHome() {
     const pill = document.getElementById("homeStatusPill");
     if (!pill) return;
     const next = tripCountdownStatus();
-    if (pill.textContent !== next.label || !pill.classList.contains("phase-" + next.phase)) {
+    const cdCls = next.phase === "active" ? "is-active" : next.phase === "past" ? "is-past" : "";
+    if (pill.textContent !== next.label || pill.className.indexOf(cdCls || "home-countdown") < 0) {
       renderSummaries();
     }
   }, 60000);
