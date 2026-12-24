@@ -99,19 +99,24 @@ export default function AppHomePage() {
         </GlassButton>
       </header>
 
-      <GlassButton
-        asChild
-        size="lg"
-        className="mb-6 w-full font-bold"
-        material="tinted"
-      >
-        <Link
-          href="/app/create"
-          className="bg-[var(--travis-green)] text-white"
+      <div className="mb-6 flex flex-col gap-3">
+        <GlassButton
+          asChild
+          size="lg"
+          className="w-full font-bold"
+          material="tinted"
         >
-          Start a trip
-        </Link>
-      </GlassButton>
+          <Link
+            href="/plan/index.html"
+            className="bg-[var(--travis-green)] text-white"
+          >
+            Open trip planner
+          </Link>
+        </GlassButton>
+        <GlassButton asChild size="lg" surface="frosted" className="w-full">
+          <Link href="/app/create">Start a new trip</Link>
+        </GlassButton>
+      </div>
 
       <h2 className="mb-3 font-display text-xl font-bold">Your trips</h2>
       {trips.length === 0 ? (
@@ -125,27 +130,35 @@ export default function AppHomePage() {
       ) : (
         <div className="flex flex-col gap-3">
           {trips.map((t) => (
-            <Link key={t.id} href={`/app/trips/${t.id}`}>
-              <GlassCard className="p-4 transition hover:scale-[1.01]" surface="frosted">
-                <div className="flex items-center gap-3">
-                  <div
-                    className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl"
-                    style={{
-                      background:
-                        "linear-gradient(145deg, #19C76B 0%, #073B30 100%)",
-                    }}
-                  >
-                    <Voyager size={36} expression="idle" color="#FFDA55" />
+            <div key={t.id} className="flex flex-col gap-2">
+              <Link href="/plan/index.html">
+                <GlassCard className="p-4 transition hover:scale-[1.01]" surface="frosted">
+                  <div className="flex items-center gap-3">
+                    <div
+                      className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl"
+                      style={{
+                        background:
+                          "linear-gradient(145deg, #19C76B 0%, #073B30 100%)",
+                      }}
+                    >
+                      <Voyager size={36} expression="idle" color="#FFDA55" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-display font-bold">{t.name}</p>
+                      <p className="text-sm text-[var(--muted-foreground)]">
+                        {t.destination} · open planner
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-display font-bold">{t.name}</p>
-                    <p className="text-sm text-[var(--muted-foreground)]">
-                      {t.destination} · {t.status}
-                    </p>
-                  </div>
-                </div>
-              </GlassCard>
-            </Link>
+                </GlassCard>
+              </Link>
+              <Link
+                href={`/app/trips/${t.id}`}
+                className="px-1 text-xs font-semibold text-[var(--muted-foreground)] underline-offset-2 hover:underline"
+              >
+                Tab, crew &amp; assistant →
+              </Link>
+            </div>
           ))}
         </div>
       )}

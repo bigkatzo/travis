@@ -23,7 +23,14 @@ import type {
   Vote,
   VoteValue,
 } from "./types";
-import { emptyStore, seedDemoTrip, COLORS } from "./demo-data";
+import {
+  emptyStore,
+  seedDemoTrip,
+  seedDiscoverOptions,
+  sanitizeStore,
+  dedupeById,
+  COLORS,
+} from "./demo-data";
 import { extractTripFromText, buildFollowUpQuestions } from "./intake";
 import { equalSplits } from "./finance";
 import { hashPin } from "./pin";
@@ -105,7 +112,7 @@ function loadStore(): DemoStore {
     if (!raw) return emptyStore();
     const parsed = JSON.parse(raw) as DemoStore;
     if (!parsed || parsed.version !== 1) return emptyStore();
-    return parsed;
+    return sanitizeStore(parsed);
   } catch {
     return emptyStore();
   }
@@ -113,7 +120,7 @@ function loadStore(): DemoStore {
 
 function persist(store: DemoStore) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitizeStore(store)));
   } catch {
     /* storage full — ignore in demo */
   }
@@ -299,6 +306,12 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
       finalizeTrip(tripId, opts) {
         const token = nanoid(12);
         update((prev) => {
+          const trip = prev.trips.find((t) => t.id === tripId);
+          const leader = prev.members.find((m) => m.tripId === tripId && m.isLeader);
+          const hasOptions = prev.options.some((o) => o.tripId === tripId);
+          const starter = hasOptions
+            ? []
+            : seedDiscoverOptions(tripId, trip?.destination, leader?.id);
           const trips = prev.trips.map((t) =>
             t.id === tripId ? { ...t, status: "planning" as const } : t,
           );
@@ -315,7 +328,12 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
               active: true,
             },
           ];
-          return { ...prev, trips, invites };
+          return {
+            ...prev,
+            trips,
+            invites,
+            options: dedupeById([...prev.options, ...starter]),
+          };
         });
         if (opts?.pin) {
           void hashPin(opts.pin).then((h) => {
@@ -557,24 +575,29 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
 
       ensureSeedTrip() {
         if (!store.currentUserId) return;
-        if (store.trips.some((t) => t.id === "trip_demo_cali")) return;
         const owner = store.profiles.find((p) => p.id === store.currentUserId);
         if (!owner) return;
-        const seed = seedDemoTrip(owner);
-        update((prev) => ({
-          ...prev,
-          trips: [...prev.trips, ...(seed.trips || [])],
-          members: [...prev.members, ...(seed.members || [])],
-          invites: [...prev.invites, ...(seed.invites || [])],
-          options: [...prev.options, ...(seed.options || [])],
-          expenses: [...prev.expenses, ...(seed.expenses || [])],
-          missions: [...prev.missions, ...(seed.missions || [])],
-          assistantMessages: [
-            ...prev.assistantMessages,
-            ...(seed.assistantMessages || []),
-          ],
-          activity: [...prev.activity, ...(seed.activity || [])],
-        }));
+        // Functional update so Strict Mode double-invoke cannot double-seed.
+        update((prev) => {
+          if (prev.trips.some((t) => t.id === "trip_demo_cali")) {
+            return sanitizeStore(prev);
+          }
+          const seed = seedDemoTrip(owner);
+          return sanitizeStore({
+            ...prev,
+            trips: [...prev.trips, ...(seed.trips || [])],
+            members: [...prev.members, ...(seed.members || [])],
+            invites: [...prev.invites, ...(seed.invites || [])],
+            options: [...prev.options, ...(seed.options || [])],
+            expenses: [...prev.expenses, ...(seed.expenses || [])],
+            missions: [...prev.missions, ...(seed.missions || [])],
+            assistantMessages: [
+              ...prev.assistantMessages,
+              ...(seed.assistantMessages || []),
+            ],
+            activity: [...prev.activity, ...(seed.activity || [])],
+          });
+        });
       },
     };
   }, [store, ready, currentUser, update]);

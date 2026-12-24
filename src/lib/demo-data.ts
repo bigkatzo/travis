@@ -33,6 +33,130 @@ export function emptyStore(): DemoStore {
   };
 }
 
+/** Starter Discover options so a newly finalized trip is never empty. */
+export function seedDiscoverOptions(
+  tripId: string,
+  destination: string | undefined,
+  addedBy?: string,
+): TripOption[] {
+  const now = new Date().toISOString();
+  const dest = destination?.trim() || "your destination";
+  const short = dest.split(",")[0]?.trim() || dest;
+  return [
+    {
+      id: `opt_${tripId}_flight_1`,
+      tripId,
+      type: "flight",
+      provider: "demo",
+      title: `Home → ${short} · morning`,
+      subtitle: "Nonstop · soft bag ok",
+      priceAmount: 289,
+      priceCurrency: "USD",
+      pricePerPerson: true,
+      dataJson: { depart: "08:15" },
+      fetchedAt: now,
+      addedBy,
+    },
+    {
+      id: `opt_${tripId}_flight_2`,
+      tripId,
+      type: "flight",
+      provider: "demo",
+      title: `Home → ${short} · red-eye`,
+      subtitle: "1 stop · land early · cheaper",
+      priceAmount: 219,
+      priceCurrency: "USD",
+      pricePerPerson: true,
+      dataJson: { depart: "22:40" },
+      fetchedAt: now,
+      addedBy,
+    },
+    {
+      id: `opt_${tripId}_stay_1`,
+      tripId,
+      type: "stay",
+      provider: "demo",
+      title: `Casa · ${short}`,
+      subtitle: "Whole place · rooftop · group-friendly",
+      priceAmount: 640,
+      priceCurrency: "USD",
+      pricePerPerson: false,
+      dataJson: { nights: 3 },
+      fetchedAt: now,
+      addedBy,
+    },
+    {
+      id: `opt_${tripId}_stay_2`,
+      tripId,
+      type: "stay",
+      provider: "demo",
+      title: `Hotel · ${short} Centro`,
+      subtitle: "4★ · breakfast · walkable nights",
+      priceAmount: 98,
+      priceCurrency: "USD",
+      pricePerPerson: true,
+      dataJson: { nights: 3 },
+      fetchedAt: now,
+      addedBy,
+    },
+    {
+      id: `opt_${tripId}_place_1`,
+      tripId,
+      type: "restaurant",
+      provider: "demo",
+      title: `Signature dinner · ${short}`,
+      subtitle: "Must-do · reservation recommended",
+      priceAmount: 45,
+      priceCurrency: "USD",
+      pricePerPerson: true,
+      fetchedAt: now,
+      addedBy,
+    },
+    {
+      id: `opt_${tripId}_act_1`,
+      tripId,
+      type: "activity",
+      provider: "demo",
+      title: `Night out · ${short}`,
+      subtitle: "Live music · zero judgment",
+      priceAmount: 0,
+      priceCurrency: "USD",
+      fetchedAt: now,
+      addedBy,
+    },
+  ];
+}
+
+/** Deduplicate array items by id (keeps first). Fixes Strict Mode double-seed. */
+export function dedupeById<T extends { id: string }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of items) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push(item);
+  }
+  return out;
+}
+
+export function sanitizeStore(store: DemoStore): DemoStore {
+  return {
+    ...store,
+    trips: dedupeById(store.trips),
+    members: dedupeById(store.members),
+    invites: dedupeById(store.invites),
+    options: dedupeById(store.options),
+    votes: dedupeById(store.votes),
+    notes: dedupeById(store.notes),
+    preferences: dedupeById(store.preferences),
+    assistantMessages: dedupeById(store.assistantMessages),
+    expenses: dedupeById(store.expenses),
+    settlements: dedupeById(store.settlements),
+    missions: dedupeById(store.missions),
+    activity: dedupeById(store.activity),
+  };
+}
+
 /** Seed a sample bachelor trip so reviewers can explore planning/finance immediately. */
 export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
   const tripId = "trip_demo_cali";

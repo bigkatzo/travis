@@ -1,0 +1,4939 @@
+var FLIGHT_MONTHS = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
+import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS, PACKAGES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS } from "/plan/data.js";
+
+/* ------------------------------------------------------------------
+   Motion libraries (vendored in /vendor so the static deploy is self-contained)
+   - Motion 15 (motiondivision/motion): springs for picker, tabs, sheets, presses
+   - anime.js 5 (juliangarnier/anime): SVG stroke drawing for vote confirmation
+   - Ola (franciscop/ola): smooth number interpolation for prices / currency
+------------------------------------------------------------------- */
+/* ================= Plan: calendar, activities, map, picks ================= */
+const HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C1 8.4 3.1 5 6.5 5c2 0 3.6 1 4.5 2.5C11.9 6 13.5 5 15.5 5c3.4 0 5.5 3.4 4.1 6.8C19.5 16.4 12 21 12 21Z"/></svg>';
+const RING_SVG = '<svg viewBox="0 0 24 24" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="14" r="6"/><path d="m9 4 3 4 3-4"/></svg>';
+const COUPLE_BADGE = '<span class="pick-badge couple">' + HEART_SVG + 'Hosts’s pick</span>';
+const WEDDING_BADGE = '<span class="pick-badge wedding on-photo">' + RING_SVG + 'Group pick</span>';
+const WEDDING_BADGE_INLINE = '<span class="pick-badge wedding">' + RING_SVG + 'Group pick</span>';
+
+function isOfficial(item) { return !!item && !!item.couple; }
+function linStars(n) {
+  if (!n) return "";
+  const label = n === 3 ? "worth the flight" : n === 2 ? "worth a detour" : "worth a stop";
+  return '<span class="lin-stars" title="Lin Stars: ' + n + ' · ' + label + '" aria-label="' + n + ' Lin Stars, ' + label + '">' + "★".repeat(n) + '<span class="off">' + "★".repeat(3 - n) + "</span></span>";
+}
+const linLabel = n => n === 3 ? "worth the flight" : n === 2 ? "worth a detour" : n === 1 ? "worth a stop" : "";
+const findPick = id => RECOMMENDATIONS.find(r => r.id === id) || COUPLE_ROUTES.find(r => r.id === id) || null;
+const pickName = it => it ? (it.name || it.title) : "";
+
+function selectedWindow() { return DATE_WINDOWS.find(w => w.key === state.dates) || DATE_WINDOWS[0]; }
+function tripRange() {
+  const w = selectedWindow();
+  if (!w.arrive) return { arrive: "2027-05-24", depart: "2027-06-02", all: true };
+  return { arrive: w.arrive, depart: w.depart, all: false };
+}
+
+/* ---------- Calendar ---------- */
+function renderCalendar() {
+  const el = document.getElementById("plan-calendar");
+  const { arrive, depart, all } = tripRange();
+  const days = TRIP_DAYS.filter(d => all || (d.date >= arrive && d.date <= depart));
+  const fmtD = iso => { const d = new Date(iso + "T12:00:00Z"); return d; };
+  const html = days.map(day => {
+    const d = fmtD(day.date);
+    const dw = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()];
+    const [_, mm, dd] = day.date.split("-");
+    const evs = WEDDING_EVENTS.filter(e => e.date === day.date);
+    const isArrival = !all && day.date === arrive;
+    const isDeparture = !all && day.date === depart;
+    const items = [];
+    if (isArrival) items.push('<div class="cal-note">Arrival day · flights land in Cali</div>');
+    if (day.date < "2027-05-27" && day.date !== depart) items.push(freeRow("arrival", "Free time", "after landing"));
+    if (day.date === "2027-05-27") {
+      items.push(evRow(evs[0]));
+      items.push(freeRow("thu-evening", "Free time", "17:00 – 21:00"));
+      items.push(evRow(evs[1]));
+    } else if (day.date === "2027-05-28") {
+      items.push(freeRow("fri-day", "Free daytime", "until late afternoon"));
+      items.push(freeRow("fri-late", "Free", "late afternoon · tardeo"));
+      items.push(evRow(evs[0]));
+    } else if (day.date === "2027-05-29") {
+      items.push(freeRow("sat", "Free day", "open evening"));
+    } else if (day.date === "2027-05-30") {
+      items.push(freeRow("sun-day", "Free daytime", "before 18:30"));
+      items.push(evRow(evs[0]));
+    } else if (day.date > "2027-05-30" && day.date !== arrive) {
+      if (!(isDeparture)) items.push('<div class="cal-note">Free day</div>');
+    }
+    if (isDeparture) items.push(freeRow("departure", "Departure day", "before the flight home"));
+    const tag = isArrival ? '<span class="tag">Arrive</span>' : isDeparture ? '<span class="tag">Depart</span>' : "";
+    return '<div class="cal-day"><div class="cal-date"><div class="dw">' + dw + '</div><div class="dn">' + Number(dd) + '</div><div class="dm">' + (mm === "06" ? "Jun" : "May") + "</div>" + tag + '</div><div class="cal-items">' + items.join("") + "</div></div>";
+  }).join("");
+  const w = selectedWindow();
+  el.innerHTML = '<div class="plan-head"><h2>Calendar</h2><p>Group events on this trip · ' + esc(all ? "all trip dates" : w.label) + "</p></div>" + html;
+  el.querySelectorAll("[data-goto-slot]").forEach(b => b.addEventListener("click", () => {
+    setPlanTab("activities");
+    requestAnimationFrame(() => document.getElementById("slot-" + b.dataset.gotoSlot)?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" }));
+  }));
+}
+function evRow(e) {
+  if (!e) return "";
+  const time = e.end ? e.start + "–" + e.end : e.start;
+  const sub = [e.note, e.place].filter(Boolean).join(" · ");
+  return '<div class="cal-ev"><div class="t">' + esc(time) + '</div><div><div class="n">' + esc(e.title) + "</div>" + (sub ? '<div class="p">' + esc(sub) + "</div>" : "") + "</div></div>";
+}
+function freeRow(slot, title, sub) {
+  return '<button class="cal-free" type="button" data-goto-slot="' + slot + '"><span><b>' + esc(title) + "</b> · " + esc(sub) + '</span><span class="go">Vote ›</span></button>';
+}
+
+/* ---------- Activities ---------- */
+function slotVisible(slot) {
+  const { arrive, depart, all } = tripRange();
+  if (all) return true;
+  if (slot.id === "arrival") return arrive < "2027-05-27";
+  if (slot.id === "departure") return true;
+  return slot.date >= arrive && slot.date <= depart;
+}
+function actScore(t) {
+  const parts = [];
+  if (t.yesPpl) parts.push(t.yesPpl + " yes");
+  if (t.maybePpl) parts.push(t.maybePpl + " maybe");
+  if (t.noPpl) parts.push(t.noPpl + " no");
+  return parts.length ? parts.join(" · ") + " (of " + groupSize() + ")" : "";
+}
+const SLOT_TIME_PRESETS = {
+  "arrival": ["Afternoon", "18:00", "20:00", "Evening"],
+  "thu-evening": ["17:30", "18:00", "19:00", "19:30"],
+  "fri-day": ["10:00", "11:30", "13:00", "15:00"],
+  "fri-late": ["17:00", "18:00", "19:00"],
+  "sat": ["10:30", "13:00", "17:00", "21:00"],
+  "sun-day": ["10:30", "12:30", "14:30"],
+  "departure": ["09:30", "11:00", "Afternoon"]
+};
+
+function getSlotItems(slot) {
+  const builtIn = slot.options.map(optId => {
+    const it = findPick(optId);
+    if (!it) return null;
+    const isRoute = optId.startsWith("route-");
+    return {
+      id: "act-" + slot.id + "-" + optId,
+      slotId: slot.id,
+      optId,
+      name: pickName(it),
+      meta: isRoute ? "Route · Hosts" : [it.area, it.tag].filter(Boolean).join(" · "),
+      note: isRoute ? it.note : [it.note, it.order].filter(Boolean).join(" "),
+      official: isOfficial(it),
+      linStars: it.linStars || 0,
+      proposedBy: null
+    };
+  }).filter(Boolean);
+
+  const userProps = (state.proposals || [])
+    .filter(p => p.slotId === slot.id)
+    .map(p => ({
+      id: "act-" + slot.id + "-" + p.id,
+      slotId: slot.id,
+      optId: p.id,
+      name: p.name,
+      meta: [p.area, "Group idea"].filter(Boolean).join(" · "),
+      note: p.note || "",
+      official: false,
+      linStars: 0,
+      proposedBy: p.by || ""
+    }));
+
+  return [...userProps, ...builtIn];
+}
+
+function smallAvHtml(p, cls) {
+  if (!p) return "";
+  return '<span class="' + cls + '" style="background:' + p.color + '">' +
+    (p.avatar ? '<img src="' + esc(p.avatar) + '" alt="" loading="lazy" />' : esc(p.initials)) +
+    '</span>';
+}
+
+function renderTimeChips(t, itemId, allowEdit) {
+  const myEntry = state.profileId ? state.votes[state.profileId]?.[itemId] : null;
+  const myYes = myEntry?.vote === "yes";
+  const myTime = myEntry?.proposedTime || "";
+  const chips = (t.times || []).map(x =>
+    '<span class="time-chip" title="' + esc(x.p.label + " proposed " + x.time) + '">' +
+      smallAvHtml(x.p, "time-chip-av") +
+      '<span>' + esc(x.time) + '</span>' +
+    '</span>'
+  ).join("");
+  const editBtn = (allowEdit && myYes && state.timePromptId !== itemId)
+    ? '<button class="time-edit-btn" type="button" data-open-time="' + esc(itemId) + '">' + (myTime ? 'Edit time · ' + esc(myTime) : '+ Propose time') + '</button>'
+    : "";
+  if (!chips && !editBtn) return "";
+  return '<div class="time-chips" data-stop-prop>' + chips + editBtn + '</div>';
+}
+
+function renderTimePrompt(itemId, slotId) {
+  if (state.timePromptId !== itemId || !state.profileId) return "";
+  const cur = state.votes[state.profileId]?.[itemId]?.proposedTime || "";
+  const presets = SLOT_TIME_PRESETS[slotId] || ["11:00", "14:00", "18:00", "20:00"];
+  return '<div class="time-prompt" data-stop-prop data-time-box="' + esc(itemId) + '">' +
+    '<div class="time-prompt-head">Propose a time? <span>Optional — Yes vote is already saved</span></div>' +
+    '<div class="time-presets">' + presets.map(t =>
+      '<button type="button" class="time-preset ' + (cur === t ? "active" : "") + '" data-time-preset="' + esc(itemId) + '" data-tval="' + esc(t) + '">' + esc(t) + '</button>'
+    ).join("") + '</div>' +
+    '<div class="time-prompt-row">' +
+      '<input class="propose-input" type="text" maxlength="40" placeholder="Or type a time (e.g. 18:30)" value="' + esc(cur) + '" data-time-input="' + esc(itemId) + '" />' +
+      '<button type="button" class="propose-submit" data-time-save="' + esc(itemId) + '">Save</button>' +
+      '<button type="button" class="propose-cancel" data-time-skip="' + esc(itemId) + '">Skip</button>' +
+    '</div>' +
+  '</div>';
+}
+
+function renderProposeForm(slot) {
+  if (state.proposeSlotId !== slot.id) return "";
+  return '<form class="propose-form" data-propose-form="' + esc(slot.id) + '">' +
+    '<div class="propose-form-title">Propose an activity for ' + esc(slot.label) + '</div>' +
+    '<input class="propose-input" name="name" type="text" maxlength="80" required placeholder="Activity or place (e.g. Tapas at Mercado de San Miguel)" />' +
+    '<div class="propose-grid two">' +
+      '<input class="propose-input" name="area" type="text" maxlength="48" placeholder="Neighborhood / area (optional)" />' +
+      '<input class="propose-input" name="time" type="text" maxlength="40" placeholder="Suggested time (optional, e.g. 18:30)" />' +
+    '</div>' +
+    '<input class="propose-input" name="note" type="text" maxlength="200" placeholder="Short note (optional)" />' +
+    '<div class="propose-actions">' +
+      '<button type="submit" class="propose-submit">Add &amp; vote Yes</button>' +
+      '<button type="button" class="propose-cancel" data-propose-cancel>Cancel</button>' +
+    '</div>' +
+  '</form>';
+}
+
+function renderActivities() {
+  const el = document.getElementById("plan-activities");
+  const slots = ACTIVITY_SLOTS.filter(slotVisible);
+
+  let totalVotedActs = 0;
+  const slotData = slots.map(slot => {
+    let items = getSlotItems(slot).map(item => ({ item, t: getTally(item.id) }));
+    const votedCount = items.filter(x => x.t.details.length > 0).length;
+    totalVotedActs += votedCount;
+    if (state.actVotedOnly) items = items.filter(x => x.t.details.length > 0);
+    if (state.actMostVoted) {
+      items.sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.t.noPpl - b.t.noPpl || b.t.details.length - a.t.details.length);
+    }
+    const topScore = items.reduce((m, x) => Math.max(m, x.t.details.length ? x.t.score : -99), -99);
+    return { slot, items, topScore, hasVotes: votedCount > 0 };
+  });
+
+  const shownSlots = state.actVotedOnly
+    ? slotData.filter(s => s.items.length > 0 || state.proposeSlotId === s.slot.id)
+    : slotData;
+
+  if (state.actMostVoted) {
+    shownSlots.sort((a, b) => Number(b.hasVotes) - Number(a.hasVotes) || b.topScore - a.topScore);
+  }
+
+  const totalShown = shownSlots.reduce((sum, s) => sum + s.items.length, 0);
+  const filterBar =
+    '<div class="filter-row act-filter-row">' +
+      '<div class="pill-group">' +
+        '<button class="cat-pill pill-accent ' + (state.actMostVoted ? "active" : "") + '" type="button" data-act-most aria-pressed="' + state.actMostVoted + '">Most voted</button>' +
+        '<button class="cat-pill pill-accent ' + (state.actVotedOnly ? "active" : "") + '" type="button" data-act-voted aria-pressed="' + state.actVotedOnly + '">Voted only' + (totalVotedActs ? '<span class="pill-cnt">· ' + totalVotedActs + '</span>' : '') + '</button>' +
+      '</div>' +
+      '<div class="sort-wrap"><span class="count-label">' + totalShown + ' option' + (totalShown === 1 ? "" : "s") + '</span></div>' +
+    '</div>';
+
+  const body = shownSlots.length ? shownSlots.map(({ slot, items }) => {
+    const cards = items.map(({ item, t }) => {
+      const id = item.id;
+      const myVote = state.profileId ? state.votes[state.profileId]?.[id]?.vote : null;
+      const proposer = item.proposedBy ? getProfile(item.proposedBy) : null;
+      const avs = voterAvatars(id, "act-avs");
+      const noAvs = noVoterAvatars(id);
+      return '<div class="act-card ' + (item.official ? "official" : "") + '">' +
+        (item.official ? '<div class="act-badges">' + COUPLE_BADGE + (item.linStars ? linStars(item.linStars) : "") + "</div>" : "") +
+        (proposer ? '<div class="act-by">' + smallAvHtml(proposer, "act-by-av") + 'Proposed by ' + esc(proposer.label) + '</div>' : (item.proposedBy ? '<div class="act-by">Proposed by ' + esc(item.proposedBy) + '</div>' : '')) +
+        '<div class="act-top"><div><div class="act-name">' + esc(item.name) + '</div><div class="act-meta">' + esc(item.meta) + "</div></div></div>" +
+        (item.note ? '<div class="act-note">' + esc(item.note) + "</div>" : "") +
+        ((avs || noAvs) ? '<div class="act-avs-row" style="gap:8px;align-items:center">' + avs + noAvs + '</div>' : "") +
+        renderTimeChips(t, id, true) +
+        '<div class="act-votes">' + voteButtons(id, myVote, "data-avote") + '<div class="act-score">' + esc(actScore(t)) + "</div></div>" +
+        renderTimePrompt(id, slot.id) +
+      "</div>";
+    }).join("");
+    const isOpen = state.proposeSlotId === slot.id;
+    return '<div class="act-slot" id="slot-' + slot.id + '">' +
+      '<div class="act-slot-head"><div><h3>' + esc(slot.label) + '</h3><div class="when">' + esc(slot.when) + '</div></div>' +
+      '<button type="button" class="propose-open-btn ' + (isOpen ? "open" : "") + '" data-propose-slot="' + esc(slot.id) + '">' + (isOpen ? "Close" : "+ Propose activity") + '</button></div>' +
+      renderProposeForm(slot) +
+      '<div class="act-list">' + cards + "</div></div>";
+  }).join("") : '<div class="empty">No voted activities yet.<br><button type="button" class="empty-btn" data-act-reset>Show all activities</button></div>';
+
+  el.innerHTML = '<div class="plan-head"><h2>Activities</h2><p>Vote on free-time ideas or propose your own</p></div>' + filterBar + body;
+
+  el.querySelector("[data-act-most]")?.addEventListener("click", () => { state.actMostVoted = !state.actMostVoted; renderActivities(); });
+  el.querySelector("[data-act-voted]")?.addEventListener("click", () => { state.actVotedOnly = !state.actVotedOnly; renderActivities(); });
+  el.querySelector("[data-act-reset]")?.addEventListener("click", () => { state.actVotedOnly = false; renderActivities(); });
+
+  el.querySelectorAll("[data-propose-slot]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      if (!state.profileId) { showPicker(); showToast("Pick your profile first"); return; }
+      const sid = btn.dataset.proposeSlot;
+      state.proposeSlotId = state.proposeSlotId === sid ? null : sid;
+      renderActivities();
+      if (state.proposeSlotId) el.querySelector(`[data-propose-form="${sid}"] input[name="name"]`)?.focus();
+    });
+  });
+  el.querySelectorAll("[data-propose-cancel]").forEach(btn => {
+    btn.addEventListener("click", () => { state.proposeSlotId = null; renderActivities(); });
+  });
+  el.querySelectorAll("[data-propose-form]").forEach(form => {
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      const sid = form.dataset.proposeForm;
+      const fd = new FormData(form);
+      const name = String(fd.get("name") || "").trim();
+      if (!name) return;
+      proposeActivity(sid, {
+        name,
+        area: String(fd.get("area") || "").trim(),
+        proposedTime: String(fd.get("time") || "").trim(),
+        note: String(fd.get("note") || "").trim()
+      });
+    });
+  });
+
+  wireTimeControls(el);
+  wireVotes(el, "data-avote");
+}
+
+/* ---------- Picks ---------- */
+const REC_FILTERS = [["all", "All"], ["couple", "Hosts"], ["eat", "Eat"], ["drink", "Drink & coffee"], ["routes", "Things to do"]];
+function recMatches(r, f) {
+  if (f === "all") return true;
+  if (f === "couple") return !!r.couple;
+  if (f === "eat") return r.kind === "eat";
+  if (f === "drink") return r.kind === "drink" || r.kind === "coffee" || r.kind === "bar";
+  return false;
+}
+function curatorLinks(r) {
+  return (r.curators || []).filter(c => !(r.couple && c.name === "Hosts")).map(c =>
+    '<a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.name) + (c.label && !/^Hosts/.test(c.name) ? " · " + esc(c.label) : "") + " ↗</a>").join("");
+}
+function recCard(r) {
+  const official = !!r.couple;
+  const links = curatorLinks(r);
+  const note = [r.note, r.order].filter(Boolean).join(" ");
+  return '<article class="rec-card ' + (official ? "official" : "") + '">' +
+    '<div class="rec-badges">' + (official ? COUPLE_BADGE : "") + (official && r.linStars ? linStars(r.linStars) : "") + (official && r.num ? '<span class="rec-num">#' + r.num + "</span>" : "") + "</div>" +
+    '<div class="rec-name"><span>' + esc(r.name) + "</span></div>" +
+    '<div class="rec-meta">' + esc([r.area, r.tag, official && r.linStars ? linLabel(r.linStars) : ""].filter(Boolean).join(" · ")) + "</div>" +
+    (note ? '<div class="rec-note">' + esc(note) + "</div>" : "") +
+    (links ? '<div class="rec-src">' + links + "</div>" : (official ? '<div class="rec-src"><a href="https://maia-and-rafael.com" target="_blank" rel="noopener">maia-and-rafael.com ↗</a></div>' : "")) +
+    "</article>";
+}
+function routeCard(rt, i) {
+  return '<article class="rec-card route-card official"><div class="rec-badges">' + COUPLE_BADGE + '<span class="rec-num">' + (i + 1) + "</span></div>" +
+    '<div class="rec-name"><span>' + esc(rt.title) + "</span></div>" + (rt.note ? '<div class="rec-note">' + esc(rt.note) + "</div>" : "") + "</article>";
+}
+function renderPicks() {
+  const el = document.getElementById("plan-picks");
+  const f = state.recFilter;
+  const pills = '<div class="pill-group" id="recPills" style="margin-bottom:6px">' + REC_FILTERS.map(([k, l]) => '<button class="cat-pill ' + (f === k ? "active" : "") + '" data-recf="' + k + '" type="button">' + esc(l) + "</button>").join("") + "</div>";
+  let body = "";
+  if (f === "routes") {
+    body = '<div class="rec-grid">' + COUPLE_ROUTES.map(routeCard).join("") + "</div>";
+  } else {
+    const couple = RECOMMENDATIONS.filter(r => r.couple && recMatches(r, f)).sort((a, b) => a.num - b.num);
+    const others = RECOMMENDATIONS.filter(r => !r.couple && recMatches(r, f));
+    if (couple.length) body += '<div class="rec-group">Group favorites</div><div class="rec-grid">' + couple.map(recCard).join("") + "</div>";
+    if (f === "all" || f === "couple") body += '<div class="rec-group">Routes to try</div><div class="rec-grid">' + COUPLE_ROUTES.map(routeCard).join("") + "</div>";
+    if (others.length && f !== "couple") body += '<div class="rec-group">More picks</div><div class="rec-grid">' + others.map(recCard).join("") + "</div>";
+  }
+  const nCouple = RECOMMENDATIONS.filter(r => r.couple).length;
+  el.innerHTML = '<div class="plan-head"><h2>Picks</h2><p>' + nCouple + " from Hosts · " + COUPLE_ROUTES.length + " of their routes · " + RECOMMENDATIONS.filter(r => !r.couple).length + " more from curators</p></div>" + pills + body;
+  el.querySelectorAll("[data-recf]").forEach(b => b.addEventListener("click", () => { state.recFilter = b.dataset.recf; renderPicks(); }));
+}
+
+/* ---------- Map (Airbnb-style: price pills, preview cards, search as the map moves) ---------- */
+let leafletLoading = null, tripMap = null, mapGroups = {}, mapSig = "", touchHintTimer = null;
+let stayMarkers = {}, groupMarkers = [], selectedStayId = null, programmaticMove = false, mapReady = false;
+let previewIds = [], suppressCardScroll = false, regroupTimer = null;
+const CITY_BOUNDS = [[40.404, -3.724], [40.453, -3.676]];
+const CITY_CENTER = [3.4516, -76.5320];
+const defaultZoom = () => 14;
+const isTouch = window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
+function loadScript(src) {
+  return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+}
+function loadLeaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  if (!leafletLoading) leafletLoading = loadScript("/plan/vendor/leaflet.js").then(() => window.L);
+  return leafletLoading;
+}
+function bubbleIcon(L, st, nights, selected) {
+  const total = getStayCostForNights(st, nights);
+  const text = st.weddingHotel ? "★ Group pick" : (total != null ? money(total / groupSize()) : "Group rate");
+  const cls = "pbubble" + (st.weddingHotel ? " wedding" : "") + (selected ? " selected" : "");
+  return L.divIcon({ className: "pbubble-wrap", html: '<div class="' + cls + '" data-stay="' + esc(st.id) + '">' + text + "</div>", iconSize: null });
+}
+function plainIcon(L, cls, text, size) {
+  return L.divIcon({ className: "", html: '<div class="pin ' + cls + '">' + (text || "") + "</div>", iconSize: [size, size], iconAnchor: [size / 2, size / 2], popupAnchor: [0, -size / 2 - 4] });
+}
+function areaShort(stay) { return String(stay.hood || stay.area || "").split(" · ")[0]; }
+const stayById = id => STAYS.find(s => s.id === id);
+
+function stayPassesFilters(st) {
+  if (state.stayCat === "confirmed" && !st.confirmed) return false;
+  if (state.stayCat !== "all" && state.stayCat !== "confirmed" && st.category !== state.stayCat) return false;
+  if (state.stayVotedOnly && getTally(st.id).details.length === 0) return false;
+  return stayInSelectedAreas(st);
+}
+function stayInMapBounds(st) {
+  if (!state.mapArea || !tripMap || st.lat == null) return true;
+  return tripMap.getBounds().contains([st.lat, st.lng]);
+}
+
+const MAP_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>';
+const LIST_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>';
+
+function renderMapShell() {
+  const el = document.getElementById("staysMap");
+  if (document.getElementById("tripMap")) return;
+  el.innerHTML =
+    '<div class="map-areas" id="mapAreaChips" role="group" aria-label="Areas"></div>' +
+    '<div class="map-legend compact">' +
+    '<button type="button" data-layer="picks"><i class="lg-pick"></i>Picks <small><b class="lg-gold"></b>Hosts</small></button>' +
+    '<button type="button" data-layer="sights"><i class="lg-sight"></i>Sights</button>' +
+    '<button type="button" id="mapVenueBtn"><i class="lg-venue"></i>Meetup spot</button></div>' +
+    '<div class="map-box"><div id="tripMap"></div>' + (isTouch ? '<div class="touch-hint" id="touchHint" aria-hidden="true">Use two fingers to move the map</div>' : "") +
+    '<div class="map-preview" id="mapPreview" hidden><div class="map-preview-track" id="mapPreviewTrack"></div></div></div>' +
+    '<div class="map-area-foot" id="mapAreaFoot"></div>';
+  el.querySelectorAll("[data-layer]").forEach(b => b.addEventListener("click", () => {
+    const k = b.dataset.layer;
+    state.mapLayers[k] = !state.mapLayers[k];
+    syncLayerButtons();
+    applyMapLayers();
+  }));
+  document.getElementById("mapAreaChips").addEventListener("click", e => {
+    const b = e.target.closest("[data-hood]");
+    if (!b) return;
+    toggleArea(b.dataset.hood);
+    state.mapArea = false;
+    closePreview();
+    renderAreaPills();
+    refreshMapData(false);
+    fitSelectedAreas(true);
+    renderStaysListOnly();
+  });
+  const track = document.getElementById("mapPreviewTrack");
+  track.addEventListener("click", e => {
+    const vb = e.target.closest("[data-vote]");
+    if (vb) { const [id, v] = vb.dataset.vote.split(":"); castVote(id, v); return; }
+    if (e.target.closest("[data-listing-link]")) { e.stopPropagation(); return; }
+    const open = e.target.closest("[data-open-stay]");
+    if (open) { openStaySheet(open.dataset.openStay); return; }
+    const close = e.target.closest("[data-close-preview]");
+    if (close) closePreview();
+  });
+  let scrollTimer = null;
+  track.addEventListener("scroll", () => {
+    if (suppressCardScroll) return;
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => {
+      const cards = [...track.children];
+      if (!cards.length) return;
+      const mid = track.scrollLeft + track.clientWidth / 2;
+      let best = 0, bd = Infinity;
+      cards.forEach((c, i) => { const d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid); if (d < bd) { bd = d; best = i; } });
+      const id = previewIds[best];
+      if (id && id !== selectedStayId) selectStay(id, { pan: true, scrollCard: false });
+    }, 120);
+  }, { passive: true });
+  document.getElementById("mapAreaFoot").addEventListener("click", e => {
+    if (e.target.closest("[data-show-list]")) setStaysView("list");
+  });
+}
+function syncLayerButtons() {
+  document.querySelectorAll("#staysMap [data-layer]").forEach(b => b.classList.toggle("off", !state.mapLayers[b.dataset.layer]));
+}
+function applyMapLayers() {
+  if (!tripMap) return;
+  for (const k of Object.keys(mapGroups)) {
+    if (state.mapLayers[k]) { if (!tripMap.hasLayer(mapGroups[k])) mapGroups[k].addTo(tripMap); }
+    else if (tripMap.hasLayer(mapGroups[k])) tripMap.removeLayer(mapGroups[k]);
+  }
+}
+function renderMapChips() {
+  const chips = document.getElementById("mapAreaChips");
+  if (chips) chips.innerHTML = areaPillHtml(STAYS.filter(s => state.stayCat === "all" || (state.stayCat === "confirmed" ? s.confirmed : s.category === state.stayCat)));
+  renderMapFoot();
+}
+function visibleStayCount() {
+  return STAYS.filter(s => stayPassesFilters(s) && stayInMapBounds(s)).length;
+}
+function renderMapFoot() {
+  const foot = document.getElementById("mapAreaFoot");
+  if (!foot) return;
+  const n = visibleStayCount();
+  const names = AREA_GROUPS.filter(g => areaSelected(g.key)).map(g => g.label).join(", ");
+  foot.innerHTML = '<span>' + n + " stay" + (n === 1 ? "" : "s") + (state.mapArea ? " in this map area" : "") + (names ? " · " + esc(names) : "") + '</span><a href="#" data-show-list>Show list ›</a>';
+}
+function fitProgrammatic(fn) {
+  programmaticMove = true;
+  fn();
+  setTimeout(() => { programmaticMove = false; }, 900);
+}
+function fitSelectedAreas(animate) {
+  if (!tripMap) return;
+  const opt = { padding: [28, 28], animate: !!animate && !reducedMotion };
+  fitProgrammatic(() => {
+    if (!state.areas.length) { tripMap.setView(CITY_CENTER, defaultZoom(), { animate: opt.animate }); return; }
+    const pts = STAYS.filter(s => stayInSelectedAreas(s) && s.lat != null).map(s => [s.lat, s.lng]);
+    if (pts.length >= 2) tripMap.fitBounds(pts, { ...opt, maxZoom: 16 });
+    else if (pts.length === 1) tripMap.setView(pts[0], 16, { animate: opt.animate });
+    else tripMap.fitBounds(CITY_BOUNDS, opt);
+  });
+}
+
+/* Price pills: show every price; only pills that would overlap are grouped into "price +N". */
+function regroupStays() {
+  if (!tripMap || !window.L || !mapGroups.stays) return;
+  const L = window.L;
+  const layer = mapGroups.stays;
+  for (const g of groupMarkers) layer.removeLayer(g);
+  groupMarkers = [];
+  const nights = getSelectedNights();
+  const items = Object.entries(stayMarkers).map(([id, m]) => {
+    if (!layer.hasLayer(m)) layer.addLayer(m);
+    return { id, m, st: stayById(id) };
+  });
+  const pts = items.map(it => ({ ...it, pt: tripMap.latLngToLayerPoint(it.m.getLatLng()), el: it.m.getElement() }));
+  for (const it of pts) {
+    const b = it.el ? it.el.querySelector(".pbubble") : null;
+    it.w = b ? b.offsetWidth : 50; it.h = b ? b.offsetHeight : 24;
+  }
+  const overlaps = (a, b) => Math.abs(a.pt.x - b.pt.x) < (a.w + b.w) / 2 + 3 && Math.abs(a.pt.y - b.pt.y) < (a.h + b.h) / 2 + 3;
+  // Greedy seed grouping: a pill joins a group only if it overlaps that group's own pill,
+  // so chains of near-neighbours don't collapse into one giant "+45" group.
+  const size = tripMap.getSize();
+  const inView = it => it.pt.x > -40 && it.pt.y > -30 && it.pt.x < size.x + 40 && it.pt.y < size.y + 30;
+  const order = pts.slice().sort((a, b) => (b.st.weddingHotel ? 1 : 0) - (a.st.weddingHotel ? 1 : 0) || (b.id === selectedStayId ? 1 : 0) - (a.id === selectedStayId ? 1 : 0) || (inView(b) ? 1 : 0) - (inView(a) ? 1 : 0));
+  const seeds = [];
+  const groups = {};
+  for (const it of order) {
+    const hit = seeds.find(sd => overlaps(sd, it));
+    if (hit) groups[seeds.indexOf(hit)].push(it);
+    else { seeds.push(it); groups[seeds.length - 1] = [it]; }
+  }
+  for (const g of Object.values(groups)) {
+    if (g.length < 2) continue;
+    // keep group picks and the selected stay as their own pills
+    const pinned = g.filter(it => it.st.weddingHotel || it.id === selectedStayId);
+    let members = g.filter(it => !pinned.includes(it));
+    if (members.length < 2) continue;
+    for (const it of members) layer.removeLayer(it.m);
+    const priced = members.map(it => getStayCostForNights(it.st, nights)).filter(v => v != null);
+    const min = priced.length ? Math.min(...priced) / groupSize() : null;
+    const lat = members.reduce((a, it) => a + it.m.getLatLng().lat, 0) / members.length;
+    const lng = members.reduce((a, it) => a + it.m.getLatLng().lng, 0) / members.length;
+    const gm = L.marker([lat, lng], { icon: L.divIcon({ className: "pbubble-wrap", html: '<div class="pbubble group">' + (min != null ? money(min) : "") + '<span class="grp-n">+' + (members.length - (min != null ? 1 : 0)) + "</span></div>", iconSize: null }), zIndexOffset: 50 });
+    gm.on("click", () => {
+      const bounds = L.latLngBounds(members.map(it => it.m.getLatLng()));
+      if (tripMap.getZoom() >= 18 || bounds.getNorthEast().equals(bounds.getSouthWest())) {
+        showGroupPreview(members.map(it => it.id));
+      } else tripMap.fitBounds(bounds, { padding: [60, 60], maxZoom: 18 });
+    });
+    layer.addLayer(gm);
+    groupMarkers.push(gm);
+  }
+  updateSelectedStyles();
+}
+function scheduleRegroup() { clearTimeout(regroupTimer); regroupTimer = setTimeout(regroupStays, 40); }
+function updateSelectedStyles() {
+  document.querySelectorAll("#tripMap .pbubble[data-stay]").forEach(el => el.classList.toggle("selected", el.dataset.stay === selectedStayId));
+}
+
+function refreshMapData(refit) {
+  if (!tripMap || !window.L) return;
+  const L = window.L;
+  const nights = getSelectedNights();
+  for (const k of Object.keys(mapGroups)) tripMap.removeLayer(mapGroups[k]);
+  mapGroups = { stays: L.layerGroup(), picks: L.layerGroup(), sights: L.layerGroup() };
+  stayMarkers = {}; groupMarkers = [];
+  for (const st of STAYS) {
+    if (st.lat == null || st.lng == null || !stayPassesFilters(st)) continue;
+    const m = L.marker([st.lat, st.lng], { icon: bubbleIcon(L, st, nights, st.id === selectedStayId), zIndexOffset: st.weddingHotel ? 800 : 100, riseOnHover: true, title: st.name, keyboard: false });
+    m.on("click", () => selectStay(st.id, { pan: false, scrollCard: true }));
+    mapGroups.stays.addLayer(m);
+    stayMarkers[st.id] = m;
+  }
+  const coupleMarkers = [];
+  for (const r of RECOMMENDATIONS) {
+    if (r.lat == null || r.lng == null) continue;
+    const m = L.marker([r.lat, r.lng], { icon: plainIcon(L, r.couple ? "pick" : "curator", "", r.couple ? 13 : 10), zIndexOffset: r.couple ? 20 : 10, title: r.name, opacity: 0.9 });
+    const src = (r.curators || []).filter(c => !(r.couple && c.name === "Hosts")).map(c => esc(c.name)).join(", ");
+    m.bindPopup((r.couple ? '<div class="mp-badges">' + COUPLE_BADGE + (r.linStars ? " " + linStars(r.linStars) : "") + "</div>" : "") +
+      '<div class="mp-title">' + esc(r.name) + '</div><div class="mp-sub">' + esc([r.area, r.tag].filter(Boolean).join(" · ")) + (src ? " · " + src : "") + "</div>",
+      { maxWidth: 220, minWidth: 140, autoPanPadding: [18, 18] });
+    if (r.couple) coupleMarkers.push(m); else mapGroups.picks.addLayer(m);
+  }
+  for (const m of coupleMarkers) m.addTo(mapGroups.picks);
+  for (const a of ATTRACTIONS) {
+    L.marker([a.lat, a.lng], { icon: plainIcon(L, "sight", "", 10), title: a.name }).bindPopup('<div class="mp-title">' + esc(a.name) + "</div>", { maxWidth: 200 }).addTo(mapGroups.sights);
+  }
+  applyMapLayers();
+  renderMapChips();
+  scheduleRegroup();
+  mapSig = mapSignature();
+  if (selectedStayId && !stayMarkers[selectedStayId]) closePreview();
+  else if (selectedStayId) renderPreviewCards();
+  if (refit) fitSelectedAreas(true);
+}
+function mapSignature() { return [getSelectedNights(), state.currency, state.areas.join(","), state.stayCat, state.stayVotedOnly].join("|"); }
+
+
+/* ---------- photo galleries + listing links ---------- */
+function stayPhotos(st) {
+  const list = Array.isArray(st.photos) ? st.photos.filter(Boolean) : [];
+  if (st.photo && !list.length) list.unshift(st.photo);
+  return list.length ? list : [st.photo].filter(Boolean);
+}
+function listingUrl(st) { return st.listingUrl || st.source || ""; }
+function listingSiteName(url) {
+  if (/airbnb\./.test(url)) return "Airbnb";
+  if (/booking\.com/.test(url)) return "Booking.com";
+  if (/trivago\./.test(url)) return "trivago";
+  if (/vio\.com/.test(url)) return "Vio.com";
+  return "the hotel site";
+}
+function listingBtn(st, cls) {
+  const url = listingUrl(st);
+  if (!url) return "";
+  return '<a class="listing-btn ' + (cls || "") + '" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" data-listing-link aria-label="View listing on ' + esc(listingSiteName(url)) + ' (opens in a new tab)">View listing <span aria-hidden="true">↗</span></a>';
+}
+function galleryHtml(st, variant) {
+  const photos = stayPhotos(st);
+  const n = photos.length;
+  const fallback = st.photo || "";
+  return '<div class="gal gal-' + variant + '" data-gal>' +
+    '<div class="gal-track" data-gal-track>' +
+    photos.map((u, i) => '<div class="gal-slide"><img src="' + esc(u) + '" alt="' + esc(st.name) + ' photo ' + (i + 1) + '" loading="' + (variant === "sheet" && i === 0 ? "eager" : "lazy") + '" draggable="false"' + (fallback && fallback !== u ? ' data-fallback="' + esc(fallback) + '"' : "") + ' /></div>').join("") +
+    "</div>" +
+    (n > 1 ? '<button type="button" class="gal-arrow gal-prev" data-gal-prev aria-label="Previous photo">‹</button><button type="button" class="gal-arrow gal-next" data-gal-next aria-label="Next photo">›</button>' +
+      '<div class="gal-dots" aria-hidden="true">' + photos.map((_, i) => '<span class="' + (i === 0 ? "on" : "") + '"></span>').join("") + "</div>" +
+      '<div class="gal-count">1 / ' + n + "</div>" : "") +
+    "</div>";
+}
+function galIndex(track) { return track.clientWidth ? Math.round(track.scrollLeft / track.clientWidth) : 0; }
+function galUpdate(gal) {
+  const track = gal.querySelector("[data-gal-track]");
+  const i = galIndex(track);
+  gal.querySelectorAll(".gal-dots span").forEach((d, k) => d.classList.toggle("on", k === i));
+  const c = gal.querySelector(".gal-count");
+  if (c) c.textContent = (i + 1) + " / " + track.children.length;
+  const prev = gal.querySelector("[data-gal-prev]"), next = gal.querySelector("[data-gal-next]");
+  if (prev) prev.disabled = i <= 0;
+  if (next) next.disabled = i >= track.children.length - 1;
+}
+function wireGalleries(root) {
+  if (!root) return;
+  root.querySelectorAll("[data-gal]").forEach(gal => {
+    if (gal.dataset.wired) return;
+    gal.dataset.wired = "1";
+    const track = gal.querySelector("[data-gal-track]");
+    let raf = 0;
+    track.addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; galUpdate(gal); }); }, { passive: true });
+    track.querySelectorAll("img").forEach(img => {
+      img.addEventListener("error", () => {
+        const fb = img.dataset.fallback;
+        if (fb && img.getAttribute("src") !== fb) { img.removeAttribute("data-fallback"); img.src = fb; }
+        else img.closest(".gal-slide").classList.add("gal-broken");
+      });
+    });
+    // Card and map-preview thumbnails don't page photos; a sideways swipe there slides the option deck instead.
+    let sx = 0, sy = 0, moved = false;
+    gal.addEventListener("pointerdown", e => { sx = e.clientX; sy = e.clientY; moved = false; });
+    gal.addEventListener("pointermove", e => { if (Math.abs(e.clientX - sx) > 8 || Math.abs(e.clientY - sy) > 8) moved = true; });
+    gal.addEventListener("click", e => {
+      const arrow = e.target.closest("[data-gal-prev],[data-gal-next]");
+      if (arrow) {
+        e.preventDefault(); e.stopPropagation();
+        const dir = arrow.hasAttribute("data-gal-next") ? 1 : -1;
+        track.scrollTo({ left: (galIndex(track) + dir) * track.clientWidth, behavior: "smooth" });
+        return;
+      }
+      if (moved) { e.stopPropagation(); moved = false; }
+    });
+    galUpdate(gal);
+  });
+}
+
+/* ---------- preview cards ---------- */
+function previewCardHtml(st) {
+  const nights = getSelectedNights();
+  const total = getStayCostForNights(st, nights);
+  const myVote = state.profileId ? state.votes[state.profileId]?.[st.id]?.vote : null;
+  const rating = String(st.rating || "").split("/")[0];
+  return '<article class="mpc" data-card="' + esc(st.id) + '">' +
+    '<button class="mpc-close" type="button" data-close-preview aria-label="Close">×</button>' +
+    '<div class="mpc-main" data-open-stay="' + esc(st.id) + '">' +
+    galleryHtml(st, "mpc") +
+    '<div class="mpc-body">' +
+    (st.weddingHotel ? '<div class="mpc-badge">' + WEDDING_BADGE_INLINE + "</div>" : "") +
+    '<div class="mpc-name">' + esc(st.name) + "</div>" +
+    '<div class="mpc-sub">' + esc(st.area) + (rating ? " · ★ " + esc(rating) : "") + "</div>" +
+    '<div class="mpc-price">' + (total != null ? fmt(total / groupSize()) + ' <span>per person · ' + nights + " night" + (nights === 1 ? "" : "s") + "</span>" : '<span class="mpc-req">' + GROUP_RATE + "</span>") + "</div>" +
+    "</div></div>" +
+    (voterAvatars(st.id, "mpc-avs") ? '<div class="mpc-avs-row">' + voterAvatars(st.id, "mpc-avs") + '</div>' : "") +
+    '<div class="mpc-votes">' + voteButtons(st.id, myVote, "data-vote") + listingBtn(st, "listing-btn-sm") + "</div></article>";
+}
+function renderPreviewCards() {
+  const box = document.getElementById("mapPreview");
+  const track = document.getElementById("mapPreviewTrack");
+  if (!box || !previewIds.length) return;
+  track.innerHTML = previewIds.map(id => previewCardHtml(stayById(id))).join("");
+  wireGalleries(track);
+  box.hidden = false;
+  scrollCardIntoView(selectedStayId);
+}
+function scrollCardIntoView(id) {
+  const track = document.getElementById("mapPreviewTrack");
+  const card = track && track.querySelector('[data-card="' + CSS.escape(id) + '"]');
+  if (!card) return;
+  suppressCardScroll = true;
+  track.scrollTo({ left: card.offsetLeft - (track.clientWidth - card.offsetWidth) / 2, behavior: "auto" });
+  setTimeout(() => { suppressCardScroll = false; }, 250);
+}
+function nearbyOrder(id) {
+  const st = stayById(id);
+  const pool = Object.keys(stayMarkers).filter(k => k !== id).map(stayById);
+  const d = s => Math.hypot((s.lat - st.lat) * 111, (s.lng - st.lng) * 85);
+  pool.sort((a, b) => d(a) - d(b));
+  return [id, ...pool.slice(0, 11).map(s => s.id)];
+}
+function selectStay(id, { pan = false, scrollCard = true } = {}) {
+  if (!stayMarkers[id]) return;
+  const changed = id !== selectedStayId;
+  selectedStayId = id;
+  if (changed || !previewIds.includes(id)) previewIds = nearbyOrder(id);
+  if (tripMap) tripMap.closePopup();
+  renderPreviewCards();
+  if (!scrollCard) scrollCardIntoView(id);
+  regroupStays();
+  if (pan && tripMap) {
+    const m = stayMarkers[id];
+    if (!tripMap.getBounds().pad(-0.15).contains(m.getLatLng())) fitProgrammatic(() => tripMap.panTo(m.getLatLng()));
+  }
+}
+function showGroupPreview(ids) {
+  if (!ids.length) return;
+  previewIds = ids.slice();
+  selectedStayId = ids[0];
+  renderPreviewCards();
+  regroupStays();
+}
+function closePreview() {
+  selectedStayId = null;
+  previewIds = [];
+  const box = document.getElementById("mapPreview");
+  if (box) box.hidden = true;
+  updateSelectedStyles();
+  scheduleRegroup();
+}
+
+function setupTouchGestures(L) {
+  if (!isTouch) return;
+  const map = tripMap;
+  map.dragging.disable(); // one finger scrolls the page; two fingers move the map
+  const c = map.getContainer();
+  const hint = document.getElementById("touchHint");
+  const showHint = () => {
+    if (!hint) return;
+    hint.classList.add("show");
+    clearTimeout(touchHintTimer);
+    touchHintTimer = setTimeout(() => hint.classList.remove("show"), 1400);
+  };
+  const mid = t => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
+  let last = null;
+  c.addEventListener("touchstart", e => {
+    if (e.touches.length === 2) { last = mid(e.touches); if (hint) hint.classList.remove("show"); }
+    else last = null;
+  }, { passive: true });
+  c.addEventListener("touchmove", e => {
+    if (e.touches.length === 2 && last) {
+      const m = mid(e.touches);
+      const dx = last.x - m.x, dy = last.y - m.y;
+      last = m;
+      if (Math.abs(dx) + Math.abs(dy) > 0.5) map.panBy([dx, dy], { animate: false, noMoveStart: true });
+    } else if (e.touches.length === 1) {
+      showHint();
+    }
+  }, { passive: true });
+  const end = e => { if (e.touches.length < 2) last = null; };
+  c.addEventListener("touchend", end, { passive: true });
+  c.addEventListener("touchcancel", end, { passive: true });
+}
+function onMapMoved() {
+  scheduleRegroup();
+  if (programmaticMove || !mapReady) return;
+  if (!state.mapArea) state.mapArea = true;
+  renderMapFoot();
+  renderStaysListOnly();
+}
+function renderMap() {
+  renderMapShell();
+  syncLayerButtons();
+  loadLeaflet().then(L => {
+    if (tripMap) {
+      setTimeout(() => {
+        tripMap.invalidateSize();
+        if (mapSignature() !== mapSig) refreshMapData(false);
+        else { renderMapChips(); scheduleRegroup(); if (selectedStayId) renderPreviewCards(); }
+        if (mapFocusAreas) { mapFocusAreas = false; state.mapArea = false; fitSelectedAreas(false); }
+      }, 60);
+      return;
+    }
+    tripMap = L.map("tripMap", { scrollWheelZoom: false, zoomControl: false, dragging: !isTouch, tap: true });
+    L.control.zoom({ position: "topright" }).addTo(tripMap);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(tripMap);
+    tripMap.setView(CITY_CENTER, defaultZoom());
+    L.marker([VENUE.lat, VENUE.lng], { icon: plainIcon(L, "venue", "★", 30), zIndexOffset: 900, title: VENUE.name })
+      .bindPopup('<div class="mp-title">' + esc(VENUE.name) + '</div><div class="mp-sub">Group meetup</div>', { maxWidth: 200 }).addTo(tripMap);
+    tripMap.on("click", () => closePreview());
+    setupTouchGestures(L);
+    tripMap.on("moveend zoomend", onMapMoved);
+    refreshMapData(false);
+    setTimeout(() => {
+      tripMap.invalidateSize();
+      fitSelectedAreas(false);
+      mapFocusAreas = false;
+      scheduleRegroup();
+      setTimeout(() => { mapReady = true; }, 300);
+    }, 60);
+    const vb = document.getElementById("mapVenueBtn");
+    if (vb) vb.addEventListener("click", () => {
+      const on = vb.classList.toggle("showing");
+      vb.classList.toggle("active-view", on);
+      fitProgrammatic(() => {
+        if (on) tripMap.fitBounds([[40.405, -3.722], [VENUE.lat + 0.004, -3.64]], { padding: [20, 20] });
+        else fitSelectedAreas(true);
+      });
+    });
+  }).catch(() => { document.getElementById("staysMap").insertAdjacentHTML("beforeend", '<div class="empty">Map could not load.</div>'); });
+}
+
+/* ---------- List / Map toggle ---------- */
+let mapFocusAreas = false;
+function setStaysView(mode) {
+  state.staysView = mode === "map" ? "map" : "list";
+  const mapOn = state.staysView === "map";
+  document.getElementById("staysMap").classList.toggle("hidden", !mapOn);
+  document.getElementById("staysGrid").classList.toggle("hidden", mapOn);
+  document.getElementById("stayDeck").classList.toggle("map-hidden", mapOn);
+  document.getElementById("view-stays").classList.toggle("map-mode", mapOn);
+  const fab = document.getElementById("staysViewFab");
+  if (fab) fab.innerHTML = mapOn ? LIST_SVG + "List" : MAP_SVG + "Map";
+  if (mapOn) {
+    const top = document.getElementById("view-stays").getBoundingClientRect().top + window.scrollY - 70;
+    window.scrollTo({ top: Math.max(0, top), behavior: "auto" });
+    renderMap();
+  } else renderStays();
+}
+
+function setPlanTab(tab) {
+  if (!PLAN_TABS.includes(tab)) tab = "calendar";
+  state.planTab = tab;
+  document.querySelectorAll("#planTabs .plan-tab").forEach(b => {
+    const on = b.dataset.plan === tab;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", on);
+  });
+  PLAN_TABS.forEach(t => { const p = document.getElementById("plan-" + t); if (p) p.classList.toggle("hidden", t !== tab); });
+  renderPlan();
+}
+function renderPlan() {
+  if (state.planTab === "calendar") renderCalendar();
+  else if (state.planTab === "activities") renderActivities();
+  else if (state.planTab === "picks") renderPicks();
+  else if (state.planTab === "map") renderMap();
+}
+
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const M = (!reducedMotion && window.Motion) ? window.Motion : null;
+let A = null;
+if (!reducedMotion) {
+  import("/plan/vendor/anime-5.1.0.esm.min.js").then(m => { A = m; }).catch(() => {});
+}
+const Ola = window.Ola || null;
+
+const SPRING = { type: "spring", stiffness: 420, damping: 34, mass: 0.9 };
+const SPRING_SOFT = { type: "spring", stiffness: 260, damping: 30 };
+
+function anim(targets, keyframes, options) {
+  if (!M) return null;
+  try { return M.animate(targets, keyframes, options); } catch { return null; }
+}
+
+const FX = {
+  USD: { rate: 1, symbol: "$" },
+  ILS: { rate: 3.3086, symbol: "₪" },
+  EUR: { rate: 0.9365, symbol: "€" },
+  date: "2026-12-23"
+};
+
+const LEGACY_PROFILE_IDS = {};
+const renameLegacyProfile = id => LEGACY_PROFILE_IDS[id] || id;
+function migrateLegacyVotes(votes) {
+  if (!votes || typeof votes !== "object") return votes;
+  for (const [oldId, newId] of Object.entries(LEGACY_PROFILE_IDS)) {
+    if (votes[oldId]) {
+      votes[newId] = { ...votes[oldId], ...(votes[newId] || {}) };
+      delete votes[oldId];
+    }
+  }
+  const dupFrom = "stay-4br-flat";
+  const dupTo = "stay-api-spacious-and-bright-apartment-in-plaza-m";
+  for (const person of Object.keys(votes)) {
+    const items = votes[person];
+    if (!items || typeof items !== "object" || !items[dupFrom]) continue;
+    if (!items[dupTo]) items[dupTo] = items[dupFrom];
+    delete items[dupFrom];
+  }
+  return votes;
+}
+
+
+const UI_KEY = "travis_ui_state";
+const UI_FIELDS = ["nav", "dates", "tier", "pkgSort", "fltStops", "fltSort", "fltVotedOnly", "stayCat", "staySort", "stayVotedOnly", "actMostVoted", "actVotedOnly", "areas", "planTab", "recFilter", "staysView", "resTab", "resSort", "resVotedOnly", "resNoVeto", "feedFilter"];
+function readUiState() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(UI_KEY) || "null");
+    return raw && typeof raw === "object" ? raw : {};
+  } catch { return {}; }
+}
+function saveUiState() {
+  try {
+    const out = {};
+    for (const k of UI_FIELDS) out[k] = state[k];
+    localStorage.setItem(UI_KEY, JSON.stringify(out));
+  } catch {}
+}
+function applySavedUiState() {
+  const saved = readUiState();
+  const params = new URLSearchParams(location.search);
+  for (const k of UI_FIELDS) {
+    if (!(k in saved)) continue;
+    if (k === "nav" && params.get("tab")) continue;
+    if (k === "planTab" && params.get("plan")) continue;
+    if (k === "areas") {
+      if (Array.isArray(saved.areas)) state.areas = saved.areas.filter(a => typeof a === "string").slice(0, 20);
+      continue;
+    }
+    state[k] = saved[k];
+  }
+  if (!VIEWS.includes(state.nav)) state.nav = "flights";
+}
+function syncFilterControls() {
+  document.querySelectorAll("#stayCatPills [data-scat]").forEach(b => b.classList.toggle("active", b.dataset.scat === state.stayCat));
+  document.querySelectorAll("#stopPills [data-stops]").forEach(b => b.classList.toggle("active", b.dataset.stops === state.fltStops));
+  document.querySelectorAll("#tierPills .cat-pill").forEach(b => b.classList.toggle("active", b.dataset.tier === state.tier));
+  document.querySelectorAll("#resTabPills .cat-pill").forEach(b => b.classList.toggle("active", b.dataset.rtab === state.resTab));
+  document.querySelectorAll("#planTabs .plan-tab").forEach(b => b.classList.toggle("active", b.dataset.plan === state.planTab));
+  const staySort = document.getElementById("staySort");
+  if (staySort) staySort.value = state.staySort;
+  const resSort = document.getElementById("resSort");
+  if (resSort) resSort.value = state.resSort;
+}
+
+const state = {
+  profileId: renameLegacyProfile(new URLSearchParams(location.search).get("profile") || localStorage.getItem("travis_profile") || null) || null,
+  currency: "USD",
+  nav: new URLSearchParams(location.search).get("tab") || "flights",
+  dates: "all",
+  tier: "all",
+  pkgSort: "recommended",
+  fltStops: "all",
+  fltSort: "price-asc",
+  fltVotedOnly: false,
+  stayCat: "all",
+  staySort: "recommended",
+  stayVotedOnly: false,
+  actMostVoted: false,
+  actVotedOnly: false,
+  areas: [],
+  planTab: "calendar",
+  recFilter: "all",
+  mapLayers: { stays: true, picks: false, sights: false },
+  staysView: "list",
+  mapArea: false,
+  resTab: "all",
+  resSort: "votes-desc",
+  resVotedOnly: true,
+  resNoVeto: false,
+  feedFilter: "all",
+  timePromptId: null,
+  proposeSlotId: null,
+  votes: {},
+  votesLoadOk: false,
+  activity: [],
+  proposals: [],
+  contactSaved: {},
+  myContact: { email: "", whatsapp: "" },
+  round2: { flight: { votes: {}, proposers: {} }, stay: { votes: {}, proposers: {} } },
+  presence: {},
+  notes: {},
+  faresAsOfLabel: "Dec 23, 2026",
+  checkedAt: null
+};
+
+const NAVS = ["flights", "stays", "plan", "results"];
+const VIEWS = ["home", ...NAVS];
+const PLAN_TABS = ["calendar", "activities", "picks"];
+const planParam = new URLSearchParams(location.search).get("plan");
+const getProfile = id => PROFILES.find(p => p.id === id) || null;
+
+/* ---------- Traveler roster edits (saved on this device only) ---------- */
+const BASE_PROFILES = PROFILES.map(p => ({ ...p }));
+const ROOM_TYPES = { solo: { people: 1, tag: "Solo room" }, shared: { people: 1, tag: "Shared room" }, couple: { people: 2, tag: "Couple" } };
+const ROSTER_COLORS = ["#0F766E", "#BE185D", "#4338CA", "#B45309", "#0369A1", "#4D7C0F"];
+function loadRoster() {
+  try { const r = JSON.parse(localStorage.getItem("travis_roster_local") || "null"); if (r && typeof r === "object") return { types: r.types || {}, added: Array.isArray(r.added) ? r.added : [], edits: r.edits || {} }; } catch {}
+  return { types: {}, added: [], edits: {} };
+}
+function saveRoster(r) { try { localStorage.setItem("travis_roster_local", JSON.stringify(r)); return true; } catch { showToast("Could not save on this device (storage full)"); return false; } }
+function applyRoster() {
+  const r = loadRoster();
+  PROFILES.length = 0;
+  for (const base of BASE_PROFILES) {
+    const t = ROOM_TYPES[r.types[base.id]] ? r.types[base.id] : base.roomType;
+    const ed = r.edits[base.id] || {};
+    PROFILES.push({ ...base, label: ed.label || base.label, avatar: ed.avatar || base.avatar, roomType: t, people: ROOM_TYPES[t].people, tag: ROOM_TYPES[t].tag });
+  }
+  for (const a of r.added) {
+    if (!a || !a.id || !a.label || PROFILES.some(p => p.id === a.id)) continue;
+    const t = ROOM_TYPES[a.roomType] ? a.roomType : "solo";
+    PROFILES.push({ id: a.id, label: a.label, initials: a.initials || String(a.label).slice(0, 2).toUpperCase(), people: ROOM_TYPES[t].people, tag: ROOM_TYPES[t].tag, roomType: t, color: a.color || "#444", avatar: a.avatar || "", added: true });
+  }
+}
+applyRoster();
+const groupSize = () => PROFILES.reduce((s, p) => s + (p.people || 1), 0) || 1;
+const majorityNeed = () => Math.floor(groupSize() / 2) + 1;
+const roomCount = () => PROFILES.filter(p => p.roomType !== "shared").length + Math.ceil(PROFILES.filter(p => p.roomType === "shared").length / 2);
+
+const getFlight = id => FLIGHTS.find(f => f.id === id);
+const getStay = id => STAYS.find(s => s.id === id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const ICON = {
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+  maybe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.2 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.6 2.4-2.6 3.8"/><path d="M12 17.5h.01"/></svg>',
+  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+  star: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 2.6 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9L12 2.6Z"/></svg>',
+  thumb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v11"/><path d="M15 5.9 14 10h5.8a2 2 0 0 1 2 2.3l-1.4 7a2 2 0 0 1-2 1.7H7V10l4-8a2.5 2.5 0 0 1 2.5 2.5Z"/></svg>'
+};
+
+/* ---------------- price formatting + Ola interpolation ---------------- */
+const sym = c => c.symbol === "₪" ? '<span class="ils">₪</span>' : c.symbol;
+function money(usd, curr = state.currency) {
+  const c = FX[curr] || FX.USD;
+  const symHtml = curr === "ILS" ? '<span class="ils">' + c.symbol + '</span>' : c.symbol;
+  return symHtml + Math.round(usd * c.rate).toLocaleString("en-US");
+}
+function moneyText(usd, curr = state.currency) {
+  const c = FX[curr] || FX.USD;
+  return c.symbol + Math.round(usd * c.rate).toLocaleString("en-US");
+}
+function fmt(usd) {
+  return `<span class="amt" data-usd="${Number(usd) || 0}">${money(usd)}</span>`;
+}
+
+const rollers = [];
+function rollPrices(fromCurr) {
+  rollers.splice(0).forEach(r => cancelAnimationFrame(r.raf));
+  const nodes = document.querySelectorAll(".amt[data-usd]");
+  if (reducedMotion || !Ola) {
+    nodes.forEach(n => { n.innerHTML = money(Number(n.dataset.usd)); });
+    return;
+  }
+  const to = FX[state.currency] || FX.USD;
+  const from = FX[fromCurr] || to;
+  const items = [...nodes].map(n => {
+    const usd = Number(n.dataset.usd);
+    const start = usd * from.rate, end = usd * to.rate;
+    return { n, end, ola: Math.abs(end - start) < 0.5 ? null : Ola({ v: start }, 420) };
+  });
+  items.forEach(it => { if (it.ola) it.ola.v = it.end; });
+  const t0 = performance.now();
+  const step = now => {
+    let moving = false;
+    for (const it of items) {
+      if (!it.ola || !it.n.isConnected) continue;
+      const v = it.ola.v;
+      if (now - t0 < 650 && Math.abs(v - it.end) > 0.5) {
+        it.n.innerHTML = sym(to) + Math.round(v).toLocaleString("en-US");
+        moving = true;
+      } else {
+        it.n.innerHTML = sym(to) + Math.round(it.end).toLocaleString("en-US");
+        it.ola = null;
+      }
+    }
+    if (moving) rollers.push({ raf: requestAnimationFrame(step) });
+  };
+  rollers.push({ raf: requestAnimationFrame(step) });
+}
+
+function getStayCostForNights(stay, nights = 7) {
+  if (!stay || stay.priceOnRequest || stay.nightlyTotalUsd == null) return null;
+  if (stay.confirmed && nights === 7) return stay.sevenNightUsd;
+  return Math.round(stay.nightlyTotalUsd * nights * 100) / 100;
+}
+const hasStayPrice = stay => !!stay && !stay.priceOnRequest && stay.nightlyTotalUsd != null;
+const GROUP_RATE = "Group-friendly rate";
+
+/* Neighbourhood emphasis: preferred Cali areas first. */
+const zoneRank = stay => stay?.weddingHotel ? -1 : stay?.zone === "preferred" ? 0 : stay?.zone === "centro" ? 2 : 1;
+/* Area groups for the Stays filter and the map chips. Preferred areas first, Centro & Sol last. */
+const AREA_GROUPS = [
+  { key: "granada", label: "Granada", hoods: ["Granada"], center: [3.4525, -76.5335], zoom: 15 },
+  { key: "sanantonio", label: "San Antonio", hoods: ["San Antonio"], center: [3.4478, -76.5380], zoom: 15 },
+  { key: "centro", label: "Centro", hoods: ["Centro"], center: [3.4516, -76.5320], zoom: 15 },
+  { key: "penon", label: "El Peñón", hoods: ["El Peñón", "Peñon"], center: [3.4555, -76.5450], zoom: 15 },
+  { key: "ciudadjardin", label: "Ciudad Jardín", hoods: ["Ciudad Jardín", "Ciudad Jardin"], center: [3.4400, -76.5250], zoom: 14 },
+  { key: "other", label: "Other areas", hoods: null, center: [3.4516, -76.5320], zoom: 13 },
+];
+function areaGroupOf(stay) {
+  const h = String(stay.hood || "");
+  for (const g of AREA_GROUPS) if (g.hoods && g.key !== "other" && g.hoods.some(n => h.includes(n))) return g.key;
+  if (stay.zone === "centro") return "centro";
+  return "other";
+}
+function areaSelected(key) { return state.areas.includes(key); }
+function stayInSelectedAreas(stay) { return !state.areas.length || state.areas.includes(areaGroupOf(stay)); }
+function toggleArea(key) {
+  if (key === "all") state.areas = [];
+  else state.areas = areaSelected(key) ? state.areas.filter(k => k !== key) : [...state.areas, key];
+}
+function areaCount(key, stays) { return stays.filter(s => key === "all" || areaGroupOf(s) === key).length; }
+function areaPillHtml(stays) {
+  const pill = (key, label) => {
+    const on = key === "all" ? !state.areas.length : areaSelected(key);
+    return '<button class="cat-pill area-pill ' + (on ? "active" : "") + '" data-hood="' + key + '" type="button" aria-pressed="' + on + '">' + esc(label) + ' <span class="pill-count">' + areaCount(key, stays) + "</span></button>";
+  };
+  return pill("all", "All areas") + AREA_GROUPS.map(g => pill(g.key, g.label)).join("");
+}
+function renderAreaPills() {
+  const el = document.getElementById("stayHoodPills");
+  if (!el) return;
+  const base = STAYS.filter(s => state.stayCat === "all" || (state.stayCat === "confirmed" ? s.confirmed : s.category === state.stayCat));
+  const btn = document.getElementById("openMapBtn");
+  el.innerHTML = areaPillHtml(base);
+  if (btn) el.appendChild(btn);
+}
+const byPriceNullLast = (a, b) => (a == null) - (b == null) || (a || 0) - (b || 0);
+
+function calcPackageSplits() { return null; }
+
+function getTally(itemId) {
+  let yesPpl = 0, maybePpl = 0, noPpl = 0;
+  const details = [];
+  const comments = [];
+  const times = [];
+  for (const p of PROFILES) {
+    const e = state.votes[p.id]?.[itemId];
+    if (!e) continue;
+    if (e.vote === "yes") yesPpl += p.people;
+    if (e.vote === "maybe") maybePpl += p.people;
+    if (e.vote === "no") noPpl += p.people;
+    if (e.vote) details.push({ p, vote: e.vote, at: e.at || null, proposedTime: e.proposedTime || "" });
+    if (e.vote === "yes" && e.proposedTime) times.push({ p, time: e.proposedTime });
+    if (e.comment) comments.push({ p, text: e.comment });
+  }
+  return { yesPpl, maybePpl, noPpl, score: yesPpl * 2 + maybePpl - noPpl, details, comments, times };
+}
+/* ---------------- toast ---------------- */
+let toastTimer;
+function showToast(msg, icon) {
+  const el = document.getElementById("toast");
+  el.innerHTML = (icon ? ICON[icon] : "") + `<span>${esc(msg)}</span>`;
+  clearTimeout(toastTimer);
+  el.classList.add("show");
+  if (M) anim(el, { opacity: [0, 1], y: [14, 0], scale: [0.96, 1] }, SPRING);
+  else el.style.opacity = 1;
+  toastTimer = setTimeout(() => {
+    if (M) {
+      const a = anim(el, { opacity: 0, y: 8 }, { duration: 0.18 });
+      if (a?.finished) a.finished.then(() => el.classList.remove("show")).catch(() => {});
+      else el.classList.remove("show");
+    } else { el.style.opacity = 0; el.classList.remove("show"); }
+  }, 1900);
+}
+
+/* ---------------- currency ---------------- */
+function moveThumb(container, thumb, activeBtn, animateIt = true) {
+  if (!container || !thumb || !activeBtn) return;
+  const pad = parseFloat(getComputedStyle(container).paddingLeft) || 0;
+  const left = activeBtn.offsetLeft - pad;
+  thumb.style.width = activeBtn.offsetWidth + "px";
+  if (M && animateIt) anim(thumb, { x: left }, SPRING);
+  else thumb.style.transform = `translateX(${left}px)`;
+}
+function syncCurrencyUI(animateIt = true) {
+  document.querySelectorAll(".curr-btn").forEach(b => b.classList.toggle("active", b.dataset.curr === state.currency));
+  const active = document.querySelector(`.curr-btn[data-curr="${state.currency}"]`);
+  moveThumb(document.querySelector(".curr-switch"), document.getElementById("currThumb"), active, animateIt);
+}
+
+function loadCurrency(pid) {
+  const saved = pid ? localStorage.getItem("travis_curr_" + pid) : localStorage.getItem("travis_curr_default");
+  state.currency = (saved && FX[saved]) ? saved : "USD";
+  syncCurrencyUI(false);
+}
+
+function saveCurrency(curr) {
+  if (!FX[curr]) return;
+  const prev = state.currency;
+  state.currency = curr;
+  const key = state.profileId ? "travis_curr_" + state.profileId : "travis_curr_default";
+  localStorage.setItem(key, curr);
+  syncCurrencyUI(true);
+  renderAll();
+  if (prev !== curr) rollPrices(prev);
+}
+
+
+/* ---------------- traveler summary (Home view + Choose traveler picker) ---------------- */
+const TRIP_STATUS_LABEL = {
+  none: "Not joined",
+  joined: "Joined",
+  voting: "Started voting",
+  proposed: "Proposed",
+  booked: "Booked",
+  canceled: "Canceled the trip"
+};
+function summaryTravelers() {
+  const list = PROFILES.map(p => ({ ...p }));
+  // Travelers added on another device live only there, but show them here once they appear in the shared data.
+  const known = new Set(list.map(p => p.id));
+  const extras = new Set();
+  for (const k of Object.keys(state.presence || {})) extras.add(k);
+  for (const k of Object.keys(state.votes || {})) extras.add(k);
+  for (const pr of state.proposals || []) if (pr?.by) extras.add(pr.by);
+  for (const kind of ["flight", "stay"]) {
+    const cat = state.round2?.[kind] || {};
+    for (const k of Object.keys(cat.votes || {})) extras.add(k);
+    for (const v of Object.values(cat.proposers || {})) if (v) extras.add(v);
+  }
+  for (const id of extras) {
+    if (!id || known.has(id)) continue;
+    known.add(id);
+    const initials = id.split(/\s+/).filter(w => w !== "&").map(w => w[0]).join("").slice(0, 3).toUpperCase() || "?";
+    list.push({ id, label: id, initials, color: "#444", avatar: "", added: true });
+  }
+  return list;
+}
+function travelerHasVote(id) {
+  if (Object.values(state.votes?.[id] || {}).some(v => v && (v.vote || v.comment))) return true;
+  return ["flight", "stay"].some(kind => state.round2?.[kind]?.votes?.[id]?.itemId);
+}
+function travelerHasProposed(id) {
+  if ((state.proposals || []).some(pr => pr?.by === id)) return true;
+  if ((state.activity || []).some(a => a?.voter === id && (a.action === "propose" || a.action === "r2-propose"))) return true;
+  return ["flight", "stay"].some(kind => Object.values(state.round2?.[kind]?.proposers || {}).includes(id));
+}
+function travelerStatus(id) {
+  const pr = state.presence?.[id] || {};
+  if (pr.trip === "canceled") return "canceled";
+  if (pr.trip === "booked") return "booked";
+  if (travelerHasProposed(id)) return "proposed";
+  if (travelerHasVote(id)) return "voting";
+  if (pr.joinedAt) return "joined";
+  return "none";
+}
+function summaryRowsHtml() {
+  return '<ul class="tsum-list">' + summaryTravelers().map(p => {
+    const st = travelerStatus(p.id);
+    const you = p.id === state.profileId ? '<span class="tsum-you">(you)</span>' : "";
+    return '<li class="tsum-row st-' + st + '" data-traveler="' + esc(p.id) + '" data-status="' + st + '">' +
+      '<button type="button" class="tsum-av" data-open-choices="' + esc(p.id) + '" style="background:' + esc(p.color || "#444") + '" aria-label="' + esc("View " + p.label + "'s choices") + '" title="' + esc("View " + p.label + "'s choices") + '">' + (p.avatar ? '<img src="' + esc(p.avatar) + '" alt="">' : esc(p.initials || "")) + '</button>' +
+      '<div class="tsum-main"><div class="tsum-name">' + esc(p.label) + you + '</div></div>' +
+      '<span class="tsum-status st-' + st + '">' + TRIP_STATUS_LABEL[st] + '</span>' +
+    '</li>';
+  }).join("") + '</ul>';
+}
+let tripStatusBusy = false;
+function myTripControlsHtml() {
+  const me = getProfile(state.profileId);
+  if (!me) return '<div class="tsum-me"><div class="tsum-hint">Choose your traveler profile to mark yourself as booked or canceled.</div></div>';
+  const trip = state.presence?.[me.id]?.trip || null;
+  const dis = tripStatusBusy ? " disabled" : "";
+  let title, actions;
+  if (trip === "booked") {
+    title = "You marked yourself as booked.";
+    actions = '<button class="tsum-btn" data-trip-status="" type="button"' + dis + '>Undo booked</button><button class="tsum-btn" data-trip-status="canceled" type="button"' + dis + '>I canceled the trip</button>';
+  } else if (trip === "canceled") {
+    title = "You marked yourself as canceled.";
+    actions = '<button class="tsum-btn" data-trip-status="" type="button"' + dis + '>Undo canceled</button>';
+  } else {
+    title = "Your trip status (" + esc(me.label) + ")";
+    actions = '<button class="tsum-btn primary" data-trip-status="booked" type="button"' + dis + '>I booked</button><button class="tsum-btn" data-trip-status="canceled" type="button"' + dis + '>I canceled the trip</button>';
+  }
+  return '<div class="tsum-me"><div class="tsum-me-title">' + title + '</div><div class="tsum-me-actions">' + actions + '</div></div>';
+}
+function renderSummaries() {
+  const home = document.getElementById("homeSummary");
+  if (home) {
+    home.innerHTML = '<div class="tsum">' + summaryRowsHtml() + myTripControlsHtml() + '</div>';
+    home.querySelectorAll("[data-trip-status]").forEach(b => b.addEventListener("click", () => setMyTripStatus(b.dataset.tripStatus || null)));
+  }
+  const counts = document.getElementById("homeCounts");
+  if (counts) {
+    const all = summaryTravelers().map(p => travelerStatus(p.id));
+    const joined = all.filter(s => s !== "none").length;
+    const booked = all.filter(s => s === "booked").length;
+    const canceled = all.filter(s => s === "canceled").length;
+    counts.innerHTML = '<span class="home-count">' + joined + ' of ' + all.length + ' joined</span>' +
+      (booked ? '<span class="home-count">' + booked + ' booked</span>' : "") +
+      (canceled ? '<span class="home-count">' + canceled + ' canceled</span>' : "");
+  }
+}
+function renderHome() { renderSummaries(); }
+
+async function postPresence(body) {
+  const r = await fetch("/api/votes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j || !j.ok) throw new Error(j?.error || "Could not save");
+  return j;
+}
+const joinedSent = new Set();
+async function markJoined(id) {
+  if (!id || joinedSent.has(id)) return;
+  if (state.presence?.[id]?.joinedAt) { joinedSent.add(id); return; }
+  joinedSent.add(id);
+  try {
+    const j = await postPresence({ action: "presence", voter: id, joined: true });
+    applyServerState(j);
+    renderAll();
+  } catch {
+    joinedSent.delete(id);
+  }
+}
+async function setMyTripStatus(status) {
+  const id = state.profileId;
+  if (!id || tripStatusBusy) return;
+  tripStatusBusy = true;
+  renderSummaries();
+  try {
+    const j = await postPresence({ action: "presence", voter: id, joined: true, status });
+    applyServerState(j);
+    const trip = state.presence?.[id]?.trip || null;
+    showToast(trip === "booked" ? "Marked as booked" : trip === "canceled" ? "Marked as canceled" : "Trip status cleared", "check");
+  } catch {
+    showToast("Could not save your trip status. Try again.");
+  }
+  tripStatusBusy = false;
+  renderAll();
+}
+let lastQuietFetch = 0;
+async function refreshVotesQuietly() {
+  if (Date.now() - lastQuietFetch < 15000) return;
+  lastQuietFetch = Date.now();
+  try {
+    const r = await fetch("/api/votes", { cache: "no-store" });
+    let j = r.ok ? await r.json().catch(() => null) : null;
+    if (j?.storeMeta) applyStoreMeta(j.storeMeta);
+    if (!j || !j.ok || j.clientDirect || !j.votes) {
+      try { j = await directReadAllVotes(); } catch {
+        if (!(j && j.ok && j.votes)) return;
+      }
+    }
+    if (j.ok && j.votes) { applyServerState(j); renderAll(); }
+  } catch {}
+}
+
+/* ---------------- profile picker ---------------- */
+let pickerBusy = false;
+function showPicker() {
+  const ov = document.getElementById("pickerOverlay");
+  ov.classList.remove("hidden");
+  ov.style.opacity = "";
+  ov.style.transform = "";
+  renderPicker();
+  document.querySelectorAll(".profile-tile").forEach(t => {
+    t.classList.toggle("current", t.dataset.pick === state.profileId);
+    t.style.opacity = ""; t.style.transform = "";
+  });
+  if (!M) return;
+  anim(ov, { opacity: [0, 1] }, { duration: 0.22 });
+  anim(".picker-brand, .picker-edition", { opacity: [0, 1], y: [-8, 0] }, { duration: 0.35, ease: "easeOut" });
+  const tiles = document.querySelectorAll(".profile-tile");
+  anim(tiles, { opacity: [0, 1], scale: [0.7, 1], y: [18, 0] }, { ...SPRING_SOFT, delay: M.stagger ? M.stagger(0.045, { startDelay: 0.05 }) : 0 });
+  anim("#pickerSkip", { opacity: [0, 1] }, { duration: 0.3, delay: 0.3 });
+}
+
+function hidePicker() {
+  const ov = document.getElementById("pickerOverlay");
+  const done = () => { ov.classList.add("hidden"); ov.style.opacity = ""; ov.style.transform = ""; };
+  if (!M) return done();
+  const a = anim(ov, { opacity: [1, 0], scale: [1, 1.04] }, { duration: 0.26, ease: [0.4, 0, 0.2, 1] });
+  if (a?.finished) a.finished.then(done).catch(done); else done();
+}
+
+function loadLocalMyContact(pid) {
+  if (!pid) return { email: "", whatsapp: "" };
+  try {
+    const raw = localStorage.getItem("travis_my_contact_" + pid);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return { email: "", whatsapp: "" };
+}
+function saveLocalMyContact(pid, c) {
+  if (!pid) return;
+  try { localStorage.setItem("travis_my_contact_" + pid, JSON.stringify(c)); } catch {}
+}
+function selectProfile(id, tile) {
+  if (pickerBusy) return;
+  state.profileId = id;
+  state.myContact = loadLocalMyContact(id);
+  if (id) localStorage.setItem("travis_profile", id);
+  else localStorage.removeItem("travis_profile");
+  loadCurrency(id);
+  updateProfileBtn();
+  renderAll();
+  if (id) { fetchVotes(); markJoined(id); }
+  if (M && tile) {
+    pickerBusy = true;
+    const tiles = [...document.querySelectorAll(".profile-tile")];
+    anim(tiles.filter(t => t !== tile), { opacity: 0.25, scale: 0.94 }, { duration: 0.25 });
+    anim("#pickerSkip", { opacity: 0 }, { duration: 0.2 });
+    const a = anim(tile.querySelector(".profile-avatar"), { scale: [1, 1.12, 1.06] }, { duration: 0.38, ease: "easeOut" });
+    const fin = () => { pickerBusy = false; hidePicker(); document.getElementById("pickerSkip").style.opacity = ""; };
+    if (a?.finished) a.finished.then(fin).catch(fin); else fin();
+  } else {
+    hidePicker();
+  }
+}
+
+function updateProfileBtn() {
+  const p = getProfile(state.profileId);
+  const dot = document.getElementById("pDot");
+  const name = document.getElementById("pName");
+  if (p) {
+    dot.style.background = p.color;
+    if (p.avatar) { dot.innerHTML = `<img src="${esc(p.avatar)}" alt="">`; dot.classList.add("has-photo"); }
+    else { dot.textContent = p.initials; dot.classList.remove("has-photo"); }
+    name.textContent = p.label.split(" ")[0];
+  } else {
+    dot.textContent = "?";
+    dot.style.background = "#717171";
+    name.textContent = "Profile";
+  }
+}
+
+
+/* Apply the refresh job's prices and availability. Options without a fresh offer keep their last known price. */
+function applyLivePrices(j) {
+  if (!j || !j.ok) return;
+  let updated = 0;
+  for (const [id, v] of Object.entries(j.flights || {})) {
+    const f = FLIGHTS.find(x => x.id === id);
+    if (!f) continue;
+    if (v.available === true && v.ppUsd) {
+      f.ppUsd = v.ppUsd;
+      f.groupUsd = v.groupUsd;
+      f.confirmed = true;
+      f.statusLabel = v.live ? "Live fare" : "Latest fare";
+      f.sourceLabel = v.google ? "Google Flights · Dec 23" : (v.live ? "Kiwi.com API · live" : "Kiwi.com API · latest check");
+      if (v.url) f.source = v.url;
+      updated++;
+    }
+  }
+  for (const [id, v] of Object.entries(j.stays || {})) {
+    const st = STAYS.find(x => x.id === id);
+    if (!st || st.priceOnRequest) continue;
+    if (v.available === true && v.totalUsd) {
+      st.sevenNightUsd = v.totalUsd;
+      st.nightlyTotalUsd = Math.round(v.totalUsd / 7 * 100) / 100;
+      st.confirmed = true;
+      st.statusLabel = "Live price";
+      if (v.url) st.source = v.url;
+      updated++;
+    } else if (v.available === null && v.note) {
+      st.statusLabel = "No live offer · last price";
+    }
+  }
+  state.liveUpdated = updated;
+}
+
+/* ---------------- data fetching ---------------- */
+async function fetchPrices(manual = false) {
+  const btn = document.getElementById("refreshPricesBtn");
+  if (btn) { btn.disabled = true; btn.classList.add("busy"); }
+  try {
+    const r = await fetch("/api/prices", { cache: "no-store" });
+    if (r.ok) {
+      const j = await r.json();
+      if (j.fx?.ILS && j.fx?.EUR) {
+        FX.ILS.rate = j.fx.ILS;
+        FX.EUR.rate = j.fx.EUR;
+        FX.date = j.fx.date || FX.date;
+      }
+      applyLivePrices(j);
+      if (j.liveFares?.wizzRefreshed && j.liveFares?.wizzMayEurOneWay) {
+        const wizzFlt = FLIGHTS.find(f => f.id === "flt-w4-6d");
+        if (wizzFlt) {
+          const ppUsd = Math.round((j.liveFares.wizzMayEurOneWay * 2.08) / FX.EUR.rate);
+          wizzFlt.ppUsd = ppUsd;
+          wizzFlt.groupUsd = ppUsd * groupSize();
+          wizzFlt.sourceLabel = `Wizz Link May €${j.liveFares.wizzMayEurOneWay}+ OW (live)`;
+        }
+      }
+      state.faresAsOfLabel = j.faresAsOfLabel || state.faresAsOfLabel;
+      state.checkedAt = j.checkedAt;
+      const fxFoot = document.getElementById("fxFoot");
+      if (fxFoot) fxFoot.textContent = `FX: $1 = ₪${FX.ILS.rate.toFixed(2)} · €${FX.EUR.rate.toFixed(2)} (ECB, ${FX.date})`;
+      const asOf = document.getElementById("pricesAsOfText");
+      if (asOf) {
+        const when = j.checkedAt || j.asOf || state.checkedAt;
+        const d = when ? new Date(when) : new Date();
+        const t = Number.isNaN(d.getTime())
+          ? "just now"
+          : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        asOf.textContent = `Prices per person · updated ${t}`;
+      }
+      if (manual) showToast("Rates & fares checked", "check");
+      renderAll();
+    } else if (manual) showToast("Could not refresh");
+  } catch {
+    if (manual) showToast("Could not refresh");
+  } finally {
+    if (btn) { btn.disabled = false; setTimeout(() => btn.classList.remove("busy"), 400); }
+  }
+}
+
+function normalizeRound2Client(r2) {
+  const clean = cat => ({
+    votes: (cat && typeof cat.votes === "object") ? { ...cat.votes } : {},
+    proposers: (cat && typeof cat.proposers === "object") ? { ...cat.proposers } : {}
+  });
+  return { flight: clean(r2?.flight), stay: clean(r2?.stay) };
+}
+
+function applyServerState(j) {
+  if (!j || typeof j !== "object") return;
+  if (j.storeMeta) applyStoreMeta(j.storeMeta);
+  if (j.votes) {
+    state.votes = migrateLegacyVotes(j.votes);
+    state.votesLoadOk = j.ok !== false;
+    localStorage.setItem("travis_votes_cache", JSON.stringify(state.votes));
+  }
+  if (Array.isArray(j.activity)) {
+    state.activity = j.activity;
+    localStorage.setItem("travis_activity_cache", JSON.stringify(state.activity));
+  }
+  if (Array.isArray(j.proposals)) {
+    state.proposals = j.proposals;
+    localStorage.setItem("travis_proposals_cache", JSON.stringify(state.proposals));
+  }
+  if (j.round2) {
+    state.round2 = normalizeRound2Client(j.round2);
+    localStorage.setItem("travis_round2_cache", JSON.stringify(state.round2));
+  }
+  if (j.contactSaved && typeof j.contactSaved === "object") {
+    state.contactSaved = j.contactSaved;
+    localStorage.setItem("travis_contact_saved_cache", JSON.stringify(state.contactSaved));
+  }
+  if (j.presence && typeof j.presence === "object") {
+    state.presence = j.presence;
+    try { localStorage.setItem("travis_presence_cache", JSON.stringify(state.presence)); } catch {}
+  }
+  if (j.notes && typeof j.notes === "object" && !Array.isArray(j.notes)) {
+    state.notes = j.notes;
+    try { localStorage.setItem("travis_notes_cache", JSON.stringify(state.notes)); } catch {}
+    refreshSheetNotes();
+  }
+  if (j.myContact && state.profileId) {
+    state.myContact = { email: j.myContact.email || "", whatsapp: j.myContact.whatsapp || "" };
+    saveLocalMyContact(state.profileId, state.myContact);
+  }
+}
+
+async function fetchVotes() {
+  try {
+    const cached = localStorage.getItem("travis_votes_cache");
+    if (cached) state.votes = migrateLegacyVotes(JSON.parse(cached));
+    const actC = localStorage.getItem("travis_activity_cache");
+    if (actC) state.activity = JSON.parse(actC);
+    const propC = localStorage.getItem("travis_proposals_cache");
+    if (propC) state.proposals = JSON.parse(propC);
+    const r2C = localStorage.getItem("travis_round2_cache");
+    if (r2C) state.round2 = normalizeRound2Client(JSON.parse(r2C));
+    const csC = localStorage.getItem("travis_contact_saved_cache");
+    if (csC) state.contactSaved = JSON.parse(csC);
+    const prC = localStorage.getItem("travis_presence_cache");
+    if (prC) state.presence = JSON.parse(prC) || {};
+    const ntC = localStorage.getItem("travis_notes_cache");
+    if (ntC) state.notes = JSON.parse(ntC) || {};
+    if (state.profileId) state.myContact = loadLocalMyContact(state.profileId);
+  } catch {}
+  try {
+    const qs = state.profileId ? "?profile=" + encodeURIComponent(state.profileId) : "";
+    const r = await fetch("/api/votes" + qs, { cache: "no-store" });
+    let j = r.ok ? await r.json().catch(() => null) : null;
+    if (j?.storeMeta) applyStoreMeta(j.storeMeta);
+    if (!j || !j.ok || j.clientDirect || !j.votes) {
+      try {
+        j = await directReadAllVotes();
+      } catch (err) {
+        // Keep API snapshot/cache if CORS direct assembly fails.
+        if (!(j && j.votes)) throw err;
+      }
+    }
+    if (j.ok && j.votes) {
+      state.votesLoadOk = true;
+      applyServerState(j);
+      renderAll();
+      const ov = document.getElementById("pickerOverlay");
+      if (ov && !ov.classList.contains("hidden")) { renderPicker(); }
+      renderSummaries();
+    }
+  } catch {
+    // Leave votesLoadOk false unless a prior successful load already set it.
+  }
+}
+/* ---------------- voting ---------------- */
+let pendingConfirm = null;
+let voteSaveChain = Promise.resolve();
+
+function pushLocalActivity(ev) {
+  state.activity = [ev, ...(state.activity || [])].slice(0, 150);
+  try { localStorage.setItem("travis_activity_cache", JSON.stringify(state.activity)); } catch {}
+}
+
+function sleepMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/* Direct restful-api.dev ballot access (CORS). Used when /api/votes cannot reach the store. */
+const DIRECT_STORE = {
+  base: "",
+  ballots: {},
+};
+
+function applyStoreMeta(meta) {
+  if (!meta || typeof meta !== "object") return;
+  if (meta.base) DIRECT_STORE.base = meta.base;
+  if (meta.ballots) Object.assign(DIRECT_STORE.ballots, meta.ballots);
+  if (meta.shared) DIRECT_STORE.shared = meta.shared;
+  if (meta.activity) DIRECT_STORE.activity = meta.activity;
+}
+
+function fflateApi() {
+  const f = globalThis.fflate;
+  if (!f || typeof f.zlibSync !== "function" || typeof f.unzlibSync !== "function") {
+    throw new Error("Vote compression library missing");
+  }
+  return f;
+}
+
+function packBallotPayload(obj) {
+  const f = fflateApi();
+  const z = f.zlibSync(new TextEncoder().encode(JSON.stringify(obj)));
+  let s = "";
+  for (let i = 0; i < z.length; i++) s += String.fromCharCode(z[i]);
+  return btoa(s);
+}
+
+function unpackBallotPayload(data) {
+  if (!data || typeof data !== "object") return null;
+  if (data.items && typeof data.items === "object") {
+    return { items: data.items, updatedAt: data.updatedAt || null };
+  }
+  if (typeof data.z !== "string") return null;
+  const f = fflateApi();
+  const bin = Uint8Array.from(atob(data.z), (c) => c.charCodeAt(0));
+  const json = new TextDecoder().decode(f.unzlibSync(bin));
+  const parsed = JSON.parse(json);
+  return {
+    items: (parsed && parsed.items) || parsed || {},
+    updatedAt: parsed?.updatedAt || null
+  };
+}
+
+async function directGetObject(id) {
+  const r = await fetch(DIRECT_STORE.base + id, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    cache: "no-store"
+  });
+  if (!r.ok) throw new Error("Direct read failed (" + r.status + ")");
+  return r.json();
+}
+
+async function directPutObject(id, name, data) {
+  const r = await fetch(DIRECT_STORE.base + id, {
+    method: "PUT",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ name, data })
+  });
+  if (!r.ok) throw new Error("Direct write failed (" + r.status + ")");
+  return r.json();
+}
+
+async function directReadAllVotes() {
+  const votes = {};
+  for (const [voter, id] of Object.entries(DIRECT_STORE.ballots)) {
+    const obj = await directGetObject(id);
+    const packed = unpackBallotPayload(obj.data || {});
+    if (!packed) throw new Error("Could not decode ballot for " + voter);
+    votes[voter] = packed.items || {};
+  }
+  const sharedObj = await directGetObject(DIRECT_STORE.shared);
+  const shared = unpackBallotPayload(sharedObj.data || {}) || sharedObj.data || {};
+  // shared may be zlib { notes, presence, ... } without items key
+  let sharedDoc = shared;
+  if (shared.items && !shared.notes) sharedDoc = shared;
+  if (typeof (sharedObj.data || {}).z === "string" && !shared.notes) {
+    const f = fflateApi();
+    const bin = Uint8Array.from(atob(sharedObj.data.z), (c) => c.charCodeAt(0));
+    sharedDoc = JSON.parse(new TextDecoder().decode(f.unzlibSync(bin)));
+  }
+  let activity = [];
+  try {
+    const actObj = await directGetObject(DIRECT_STORE.activity);
+    if (typeof (actObj.data || {}).z === "string") {
+      const f = fflateApi();
+      const bin = Uint8Array.from(atob(actObj.data.z), (c) => c.charCodeAt(0));
+      const doc = JSON.parse(new TextDecoder().decode(f.unzlibSync(bin)));
+      activity = Array.isArray(doc.activity) ? doc.activity : [];
+    }
+  } catch {}
+  return {
+    ok: true,
+    storage: "shared-cloud-direct",
+    votes,
+    activity,
+    proposals: Array.isArray(sharedDoc.proposals) ? sharedDoc.proposals : [],
+    round2: sharedDoc.round2 || { flight: { votes: {}, proposers: {} }, stay: { votes: {}, proposers: {} } },
+    presence: sharedDoc.presence || {},
+    notes: sharedDoc.notes || {},
+    updatedAt: sharedDoc.updatedAt || null,
+    storeMeta: {
+      ballots: { ...DIRECT_STORE.ballots },
+      shared: DIRECT_STORE.shared,
+      activity: DIRECT_STORE.activity,
+      base: DIRECT_STORE.base
+    }
+  };
+}
+
+async function directSaveVote(voter, itemId, nextVote, nextComment, nextTime) {
+  const id = DIRECT_STORE.ballots[voter];
+  if (!id) throw new Error("Unknown voter ballot");
+  const obj = await directGetObject(id);
+  const packed = unpackBallotPayload(obj.data || {});
+  if (!packed) throw new Error("Could not read existing ballot — save aborted");
+  const items = { ...(packed.items || {}) };
+  if (!nextVote && !nextComment) delete items[itemId];
+  else {
+    items[itemId] = {
+      vote: nextVote,
+      comment: nextComment || "",
+      ...(nextVote === "yes" && nextTime ? { proposedTime: nextTime } : {}),
+      at: new Date().toISOString()
+    };
+  }
+  const payload = { items, updatedAt: new Date().toISOString() };
+  const z = packBallotPayload(payload);
+  if (z.length > 900) throw new Error("Ballot too large to save directly");
+  await directPutObject(id, "travis-ballot-" + voter, { z });
+  // Verify
+  const verify = await directGetObject(id);
+  const verified = unpackBallotPayload(verify.data || {});
+  if (!verified) throw new Error("Could not verify ballot save");
+  const got = verified.items?.[itemId];
+  if (!nextVote && !nextComment) {
+    if (got && (got.vote || got.comment)) throw new Error("Vote clear did not persist");
+  } else if (!got || (got.vote || null) !== (nextVote || null)) {
+    throw new Error("Vote did not persist");
+  }
+  return directReadAllVotes();
+}
+
+/* Read-only: one traveler's ballot via CORS (no writes). */
+async function directReadBallot(voter) {
+  const id = DIRECT_STORE.ballots[voter];
+  if (!id) throw new Error("Unknown traveler ballot");
+  const obj = await directGetObject(id);
+  const packed = unpackBallotPayload(obj.data || {});
+  if (!packed) throw new Error("Could not decode ballot");
+  return packed.items || {};
+}
+
+async function loadTravelerChoices(voterId) {
+  try {
+    const items = await directReadBallot(voterId);
+    return { ok: true, items };
+  } catch {
+    // Only fall back to in-memory votes after a successful load — never treat a failed
+    // read as an empty ballot (that would look like they voted for nothing).
+    if (state.votesLoadOk && state.votes && typeof state.votes === "object") {
+      return { ok: true, items: state.votes[voterId] || {} };
+    }
+    return { ok: false, error: "Choices could not be loaded." };
+  }
+}
+
+function choicesItemKind(itemId) {
+  if (getFlight(itemId) || String(itemId || "").startsWith("flt-")) return "flight";
+  if (getStay(itemId) || String(itemId || "").startsWith("stay-")) return "stay";
+  if (String(itemId || "").startsWith("act-")) return "activity";
+  const info = resolveItem(itemId);
+  return info?.kind === "flight" || info?.kind === "stay" || info?.kind === "activity" ? info.kind : "activity";
+}
+
+function choicesThumbHtml(itemId, kind) {
+  if (kind === "flight") {
+    const f = getFlight(itemId);
+    return '<div class="ch-thumb logo">' + airlineLogos(f ? f.airline : "") + "</div>";
+  }
+  if (kind === "stay") {
+    const st = getStay(itemId);
+    const ph = st ? (stayPhotos(st)[0] || st.photo || "") : "";
+    if (ph) {
+      return '<div class="ch-thumb"><img src="' + esc(ph) + '" alt="" loading="lazy" data-ch-img /></div>';
+    }
+    return '<div class="ch-thumb fallback" aria-hidden="true">🏠</div>';
+  }
+  const found = findActivity(itemId);
+  const icon = found?.item?.official ? "💍" : "📍";
+  return '<div class="ch-thumb act fallback" aria-hidden="true">' + icon + "</div>";
+}
+
+function choicesCardModel(itemId, entry) {
+  const kind = choicesItemKind(itemId);
+  const nights = getSelectedNights();
+  let title = itemId;
+  let meta = "";
+  let priceHtml = "";
+  let open = null;
+
+  if (kind === "flight") {
+    const f = getFlight(itemId);
+    if (f) {
+      title = f.airline + " · " + f.dates;
+      meta = (f.stops === 0 ? "Nonstop" : "1 stop via " + f.hub) + " · MEX↔CLO";
+      priceHtml = '<div class="ch-price">' + fmt(f.ppUsd) + ' <span style="font-weight:600;color:var(--muted);font-size:12px">pp</span></div>';
+      open = () => openFlightSheet(f.id);
+    } else {
+      title = "Flight";
+      meta = itemId;
+    }
+  } else if (kind === "stay") {
+    const st = getStay(itemId);
+    if (st) {
+      title = st.name;
+      meta = [st.categoryLabel || st.category, st.area].filter(Boolean).join(" · ");
+      const tot = getStayCostForNights(st, nights);
+      if (tot != null) {
+        priceHtml = '<div class="ch-price">' + fmt(tot / groupSize()) + ' <span style="font-weight:600;color:var(--muted);font-size:12px">pp · ' + nights + "n</span></div>";
+      } else {
+        priceHtml = '<div class="ch-meta">' + GROUP_RATE + "</div>";
+      }
+      open = () => openStaySheet(st.id);
+    } else {
+      title = "Stay";
+      meta = itemId;
+    }
+  } else {
+    const found = findActivity(itemId);
+    if (found) {
+      title = found.item.name;
+      meta = [found.slot.label, found.item.meta].filter(Boolean).join(" · ");
+      open = () => openActivitySheet(itemId);
+    } else {
+      // Never pull resolveItem.sub here — it embeds fmt() HTML that must not be escaped as text.
+      title = "Activity";
+      meta = String(itemId || "");
+    }
+  }
+
+  const extras = [];
+  if (entry?.proposedTime) extras.push("Time · " + entry.proposedTime);
+  if (entry?.comment) extras.push("“" + entry.comment + "”");
+
+  return {
+    itemId,
+    kind,
+    title,
+    // Meta is plain text only (escaped on render). Prices live in priceHtml via fmt().
+    meta: String(meta || "").replace(/<[^>]*>/g, ""),
+    priceHtml,
+    extra: extras.join(" · "),
+    open,
+    thumb: choicesThumbHtml(itemId, kind)
+  };
+}
+
+function buildChoicesBuckets(items) {
+  const empty = () => ({ flight: [], stay: [], activity: [] });
+  const buckets = { yes: empty(), maybe: empty(), no: empty() };
+  for (const [itemId, entry] of Object.entries(items || {})) {
+    const vote = entry?.vote;
+    if (vote !== "yes" && vote !== "maybe" && vote !== "no") continue;
+    const card = choicesCardModel(itemId, entry);
+    const kind = card.kind === "flight" || card.kind === "stay" ? card.kind : "activity";
+    buckets[vote][kind].push(card);
+  }
+  return buckets;
+}
+
+function choicesCount(bucket) {
+  return (bucket.flight?.length || 0) + (bucket.stay?.length || 0) + (bucket.activity?.length || 0);
+}
+
+function renderChoicesPanel(bucket) {
+  const kindOrder = [
+    ["flight", "Flights"],
+    ["stay", "Stays"],
+    ["activity", "Activities"]
+  ];
+  let html = "";
+  let any = false;
+  for (const [kind, label] of kindOrder) {
+    const list = bucket[kind] || [];
+    if (!list.length) continue;
+    any = true;
+    html += '<section class="choices-sec"><h3 class="choices-sec-h">' + label + "</h3>";
+    html += list.map(it => {
+      return '<button type="button" class="ch-card" data-ch-open="' + esc(it.itemId) + '">' +
+        it.thumb +
+        '<div class="ch-main">' +
+          '<div class="ch-title">' + esc(it.title) + "</div>" +
+          (it.meta ? '<div class="ch-meta">' + esc(it.meta) + "</div>" : "") +
+          (it.priceHtml || "") +
+          (it.extra ? '<div class="ch-extra">' + esc(it.extra) + "</div>" : "") +
+        "</div></button>";
+    }).join("");
+    html += "</section>";
+  }
+  if (!any) return '<div class="choices-empty">Nothing in this tab yet.</div>';
+  return html;
+}
+
+function wireChoicesPanel(body) {
+  body.querySelectorAll("[data-ch-img]").forEach(img => {
+    img.addEventListener("error", () => {
+      const thumb = img.closest(".ch-thumb");
+      if (!thumb) return;
+      thumb.classList.add("fallback");
+      thumb.textContent = "🏠";
+      img.remove();
+    });
+  });
+  body.querySelectorAll("[data-ch-open]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const id = btn.getAttribute("data-ch-open");
+      const kind = choicesItemKind(id);
+      closeChoicesView();
+      if (kind === "flight") openFlightSheet(id);
+      else if (kind === "stay") openStaySheet(id);
+      else openActivitySheet(id);
+    });
+  });
+}
+
+function renderChoicesView(items, { preferTab = false } = {}) {
+  const body = document.getElementById("choicesBody");
+  if (!body) return;
+  const buckets = buildChoicesBuckets(items);
+  const counts = {
+    yes: choicesCount(buckets.yes),
+    maybe: choicesCount(buckets.maybe),
+    no: choicesCount(buckets.no)
+  };
+  const total = counts.yes + counts.maybe + counts.no;
+  if (!total) {
+    body.innerHTML = '<div class="choices-empty">No Yes, Maybe, or No votes yet.</div>';
+    return;
+  }
+  // On first open, land on a tab that has votes. Explicit tab taps keep their selection
+  // even when empty ("Nothing in this tab yet.").
+  if (preferTab || !["yes", "maybe", "no"].includes(choicesTab)) {
+    choicesTab = counts.yes ? "yes" : counts.maybe ? "maybe" : "no";
+  }
+  body.innerHTML =
+    '<div class="choices-tabs" role="tablist" aria-label="Vote type">' +
+      [["yes", "Yes"], ["maybe", "Maybe"], ["no", "No"]].map(([key, label]) =>
+        '<button type="button" class="choices-tab ' + key + (choicesTab === key ? " active" : "") + '" role="tab" aria-selected="' + (choicesTab === key) + '" data-choices-tab="' + key + '">' +
+          '<span class="ch-tab-n">' + counts[key] + "</span>" +
+          "<span>" + label + "</span>" +
+        "</button>"
+      ).join("") +
+    "</div>" +
+    '<div class="choices-panel" role="tabpanel">' + renderChoicesPanel(buckets[choicesTab]) + "</div>";
+
+  body.querySelectorAll("[data-choices-tab]").forEach(tab => {
+    tab.addEventListener("click", () => {
+      choicesTab = tab.getAttribute("data-choices-tab");
+      renderChoicesView(choicesItemsCache || items);
+    });
+  });
+  wireChoicesPanel(body);
+}
+
+let choicesOpenFor = null;
+let choicesTab = "yes";
+let choicesItemsCache = null;
+
+function closeChoicesView() {
+  const bd = document.getElementById("choicesBackdrop");
+  if (!bd || bd.classList.contains("hidden")) return;
+  bd.classList.add("hidden");
+  document.body.style.overflow = "";
+  choicesOpenFor = null;
+  choicesItemsCache = null;
+}
+
+async function openChoicesView(voterId) {
+  const id = renameLegacyProfile(String(voterId || "").trim());
+  if (!id) return;
+  const p = getProfile(id) || summaryTravelers().find(x => x.id === id) || {
+    id, label: id, initials: String(id).slice(0, 2).toUpperCase(), color: "#444", avatar: ""
+  };
+  const bd = document.getElementById("choicesBackdrop");
+  const who = document.getElementById("choicesWho");
+  const body = document.getElementById("choicesBody");
+  if (!bd || !who || !body) return;
+
+  // Never route through the Netflix picker — viewing choices must not change who votes.
+  choicesOpenFor = id;
+  choicesTab = "yes";
+  choicesItemsCache = null;
+  who.innerHTML =
+    '<div class="choices-av" style="background:' + esc(p.color || "#444") + '">' +
+      (p.avatar ? '<img src="' + esc(p.avatar) + '" alt="">' : esc(p.initials || "?")) +
+    '</div>' +
+    '<div><div class="choices-name">' + esc(p.label) + (id === state.profileId ? ' <span class="tsum-you">(you)</span>' : "") + '</div>' +
+    '<div class="choices-sub">Choices</div></div>';
+  body.innerHTML = '<div class="choices-loading">Loading choices…</div>';
+  bd.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+
+  const result = await loadTravelerChoices(id);
+  if (choicesOpenFor !== id) return;
+  if (!result.ok) {
+    body.innerHTML = '<div class="choices-error">' + esc(result.error || "Choices could not be loaded.") + '</div>';
+    return;
+  }
+  if (!state.votes) state.votes = {};
+  state.votes[id] = result.items || {};
+  choicesItemsCache = result.items || {};
+  renderChoicesView(choicesItemsCache, { preferTab: true });
+}
+
+// POST with retries so a flaky shared store or brief conflict does not silently drop a vote.
+async function postVotes(body, { attempts = 4 } = {}) {
+  let lastErr = null;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const r = await fetch("/api/votes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const j = await r.json().catch(() => null);
+      if (r.ok && j && j.ok !== false) {
+        if (j.storeMeta) applyStoreMeta(j.storeMeta);
+        return j;
+      }
+      lastErr = new Error((j && (j.error || j.detail)) || ("Save failed (" + r.status + ")"));
+      lastErr.status = r.status;
+      lastErr.payload = j;
+      if (r.status >= 400 && r.status < 500 && r.status !== 409 && r.status !== 503) break;
+    } catch (err) {
+      lastErr = err;
+    }
+    await sleepMs(180 * (i + 1));
+  }
+  throw lastErr || new Error("Save failed");
+}
+
+function enqueueVoteSave(task) {
+  const run = voteSaveChain.then(task, task);
+  voteSaveChain = run.catch(() => {});
+  return run;
+}
+
+async function castVote(itemId, vote, comment, proposedTime) {
+  if (!state.profileId) {
+    showPicker();
+    showToast("Pick your profile first");
+    return;
+  }
+  const voter = state.profileId;
+  if (!state.votes[voter]) state.votes[voter] = {};
+  const prev = state.votes[voter][itemId] || {};
+  const prevVote = prev.vote || null;
+  const prevComment = prev.comment || "";
+  const prevTime = prev.proposedTime || "";
+  const nextVote = vote !== undefined ? (prev.vote === vote ? null : vote) : (prev.vote || null);
+  const nextComment = comment !== undefined ? comment : prevComment;
+  const nextTime = nextVote === "yes" ? (proposedTime !== undefined ? proposedTime : prevTime) : "";
+  const now = new Date().toISOString();
+
+  if (!nextVote && !nextComment) delete state.votes[voter][itemId];
+  else state.votes[voter][itemId] = { vote: nextVote, comment: nextComment, ...(nextTime ? { proposedTime: nextTime } : {}), at: now };
+
+  if (nextVote !== prevVote || (nextComment && nextComment !== prevComment) || (nextTime && nextTime !== prevTime)) {
+    pushLocalActivity({
+      voter,
+      itemId,
+      vote: nextVote,
+      prevVote,
+      proposedTime: nextTime,
+      comment: nextComment !== prevComment ? nextComment : "",
+      at: now
+    });
+  }
+
+  // If voting Yes on an activity (not just saving time), open optional time prompt
+  if (itemId.startsWith("act-") && vote === "yes" && nextVote === "yes" && proposedTime === undefined) {
+    state.timePromptId = itemId;
+  } else if (state.timePromptId === itemId && (nextVote !== "yes" || proposedTime !== undefined)) {
+    state.timePromptId = null;
+  }
+
+  localStorage.setItem("travis_votes_cache", JSON.stringify(state.votes));
+  pendingConfirm = (vote !== undefined && nextVote) ? { itemId, vote: nextVote } : null;
+  renderAll();
+  if (proposedTime !== undefined) showToast(nextTime ? "Proposed " + nextTime : "Time cleared", "check");
+  else if (vote !== undefined && !nextVote) showToast("Vote cleared");
+
+  const body = { voter, itemId, vote: nextVote, comment: nextComment };
+  if (proposedTime !== undefined) body.proposedTime = nextTime;
+
+  return enqueueVoteSave(async () => {
+    try {
+      let j;
+      try {
+        j = await postVotes(body);
+      } catch (err) {
+        const detail = String(err?.message || err?.payload?.detail || err?.payload?.error || "");
+        const unavailable = err?.status === 503 || err?.status === 409 || err?.status >= 500
+          || /unavailable|root \d+|object read|store \d+|Could not save|Shared store/i.test(detail);
+        if (!unavailable) throw err;
+        // Server cannot reach the store — write only this traveler's ballot via CORS.
+        j = await directSaveVote(voter, itemId, nextVote, nextComment, nextTime);
+      }
+      if (j.votes) {
+        applyServerState(j);
+        renderAll();
+      } else {
+        throw new Error((j && (j.error || j.detail)) || "Save did not confirm");
+      }
+    } catch {
+      // Revert optimistic UI — a failed save must not keep looking saved.
+      if (!prevVote && !prevComment) delete state.votes[voter][itemId];
+      else {
+        state.votes[voter][itemId] = {
+          vote: prevVote,
+          comment: prevComment,
+          ...(prevVote === "yes" && prevTime ? { proposedTime: prevTime } : {}),
+          at: prev.at || null
+        };
+      }
+      try { localStorage.setItem("travis_votes_cache", JSON.stringify(state.votes)); } catch {}
+      pendingConfirm = null;
+      showToast("Vote did not save. Try again.");
+      renderAll();
+      try { await fetchVotes(); } catch { /* keep reverted local state */ }
+    }
+  });
+}
+
+function wireTimeControls(root) {
+  root.querySelectorAll("[data-open-time]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      state.timePromptId = btn.dataset.openTime;
+      renderAll();
+    });
+  });
+  root.querySelectorAll("[data-time-preset]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      castVote(btn.dataset.timePreset, undefined, undefined, btn.dataset.tval);
+    });
+  });
+  root.querySelectorAll("[data-time-save]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      const id = btn.dataset.timeSave;
+      const inp = root.querySelector(`[data-time-input="${id}"]`);
+      const val = String(inp?.value || "").trim().slice(0, 40);
+      castVote(id, undefined, undefined, val);
+    });
+  });
+  root.querySelectorAll("[data-time-skip]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      state.timePromptId = null;
+      renderAll();
+    });
+  });
+}
+
+async function proposeActivity(slotId, { name, area, note, proposedTime }) {
+  if (!state.profileId) {
+    showPicker();
+    showToast("Pick your profile first");
+    return;
+  }
+  const voter = state.profileId;
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 28) || "idea";
+  const id = "prop-" + slug + "-" + Math.random().toString(36).slice(2, 6);
+  const now = new Date().toISOString();
+  const proposal = { id, slotId, name, area: area || "", note: note || "", by: voter, at: now };
+  const itemId = "act-" + slotId + "-" + id;
+
+  state.proposals = [proposal, ...(state.proposals || [])].slice(0, 100);
+  if (!state.votes[voter]) state.votes[voter] = {};
+  state.votes[voter][itemId] = { vote: "yes", comment: "", ...(proposedTime ? { proposedTime } : {}), at: now };
+  pushLocalActivity({ voter, itemId, vote: "yes", prevVote: null, action: "propose", kind: "activity", name, slotId, proposedTime: proposedTime || "", comment: "", at: now });
+  state.proposeSlotId = null;
+
+  localStorage.setItem("travis_proposals_cache", JSON.stringify(state.proposals));
+  localStorage.setItem("travis_votes_cache", JSON.stringify(state.votes));
+  renderAll();
+  showToast("Activity proposed", "check");
+
+  return enqueueVoteSave(async () => {
+    try {
+      const j = await postVotes({ action: "propose", voter, id, slotId, name, area, note, proposedTime });
+      if (j.ok) { applyServerState(j); renderAll(); }
+    } catch {
+      showToast("Proposal did not save. Try again.");
+      await fetchVotes();
+    }
+  });
+}
+
+async function saveContact(email, whatsapp) {
+  if (!state.profileId) return;
+  // Contact details stay on this device only; nothing is sent to the shared vote store.
+  state.myContact = { email, whatsapp };
+  saveLocalMyContact(state.profileId, state.myContact);
+  showToast((email || whatsapp) ? "Saved on this device" : "Contact cleared", "check");
+  renderSettings();
+}
+
+function getRound2Summary(kind) {
+  const cat = state.round2?.[kind] || { votes: {}, proposers: {} };
+  const byItem = new Map();
+  for (const [voter, entry] of Object.entries(cat.votes || {})) {
+    if (!entry?.itemId) continue;
+    const p = getProfile(voter);
+    if (!p) continue;
+    if (!byItem.has(entry.itemId)) byItem.set(entry.itemId, { itemId: entry.itemId, ppl: 0, voters: [], proposer: cat.proposers?.[entry.itemId] || voter });
+    const row = byItem.get(entry.itemId);
+    row.ppl += p.people;
+    row.voters.push(p);
+  }
+  const options = [...byItem.values()].sort((a, b) => b.ppl - a.ppl || a.itemId.localeCompare(b.itemId));
+  const locked = options.find(o => o.ppl >= majorityNeed()) || null;
+  const myPick = state.profileId ? (cat.votes?.[state.profileId]?.itemId || null) : null;
+  return { options, locked, myPick, totalPpl: options.reduce((s, o) => s + o.ppl, 0) };
+}
+
+async function castRound2(kind, itemId) {
+  if (!state.profileId) {
+    showPicker();
+    showToast("Pick your profile first");
+    return;
+  }
+  const voter = state.profileId;
+  const cat = state.round2[kind] || (state.round2[kind] = { votes: {}, proposers: {} });
+  const prevLocked = getRound2Summary(kind).locked?.itemId || null;
+  const now = new Date().toISOString();
+
+  if (!itemId) {
+    delete cat.votes[voter];
+  } else {
+    const isNew = !cat.proposers[itemId];
+    if (isNew) cat.proposers[itemId] = voter;
+    cat.votes[voter] = { itemId, at: now };
+    pushLocalActivity({ voter, itemId, action: isNew ? "r2-propose" : "r2-accept", kind, at: now });
+  }
+  const nextLocked = getRound2Summary(kind).locked?.itemId || null;
+  if (nextLocked && nextLocked !== prevLocked) {
+    pushLocalActivity({ voter, itemId: nextLocked, action: "r2-lock", kind, at: now });
+  }
+
+  localStorage.setItem("travis_round2_cache", JSON.stringify(state.round2));
+  renderAll();
+  if (!itemId) showToast("Final pick cleared");
+  else if (nextLocked && nextLocked !== prevLocked) showToast((kind === "flight" ? "Flight" : "Stay") + " locked by majority!", "check");
+  else showToast("Final round pick saved", "check");
+
+  return enqueueVoteSave(async () => {
+    try {
+      const j = await postVotes({ action: "round2", voter, kind, itemId: itemId || "" });
+      if (j.ok) { applyServerState(j); renderAll(); }
+    } catch {
+      showToast("Final pick did not save. Try again.");
+      await fetchVotes();
+    }
+  });
+}
+
+/* Small profile-picture avatars of everyone who voted Yes or Maybe on an item. */
+function voterAvatars(itemId, cls) {
+  const liked = [];
+  for (const p of PROFILES) {
+    const v = state.votes[p.id]?.[itemId]?.vote;
+    if (v === "yes" || v === "maybe") liked.push({ p, v });
+  }
+  if (!liked.length) return "";
+  liked.sort((a, b) => (a.v === "maybe") - (b.v === "maybe"));
+  const label = liked.map(x => x.p.label + (x.v === "maybe" ? " (maybe)" : " (yes)")).join(", ");
+  return '<span class="voter-avs ' + (cls || "") + '" role="group" aria-label="' + esc("Liked by " + label) + '" title="' + esc(label) + '">' +
+    liked.map(({ p, v }) => '<button type="button" class="voter-av ' + v + '" data-open-choices="' + esc(p.id) + '" title="' + esc(p.label + (v === "maybe" ? " · maybe" : " · yes") + " · view choices") + '" aria-label="' + esc("View " + p.label + "'s choices") + '">' +
+      (p.avatar ? '<img src="' + esc(p.avatar) + '" alt="" loading="lazy" />' : esc(p.initials)) +
+      (v === "maybe" ? '<i class="voter-av-q" aria-hidden="true">?</i>' : '<i class="voter-av-y" aria-hidden="true">✓</i>') + '</button>').join("") +
+    '</span>';
+}
+
+function noVoterAvatars(itemId) {
+  const nos = PROFILES.filter(p => state.votes[p.id]?.[itemId]?.vote === "no");
+  if (!nos.length) return "";
+  const label = nos.map(p => p.label).join(", ");
+  return '<span class="voter-avs" role="group" aria-label="' + esc("No from " + label) + '" title="' + esc(label) + '">' +
+    nos.map(p => '<button type="button" class="voter-av no" data-open-choices="' + esc(p.id) + '" title="' + esc(p.label + " · no · view choices") + '" aria-label="' + esc("View " + p.label + "'s choices") + '">' +
+      (p.avatar ? '<img src="' + esc(p.avatar) + '" alt="" loading="lazy" />' : esc(p.initials)) +
+      '<i class="voter-av-x" aria-hidden="true">×</i></button>').join("") +
+    '</span>';
+}
+function sheetVoteBlock(id) {
+  const myVote = state.profileId ? state.votes[state.profileId]?.[id]?.vote : null;
+  const liked = voterAvatars(id, "sheet-avs");
+  const nos = noVoterAvatars(id);
+  return '<div class="sheet-vote" data-sheet-vote="' + esc(id) + '">' +
+    voteButtons(id, myVote, "data-sheetvote") +
+    ((liked || nos) ? '<div class="sheet-avs-row">' + liked + nos + '</div>' : "") +
+    '</div>';
+}
+let openSheetStayId = null;
+function refreshSheetVotes() {
+  if (!openSheetStayId) return;
+  const bd = document.getElementById("sheetBackdrop");
+  if (!bd || bd.classList.contains("hidden")) return;
+  const box = document.querySelector("#sheetContent [data-sheet-vote]");
+  if (!box) return;
+  const wrap = document.createElement("div");
+  wrap.innerHTML = sheetVoteBlock(openSheetStayId);
+  box.replaceWith(wrap.firstElementChild);
+  wireVotes(document.getElementById("sheetContent"), "data-sheetvote");
+}
+
+function voteButtons(id, myVote, attr) {
+  return `
+    <div class="vote-row" data-stop-prop>
+      <button class="vbtn yes ${myVote === "yes" ? "active" : ""}" ${attr}="${esc(id)}:yes" data-item="${esc(id)}" data-v="yes" type="button" aria-pressed="${myVote === "yes"}">${ICON.check}Yes</button>
+      <button class="vbtn maybe ${myVote === "maybe" ? "active" : ""}" ${attr}="${esc(id)}:maybe" data-item="${esc(id)}" data-v="maybe" type="button" aria-pressed="${myVote === "maybe"}">${ICON.maybe}Maybe</button>
+      <button class="vbtn no ${myVote === "no" ? "active" : ""}" ${attr}="${esc(id)}:no" data-item="${esc(id)}" data-v="no" type="button" aria-pressed="${myVote === "no"}">${ICON.x}No</button>
+    </div>`;
+}
+
+function confirmVote() {
+  if (!pendingConfirm) return;
+  const { itemId, vote } = pendingConfirm;
+  pendingConfirm = null;
+  const label = vote === "yes" ? "Voted Yes" : vote === "maybe" ? "Voted Maybe" : "Voted No";
+  const btns = [...document.querySelectorAll(`.vbtn.active[data-v="${vote}"]`)].filter(b => b.dataset.item === itemId);
+  if (!btns.length) { showToast(label); return; }
+  btns.forEach(btn => {
+    if (M) anim(btn, { scale: [0.9, 1.06, 1] }, { duration: 0.42, ease: "easeOut" });
+    const svg = btn.querySelector("svg");
+    if (A && svg) {
+      try {
+        const d = A.svg.createDrawable(svg.querySelectorAll("path"));
+        A.animate(d, { draw: ["0 0", "0 1"] }, { duration: 420, ease: "outQuad" });
+      } catch {}
+    }
+    if (!reducedMotion) {
+      const color = vote === "yes" ? "#008a05" : vote === "maybe" ? "#f0a500" : "#c13515";
+      for (let i = 0; i < 7; i++) {
+        const s = document.createElement("span");
+        s.className = "burst";
+        s.style.background = i % 2 ? color : "#222";
+        btn.appendChild(s);
+        const ang = (Math.PI * 2 * i) / 7 - Math.PI / 2;
+        const dist = 26 + (i % 3) * 5;
+        if (M) {
+          const a = anim(s, { x: [0, Math.cos(ang) * dist], y: [0, Math.sin(ang) * dist], scale: [1, 0.2], opacity: [1, 0] }, { duration: 0.55, ease: "easeOut" });
+          if (a?.finished) a.finished.then(() => s.remove()).catch(() => s.remove()); else setTimeout(() => s.remove(), 600);
+        } else setTimeout(() => s.remove(), 600);
+      }
+    }
+  });
+  if (navigator.vibrate) { try { navigator.vibrate(12); } catch {} }
+  showToast(label, vote === "no" ? null : "check");
+}
+
+function tallyPill(t) {
+  return t.yesPpl > 0 ? `<span class="photo-tally">${ICON.thumb}${t.yesPpl}/${groupSize()}</span>` : "";
+}
+
+/* ---------------- rendering ---------------- */
+function renderPicker() {
+  const grid = document.getElementById("profileGrid");
+  grid.innerHTML = PROFILES.map(p => `
+    <div class="profile-tile ${p.id === state.profileId ? "current" : ""}" data-pick="${esc(p.id)}" role="button" tabindex="0">
+      <div class="profile-avatar${p.avatar ? " has-photo" : ""}" style="background:${p.color}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : esc(p.initials)}</div>
+      <div class="profile-name">${esc(p.label)}</div>
+      <div class="profile-tag">${esc(p.tag)}</div>
+    </div>
+  `).join("") + `
+    <div class="profile-tile add-tile" data-add-traveler role="button" tabindex="0" aria-label="Add traveler">
+      <div class="profile-avatar add-avatar">+</div>
+      <div class="profile-name">Add traveler</div>
+    </div>`;
+  grid.querySelectorAll("[data-pick]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      if (e.target.closest("[data-edit-traveler]")) return;
+      closeTravelerForm();
+      selectProfile(btn.dataset.pick, btn);
+    });
+  });
+  grid.querySelectorAll("[data-edit-traveler]").forEach(b => {
+    b.addEventListener("click", e => { e.stopPropagation(); openTravelerForm("edit", b.dataset.editTraveler, "picker"); });
+  });
+  grid.querySelector("[data-add-traveler]")?.addEventListener("click", () => openTravelerForm("add", null, "picker"));
+  renderSummaries();
+}
+
+function renderPickerContact() {
+  const box = document.getElementById("pickerContact");
+  if (!box) return;
+  const prof = getProfile(state.profileId);
+  if (!prof) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+  box.classList.remove("hidden");
+  const savedMeta = state.contactSaved?.[prof.id];
+  const hasSaved = Boolean(savedMeta?.any || state.myContact?.email || state.myContact?.whatsapp);
+  const emailVal = state.myContact?.email || "";
+  const waVal = state.myContact?.whatsapp || "";
+  box.innerHTML = `
+    <div class="picker-contact-head">
+      <div class="picker-contact-title">Planning notifications · ${esc(prof.label)}</div>
+      <span class="picker-contact-badge ${hasSaved ? "saved" : ""}">${hasSaved ? "Saved" : "Optional"}</span>
+    </div>
+    <div class="picker-contact-sub">Add your email or WhatsApp so you can get planning updates later, once notifications are turned on. For now it is saved on this device only.</div>
+    <form class="picker-contact-fields" id="contactForm">
+      <label class="picker-contact-label">Email (optional)
+        <input class="propose-input" type="email" name="email" maxlength="120" placeholder="you@example.com" value="${esc(emailVal)}" />
+      </label>
+      <label class="picker-contact-label">WhatsApp number (optional)
+        <input class="propose-input" type="tel" name="whatsapp" maxlength="40" placeholder="+52 55 1234 5678" value="${esc(waVal)}" />
+      </label>
+      <div class="picker-contact-actions">
+        <div style="display:flex;gap:8px">
+          <button type="submit" class="propose-submit">Save contact</button>
+          <button type="button" class="propose-cancel" id="contactDoneBtn">Done</button>
+        </div>
+        <span class="picker-contact-note">No messages sent yet</span>
+      </div>
+    </form>
+  `;
+  document.getElementById("contactForm")?.addEventListener("submit", e => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    saveContact(String(fd.get("email") || "").trim(), String(fd.get("whatsapp") || "").trim());
+  });
+  document.getElementById("contactDoneBtn")?.addEventListener("click", hidePicker);
+}
+
+function renderDateStrip() {
+  const strip = document.getElementById("dateStrip");
+  strip.innerHTML = DATE_WINDOWS.map(d => `
+    <button class="date-chip ${state.dates === d.key ? "active" : ""}" data-dates="${d.key}" type="button" aria-pressed="${state.dates === d.key}">${esc(d.label)}</button>
+  `).join("");
+  strip.querySelectorAll("[data-dates]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      if (state.dates === btn.dataset.dates) return;
+      state.dates = btn.dataset.dates;
+      renderDateStrip();
+      renderAll();
+      btn.scrollIntoView({ inline: "nearest", block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
+      enterList(currentList(), 10);
+    });
+  });
+}
+
+function currentList() {
+  return document.getElementById({ packages: "staysGrid", flights: "flightsList", stays: "staysGrid", results: "rankList", plan: "plan-" + state.planTab }[state.nav]);
+}
+
+function enterList(el, dy = 14, dx = 0) {
+  if (!M || !el) return;
+  const kids = [...el.children].slice(0, 8);
+  if (!kids.length) return;
+  anim(kids, { opacity: [0, 1], y: [dy, 0], x: [dx, 0] }, { duration: 0.38, ease: [0.22, 1, 0.36, 1], delay: M.stagger ? M.stagger(0.035) : 0 });
+}
+
+function setNav(nav, dir = 0) {
+  if (!VIEWS.includes(nav)) nav = "flights";
+  const changed = nav !== state.nav;
+  state.nav = nav;
+  document.querySelectorAll("[data-nav]").forEach(b => b.classList.toggle("active", b.dataset.nav === nav));
+  [ ...VIEWS].forEach(v => { const el = document.getElementById("view-" + v); if (el) el.classList.toggle("hidden", v !== nav); });
+  document.getElementById("brandHome")?.classList.toggle("is-home", nav === "home");
+  window.scrollTo({ top: 0, behavior: "auto" });
+  renderAll();
+  if (nav === "home") refreshVotesQuietly();
+  if (changed) {
+    const view = document.getElementById("view-" + nav);
+    if (M) anim(view, { opacity: [0, 1], x: [dir * 28, 0] }, { duration: 0.32, ease: [0.22, 1, 0.36, 1] });
+    enterList(currentList(), dir ? 0 : 12, 0);
+  }
+}
+
+function wireVotes(root, attr) {
+  root.querySelectorAll("[data-stop-prop]").forEach(el => el.addEventListener("click", e => e.stopPropagation()));
+  root.querySelectorAll(`[${attr}]`).forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      const [id, v] = btn.getAttribute(attr).split(":");
+      castVote(id, v);
+    });
+  });
+}
+function renderPackagesInner() { /* Packages removed */ return ""; }
+
+
+const AIRLINE_LOGOS = [
+  ["wizz air malta", "W4"], ["wizz air link", "W4"], ["wizz air", "W6"],
+  ["air europa", "UX"], ["el al", "LY"], ["iberia", "IB"], ["ryanair", "FR"],
+  ["ita airways", "AZ"], ["sky express", "GQ"], ["aegean", "A3"],
+  ["lufthansa", "LH"], ["tarom", "RO"],
+  ["avianca", "AV"], ["latam", "LA"],
+];
+function airlineLogoCodes(name) {
+  return String(name || "").split("+").map(part => {
+    const n = part.trim().toLowerCase();
+    const hit = AIRLINE_LOGOS.find(([k]) => n.includes(k));
+    return hit ? hit[1] : null;
+  }).filter((c, i, arr) => c && arr.indexOf(c) === i);
+}
+function airlineLogos(name) {
+  const codes = airlineLogoCodes(name);
+  if (!codes.length) return '<span class="f-logo f-logo-fallback" aria-hidden="true">✈</span>';
+  return `<span class="f-logos" aria-hidden="true">${codes.map(c => `<img class="f-logo" src="/plan/airlines/${c}.png" alt="" width="32" height="32" loading="lazy">`).join("")}</span>`;
+}
+
+function syncFlightFilterButtons(votedCnt) {
+  const mv = document.getElementById("fltMostVotedBtn");
+  const vo = document.getElementById("fltVotedOnlyBtn");
+  const sel = document.getElementById("fltSort");
+  if (mv) {
+    const on = state.fltSort === "votes-desc";
+    mv.classList.toggle("active", on);
+    mv.setAttribute("aria-pressed", String(on));
+  }
+  if (vo) {
+    vo.classList.toggle("active", state.fltVotedOnly);
+    vo.setAttribute("aria-pressed", String(state.fltVotedOnly));
+    vo.innerHTML = "Voted only" + (votedCnt ? `<span class="pill-cnt">· ${votedCnt}</span>` : "");
+  }
+  if (sel && sel.value !== state.fltSort) sel.value = state.fltSort;
+}
+
+function renderFlights() {
+  let list = FLIGHTS.map(f => ({ f, t: getTally(f.id) }));
+  if (state.dates !== "all") list = list.filter(x => x.f.dateKey === state.dates);
+  if (state.fltStops === "nonstop") list = list.filter(x => x.f.stops === 0);
+  else if (state.fltStops === "1stop") list = list.filter(x => x.f.stops > 0);
+  else if (state.fltStops === "safe") list = list.filter(x => true);
+
+  const votedInScope = list.filter(x => x.t.details.length > 0).length;
+  syncFlightFilterButtons(votedInScope);
+  if (state.fltVotedOnly) list = list.filter(x => x.t.details.length > 0);
+
+  if (state.fltSort === "price-asc") list.sort((a, b) => Number(a.f.weddingClash) - Number(b.f.weddingClash) || a.f.ppUsd - b.f.ppUsd);
+  else if (state.fltSort === "nonstop-first") list.sort((a, b) => a.f.stops - b.f.stops || a.f.ppUsd - b.f.ppUsd);
+  else if (state.fltSort === "votes-desc") list.sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.t.noPpl - b.t.noPpl || b.t.details.length - a.t.details.length || a.f.ppUsd - b.f.ppUsd);
+
+  const cnt = document.getElementById("fltCount");
+  if (cnt) cnt.textContent = `${list.length} flight${list.length === 1 ? "" : "s"}`;
+
+  const wrap = document.getElementById("flightsList");
+  if (!list.length) {
+    wrap.innerHTML = `<div class="empty">${state.fltVotedOnly ? "No voted flights match this filter yet." : "No flights match this filter."}<br><button type="button" class="empty-btn" id="resetFltFilters">Show all flights</button></div>`;
+    document.getElementById("resetFltFilters")?.addEventListener("click", () => {
+      state.fltStops = "all"; state.fltVotedOnly = false; state.dates = "all";
+      document.querySelectorAll("#stopPills [data-stops]").forEach(b => b.classList.toggle("active", b.dataset.stops === "all"));
+      renderDateStrip(); renderFlights();
+    });
+    return;
+  }
+
+  const leg = (label, dir, from, dep, to, arr, dur, stops, hub) => `
+    <div class="f-leg ${dir}">
+      <div class="f-leg-label"><span class="f-leg-ico" aria-hidden="true">${dir === "back" ? "←" : "→"}</span>${label}</div>
+      <div class="f-route">
+        <div class="f-end"><span class="f-time ${/\d/.test(dep) ? "" : "txt"}">${esc(dep)}</span><span class="f-ap">${from}</span></div>
+        <div class="f-mid">
+          <span class="f-dur">${esc(dur)}</span>
+          <span class="f-line">${stops > 0 ? '<span class="dot"></span>' : ""}</span>
+          <span class="f-stop ${stops === 0 ? "direct" : "via"}">${stops === 0 ? "Nonstop" : "1 stop · " + esc(hub)}</span>
+        </div>
+        <div class="f-end r"><span class="f-time ${/\d/.test(arr) ? "" : "txt"}">${esc(arr)}</span><span class="f-ap">${to}</span></div>
+      </div>
+    </div>`;
+
+  wrap.innerHTML = list.map(({ f, t }) => {
+    const myVote = state.profileId ? state.votes[state.profileId]?.[f.id]?.vote : null;
+    const status = f.weddingClash
+      ? '<span class="f-status clash">Timing conflict</span>'
+      : (f.statusLabel === "Est. May" ? '<span class="f-status">Estimate</span>' : "");
+    const overnight = /^\d\d:\d\d$/.test(f.retDep) && Number(f.retDep.slice(0, 2)) < 5;
+    const retDay = String(f.retDateNote || "").split(" ").slice(0, 3).join(" ");
+    return `
+      <article class="fcard ${f.weddingClash ? "clash" : ""}" data-open-flight="${esc(f.id)}" role="button" tabindex="0" aria-label="Open ${esc(f.airline)} ${esc(f.dates)} details">
+        <div class="fcard-top">
+          <div class="f-id">
+            ${airlineLogos(f.airline)}
+            <div>
+              <div class="f-airline">${esc(f.airline)} ${status}</div>
+              <div class="f-meta">${esc(f.dates)}</div>
+            </div>
+          </div>
+          <div class="f-price-col">
+            <div class="f-price-pp">${fmt(f.ppUsd)}</div>
+            <div class="f-price-grp">pp</div>
+          </div>
+        </div>
+
+        <div>
+          ${leg("Outbound", "out", "MEX", f.outDep, "CLO", f.outArr, f.outDur, f.stops, f.hub)}
+          ${leg("Return", "back", "CLO", f.retDep, "MEX", f.retArr, f.retDur, f.stops, f.hub)}
+        </div>
+
+        ${(() => {
+          const tallyTxt = actScore(t);
+          return (overnight || f.weddingClash || f.clashNote || tallyTxt) ? `<div class="f-foot">
+            <span class="${f.weddingClash ? "clash-warn" : ""}">${f.weddingClash ? esc(f.clashReason || "Tight timing — check the schedule") : (overnight ? `Overnight return, ${esc(retDay)}` : "")}</span>
+            <span>${esc(tallyTxt)}</span>
+          </div>` : "";
+        })()}
+
+        ${(() => {
+          const yAvs = voterAvatars(f.id, "f-avs");
+          const nAvs = noVoterAvatars(f.id);
+          return (yAvs || nAvs) ? '<div class="f-avs-row">' + yAvs + nAvs + '</div>' : "";
+        })()}
+        ${voteButtons(f.id, myVote, "data-fvote")}
+        ${flightEngineLinks(f)}
+      </article>
+    `;
+  }).join("");
+
+  wireVotes(wrap, "data-fvote");
+  wrap.querySelectorAll("[data-open-flight]").forEach(card => {
+    const ignore = e => e.target.closest("button, a, input, textarea, select, [data-stop-prop], [data-fvote]");
+    card.addEventListener("click", e => { if (ignore(e)) return; openFlightSheet(card.dataset.openFlight); });
+    card.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target === card) { e.preventDefault(); openFlightSheet(card.dataset.openFlight); } });
+  });
+}
+
+function getSelectedNights() {
+  const dw = DATE_WINDOWS.find(d => d.key === state.dates);
+  return dw ? dw.nights : 7;
+}
+
+function renderStaysInner() {
+  const prof = getProfile(state.profileId);
+  const nights = getSelectedNights();
+  let list = STAYS.map(stay => {
+    const totalUsd = getStayCostForNights(stay, nights);
+    const roomUsd = totalUsd / roomCount();
+    return { stay, totalUsd, roomUsd, nights, t: getTally(stay.id) };
+  });
+
+  if (state.stayCat === "confirmed") list = list.filter(x => x.stay.confirmed);
+  else if (state.stayCat !== "all") list = list.filter(x => x.stay.category === state.stayCat);
+  list = list.filter(x => stayInSelectedAreas(x.stay));
+  if (state.mapArea) list = list.filter(x => stayInMapBounds(x.stay));
+
+  const votedInScope = list.filter(x => x.t.details.length > 0).length;
+  const mvBtn = document.getElementById("stayMostVotedBtn");
+  const voBtn = document.getElementById("stayVotedOnlyBtn");
+  const sSel = document.getElementById("staySort");
+  if (mvBtn) {
+    const on = state.staySort === "votes-desc";
+    mvBtn.classList.toggle("active", on);
+    mvBtn.setAttribute("aria-pressed", String(on));
+  }
+  if (voBtn) {
+    voBtn.classList.toggle("active", state.stayVotedOnly);
+    voBtn.setAttribute("aria-pressed", String(state.stayVotedOnly));
+    voBtn.innerHTML = "Voted only" + (votedInScope ? `<span class="pill-cnt">· ${votedInScope}</span>` : "");
+  }
+  if (sSel && sSel.value !== state.staySort) sSel.value = state.staySort;
+
+  if (state.stayVotedOnly) list = list.filter(x => x.t.details.length > 0);
+
+  if (state.staySort === "recommended") list.sort((a, b) => zoneRank(a.stay) - zoneRank(b.stay) || byPriceNullLast(a.totalUsd, b.totalUsd));
+  else if (state.staySort === "price-asc") list.sort((a, b) => byPriceNullLast(a.totalUsd, b.totalUsd));
+  else if (state.staySort === "price-desc") list.sort((a, b) => (a.totalUsd == null) - (b.totalUsd == null) || (b.totalUsd || 0) - (a.totalUsd || 0));
+  else if (state.staySort === "votes-desc") list.sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.t.noPpl - b.t.noPpl || b.t.details.length - a.t.details.length || byPriceNullLast(a.totalUsd, b.totalUsd));
+
+  const meta = document.getElementById("staysMeta");
+  const sCnt = document.getElementById("stayCount");
+  renderAreaPills();
+  renderMapAreaNote();
+  if (meta) meta.textContent = `${list.length} option${list.length === 1 ? "" : "s"} · ${roomCount()} rooms · ${nights} night${nights === 1 ? "" : "s"}`;
+  if (sCnt) sCnt.textContent = `${list.length} stay${list.length === 1 ? "" : "s"}`;
+
+  const grid = document.getElementById("staysGrid");
+  if (!list.length) {
+    grid.innerHTML = `<div class="empty">${state.stayVotedOnly ? "No voted stays match this filter yet." : "No stays match this filter."}<br><button type="button" class="empty-btn" id="resetStayFilters">Show all stays</button></div>`;
+    document.getElementById("resetStayFilters")?.addEventListener("click", () => {
+      state.stayCat = "all"; state.stayVotedOnly = false; state.areas = []; state.mapArea = false;
+      document.querySelectorAll("#stayCatPills [data-scat]").forEach(b => b.classList.toggle("active", b.dataset.scat === "all"));
+      renderStays();
+      if (state.staysView === "map") { refreshMapData(true); renderMapChips(); }
+    });
+    return;
+  }
+
+  grid.innerHTML = list.map(({ stay, totalUsd, roomUsd, t }) => {
+    const myVote = state.profileId ? state.votes[state.profileId]?.[stay.id]?.vote : null;
+    const priced = totalUsd != null;
+    const mainPrice = priced ? fmt(totalUsd / groupSize()) : "";
+
+    const isConf = stay.confirmed && nights === 7 && priced;
+    const statusBadge = isConf ? "Confirmed" : stay.statusLabel;
+
+    return `
+      <article class="card" data-open-stay="${esc(stay.id)}">
+        <div class="card-photo-wrap">
+          ${galleryHtml(stay, "card")}
+          <span class="photo-badge ${isConf ? "confirmed" : ""}">${esc(statusBadge)}</span>
+          ${stay.weddingHotel ? WEDDING_BADGE : ""}
+          ${tallyPill(t)}
+          ${voterAvatars(stay.id, "on-photo")}
+        </div>
+        <div class="card-body">
+          <div class="card-row-1">
+            <div class="card-title">${esc(stay.name)}</div>
+            <div class="card-meta-r">${ICON.star}${esc(String(stay.rating).split("/")[0])}</div>
+          </div>
+          <div class="card-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ${esc(stay.vinuelas)} to venue</div>
+          <div class="card-price-line">
+            ${priced ? `<div class="price-big">${mainPrice} <span>per person</span></div>
+            <div class="price-group">${nights} nights · per person</div>` : `<div class="price-big price-request">${GROUP_RATE}</div>
+            <div class="price-group">Group pick stay</div>`}
+          </div>
+          ${voteButtons(stay.id, myVote, "data-svote")}
+          ${listingBtn(stay, "listing-btn-card")}
+        </div>
+      </article>
+    `;
+  }).join("");
+
+  resetDeck("staysGrid", [state.dates, state.stayCat, state.staySort, state.stayVotedOnly, state.mapArea, state.areas.join(",")].join("|"));
+  grid.querySelectorAll("[data-open-stay]").forEach(el => el.addEventListener("click", e => { if (e.target.closest("[data-listing-link]")) return; openStaySheet(el.dataset.openStay); }));
+  wireGalleries(grid);
+  wireVotes(grid, "data-svote");
+}
+/* ---------------- sheets ---------------- */
+function showSheet() {
+  const bd = document.getElementById("sheetBackdrop");
+  const sheet = document.getElementById("sheetContent");
+  bd.classList.remove("hidden");
+  sheet.scrollTop = 0;
+  document.body.style.overflow = "hidden";
+  if (M) {
+    anim(bd, { backgroundColor: ["rgba(0,0,0,0)", "rgba(0,0,0,0.45)"] }, { duration: 0.25 });
+    if (window.innerWidth < 640) anim(sheet, { y: ["100%", "0%"] }, { type: "spring", stiffness: 380, damping: 38 });
+    else anim(sheet, { opacity: [0, 1], scale: [0.96, 1], y: [12, 0] }, SPRING);
+  }
+}
+
+let sheetClosing = false;
+function closeSheet() {
+  const bd = document.getElementById("sheetBackdrop");
+  if (bd.classList.contains("hidden") || sheetClosing) return;
+  const sheet = document.getElementById("sheetContent");
+  const done = () => { destroyStayModalMap(); openSheetStayId = null; sheetClosing = false; bd.classList.add("hidden"); sheet.style.transform = ""; sheet.style.opacity = ""; document.body.style.overflow = ""; };
+  if (!M) return done();
+  sheetClosing = true;
+  anim(bd, { backgroundColor: "rgba(0,0,0,0)" }, { duration: 0.22 });
+  const a = window.innerWidth < 640
+    ? anim(sheet, { y: "100%" }, { duration: 0.24, ease: [0.4, 0, 1, 1] })
+    : anim(sheet, { opacity: 0, scale: 0.97 }, { duration: 0.18 });
+  if (a?.finished) a.finished.then(done).catch(done); else done();
+}
+
+function enableSheetDrag() {
+  const sheet = document.getElementById("sheetContent");
+  const bd = document.getElementById("sheetBackdrop");
+  let startY = null, startX = 0, dy = 0, axis = null, fromGal = false;
+  let lastY = 0, lastT = 0, vy = 0, dragging = false;
+  const setY = y => {
+    sheet.style.transform = y ? `translateY(${y}px)` : "";
+    const p = Math.min(1, Math.max(0, y / Math.max(280, sheet.offsetHeight)));
+    bd.style.backgroundColor = `rgba(0,0,0,${(0.45 * (1 - p)).toFixed(3)})`;
+  };
+  sheet.addEventListener("touchstart", e => {
+    if (window.innerWidth >= 640 || sheetClosing) return;
+    fromGal = !!e.target.closest("[data-gal]");
+    const onGrab = e.target.closest(".sheet-grab, .sheet-head");
+    if (sheet.scrollTop > 0 && !onGrab) { startY = null; return; }
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+    lastY = startY; lastT = e.timeStamp; vy = 0;
+    dy = 0; axis = null; dragging = false;
+  }, { passive: true });
+  sheet.addEventListener("touchmove", e => {
+    if (startY === null) return;
+    const y = e.touches[0].clientY;
+    dy = y - startY;
+    const dx = e.touches[0].clientX - startX;
+    if (!axis && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+    if (axis === "x") { startY = null; if (dragging) setY(0); dragging = false; return; }
+    if (fromGal && axis !== "y") return;
+    if (dy <= 0) {
+      if (dragging) setY(0);
+      dragging = false;
+      return;
+    }
+    if (sheet.scrollTop > 0 && !e.target.closest(".sheet-grab, .sheet-head")) return;
+    const dt = e.timeStamp - lastT;
+    if (dt > 0) vy = (y - lastY) / dt;
+    lastY = y; lastT = e.timeStamp;
+    dragging = true;
+    sheet.style.transition = "none";
+    setY(dy);
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  const end = () => {
+    if (startY === null) { dragging = false; return; }
+    startY = null;
+    if (!dragging) return;
+    dragging = false;
+    const flick = vy > 0.55 && dy > 36;
+    if (dy > 110 || flick) {
+      sheetClosing = true;
+      openSheetStayId = null;
+      const dist = Math.max(0, sheet.offsetHeight - dy);
+      const ms = Math.round(Math.min(320, Math.max(160, dist * 0.45)));
+      sheet.style.transition = `transform ${ms}ms cubic-bezier(0.22, 0.8, 0.28, 1)`;
+      bd.style.transition = `background-color ${ms}ms ease`;
+      sheet.style.transform = "translateY(100%)";
+      bd.style.backgroundColor = "rgba(0,0,0,0)";
+      setTimeout(() => {
+        sheet.style.transition = "";
+        bd.style.transition = "";
+        sheet.style.transform = "";
+        bd.style.backgroundColor = "";
+        bd.classList.add("hidden");
+        sheetClosing = false;
+        document.body.style.overflow = "";
+      }, ms + 20);
+    } else {
+      sheet.style.transition = "transform 0.28s cubic-bezier(0.22, 0.8, 0.28, 1)";
+      bd.style.transition = "background-color 0.28s ease";
+      setY(0);
+      setTimeout(() => { sheet.style.transition = ""; bd.style.transition = ""; bd.style.backgroundColor = ""; }, 300);
+    }
+    dy = 0;
+  };
+  sheet.addEventListener("touchend", end);
+  sheet.addEventListener("touchcancel", end);
+}
+
+function meClass(kind) {
+  const p = getProfile(state.profileId);
+  return p?.roomType === kind ? " me" : "";
+}
+
+function commentsBlock(id, t) {
+  return `<div class="sheet-sec notes-sec" data-notes-for="${esc(id)}">${notesInner(id)}</div>`;
+}
+
+/* ---------------- notes thread + @mentions ---------------- */
+function notesForItem(id) {
+  const out = [];
+  for (const [voter, items] of Object.entries(state.votes || {})) {
+    const e = items?.[id];
+    if (e && e.comment) out.push({ id: "legacy-" + voter, by: renameLegacyProfile(voter), text: e.comment, at: e.at || null });
+  }
+  for (const n of (state.notes?.[id] || [])) if (n && n.text) out.push(n);
+  out.sort((a, b) => (Date.parse(a.at || "") || 0) - (Date.parse(b.at || "") || 0));
+  return out;
+}
+
+function mentionLabels() {
+  return [...new Set(PROFILES.map(p => p.label).filter(Boolean))].sort((a, b) => b.length - a.length);
+}
+const escapeRe = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function mentionsIn(text) {
+  const labels = mentionLabels();
+  if (!labels.length || !text) return [];
+  const re = new RegExp("(^|[^\\w@])@(" + labels.map(escapeRe).join("|") + ")(?![\\w])", "gi");
+  const found = new Set();
+  let m;
+  while ((m = re.exec(text))) {
+    const hit = labels.find(l => l.toLowerCase() === m[2].toLowerCase());
+    if (hit) found.add(hit);
+  }
+  return [...found];
+}
+
+function noteHtml(text) {
+  const labels = mentionLabels();
+  const safe = esc(text);
+  if (!labels.length) return safe;
+  const re = new RegExp("(^|[^\\w@])@(" + labels.map(l => escapeRe(esc(l))).join("|") + ")(?![\\w])", "gi");
+  return safe.replace(re, (all, pre, name) => {
+    const me = getProfile(state.profileId);
+    const mine = me && me.label.toLowerCase() === name.replace(/&amp;/g, "&").toLowerCase();
+    return `${pre}<span class="mention${mine ? " me" : ""}">@${name}</span>`;
+  });
+}
+
+function noteTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return relTime(iso);
+}
+
+function notesInner(id) {
+  const notes = notesForItem(id);
+  return `
+      <h4>Notes${notes.length ? ` (${notes.length})` : ""}</h4>
+      <div class="notes-list" data-notes-list>
+        ${notes.length ? notes.map(n => {
+          const p = getProfile(n.by);
+          const av = p ? `<div class="note-av" style="background:${p.color}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" loading="lazy" />` : esc(p.initials)}</div>` : `<div class="note-av" style="background:#6a6a6a">${esc(String(n.by).slice(0, 2).toUpperCase())}</div>`;
+          return `<div class="note-row${n.pending ? " pending" : ""}" data-note-id="${esc(n.id)}">${av}<div class="note-body"><div class="note-meta"><strong>${esc(p ? p.label : n.by)}</strong>${n.at ? ` <span class="note-time">· ${esc(noteTime(n.at))}</span>` : ""}</div><div class="note-text">${noteHtml(n.text)}</div></div></div>`;
+        }).join("") : '<div class="muted notes-empty">No notes yet. Be the first, and type @ to tag someone.</div>'}
+      </div>
+      <div class="note-compose">
+        <div class="mention-menu hidden" data-mention-menu role="listbox"></div>
+        <textarea id="sheetComment" class="comment-box" maxlength="500" rows="2" placeholder="Add a note… type @ to tag someone"></textarea>
+        <div class="note-compose-row">
+          <span class="note-status" data-note-status></span>
+          <button id="saveCommentBtn" class="save-comment-btn" type="button">Save note</button>
+        </div>
+      </div>`;
+}
+
+function refreshSheetNotes(id) {
+  const sec = document.querySelector("#sheetContent [data-notes-for]");
+  if (!sec) return;
+  const itemId = id || sec.dataset.notesFor;
+  if (sec.dataset.notesFor !== itemId) return;
+  const list = sec.querySelector("[data-notes-list]");
+  if (!list) return;
+  const tmp = document.createElement("div");
+  tmp.innerHTML = notesInner(itemId);
+  const fresh = tmp.querySelector("[data-notes-list]");
+  list.replaceWith(fresh);
+  const h = sec.querySelector("h4");
+  const fh = tmp.querySelector("h4");
+  if (h && fh) h.textContent = fh.textContent;
+}
+
+function mentionQueryAt(ta) {
+  const pos = ta.selectionStart ?? ta.value.length;
+  const before = ta.value.slice(0, pos);
+  const m = before.match(/(^|[^\w@])@([^@\n]{0,24})$/);
+  if (!m) return null;
+  return { start: pos - m[2].length - 1, end: pos, q: m[2] };
+}
+
+function updateMentionMenu(ta) {
+  const menu = ta.closest(".note-compose")?.querySelector("[data-mention-menu]");
+  if (!menu) return;
+  const q = mentionQueryAt(ta);
+  if (!q) { menu.classList.add("hidden"); return; }
+  const needle = q.q.toLowerCase();
+  const people = PROFILES.filter(p => !needle || p.label.toLowerCase().startsWith(needle) || p.label.toLowerCase().split(/\s+/).some(w => w.startsWith(needle)));
+  if (!people.length) { menu.classList.add("hidden"); return; }
+  menu.innerHTML = people.map(p => `<button type="button" class="mention-opt" role="option" data-mention="${esc(p.label)}"><span class="note-av" style="background:${p.color}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" />` : esc(p.initials)}</span><span>${esc(p.label)}</span></button>`).join("");
+  menu.classList.remove("hidden");
+  menu.querySelectorAll("[data-mention]").forEach(b => {
+    b.addEventListener("pointerdown", e => e.preventDefault());
+    b.addEventListener("click", e => {
+      e.preventDefault();
+      const cur = mentionQueryAt(ta);
+      if (!cur) return;
+      const insert = "@" + b.dataset.mention + " ";
+      ta.value = ta.value.slice(0, cur.start) + insert + ta.value.slice(cur.end);
+      const caret = cur.start + insert.length;
+      ta.focus();
+      ta.setSelectionRange(caret, caret);
+      menu.classList.add("hidden");
+    });
+  });
+}
+
+async function saveNote(id) {
+  if (!state.profileId) { showPicker(); showToast("Pick your profile first"); return; }
+  const ta = document.getElementById("sheetComment");
+  const btn = document.getElementById("saveCommentBtn");
+  const status = document.querySelector("#sheetContent [data-note-status]");
+  const text = (ta?.value || "").trim().slice(0, 500);
+  if (!text) { showToast("Write a note first"); ta?.focus(); return; }
+  const noteId = "note-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+  const note = { id: noteId, by: state.profileId, text, at: new Date().toISOString(), pending: true };
+  if (!state.notes[id]) state.notes[id] = [];
+  state.notes[id] = [...state.notes[id], note];
+  ta.value = "";
+  ta.closest(".note-compose")?.querySelector("[data-mention-menu]")?.classList.add("hidden");
+  refreshSheetNotes(id);
+  if (btn) btn.disabled = true;
+  if (status) status.textContent = "Saving…";
+  let ok = false;
+  try {
+    const j = await postVotes({ action: "note", voter: state.profileId, itemId: id, text, noteId });
+    if (j && j.ok !== false && j.notes) {
+      ok = true;
+      applyServerState(j);
+    }
+  } catch {}
+  if (btn) btn.disabled = false;
+  if (ok) {
+    try { localStorage.setItem("travis_notes_cache", JSON.stringify(state.notes)); } catch {}
+    if (status) status.textContent = "";
+    const tagged = mentionsIn(text).filter(l => l !== getProfile(state.profileId)?.label);
+    showToast(tagged.length ? "Note saved · tagged " + tagged.join(", ") : "Note saved", "check");
+    updateBellBadge();
+  } else {
+    state.notes[id] = (state.notes[id] || []).filter(n => n.id !== noteId);
+    refreshSheetNotes(id);
+    const again = document.getElementById("sheetComment");
+    if (again && !again.value) again.value = text;
+    if (status) status.textContent = "Could not save. Try again.";
+    showToast("Could not save note");
+  }
+}
+
+const SHEET_TOP = '<div class="sheet-grab" aria-hidden="true"></div>';
+const CLOSE_BTN = `<button class="sheet-close" id="closeSheetBtn" type="button" aria-label="Close">${ICON.x}</button>`;
+
+function wireSheetClose(id) {
+  document.getElementById("closeSheetBtn").addEventListener("click", closeSheet);
+  const saveBtn = document.getElementById("saveCommentBtn");
+  if (saveBtn) saveBtn.addEventListener("click", () => saveNote(id));
+  const ta = document.getElementById("sheetComment");
+  if (ta) {
+    ta.addEventListener("input", () => updateMentionMenu(ta));
+    ta.addEventListener("click", () => updateMentionMenu(ta));
+    ta.addEventListener("keyup", e => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) updateMentionMenu(ta); });
+    ta.addEventListener("keydown", e => {
+      if (e.key === "Escape") ta.closest(".note-compose")?.querySelector("[data-mention-menu]")?.classList.add("hidden");
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveNote(id); }
+    });
+    ta.addEventListener("blur", () => setTimeout(() => ta.closest(".note-compose")?.querySelector("[data-mention-menu]")?.classList.add("hidden"), 150));
+  }
+}
+
+function openPackageSheet() { /* Packages removed */ }
+
+
+const KEY_PLACES = [
+  { name: "Meetup spot", lat: VENUE.lat, lng: VENUE.lng, kind: "venue" },
+  { name: "Plaza de Cayzedo", lat: 3.4516, lng: -76.5320 },
+  { name: "San Antonio chapel", lat: 3.4478, lng: -76.5380 },
+  { name: "Cristo Rey", lat: 3.4350, lng: -76.5650 },
+];
+let stayModalMap = null;
+function destroyStayModalMap() {
+  if (stayModalMap) { stayModalMap.remove(); stayModalMap = null; }
+}
+async function renderStayModalMap(stay) {
+  const el = document.getElementById("stayModalMap");
+  if (!el || stay.lat == null || stay.lng == null) return;
+  const L = await loadLeaflet();
+  if (!document.getElementById("stayModalMap") || openSheetStayId !== stay.id) return;
+  destroyStayModalMap();
+  const map = L.map(el, { scrollWheelZoom: false, zoomControl: true, attributionControl: true });
+  stayModalMap = map;
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+  const pin = L.divIcon({ className: "stay-map-pin", html: `<span>This stay</span>`, iconSize: [0, 0] });
+  L.marker([stay.lat, stay.lng], { icon: pin, zIndexOffset: 600, title: stay.name }).addTo(map);
+  const cityBounds = [[stay.lat, stay.lng]];
+  const allBounds = [[stay.lat, stay.lng]];
+  for (const area of KEY_PLACES) {
+    const icon = L.divIcon({ className: "stay-map-area" + (area.kind === "venue" ? " venue" : ""), html: `<span>${esc(area.name)}</span>`, iconSize: [0, 0] });
+    L.marker([area.lat, area.lng], { icon, zIndexOffset: area.kind === "venue" ? 400 : 100, title: area.name, interactive: false }).addTo(map);
+    allBounds.push([area.lat, area.lng]);
+    if (area.kind !== "venue") cityBounds.push([area.lat, area.lng]);
+  }
+  const fitCity = () => map.fitBounds(cityBounds, { padding: [36, 36], maxZoom: 14 });
+  const fitAll = () => map.fitBounds(allBounds, { padding: [36, 36], maxZoom: 13 });
+  fitCity();
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "stay-map-venue-btn";
+  toggle.textContent = "Meetup spot";
+  let showingVenue = false;
+  toggle.addEventListener("click", e => {
+    e.stopPropagation();
+    showingVenue = !showingVenue;
+    if (showingVenue) fitAll(); else fitCity();
+    toggle.textContent = showingVenue ? "Back to the city" : "Meetup spot";
+  });
+  el.appendChild(toggle);
+  setTimeout(() => { if (stayModalMap === map) { map.invalidateSize(); if (showingVenue) fitAll(); else fitCity(); } }, 280);
+}
+
+function openStaySheet(stayId) {
+  const stay = getStay(stayId);
+  if (!stay) return;
+  const nights = getSelectedNights();
+  const totalUsd = getStayCostForNights(stay, nights);
+  const roomUsd = totalUsd / roomCount();
+  const t = getTally(stay.id);
+
+  const content = document.getElementById("sheetContent");
+  content.innerHTML = `
+    ${SHEET_TOP}
+    ${galleryHtml(stay, "sheet")}
+    ${sheetVoteBlock(stay.id)}
+    <div class="sheet-listing-row">${listingBtn(stay, "listing-btn-sheet")}<span class="muted listing-site">Opens on ${esc(listingSiteName(listingUrl(stay)))}</span></div>
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-title">${esc(stay.name)}</div>
+        ${stay.weddingHotel ? `<div style="margin:4px 0">${WEDDING_BADGE_INLINE}</div>` : ""}
+        <div class="sheet-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ★ ${esc(stay.rating)} (${esc(stay.reviews)})</div>
+      </div>
+      ${CLOSE_BTN}
+    </div>
+
+    <div class="split-grid">
+      ${totalUsd != null ? `<div class="split-box"><div class="lbl">Per person (${nights} nights)</div><div class="val">${fmt(totalUsd / groupSize())}</div></div>
+      <div class="split-box"><div class="lbl">Per person per night</div><div class="val">${fmt(totalUsd / groupSize() / nights)}</div></div>` : `<div class="split-box"><div class="lbl">Price</div><div class="val" style="font-size:15px">${GROUP_RATE}</div></div>`}
+    </div>
+
+    <div class="sheet-sec">
+      <h4>Setup &amp; location</h4>
+      <div>${esc(stay.setup)}</div>
+      <div class="muted" style="margin-top:4px">${esc(stay.vinuelas)} to the meetup spot</div>
+      ${stay.source ? `<div style="margin-top:4px"><a href="${stay.source}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600">${esc(stay.sourceLabel)} ↗</a></div>` : `<div class="muted" style="margin-top:4px">${esc(stay.sourceLabel)}</div>`}
+      ${stay.lat != null && stay.lng != null ? `<div class="stay-modal-map" id="stayModalMap" aria-label="Map showing ${esc(stay.name)} and key areas"></div>` : ""}
+    </div>
+
+    <div class="sheet-sec">
+      <h4>Pros &amp; trade-offs</h4>
+      <ul>${stay.pros.map(x => `<li>${esc(x)}</li>`).join("")}${stay.cons.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+    </div>
+
+    ${commentsBlock(stay.id, t)}
+  `;
+  openSheetStayId = stay.id;
+  showSheet();
+  wireGalleries(content);
+  wireVotes(content, "data-sheetvote");
+  wireSheetClose(stay.id);
+  renderStayModalMap(stay);
+}
+/* ---------------- results ---------------- */
+function getParticipation() {
+  let peopleVoted = 0;
+  const list = PROFILES.map(p => {
+    const cnt = Object.values(state.votes[p.id] || {}).filter(v => v?.vote).length;
+    if (cnt > 0) peopleVoted += p.people;
+    return { ...p, done: cnt > 0, cnt };
+  });
+  return { peopleVoted, list };
+}
+
+function syncSegThumb(animateIt = true) {
+  const seg = document.getElementById("resTabPills");
+  const thumb = document.getElementById("segThumb");
+  const active = seg.querySelector(".cat-pill.active");
+  if (!active || !active.offsetWidth) return;
+  thumb.style.width = active.offsetWidth + "px";
+  const left = active.offsetLeft - 4;
+  if (M && animateIt) anim(thumb, { x: left }, SPRING);
+  else thumb.style.transform = `translateX(${left}px)`;
+}
+
+function getAllActivityItems() {
+  const out = [];
+  const seen = new Set();
+  for (const slot of ACTIVITY_SLOTS) {
+    for (const item of getSlotItems(slot)) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      out.push({
+        id: item.id,
+        kind: "activity",
+        slotId: slot.id,
+        slotLabel: slot.label,
+        title: item.name,
+        sub: `Activity · ${slot.label}`,
+        priceUsd: null,
+        t: getTally(item.id),
+        open: () => {
+          setNav("plan");
+          setPlanTab("activities");
+          requestAnimationFrame(() => document.getElementById("slot-" + slot.id)?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" }));
+        }
+      });
+    }
+  }
+  return out;
+}
+
+function resolveItem(itemId) {
+  const f = getFlight(itemId);
+  if (f) {
+    return {
+      id: f.id,
+      kind: "flight",
+      title: `${f.airline} · ${f.dates}`,
+      sub: `Flight · ${f.stops === 0 ? "Nonstop" : "1 stop via " + f.hub} · ${fmt(f.ppUsd)} pp`,
+      priceUsd: f.ppUsd,
+      open: () => openFlightSheet(f.id)
+    };
+  }
+  const stay = getStay(itemId);
+  if (stay) {
+    const nights = getSelectedNights();
+    const tot = getStayCostForNights(stay, nights);
+    return {
+      id: stay.id,
+      kind: "stay",
+      title: stay.name,
+      sub: `Stay · ${stay.area} · ${tot != null ? `${fmt(tot / groupSize())} pp (${nights}n)` : GROUP_RATE}`,
+      priceUsd: tot != null ? tot / groupSize() : null,
+      open: () => openStaySheet(stay.id)
+    };
+  }
+  if (itemId && itemId.startsWith("act-")) {
+    const hit = getAllActivityItems().find(a => a.id === itemId);
+    if (hit) return hit;
+    return { id: itemId, kind: "activity", title: "Activity", sub: "Activity", priceUsd: null, open: null };
+  }
+  return { id: itemId, kind: "other", title: itemId || "Option", sub: "", priceUsd: null, open: null };
+}
+
+function relTime(iso) {
+  if (!iso) return "earlier";
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return "earlier";
+  const diff = Math.max(0, Date.now() - ts);
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return mins + "m ago";
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return hrs + "h ago";
+  const days = Math.floor(hrs / 24);
+  if (days === 1) return "yesterday";
+  if (days < 7) return days + "d ago";
+  const d = new Date(ts);
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function pickLeader(candidates) {
+  const positive = candidates.filter(c => c.t.details.length > 0 && c.t.score > 0);
+  if (!positive.length) {
+    const anyVoted = candidates.some(c => c.t.details.length > 0);
+    return { status: anyVoted ? "no-positive" : "empty", leaders: [] };
+  }
+  positive.sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.t.noPpl - b.t.noPpl || byPriceNullLast(a.priceUsd, b.priceUsd));
+  const top = positive[0];
+  const tied = positive.filter(c => c.t.score === top.t.score && c.t.yesPpl === top.t.yesPpl && c.t.noPpl === top.t.noPpl);
+  if (tied.length > 1) return { status: "tie", leaders: tied };
+  return { status: "lead", leaders: [top] };
+}
+
+function renderRoundBar(part, r2Flight, r2Stay) {
+  const el = document.getElementById("roundBar");
+  if (!el) return;
+  const bothLocked = Boolean(r2Flight.locked && r2Stay.locked);
+  const anyR2 = r2Flight.totalPpl > 0 || r2Stay.totalPpl > 0;
+  const step = bothLocked ? 3 : anyR2 ? 2 : 1;
+  el.innerHTML = `
+    <div class="round-bar" aria-label="Planning level">
+      <div class="round-step ${step === 1 ? "active" : "done"}">
+        <span class="round-step-num">Level 1</span>
+        <span class="round-step-lbl">Shortlist</span>
+      </div>
+      <div class="round-step ${step === 2 ? "active" : (step > 2 ? "done" : "")}">
+        <span class="round-step-num">Level 2</span>
+        <span class="round-step-lbl">Final round</span>
+      </div>
+      <div class="round-step ${step === 3 ? "active done" : ""}">
+        <span class="round-step-num">Level 3</span>
+        <span class="round-step-lbl">Locked plan</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderFinalSchedule(r2Flight, r2Stay) {
+  const el = document.getElementById("finalSchedule");
+  if (!el) return;
+  if (!r2Flight.locked && !r2Stay.locked) { el.innerHTML = ""; return; }
+
+  const f = r2Flight.locked ? getFlight(r2Flight.locked.itemId) : null;
+  const st = r2Stay.locked ? getStay(r2Stay.locked.itemId) : null;
+  const nights = getSelectedNights();
+  const stTot = st ? getStayCostForNights(st, nights) : null;
+  const bothLocked = Boolean(f && st);
+
+  // Build chosen/leading activities by slot
+  const actsBySlot = new Map();
+  for (const slot of ACTIVITY_SLOTS) {
+    const items = getSlotItems(slot)
+      .map(it => ({ it, t: getTally(it.id) }))
+      .filter(x => x.t.score > 0)
+      .sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl);
+    if (items.length) actsBySlot.set(slot.id, items.slice(0, 2));
+  }
+
+  const schedDays = [
+    { label: "Thu", date: "2027-05-27", slots: ["thu-evening"] },
+    { label: "Fri", date: "2027-05-28", slots: ["fri-day", "fri-late"] },
+    { label: "Sat", date: "2027-05-29", slots: ["sat"] },
+    { label: "Sun · Group night", date: "2027-05-30", slots: ["sun-day"] }
+  ];
+
+  const daysHtml = bothLocked ? `
+    <div class="sched-days">
+      ${schedDays.map(day => {
+        const anchors = WEDDING_EVENTS.filter(e => e.date === day.date).map(e => `
+          <div class="sched-ev anchor">
+            <span class="t">${esc(e.end ? e.start + "–" + e.end : e.start)}</span>
+            <span class="n">${esc(e.title)}${e.place ? " · " + esc(e.place) : ""}</span>
+          </div>
+        `).join("");
+        const acts = day.slots.flatMap(sid => (actsBySlot.get(sid) || []).map(({ it, t }) => {
+          const timesTxt = t.times.length ? t.times.map(x => x.time).join(" / ") : "Flexible";
+          return `
+            <div class="sched-ev flex">
+              <span class="t">${esc(timesTxt)}</span>
+              <span class="n">${esc(it.name)} <span class="muted">(${t.yesPpl}/${groupSize()} yes)</span></span>
+            </div>
+          `;
+        })).join("");
+        return `
+          <div class="sched-day">
+            <div class="sched-day-lbl">${esc(day.label)}</div>
+            <div class="sched-ev-list">${anchors}${acts || '<div class="sched-ev flex"><span class="t">Free</span><span class="n muted">No activities voted yet</span></div>'}</div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  ` : "";
+
+  el.innerHTML = `
+    <section class="sched-box" aria-label="Final schedule">
+      <div class="sched-head">
+        <div>
+          <span class="sched-badge">${ICON.check}${bothLocked ? "Plan locked · Final schedule" : (f ? "Flight locked" : "Stay locked")}</span>
+          <div class="sched-title">${bothLocked ? "Everyone's plan is locked" : "Almost locked — finish the remaining category below"}</div>
+          <div class="sched-sub">${bothLocked ? "Majority (${majorityNeed()}+ of ${groupSize()}) agreed on flight and stay. Activities can still change anytime." : "Majority (${majorityNeed()}+ of ${groupSize()}) agreed here. Lock the other category in Final round below to generate the full schedule."}</div>
+        </div>
+      </div>
+      <div class="sched-cards">
+        ${f ? `
+          <div class="sched-card">
+            <div class="sched-card-k">Locked flight · ${r2Flight.locked.ppl}/${groupSize()} agreed</div>
+            <div class="sched-card-n">${esc(f.airline)} · ${esc(f.dates)}</div>
+            <div class="sched-card-s">${f.stops === 0 ? "Nonstop" : "1 stop via " + esc(f.hub)} · MEX ${esc(f.outDep)}→${esc(f.outArr)} / CLO ${esc(f.retDep)}→${esc(f.retArr)}</div>
+            <div class="sched-card-s"><strong>${fmt(f.ppUsd)} per person</strong></div>
+          </div>
+        ` : ""}
+        ${st ? `
+          <div class="sched-card">
+            <div class="sched-card-k">Locked stay · ${r2Stay.locked.ppl}/${groupSize()} agreed</div>
+            <div class="sched-card-n">${esc(st.name)}</div>
+            <div class="sched-card-s">${esc(st.categoryLabel)} · ${esc(st.area)} · ${stTot != null ? `<strong>${fmt(stTot / groupSize())} pp</strong> (${nights}n)` : GROUP_RATE}</div>
+            ${listingUrl(st) ? `<a class="sched-card-link" href="${esc(listingUrl(st))}" target="_blank" rel="noopener">View original listing ↗</a>` : ""}
+          </div>
+        ` : ""}
+      </div>
+      ${daysHtml}
+      <div class="sched-note">
+        <span>Activities remain editable in Plan → Activities.</span>
+        <button type="button" class="r2-btn ghost" id="schedEditActs">Edit activities</button>
+      </div>
+    </section>
+  `;
+  document.getElementById("schedEditActs")?.addEventListener("click", () => { setNav("plan"); setPlanTab("activities"); });
+}
+
+function renderRound2Box(r2Flight, r2Stay) {
+  const el = document.getElementById("round2Box");
+  if (!el) return;
+  const nights = getSelectedNights();
+  const anyProposed = r2Flight.options.length + r2Stay.options.length > 0;
+  const r2Open = state.r2Expanded == null ? anyProposed : state.r2Expanded;
+  const lockTxt = (r2, k) => r2.locked ? `${k} locked` : (r2.options.length ? `${k}: ${r2.options.length} proposed` : `${k}: not started`);
+  const r2SummaryLine = `${lockTxt(r2Flight, "Flight")} · ${lockTxt(r2Stay, "Stay")}`;
+
+  const renderCat = (kind, label, r2, shortlist) => {
+    const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const proposedIds = new Set(r2.options.map(o => o.itemId));
+    const optsHtml = r2.options.length ? r2.options.map((o, i) => {
+      const info = resolveItem(o.itemId);
+      const isMine = r2.myPick === o.itemId;
+      const isLocked = r2.locked?.itemId === o.itemId;
+      const pct = Math.min(100, (o.ppl / groupSize()) * 100);
+      const avs = o.voters.map(p => `<button type="button" class="voter-av yes" data-open-choices="${esc(p.id)}" title="${esc(p.label + " · view choices")}" aria-label="${esc("View " + p.label + "'s choices")}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" loading="lazy" />` : esc(p.initials)}</button>`).join("");
+      return `
+        <div class="r2-opt ${isMine ? "mine" : ""} ${isLocked ? "locked" : ""}">
+          <div class="r2-opt-top">
+            <div>
+              <div class="r2-opt-tag">Option ${letters[i] || (i + 1)} · proposed by ${esc(o.proposer)}</div>
+              <div class="r2-opt-name">${esc(info.title)}</div>
+              <div class="r2-opt-meta">${info.sub}</div>
+            </div>
+            ${isLocked ? '<span class="fp-badge win">Locked</span>' : ""}
+          </div>
+          <div class="r2-opt-bar"><div class="r2-opt-fill" style="width:${pct}%"></div></div>
+          <div class="r2-opt-foot">
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="voter-avs">${avs}</span>
+              <span class="r2-opt-cnt">${o.ppl}/${groupSize()} ${isLocked ? "majority" : "(need " + majorityNeed() + ")"}</span>
+            </div>
+            <button type="button" class="r2-btn ${isMine ? "active" : ""}" data-r2-accept="${kind}:${esc(o.itemId)}">${isMine ? "Accepted ✓" : "Accept"}</button>
+          </div>
+        </div>
+      `;
+    }).join("") : '<div class="fp-sub">No final proposal yet. Pick an option below to start the final round.</div>';
+
+    const avail = shortlist.filter(x => !proposedIds.has(x.id));
+    const pickHtml = avail.length ? `
+      <div class="r2-pick-row">
+        <select class="r2-select" data-r2-select="${kind}" aria-label="Propose final ${kind}">
+          <option value="">Propose ${r2.options.length ? "another option…" : "Option A…"}</option>
+          ${avail.map(x => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join("")}
+        </select>
+        <button type="button" class="r2-btn" data-r2-propose="${kind}">Propose</button>
+      </div>
+    ` : "";
+
+    const clearHtml = r2.myPick ? `<button type="button" class="r2-btn ghost" style="align-self:flex-start" data-r2-clear="${kind}">Withdraw my pick</button>` : "";
+
+    return `
+      <div class="r2-cat">
+        <div class="r2-cat-head">
+          <span class="r2-cat-kicker">${label}</span>
+          <span class="fp-badge ${r2.locked ? "win" : ""}">${r2.locked ? "Locked (" + r2.locked.ppl + "/" + groupSize() + ")" : (r2.options.length ? r2.options.length + " proposed" : "Open")}</span>
+        </div>
+        ${optsHtml}
+        ${pickHtml}
+        ${clearHtml}
+      </div>
+    `;
+  };
+
+  const fltShortlist = FLIGHTS.map(f => ({ id: f.id, t: getTally(f.id), label: `${f.airline} (${f.dates}) · ${moneyText(f.ppUsd)} pp${getTally(f.id).yesPpl ? " · " + getTally(f.id).yesPpl + "/" + groupSize() + " yes" : ""}`, price: f.ppUsd }))
+    .sort((a, b) => b.t.score - a.t.score || a.price - b.price).slice(0, 10);
+  const stayShortlist = STAYS.map(s => {
+    const tot = getStayCostForNights(s, nights);
+    const t = getTally(s.id);
+    return { id: s.id, t, label: `${s.name} (${s.area}) · ${tot != null ? moneyText(tot / groupSize()) + " pp" : GROUP_RATE}${t.yesPpl ? " · " + t.yesPpl + "/" + groupSize() + " yes" : ""}`, price: tot ?? Infinity };
+  }).sort((a, b) => b.t.score - a.t.score || a.price - b.price).slice(0, 10);
+
+  el.innerHTML = `
+    <section class="r2-box compact ${r2Open ? "open" : ""}" aria-label="Final round">
+      <button type="button" class="r2-toggle" id="r2Toggle" aria-expanded="${r2Open}">
+        <div>
+          <div class="r2-title">Final round · Propose &amp; lock</div>
+          <div class="r2-sub">${r2SummaryLine}</div>
+        </div>
+        <span class="chev" aria-hidden="true">⌄</span>
+      </button>
+      <div class="r2-body ${r2Open ? "" : "hidden"}">
+      <div class="r2-sub" style="margin-bottom:10px">Pick your final flight or stay. ${majorityNeed()} of ${groupSize()} people (couples count as 2) locks it.</div>
+      <div class="r2-grid">
+        ${renderCat("flight", "Final flight", r2Flight, fltShortlist)}
+        ${renderCat("stay", "Final stay", r2Stay, stayShortlist)}
+      </div>
+      </div>
+    </section>
+  `;
+
+  el.querySelectorAll("[data-r2-accept]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const [kind, itemId] = btn.dataset.r2Accept.split(":");
+      const cur = (kind === "flight" ? r2Flight : r2Stay).myPick;
+      castRound2(kind, cur === itemId ? "" : itemId);
+    });
+  });
+  el.querySelectorAll("[data-r2-propose]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const kind = btn.dataset.r2Propose;
+      const sel = el.querySelector(`[data-r2-select="${kind}"]`);
+      if (!sel || !sel.value) { showToast("Choose an option first"); return; }
+      castRound2(kind, sel.value);
+    });
+  });
+  el.querySelectorAll("[data-r2-clear]").forEach(btn => {
+    btn.addEventListener("click", () => castRound2(btn.dataset.r2Clear, ""));
+  });
+  document.getElementById("r2Toggle")?.addEventListener("click", () => { state.r2Expanded = !r2Open; renderRound2Box(r2Flight, r2Stay); });
+}
+
+function renderFinalPicks(part) {
+  const el = document.getElementById("finalPicks");
+  if (!el) return;
+  const nights = getSelectedNights();
+
+  const fltCands = FLIGHTS.map(f => ({
+    id: f.id, title: `${f.airline} · ${f.dates}`, sub: `${f.stops === 0 ? "Nonstop" : "1 stop via " + f.hub} · ${fmt(f.ppUsd)} per person`, priceUsd: f.ppUsd, t: getTally(f.id), open: null
+  }));
+  const stayCands = STAYS.map(stay => {
+    const tot = getStayCostForNights(stay, nights);
+    return {
+      id: stay.id, title: stay.name, sub: `${stay.area} · ${tot != null ? `${fmt(tot / groupSize())} per person (${nights}n)` : GROUP_RATE}`, priceUsd: tot != null ? tot / groupSize() : null, t: getTally(stay.id), open: () => openStaySheet(stay.id)
+    };
+  });
+  const actCands = getAllActivityItems();
+
+  const fltPick = pickLeader(fltCands);
+  const stayPick = pickLeader(stayCands);
+  const topActs = actCands
+    .filter(a => a.t.details.length > 0 && a.t.score > 0)
+    .sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.t.noPpl - b.t.noPpl)
+    .slice(0, 3);
+
+  const statusCls = part.peopleVoted >= majorityNeed() ? "ready" : (part.peopleVoted > 0 ? "early" : "");
+  const statusText = part.peopleVoted === 0
+    ? "No votes yet"
+    : part.peopleVoted < majorityNeed()
+      ? `Early lead · ${part.peopleVoted} of ${groupSize()} voted`
+      : part.peopleVoted < 7
+        ? `${part.peopleVoted} of ${groupSize()} voted`
+        : `All ${groupSize()} voted`;
+
+  const renderSlotCard = (kicker, pick, emptyCta, emptyNav) => {
+    if (pick.status === "empty" || pick.status === "no-positive") {
+      return `
+        <div class="fp-item">
+          <div class="fp-kicker-row"><span class="fp-kicker">${kicker}</span><span class="fp-badge">Waiting</span></div>
+          <div class="fp-sub">${pick.status === "no-positive" ? "Only No votes so far — no leader yet." : "No votes yet."}</div>
+          <button type="button" class="fp-cta" data-fp-nav="${emptyNav}">${emptyCta}</button>
+        </div>
+      `;
+    }
+    if (pick.status === "tie") {
+      const top = pick.leaders[0];
+      return `
+        <div class="fp-item">
+          <div class="fp-kicker-row"><span class="fp-kicker">${kicker}</span><span class="fp-badge tie">Tied (${pick.leaders.length})</span></div>
+          <div class="fp-sub">Tied at ${top.t.yesPpl}/${groupSize()} yes${top.t.maybePpl ? ` · ${top.t.maybePpl} maybe` : ""} — needs more votes to break the tie.</div>
+          <div class="fp-tie-list">
+            ${pick.leaders.slice(0, 3).map(c => `
+              <div class="fp-tie-opt ${c.open ? "clickable" : ""}" ${c.open ? `data-fp-stay="${esc(c.id)}"` : ""}>
+                <strong>${esc(c.title)}</strong>
+                <span>${c.priceUsd != null ? fmt(c.priceUsd) + " pp" : GROUP_RATE}</span>
+              </div>
+            `).join("")}
+          </div>
+          <div class="fp-meta">${voterAvatars(top.id)}</div>
+        </div>
+      `;
+    }
+    const win = pick.leaders[0];
+    const badgeTxt = part.peopleVoted < majorityNeed() ? "Early lead" : (win.t.noPpl > 0 ? `Leads (${win.t.noPpl} no)` : (win.t.yesPpl >= majorityNeed() ? "Leading pick" : "Leading"));
+    const badgeCls = (part.peopleVoted >= majorityNeed() && win.t.noPpl === 0) ? "win" : "";
+    return `
+      <div class="fp-item ${win.open ? "clickable" : ""}" ${win.open ? `data-fp-stay="${esc(win.id)}"` : ""}>
+        <div class="fp-kicker-row"><span class="fp-kicker">${kicker}</span><span class="fp-badge ${badgeCls}">${badgeTxt}</span></div>
+        <div class="fp-name">${esc(win.title)}</div>
+        <div class="fp-sub">${win.sub}</div>
+        <div class="fp-meta">
+          <span class="fp-tally">${win.t.yesPpl}/${groupSize()} yes${win.t.maybePpl ? ` · ${win.t.maybePpl} maybe` : ""}${win.t.noPpl ? ` · ${win.t.noPpl} no` : ""}</span>
+          ${voterAvatars(win.id)}
+        </div>
+      </div>
+    `;
+  };
+
+  const actCardHtml = topActs.length ? `
+    <div class="fp-item">
+      <div class="fp-kicker-row"><span class="fp-kicker">Activities</span><span class="fp-badge ${part.peopleVoted >= majorityNeed() ? "win" : ""}">${topActs.length} leading</span></div>
+      <div class="fp-tie-list">
+        ${topActs.map(a => `
+          <div class="fp-tie-opt">
+            <div>
+              <strong>${esc(a.title)}</strong>
+              <div style="font-size:11px;color:var(--muted)">${esc(a.slotLabel)}${a.t.times.length ? " · " + esc(a.t.times.map(x => x.time).join(", ")) : ""}</div>
+            </div>
+            <span>${a.t.yesPpl}/${groupSize()} yes</span>
+          </div>
+        `).join("")}
+      </div>
+    </div>
+  ` : `
+    <div class="fp-item">
+      <div class="fp-kicker-row"><span class="fp-kicker">Activities</span><span class="fp-badge">Waiting</span></div>
+      <div class="fp-sub">No activity votes yet.</div>
+      <button type="button" class="fp-cta" data-fp-nav="activities">Vote in Plan → Activities</button>
+    </div>
+  `;
+
+  const comboTotal = (fltPick.status === "lead" && stayPick.status === "lead" && fltPick.leaders[0].priceUsd != null && stayPick.leaders[0].priceUsd != null)
+    ? `<div class="fp-total"><span>Leading flight + stay (${nights} nights)</span><strong>${fmt(fltPick.leaders[0].priceUsd + stayPick.leaders[0].priceUsd)} per person</strong></div>`
+    : "";
+
+  el.innerHTML = `
+    <section class="fp-box" aria-label="Final picks">
+      <div class="fp-head">
+        <div class="fp-title">Round 1 · Leading picks</div>
+        <span class="fp-status ${statusCls}">${statusText}</span>
+      </div>
+      <div class="fp-grid">
+        ${renderSlotCard("Flight", fltPick, "Browse flights", "flights")}
+        ${renderSlotCard("Stay", stayPick, "Browse stays", "stays")}
+        ${actCardHtml}
+      </div>
+      ${comboTotal}
+    </section>
+  `;
+
+  el.querySelectorAll("[data-fp-stay]").forEach(node => {
+    node.addEventListener("click", () => openStaySheet(node.dataset.fpStay));
+  });
+  el.querySelectorAll("[data-fp-nav]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.fpNav;
+      if (target === "activities") { setNav("plan"); setPlanTab("activities"); }
+      else setNav(target);
+    });
+  });
+}
+
+function getActivityFeedEntries() {
+  const out = [];
+  const seen = new Set();
+
+  for (const ev of (state.activity || [])) {
+    if (!ev || !ev.voter) continue;
+    const voter = renameLegacyProfile(ev.voter);
+    const key = [voter, ev.itemId || "", ev.action || ev.vote || "", ev.at || ""].join("|");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ ...ev, voter });
+  }
+
+  // Notes threads show up in the bell, and a note that @tags someone says so.
+  for (const [itemId, list] of Object.entries(state.notes || {})) {
+    for (const n of (Array.isArray(list) ? list : [])) {
+      if (!n || !n.text || n.pending) continue;
+      out.push({ voter: renameLegacyProfile(n.by), itemId, action: "note", comment: n.text, mentions: mentionsIn(n.text), at: n.at || null });
+    }
+  }
+
+  // Synthesize from current votes for existing production votes that predate activity[]
+  for (const p of PROFILES) {
+    const items = state.votes[p.id] || {};
+    for (const [itemId, entry] of Object.entries(items)) {
+      if (!entry || (!entry.vote && !entry.comment)) continue;
+      const already = out.some(e => e.voter === p.id && e.itemId === itemId && (!entry.at || e.at === entry.at || !e.at));
+      if (already) continue;
+      out.push({
+        voter: p.id,
+        itemId,
+        vote: entry.vote || null,
+        prevVote: null,
+        proposedTime: entry.proposedTime || "",
+        comment: entry.comment || "",
+        at: entry.at || null
+      });
+    }
+  }
+
+  out.sort((a, b) => {
+    const ta = a.at ? Date.parse(a.at) : 0;
+    const tb = b.at ? Date.parse(b.at) : 0;
+    return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
+  });
+  return out;
+}
+
+function renderActivityFeed() {
+  const el = document.getElementById("activityFeed");
+  if (!el) return;
+  const allEntries = getActivityFeedEntries().map(ev => ({ ev, info: resolveItem(ev.itemId) }));
+  const filtered = state.feedFilter === "all"
+    ? allEntries
+    : allEntries.filter(x => x.info.kind === state.feedFilter);
+
+  const filters = [["all", "All"], ["flight", "Flights"], ["stay", "Stays"], ["activity", "Activities"]];
+  const rows = filtered.length ? filtered.slice(0, 40).map(({ ev, info }) => {
+    const p = getProfile(ev.voter);
+    const av = p
+      ? `<button type="button" class="feed-av" data-open-choices="${esc(p.id)}" style="background:${p.color}" aria-label="${esc("View " + p.label + "'s choices")}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" loading="lazy" />` : esc(p.initials)}</button>`
+      : `<button type="button" class="feed-av" data-open-choices="${esc(ev.voter)}" style="background:#6a6a6a" aria-label="${esc("View " + ev.voter + "'s choices")}">${esc(ev.voter.slice(0, 2).toUpperCase())}</button>`;
+    const who = esc(p ? p.label : ev.voter);
+    const title = esc(ev.name || info.title);
+    let line = "";
+    if (ev.action === "propose") {
+      line = `<strong>${who}</strong> proposed an activity: <strong>${title}</strong>${ev.proposedTime ? ` <span class="feed-badge yes">${esc(ev.proposedTime)}</span>` : ""}`;
+    } else if (ev.action === "r2-propose") {
+      line = `<strong>${who}</strong> proposed a final ${esc(ev.kind || "option")}: <strong>${title}</strong>`;
+    } else if (ev.action === "r2-accept") {
+      line = `<strong>${who}</strong> accepted the final ${esc(ev.kind || "option")}: <strong>${title}</strong>`;
+    } else if (ev.action === "note") {
+      const tags = ev.mentions || [];
+      const me = getProfile(state.profileId);
+      const taggedMe = Boolean(me && tags.includes(me.label) && ev.voter !== state.profileId);
+      if (taggedMe) line = `<span class="feed-badge tag">Tagged you</span> <strong>${who}</strong> mentioned you in a note on <strong>${title}</strong>`;
+      else line = `<strong>${who}</strong> added a note${tags.length ? ` and tagged <strong>${esc(tags.join(", "))}</strong>` : ""} on <strong>${title}</strong>`;
+    } else if (ev.action === "r2-lock") {
+      line = `<span class="feed-badge yes">Locked</span> Majority reached on ${esc(ev.kind || "plan")}: <strong>${title}</strong>`;
+    } else if (ev.vote === "yes") {
+      const noun = info.kind === "flight" ? "liked a flight" : info.kind === "stay" ? "liked a stay" : "voted Yes on";
+      line = `<strong>${who}</strong> ${noun} <strong>${title}</strong>${ev.proposedTime ? ` · proposed <strong>${esc(ev.proposedTime)}</strong>` : ""}`;
+    } else if (ev.vote === "maybe") {
+      line = `<strong>${who}</strong> voted <span class="feed-badge maybe">Maybe</span> on <strong>${title}</strong>`;
+    } else if (ev.vote === "no") {
+      line = `<strong>${who}</strong> voted <span class="feed-badge no">No</span> on <strong>${title}</strong>`;
+    } else {
+      line = `<strong>${who}</strong> <span class="feed-badge clear">cleared vote</span> on <strong>${title}</strong>`;
+    }
+
+    const clickable = Boolean(info.open) || info.kind === "flight" || info.kind === "activity";
+    return `
+      <div class="feed-row ${clickable ? "clickable" : ""}" ${clickable ? `data-feed-open="${esc(ev.itemId)}"` : ""}>
+        ${av}
+        <div class="feed-body">
+          <div class="feed-line">${line}</div>
+          ${info.sub ? `<div class="feed-sub">${info.sub}</div>` : ""}
+          ${ev.comment ? `<div class="feed-comment">“${ev.action === "note" ? noteHtml(ev.comment) : esc(ev.comment)}”</div>` : ""}
+        </div>
+        <div class="feed-time">${esc(relTime(ev.at))}</div>
+      </div>
+    `;
+  }).join("") : '<div class="empty">No voting activity yet for this filter.</div>';
+
+  el.innerHTML = `
+    <div class="feed-head">
+      <span class="feed-count">${allEntries.length} event${allEntries.length === 1 ? "" : "s"}</span>
+    </div>
+    <div class="feed-filters">
+      ${filters.map(([k, lbl]) => `<button type="button" class="cat-pill ${state.feedFilter === k ? "active" : ""}" data-feed-f="${k}">${lbl}</button>`).join("")}
+    </div>
+    <div class="feed-list">${rows}</div>
+  `;
+
+  el.querySelectorAll("[data-feed-f]").forEach(btn => {
+    btn.addEventListener("click", () => { state.feedFilter = btn.dataset.feedFilter || btn.dataset.feedF; renderActivityFeed(); });
+  });
+  el.querySelectorAll("[data-feed-open]").forEach(node => {
+    node.addEventListener("click", () => { closeNotiPanel(); openOption(node.dataset.feedOpen); });
+  });
+  updateBellBadge();
+}
+
+function renderResults() {
+  const part = getParticipation();
+  const sub = document.getElementById("votesSub");
+  if (sub) sub.textContent = `${part.peopleVoted} of ${groupSize()} voted`;
+
+  const strip = document.getElementById("partStrip");
+  strip.innerHTML = part.list.map(p => `
+    <div class="part ${p.done ? "done" : ""}" title="${esc(p.label)} · ${p.cnt} vote${p.cnt === 1 ? "" : "s"}">
+      <button type="button" class="part-av${p.avatar ? " has-photo" : ""}" data-open-choices="${esc(p.id)}" style="background:${p.color}" aria-label="${esc("View " + p.label + "'s choices")}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : esc(p.initials)}${p.done ? `<span class="part-check">${ICON.check}</span>` : ""}</button>
+      <div class="part-name">${esc(p.label)}</div>
+      <div class="part-sub">${p.cnt ? p.cnt + " vote" + (p.cnt === 1 ? "" : "s") : "Waiting"}</div>
+    </div>
+  `).join("");
+
+  const r2Flight = getRound2Summary("flight");
+  const r2Stay = getRound2Summary("stay");
+  renderFinalSchedule(r2Flight, r2Stay);
+  renderRound2Box(r2Flight, r2Stay);
+
+  let items = [];
+  const nights = getSelectedNights();
+  if (state.resTab === "all") {
+    const flights = FLIGHTS.map(f => ({
+      id: f.id, kind: "flight", title: `${f.airline} · ${f.dates}`,
+      sub: `Flight · ${f.stops === 0 ? "Nonstop" : "1 stop via " + f.hub} · ${fmt(f.ppUsd)} per person`,
+      priceUsd: f.ppUsd, t: getTally(f.id), open: null
+    }));
+    const stays = STAYS.map(stay => {
+      const tot = getStayCostForNights(stay, nights);
+      return { id: stay.id, kind: "stay", title: stay.name, sub: `Stay · ${stay.categoryLabel} · ${stay.area} · ${tot != null ? `${fmt(tot / groupSize())} per person (${nights} nights)` : GROUP_RATE}`, priceUsd: tot != null ? tot / groupSize() : null, t: getTally(stay.id), open: () => openStaySheet(stay.id) };
+    });
+    const acts = getAllActivityItems();
+    items = [...flights, ...stays, ...acts];
+  } else if (state.resTab === "flights") {
+    items = FLIGHTS.map(f => ({
+      id: f.id, kind: "flight", title: `${f.airline} · ${f.dates}`,
+      sub: `${f.stops === 0 ? "Nonstop" : "1 stop via " + f.hub} · ${fmt(f.ppUsd)} per person`,
+      priceUsd: f.ppUsd, t: getTally(f.id), open: null
+    }));
+  } else {
+    items = STAYS.map(stay => {
+      const tot = getStayCostForNights(stay, nights);
+      return { id: stay.id, kind: "stay", title: stay.name, sub: `${stay.categoryLabel} · ${stay.area} · ${tot != null ? `${fmt(tot / groupSize())} per person (${nights} nights)` : GROUP_RATE}`, priceUsd: tot != null ? tot / groupSize() : null, t: getTally(stay.id), open: () => openStaySheet(stay.id) };
+    });
+  }
+
+  const votedInTab = items.filter(x => x.t.details.length > 0 || x.t.comments.length > 0).length;
+  const mvBtn = document.getElementById("resMostVotedBtn");
+  const voBtn = document.getElementById("resVotedOnlyBtn");
+  const nvBtn = document.getElementById("resNoVetoBtn");
+  const rSel = document.getElementById("resSort");
+  if (mvBtn) {
+    const on = state.resSort === "votes-desc";
+    mvBtn.classList.toggle("active", on);
+    mvBtn.setAttribute("aria-pressed", String(on));
+  }
+  if (voBtn) {
+    voBtn.classList.toggle("active", state.resVotedOnly);
+    voBtn.setAttribute("aria-pressed", String(state.resVotedOnly));
+    voBtn.innerHTML = "Voted only" + (votedInTab ? `<span class="pill-cnt">· ${votedInTab}</span>` : "");
+  }
+  if (nvBtn) {
+    nvBtn.classList.toggle("active", state.resNoVeto);
+    nvBtn.setAttribute("aria-pressed", String(state.resNoVeto));
+  }
+  if (rSel && rSel.value !== state.resSort) rSel.value = state.resSort;
+
+  let shown = items.slice();
+  if (state.resVotedOnly) shown = shown.filter(x => x.t.details.length > 0 || x.t.comments.length > 0);
+  if (state.resNoVeto) shown = shown.filter(x => x.t.noPpl === 0);
+
+  if (state.resSort === "votes-desc") {
+    shown.sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.t.noPpl - b.t.noPpl || b.t.details.length - a.t.details.length || byPriceNullLast(a.priceUsd, b.priceUsd));
+  } else if (state.resSort === "yes-desc") {
+    shown.sort((a, b) => b.t.yesPpl - a.t.yesPpl || b.t.score - a.t.score || a.t.noPpl - b.t.noPpl || byPriceNullLast(a.priceUsd, b.priceUsd));
+  } else if (state.resSort === "price-asc") {
+    shown.sort((a, b) => byPriceNullLast(a.priceUsd, b.priceUsd) || b.t.score - a.t.score);
+  }
+
+  const rCnt = document.getElementById("resCount");
+  if (rCnt) rCnt.textContent = `${shown.length} option${shown.length === 1 ? "" : "s"}`;
+
+  const voteIcon = { yes: ICON.check, maybe: ICON.maybe, no: ICON.x };
+  const listEl = document.getElementById("rankList");
+
+  if (!shown.length) {
+    listEl.innerHTML = `<div class="empty">${state.resVotedOnly ? "No voted options in this tab yet." : "No options match these filters."}<br><button type="button" class="empty-btn" id="resResetBtn">Show all options</button></div>`;
+    document.getElementById("resResetBtn")?.addEventListener("click", () => { state.resVotedOnly = false; state.resNoVeto = false; renderResults(); });
+  } else {
+    const topItem = shown[0];
+    const hasPositiveTop = topItem && topItem.t.details.length > 0 && topItem.t.score > 0;
+    const topTiedCount = hasPositiveTop
+      ? shown.filter(x => x.t.score === topItem.t.score && x.t.yesPpl === topItem.t.yesPpl && x.t.noPpl === topItem.t.noPpl).length
+      : 0;
+
+    listEl.innerHTML = shown.slice(0, 30).map((item, idx) => {
+      const yPct = (item.t.yesPpl / groupSize()) * 100;
+      const mPct = (item.t.maybePpl / groupSize()) * 100;
+      const nPct = (item.t.noPpl / groupSize()) * 100;
+      const isTopTied = hasPositiveTop && topTiedCount > 1 && item.t.score === topItem.t.score && item.t.yesPpl === topItem.t.yesPpl && item.t.noPpl === topItem.t.noPpl;
+      const leader = idx === 0 && hasPositiveTop && topTiedCount === 1;
+      const myVote = state.profileId ? state.votes[state.profileId]?.[item.id]?.vote : null;
+      const badge = isTopTied ? '<span class="rank-top-badge tie">Tied</span>' : (leader ? '<span class="rank-top-badge lead">Leading</span>' : "");
+      return `
+        <article class="rank-card ${leader ? "leader" : ""}">
+          <div class="rank-row rank-open" data-ropen="${esc(item.id)}" role="button" tabindex="0" aria-label="Open ${esc(item.title)}">
+            <div class="rank-pos small">${idx + 1}</div>
+            ${rankThumb(item)}
+            <div class="rank-main">
+              <div class="rank-title">${esc(item.title)}${badge}</div>
+              <div class="rank-sub">${item.sub}</div>
+            </div>
+            <span class="rank-chev" aria-hidden="true">›</span>
+          </div>
+          <div class="rank-bar-wrap">
+            <div class="rank-bar-yes" style="width:${yPct}%"></div>
+            <div class="rank-bar-maybe" style="width:${mPct}%"></div>
+            <div class="rank-bar-no" style="width:${nPct}%"></div>
+          </div>
+          <div class="rank-counts">
+            <span class="y">${ICON.check}${item.t.yesPpl}</span>
+            <span class="m">${ICON.maybe}${item.t.maybePpl}</span>
+            <span class="n">${ICON.x}${item.t.noPpl}</span>
+          </div>
+          ${item.t.details.length ? `
+            <div class="voter-chips">
+              ${item.t.details.map(d => `<span class="vchip ${d.vote}">${voteIcon[d.vote]}${esc(d.p.label)}</span>`).join("")}
+            </div>
+          ` : '<div style="font-size:13px;color:var(--muted)">No votes yet</div>'}
+          ${item.kind === "activity" ? renderTimeChips(item.t, item.id, false) : ""}
+          ${item.t.comments.length ? `
+            <div class="rank-comments">
+              ${item.t.comments.map(c => `<div class="rank-comment"><strong>${esc(c.p.label)}:</strong> ${esc(c.text)}</div>`).join("")}
+            </div>
+          ` : ""}
+          ${voteButtons(item.id, myVote, "data-rvote")}
+        </article>
+      `;
+    }).join("");
+
+    listEl.querySelectorAll("[data-ropen]").forEach(el => {
+      el.addEventListener("click", () => openOption(el.dataset.ropen));
+      el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openOption(el.dataset.ropen); } });
+    });
+    wireVotes(listEl, "data-rvote");
+
+    if (M) {
+      const bars = listEl.querySelectorAll(".rank-bar-yes, .rank-bar-maybe, .rank-bar-no");
+      if (bars.length) anim(bars, { scaleX: [0, 1] }, { duration: 0.6, ease: [0.22, 1, 0.36, 1], delay: 0.1 });
+    }
+  }
+
+  renderActivityFeed();
+  requestAnimationFrame(() => syncSegThumb(false));
+}
+
+async function copyGroupSummary() {
+  const part = getParticipation();
+  const topFlights = FLIGHTS
+    .map(f => ({ f, t: getTally(f.id) }))
+    .sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.f.ppUsd - b.f.ppUsd)
+    .slice(0, 3);
+  const nights = getSelectedNights();
+  const topStays = STAYS
+    .map(stay => ({ stay, tot: getStayCostForNights(stay, nights), t: getTally(stay.id) }))
+    .sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || (a.tot ?? Infinity) - (b.tot ?? Infinity))
+    .slice(0, 3);
+  const topActs = getAllActivityItems()
+    .filter(a => a.t.score > 0)
+    .sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl)
+    .slice(0, 3);
+
+  const lines = [
+    `Travis · Travel, made multiplayer`,
+    `Voted: ${part.peopleVoted}/${groupSize()} people`,
+    ``,
+    `Top Flights (${state.currency}):`,
+    ...topFlights.map((x, i) => `${i + 1}. ${x.f.airline} (${x.f.dates}) — ${moneyText(x.f.ppUsd)} per person | ${x.t.yesPpl}/${groupSize()} yes`),
+    ``,
+    `Top Stays (${state.currency}, ${nights} nights):`,
+    ...topStays.map((x, i) => `${i + 1}. ${x.stay.name} — ${x.tot != null ? moneyText(x.tot / groupSize()) + " per person" : GROUP_RATE} | ${x.t.yesPpl}/${groupSize()} yes`),
+    ...(topActs.length ? [``, `Top Activities:`, ...topActs.map((a, i) => `${i + 1}. ${a.title} (${a.slotLabel}) | ${a.t.yesPpl}/${groupSize()} yes`)] : []),
+    ``,
+    `Vote here: ${location.origin}`
+  ];
+  const text = lines.join("\n");
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast("Summary copied for WhatsApp", "check");
+  } catch {
+    showToast("Ready to share: " + location.origin);
+  }
+}
+
+function renderAll() {
+  if (state.nav === "home") renderHome();
+  renderSummaries();
+  if (state.nav === "packages") renderPackages();
+  if (state.nav === "flights") renderFlights();
+  if (state.nav === "stays") { renderStays(); if (state.staysView === "map") renderMap(); }
+  if (state.nav === "results") renderResults();
+  if (state.nav === "plan") renderPlan();
+  if (pendingConfirm) requestAnimationFrame(confirmVote);
+  refreshSheetVotes();
+  if (settingsOpen && !travelerDraft) renderSettings();
+}
+
+
+function keepScroll(gridId, fn) {
+  const grid = document.getElementById(gridId);
+  const left = grid ? grid.scrollLeft : 0;
+  const before = deckSig[gridId];
+  fn();
+  if (grid && left && deckSig[gridId] === before) grid.scrollLeft = left;
+}
+function renderPackages() { /* Packages removed */ }
+function renderStays() { keepScroll("staysGrid", renderStaysInner); }
+function renderStaysListOnly() { renderStaysInner(); }
+function renderMapAreaNote() {
+  const el = document.getElementById("mapAreaNote");
+  if (!el) return;
+  el.classList.toggle("hidden", !state.mapArea);
+}
+
+/* ---------------- phone snap deck (packages / stays) ---------------- */
+const DECKS = { staysGrid: { nav: "pkgDeck", dots: "pkgDots", pos: "pkgPos" }, staysGrid: { nav: "stayDeck", dots: "stayDots", pos: "stayPos" } };
+function deckMetrics(grid) {
+  const cards = [...grid.querySelectorAll(".card")];
+  const pad = parseFloat(getComputedStyle(grid).paddingLeft) || 0;
+  const gLeft = grid.getBoundingClientRect().left + pad;
+  return { cards, pad, gLeft };
+}
+function deckIndex(grid) {
+  const { cards, gLeft } = deckMetrics(grid);
+  if (!cards.length) return { i: 0, n: 0 };
+  let best = 0, bd = Infinity;
+  cards.forEach((c, i) => { const d = Math.abs(c.getBoundingClientRect().left - gLeft); if (d < bd) { bd = d; best = i; } });
+  return { i: best, n: cards.length };
+}
+function updateDeck(gridId) {
+  const grid = document.getElementById(gridId);
+  const d = DECKS[gridId];
+  const nav = document.getElementById(d.nav);
+  if (!grid || !nav) return;
+  const { i, n } = deckIndex(grid);
+  nav.hidden = !(n > 1 && window.innerWidth < 640);
+  const maxDots = Math.min(n, 8);
+  const start = Math.max(0, Math.min(i - Math.floor(maxDots / 2), n - maxDots));
+  document.getElementById(d.dots).innerHTML = Array.from({ length: maxDots }, (_, k) => '<i class="' + (start + k === i ? "on" : "") + '"></i>').join("");
+  document.getElementById(d.pos).innerHTML = n ? (i + 1) + ' <span>/ ' + n + '</span>' : "";
+  const arrows = nav.querySelectorAll(".deck-arrow");
+  if (arrows[0]) arrows[0].disabled = i <= 0;
+  if (arrows[1]) arrows[1].disabled = i >= n - 1;
+}
+function setupDecks() {
+  Object.keys(DECKS).forEach(id => {
+    const grid = document.getElementById(id);
+    if (!grid) return;
+    let raf = 0;
+    grid.addEventListener("scroll", () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => updateDeck(id)); }, { passive: true });
+  });
+  document.querySelectorAll("[data-deck]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const [id, dir] = btn.dataset.deck.split(":");
+      const grid = document.getElementById(id);
+      const { cards, gLeft } = deckMetrics(grid);
+      const { i } = deckIndex(grid);
+      const t = cards[Math.max(0, Math.min(cards.length - 1, i + Number(dir)))];
+      if (!t) return;
+      grid.scrollBy({ left: t.getBoundingClientRect().left - gLeft, behavior: reducedMotion ? "auto" : "smooth" });
+    });
+  });
+  window.addEventListener("resize", () => Object.keys(DECKS).forEach(updateDeck));
+}
+const deckSig = {};
+function resetDeck(gridId, sig) {
+  if (sig !== undefined) {
+    if (deckSig[gridId] === sig) { requestAnimationFrame(() => updateDeck(gridId)); return; }
+    deckSig[gridId] = sig;
+  }
+  const grid = document.getElementById(gridId);
+  if (grid) grid.scrollLeft = 0;
+  requestAnimationFrame(() => updateDeck(gridId));
+}
+
+
+function playSplash() {
+  const splash = document.getElementById("splash");
+  if (!splash) return;
+  if (state.profileId) {
+    splash.classList.add("hidden");
+    return;
+  }
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    splash.classList.add("leaving");
+    setTimeout(() => splash.classList.add("hidden"), 420);
+  };
+  splash.addEventListener("click", close);
+  splash.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); close(); } });
+  const wait = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 900 : 2800;
+  setTimeout(close, wait);
+}
+
+/* ---------------- boot ---------------- */
+renderPicker();
+renderDateStrip();
+loadCurrency(state.profileId);
+updateProfileBtn();
+if (state.profileId) document.getElementById("pickerOverlay").classList.add("hidden");
+else showPicker();
+playSplash();
+
+document.getElementById("pickerSkip").addEventListener("click", () => {
+  if (!state.profileId) selectProfile(null);
+  else hidePicker();
+});
+document.getElementById("openPickerBtn").addEventListener("click", () => { if (state.profileId && getProfile(state.profileId)) openSettings(); else showPicker(); });
+document.getElementById("notiBellBtn")?.addEventListener("click", openNotiPanel);
+document.getElementById("notiCloseBtn")?.addEventListener("click", closeNotiPanel);
+document.getElementById("notiBackdrop")?.addEventListener("click", closeNotiPanel);
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeNotiPanel(); });
+document.getElementById("brandHome").addEventListener("click", () => setNav("home"));
+document.getElementById("brandHome").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setNav("home"); } });
+document.querySelectorAll("[data-home-go]").forEach(b => b.addEventListener("click", () => setNav(b.dataset.homeGo)));
+document.getElementById("sheetBackdrop").addEventListener("click", e => {
+  if (e.target.id === "sheetBackdrop") { settingsOpen = false; closeSheet(); }
+});
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (!document.getElementById("choicesBackdrop")?.classList.contains("hidden")) closeChoicesView();
+  else closeSheet();
+});
+document.getElementById("choicesBackdrop")?.addEventListener("click", e => {
+  if (e.target.id === "choicesBackdrop") closeChoicesView();
+});
+document.getElementById("choicesCloseBtn")?.addEventListener("click", closeChoicesView);
+// Profile pictures open the choices view. Do not change who is voting (picker stays separate).
+document.addEventListener("click", e => {
+  const hit = e.target.closest?.("[data-open-choices]");
+  if (!hit) return;
+  e.preventDefault();
+  e.stopPropagation();
+  openChoicesView(hit.getAttribute("data-open-choices"));
+}, true);
+enableSheetDrag();
+setupDecks();
+
+document.querySelectorAll(".curr-btn").forEach(btn => {
+  btn.addEventListener("click", () => saveCurrency(btn.dataset.curr));
+});
+document.querySelectorAll("[data-nav]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const dir = Math.sign(NAVS.indexOf(btn.dataset.nav) - NAVS.indexOf(state.nav));
+    setNav(btn.dataset.nav, dir);
+  });
+});
+document.querySelectorAll("#tierPills .cat-pill").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.tier = btn.dataset.tier;
+    document.querySelectorAll("#tierPills .cat-pill").forEach(b => b.classList.toggle("active", b === btn));
+    renderPackages();
+  });
+});
+document.getElementById("pkgSort")?.addEventListener("change", e => {
+  state.pkgSort = e.target.value;
+  renderPackages();
+});
+document.querySelectorAll("#stopPills [data-stops]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.fltStops = btn.dataset.stops;
+    document.querySelectorAll("#stopPills [data-stops]").forEach(b => b.classList.toggle("active", b === btn));
+    renderFlights();
+  });
+});
+document.getElementById("fltMostVotedBtn")?.addEventListener("click", () => {
+  state.fltSort = state.fltSort === "votes-desc" ? "price-asc" : "votes-desc";
+  renderFlights();
+});
+document.getElementById("fltVotedOnlyBtn")?.addEventListener("click", () => {
+  state.fltVotedOnly = !state.fltVotedOnly;
+  renderFlights();
+});
+document.getElementById("fltSort").addEventListener("change", e => {
+  state.fltSort = e.target.value;
+  renderFlights();
+});
+document.getElementById("refreshPricesBtn").addEventListener("click", () => fetchPrices(true));
+document.querySelectorAll("#stayCatPills [data-scat]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.stayCat = btn.dataset.scat;
+    document.querySelectorAll("#stayCatPills [data-scat]").forEach(b => b.classList.toggle("active", b === btn));
+    renderStays();
+    if (state.staysView === "map") { refreshMapData(false); renderMapChips(); }
+  });
+});
+document.getElementById("stayMostVotedBtn")?.addEventListener("click", () => {
+  state.staySort = state.staySort === "votes-desc" ? "recommended" : "votes-desc";
+  renderStays();
+});
+document.getElementById("stayVotedOnlyBtn")?.addEventListener("click", () => {
+  state.stayVotedOnly = !state.stayVotedOnly;
+  renderStays();
+  if (state.staysView === "map") { refreshMapData(false); renderMapChips(); }
+});
+document.getElementById("stayHoodPills").addEventListener("click", e => {
+  const btn = e.target.closest("[data-hood]");
+  if (!btn) return;
+  toggleArea(btn.dataset.hood);
+  state.mapArea = false;
+  renderStays();
+  if (state.staysView === "map") { refreshMapData(false); fitSelectedAreas(true); renderMapChips(); }
+});
+document.getElementById("staysViewFab").addEventListener("click", () => setStaysView(state.staysView === "map" ? "list" : "map"));
+document.getElementById("clearMapArea").addEventListener("click", () => { state.mapArea = false; renderStays(); renderMapFoot(); });
+setStaysView("list");
+if (planParam === "map") { state.staysView = "map"; }
+document.querySelectorAll("#planTabs .plan-tab").forEach(btn => {
+  btn.addEventListener("click", () => { if (btn.dataset.plan !== state.planTab) setPlanTab(btn.dataset.plan); });
+});
+if (PLAN_TABS.includes(planParam)) state.planTab = planParam;
+document.getElementById("staySort").addEventListener("change", e => {
+  state.staySort = e.target.value;
+  renderStays();
+});
+document.querySelectorAll("#resTabPills .cat-pill").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.resTab = btn.dataset.rtab;
+    document.querySelectorAll("#resTabPills .cat-pill").forEach(b => b.classList.toggle("active", b === btn));
+    renderResults();
+    syncSegThumb(true);
+  });
+});
+document.getElementById("resMostVotedBtn")?.addEventListener("click", () => {
+  state.resSort = state.resSort === "votes-desc" ? "price-asc" : "votes-desc";
+  renderResults();
+});
+document.getElementById("resVotedOnlyBtn")?.addEventListener("click", () => {
+  state.resVotedOnly = !state.resVotedOnly;
+  renderResults();
+});
+document.getElementById("resNoVetoBtn")?.addEventListener("click", () => {
+  state.resNoVeto = !state.resNoVeto;
+  renderResults();
+});
+document.getElementById("resSort")?.addEventListener("change", e => {
+  state.resSort = e.target.value;
+  renderResults();
+});
+document.getElementById("shareSummaryBtn").addEventListener("click", copyGroupSummary);
+window.addEventListener("resize", () => { syncCurrencyUI(false); syncSegThumb(false); });
+if (document.fonts?.ready) document.fonts.ready.then(() => { syncCurrencyUI(false); syncSegThumb(false); });
+
+applySavedUiState();
+syncFilterControls();
+setNav(state.nav);
+saveUiState();
+document.addEventListener("click", () => { setTimeout(saveUiState, 0); });
+document.addEventListener("change", () => { setTimeout(saveUiState, 0); });
+window.addEventListener("pagehide", saveUiState);
+
+requestAnimationFrame(() => syncCurrencyUI(false));
+fetchPrices(false);
+setInterval(() => fetchPrices(false), 3 * 60 * 60 * 1000); // refresh prices & availability every 3 hours while open
+fetchVotes().then(() => { if (state.profileId) markJoined(state.profileId); });
+if (state.nav === "plan") setPlanTab(state.planTab);
+
+if (planParam === "map") { setNav("stays"); setStaysView("map"); }
+
+/* ================= Option detail modals for flights & activities ================= */
+function openOption(itemId) {
+  if (!itemId) return;
+  if (getStay(itemId)) return openStaySheet(itemId);
+  if (getFlight(itemId)) return openFlightSheet(itemId);
+  if (String(itemId).startsWith("act-")) return openActivitySheet(itemId);
+}
+
+/* ---------------- flight fare, bags & class ---------------- */
+// Rules below come from each airline's published fare pages (checked Dec 23, 2026) and are shown as
+// "typical" because the stored fare does not confirm them for this specific ticket.
+const FARE_RULES = {
+  "air europa|lite": {
+    cabin: "Economy",
+    personal: "Included: 1 under-seat bag (40×30×15 cm)",
+    carry: "Included: 1 cabin bag up to 10 kg (55×35×25 cm)",
+    checked: "Not included, can be added for a fee",
+    changes: "Allowed with a penalty (€/$100 on the Tel Aviv route)",
+    refunds: "Not permitted; on flights from Israel, permitted with a €/$100 penalty",
+    src: "Air Europa's published Lite fare"
+  },
+  "iberia|basic": {
+    cabin: "Economy",
+    personal: "Included: 1 personal accessory",
+    carry: "Included: 1 carry-on",
+    checked: "Not included, can be added for a fee",
+    changes: "Allowed with a fee",
+    refunds: "Not allowed",
+    src: "Iberia's published Basic fare"
+  },
+  "ita airways|economy light": {
+    cabin: "Economy",
+    carry: "Included: 1 hand luggage up to 8 kg",
+    src: "ITA Airways' published baggage allowance"
+  },
+  "lufthansa|economy light": {
+    cabin: "Economy",
+    personal: "Included: 1 personal item (40×30×15 cm)",
+    carry: "Included: 1 carry-on up to 8 kg",
+    checked: "Not included",
+    src: "Lufthansa's published Economy Light allowance"
+  },
+  "aegean|light": {
+    cabin: "Economy",
+    personal: "1 carry-on up to 8 kg or 1 personal item (one piece on board)",
+    carry: "1 carry-on up to 8 kg or 1 personal item (one piece on board)",
+    changes: "Allowed with a rebooking fee",
+    refunds: "Non-refundable (taxes refundable)",
+    src: "Aegean's published Light fare"
+  }
+};
+
+function fareAirlineKey(name) {
+  const n = String(name || "").toLowerCase();
+  if (n.includes("air europa")) return "air europa";
+  if (n.includes("iberia")) return "iberia";
+  if (n.includes("ita")) return "ita airways";
+  if (n.includes("lufthansa")) return "lufthansa";
+  if (n.includes("aegean")) return "aegean";
+  if (n.includes("el al")) return "el al";
+  if (n.includes("wizz")) return "wizz air";
+  if (n.includes("ryanair")) return "ryanair";
+  return n.trim();
+}
+
+function fareFamilyFromNote(note) {
+  const m = String(note || "").match(/^\s*(Economy Light|Lite|Basic|Light)\s*:/i);
+  return m ? m[1].replace(/\b\w/g, c => c.toUpperCase()).replace("Economy Light", "Economy Light") : null;
+}
+
+// Pull bag / refund statements out of the stored fareNote.
+function fareFactsFromNote(note) {
+  const n = String(note || "").toLowerCase();
+  const out = {};
+  if (/personal item only/.test(n)) { out.personal = "Included (personal item only)"; out.carry = "Not included, extra cost"; out.checked = "Not included, extra cost"; }
+  if (/carry-on only/.test(n)) { out.carry = "Included"; out.checked = "Not included"; }
+  if (/(\d\s*)?carry-on included|\d carry-on/.test(n) && !out.carry) out.carry = "Included";
+  if (/no checked bag|checked bag extra/.test(n)) out.checked = /extra/.test(n) ? "Not included, extra cost" : "Not included";
+  if (/non-refundable/.test(n)) out.refunds = "Non-refundable";
+  return out;
+}
+
+function fareRow(label, stored, typical, src) {
+  let val, tag = "";
+  if (stored) val = stored;
+  else if (typical) { val = typical; tag = `<span class="fare-tag">typical</span>`; }
+  else { val = "Not confirmed"; tag = `<span class="fare-tag unk">check at booking</span>`; }
+  return `<div class="fare-row"><span class="fare-k">${esc(label)}</span><span class="fare-v">${esc(val)} ${tag}</span></div>`;
+}
+
+function fareBlockFor(airlineLabel, family, note, facts, showNote, ruleAirline) {
+  const rules = family ? FARE_RULES[fareAirlineKey(ruleAirline || airlineLabel) + "|" + family.toLowerCase()] : null;
+  const cabinStored = family && /^economy\b/i.test(family) ? "Economy" : null;
+  const rows = [
+    fareRow("Cabin class", cabinStored, rules?.cabin),
+    fareRow("Fare", family, null),
+    fareRow("Personal item", facts.personal, rules?.personal),
+    fareRow("Carry-on", facts.carry, rules?.carry),
+    fareRow("Checked bag", facts.checked, rules?.checked),
+    fareRow("Changes", facts.changes, rules?.changes),
+    fareRow("Refunds", facts.refunds, rules?.refunds)
+  ].join("");
+  const usedTypical = !!rules && (!cabinStored && !!rules.cabin || ["personal", "carry", "checked", "changes", "refunds"].some(k => !facts[k] && rules[k]));
+  return `<div class="fare-airline">${airlineLabel ? `<div class="fare-airline-name">${esc(airlineLabel)}</div>` : ""}${rows}
+    ${showNote && note ? `<div class="fare-note muted">Listing note: ${esc(note)}</div>` : ""}
+    ${usedTypical ? `<div class="fare-note muted">“Typical” = ${esc(rules.src)}, not confirmed for this ticket.</div>` : ""}</div>`;
+}
+
+// Fare, bags & class per flight, researched Dec 23, 2026 from Kiwi.com searches (live today and saved),
+// saved Kayak notes and the saved fare-search results. Missing fields stay "Not confirmed".
+const FLIGHT_FARE_DATA = {
+  "flt-ux-25-1-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included: 1 carry-on", "checked": "Not included", "fare": "Economy Lite", "changes": "Fee differs by source; check at booking", "refunds": "Non-refundable", "src": "Kiwi.com live search (Dec 23); Kayak & saved fare search, Dec 23"},
+  "flt-ux-26-2-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included: 1 carry-on", "checked": "Not included", "fare": "Economy Lite", "changes": "Fee differs by source; check at booking", "refunds": "Non-refundable", "src": "Kiwi.com live search (Dec 23); Kayak & saved fare search, Dec 23"},
+  "flt-ux-25-1-0830": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included: 1 carry-on", "checked": "Not included", "fare": "Economy Lite", "refunds": "Non-refundable", "changes": "Fee differs by source; check at booking", "src": "Kiwi.com live search (Dec 23); listing note on this card; Kayak & saved fare search, Dec 23"},
+  "flt-ib-26-2": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included: 1 carry-on", "checked": "Not included", "fare": "Basic", "changes": "$1,680 fee (saved fare rules)", "refunds": "Allowed for a €1,400 fee (saved fare rules)", "src": "Kiwi.com live search (Dec 23); listing note on this card; Saved fare search, Dec 23"},
+  "flt-ux-25-1-1605": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "fare": "Economy Lite", "changes": "Fee differs by source; check at booking", "src": "Kiwi.com live search (Dec 23); listing note on this card; Saved fare search, Dec 23"},
+  "flt-az-24-31": {"fare": "Economy Light", "cabin": "Economy", "carry": "Included", "checked": "Not included", "src": "listing note on this card"},
+  "flt-ly-25-1": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "fare": "Lite", "src": "Kiwi.com live search (Dec 23); listing note on this card"},
+  "flt-ux-24-31-clash": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included: 1 carry-on", "checked": "Not included", "fare": "Economy Lite", "changes": "Fee differs by source; check at booking", "refunds": "Non-refundable", "src": "Kiwi.com live search (Dec 23); Kayak & saved fare search, Dec 23"},
+  "flt-w4-6d": {"personal": "Included (personal item only)", "carry": "Not included, extra cost", "checked": "Not included, extra cost", "src": "listing note on this card"},
+  "flt-ib-6d": {"fare": "Basic", "cabin": "Economy", "carry": "Included", "src": "listing note on this card"},
+  "flt-a3-6d": {"cabin": "Economy", "personal": "Not listed separately (Kiwi counts 1 cabin bag)", "carry": "Included (1 per person)", "checked": "Not included", "fare": "Light", "src": "Kiwi.com live search (Dec 23); listing note on this card"},
+  "flt-ux-8d": {"fare": "Economy Lite", "cabin": "Economy", "carry": "Included", "changes": "Fee differs by source; check at booking", "src": "listing note on this card; Air Europa's published Lite rules"},
+  "flt-lh-8d": {"fare": "Economy Light", "cabin": "Economy", "carry": "Included", "src": "listing note on this card"},
+  "flt-ly-8d": {"fare": "Lite", "cabin": "Economy", "carry": "Included", "src": "listing note on this card"},
+  "flt-api-air-europa-0525-0531-0805-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-tarom-0526-0601-0020-1230": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "fare": "Economy Light", "refunds": "Non-refundable", "src": "Kiwi.com search saved Dec 23; Saved fare search, Dec 23"},
+  "flt-api-air-europa-0526-0601-0805-1215": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0524-0601-0805-1215": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-wizz-air-malta-0526-0601-2205-0935": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0526-0602-0805-0935": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0525-0602-0805-0935": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0526-0603-0805-0830": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0525-0602-0805-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0526-0601-0805-0830": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-iberia-0524-0601-1835-1215": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-wizz-air-malta-0525-0602-1645-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0526-0602-0805-1215": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0526-0602-0805-1805": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0525-0602-0805-1805": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0524-0531-0805-1805": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-iberia-0526-0601-1835-1215": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0526-0601-0805-1805": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-iberia-0524-0601-1835-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-iberia-0524-0601-1835-0830": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-iberia-0524-0531-1835-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-wizz-air-0526-0601-0910-0935": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0526-0602-0805-0830": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included: 1 carry-on", "checked": "Not included", "fare": "Economy Lite", "changes": "Fee differs by source; check at booking", "refunds": "Non-refundable", "src": "Kiwi.com live search (Dec 23); Saved fare search, Dec 23"},
+  "flt-api-wizz-air-malta-0525-0602-1050-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0526-0601-0805-0935": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0526-0602-0805-1730": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0525-0602-0805-1730": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-iberia-0526-0601-1835-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-iberia-0526-0601-1835-0830": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-iberia-0526-0602-1835-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-iberia-0524-0601-1835-1805": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-iberia-0524-0531-1835-1805": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0526-0601-0805-1420": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0524-0531-0805-1420": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0524-0601-0805-1420": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-aegean-0524-0601-0500-0830": {"cabin": "Economy", "personal": "Not listed separately (Kiwi counts 1 cabin bag)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-aegean-0524-0531-0500-0115": {"cabin": "Economy", "personal": "Not listed separately (Kiwi counts 1 cabin bag)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-aegean-0525-0602-0500-0115": {"cabin": "Economy", "personal": "Not listed separately (Kiwi counts 1 cabin bag)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0525-0602-1605-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0524-0531-0805-0925": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-wizz-air-malta-0526-0601-0920-0600": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-iberia-0526-0602-1835-1805": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-wizz-air-malta-0526-0601-0920-0935": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-iberia-0524-0531-1835-1420": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-wizz-air-malta-0526-0601-2155-0935": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0526-0602-0805-1140": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0525-0602-0805-1140": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0525-0602-1605-1215": {"src": ""},
+  "flt-api-air-europa-0524-0531-1605-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included: 1 carry-on", "checked": "Not included", "fare": "Economy Lite", "changes": "Fee differs by source; check at booking", "refunds": "Non-refundable", "src": "Kiwi.com live search (Dec 23); Saved fare search, Dec 23"},
+  "flt-api-air-europa-0526-0601-0805-1035": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0524-0601-0805-1035": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-iberia-0526-0602-1835-0830": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-el-al-0525-0602-1715-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0525-0602-1605-0830": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-el-al-0526-0601-1715-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-el-al-0526-0601-1715-0830": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-el-al-0526-0602-1715-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-el-al-0524-0531-0500-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-el-al-0524-0531-1715-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-el-al-0524-0601-0500-0830": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-el-al-0524-0601-0500-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-wizz-air-malta-0524-0531-1105-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-wizz-air-malta-0526-0601-1255-0935": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0526-0601-1605-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0526-0601-1605-0830": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0526-0602-1605-0115": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included: 1 carry-on", "checked": "Not included", "fare": "Economy Lite", "changes": "Fee differs by source; check at booking", "refunds": "Non-refundable", "src": "Kiwi.com live search (Dec 23); Saved fare search, Dec 23"},
+  "flt-api-iberia-0526-0602-1835-1140": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included: 1 carry-on", "checked": "Not included", "fare": "Basic", "src": "Kiwi.com live search (Dec 23); Saved fare search, Dec 23"},
+  "flt-api-air-europa-0525-0602-1605-1730": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0524-0531-0805-0830": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-air-europa-0526-0602-0805-1035": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-el-al-0524-0531-1715-1805": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-el-al-0524-0531-0500-1805": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-wizz-air-malta-0526-0601-1105-0935": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-wizz-air-malta-0526-0601-1050-0935": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Not included", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-api-aegean-0525-0531-0500-1300": {"cabin": "Economy", "personal": "Not listed separately (Kiwi counts 1 cabin bag)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-4n-ly-ita": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com search saved Dec 23"},
+  "flt-4n-ly-sky": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com search saved Dec 23"},
+  "flt-4n-ly": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com search saved Dec 23"},
+  "flt-4n-ux-clash-late": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-4n-ux-clash-night": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-5a-ux-ita": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-5a-ux-sky": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-5a-ux": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-5a-ux-clash-night": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-5b-ly-ux": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com search saved Dec 23"},
+  "flt-5b-ly-ux-night": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com search saved Dec 23"},
+  "flt-5b-ly": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+  "flt-5b-ux-clash-late": {"cabin": "Economy", "personal": "Included (1 per person)", "carry": "Included (1 per person)", "checked": "Not included", "src": "Kiwi.com live search (Dec 23)"},
+};
+
+function researchedFareSection(f, d) {
+  const rows = [
+    ["Cabin class", d.cabin], ["Fare", d.fare], ["Personal item", d.personal], ["Carry-on", d.carry],
+    ["Checked bag", d.checked], ["Changes", d.changes], ["Refunds", d.refunds]
+  ].map(([k, v]) => v
+    ? `<div class="fare-row"><span class="fare-k">${esc(k)}</span><span class="fare-v">${esc(v)}</span></div>`
+    : `<div class="fare-row"><span class="fare-k">${esc(k)}</span><span class="fare-v">Not confirmed <span class="fare-tag unk">check at booking</span></span></div>`).join("");
+  const airlines = String(f.airline || "").split(/\s*\+\s*/).map(s => s.trim()).filter(Boolean);
+  const multi = new Set(airlines.map(fareAirlineKey)).size > 1;
+  const names = airlines.filter((a, i) => airlines.findIndex(x => fareAirlineKey(x) === fareAirlineKey(a)) === i);
+  const note = f.fareNote || "";
+  return `<div class="sheet-sec fare-sec">
+    <h4>Fare, bags &amp; class</h4>
+    <div class="fare-airline">${multi ? `<div class="fare-airline-name">${esc(names.join(" · "))}</div>` : ""}${rows}
+    ${note ? `<div class="fare-note muted">Listing note: ${esc(note)}</div>` : ""}
+    ${d.src ? `<div class="fare-note muted">Source: ${esc(d.src)}.</div>` : ""}</div>
+    ${/self-transfer/i.test(note) ? `<div class="fare-note muted">Self-transfer: separate tickets, so bags usually need to be collected and re-checked. Check each airline's rules.</div>` : ""}
+  </div>`;
+}
+
+function flightFareSection(f) {
+  const researched = FLIGHT_FARE_DATA[f.id];
+  if (researched && Object.keys(researched).some(k => k !== "src")) return researchedFareSection(f, researched);
+  const note = f.fareNote || "";
+  const family = fareFamilyFromNote(note);
+  const facts = fareFactsFromNote(note);
+  const airlines = String(f.airline || "").split(/\s*\+\s*/).map(s => s.trim()).filter(Boolean);
+  const distinct = [...new Set(airlines.map(fareAirlineKey))];
+  let body;
+  if (distinct.length > 1 && !family) {
+    // Several airlines and no fare family stored: show each airline, nothing assumed.
+    const names = airlines.filter((a, i) => airlines.findIndex(x => fareAirlineKey(x) === fareAirlineKey(a)) === i);
+    body = `<div class="fare-airline-name">${esc(names.join(" · "))}</div>` + fareBlockFor("", null, note, {}, false) +
+      `<div class="fare-note muted">This trip uses more than one airline, and the fare type isn't stored, so each airline's bags and terms need checking at booking.</div>` +
+      `<div class="fare-note muted">Listing note: ${esc(note)}</div>`;
+  } else {
+    body = fareBlockFor(distinct.length > 1 ? airlines.join(" + ") : "", family, note, facts, true, airlines[0]);
+  }
+  const selfTransfer = /self-transfer/i.test(note);
+  return `<div class="sheet-sec fare-sec">
+    <h4>Fare, bags &amp; class</h4>
+    ${body}
+    ${selfTransfer ? `<div class="fare-note muted">Self-transfer: separate tickets, so bags usually need to be collected and re-checked. Check each airline's rules.</div>` : ""}
+  </div>`;
+}
+
+function openFlightSheet(flightId) {
+  const f = getFlight(flightId);
+  if (!f) return;
+  const t = getTally(f.id);
+  const content = document.getElementById("sheetContent");
+  const leg = (label, from, dep, to, arr, dur, stops, hub) => `
+    <div class="sheet-sec" style="margin-top:10px">
+      <h4>${label}</h4>
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:center">
+        <div><strong>${esc(dep)}</strong> ${from}</div>
+        <div class="muted" style="text-align:center;font-size:12.5px">${esc(dur)}<br>${stops === 0 ? '<span class="f-stop direct">Nonstop</span>' : "1 stop · " + esc(hub)}</div>
+        <div style="text-align:right"><strong>${esc(arr)}</strong> ${to}</div>
+      </div>
+    </div>`;
+  content.innerHTML = `
+    ${SHEET_TOP}
+    ${sheetVoteBlock(f.id)}
+    <div class="sheet-head">
+      <div class="flt-sheet-hero">
+        ${airlineLogos(f.airline)}
+        <div>
+          <div class="sheet-title">${esc(f.airline)}</div>
+          <div class="sheet-sub">${esc(f.dates)}${f.weddingClash ? ' · <span class="f-status clash">Timing conflict</span>' : ""}</div>
+        </div>
+      </div>
+      ${CLOSE_BTN}
+    </div>
+    <div class="split-grid">
+      <div class="split-box"><div class="lbl">Per person</div><div class="val">${fmt(f.ppUsd)}</div></div>
+      <div class="split-box"><div class="lbl">Stops</div><div class="val" style="font-size:15px">${f.stops === 0 ? "Nonstop" : "1 stop"}</div></div>
+    </div>
+    ${leg("Outbound", "MEX", f.outDep, "CLO", f.outArr, f.outDur, f.stops, f.hub)}
+    ${leg("Return", "CLO", f.retDep, "MEX", f.retArr, f.retDur, f.stops, f.hub)}
+    ${flightEngineLinks(f)}
+    ${f.clashNote || f.clashReason ? `<div class="sheet-sec"><div class="muted">${esc(f.clashNote || f.clashReason)}</div></div>` : ""}
+    ${flightFareSection(f)}
+    ${commentsBlock(f.id, t)}
+  `;
+  openSheetStayId = f.id;
+  showSheet();
+  wireVotes(content, "data-sheetvote");
+  wireSheetClose(f.id);
+}
+
+function findActivity(itemId) {
+  for (const slot of ACTIVITY_SLOTS) {
+    const hit = getSlotItems(slot).find(x => x.id === itemId);
+    if (hit) return { item: hit, slot };
+  }
+  return null;
+}
+
+function openActivitySheet(itemId) {
+  const found = findActivity(itemId);
+  if (!found) return;
+  const { item, slot } = found;
+  const t = getTally(item.id);
+  const proposer = item.proposedBy ? getProfile(item.proposedBy) : null;
+  const content = document.getElementById("sheetContent");
+  content.innerHTML = `
+    ${SHEET_TOP}
+    ${sheetVoteBlock(item.id)}
+    <div class="sheet-head">
+      <div>
+        <div class="act-sheet-hero" aria-hidden="true">${item.official ? "💍" : "📍"}</div>
+        <div class="sheet-title">${esc(item.name)}</div>
+        <div class="sheet-sub">${esc(slot.label)} · ${esc(slot.when || "")}</div>
+      </div>
+      ${CLOSE_BTN}
+    </div>
+    ${item.official ? `<div style="margin:6px 0">${COUPLE_BADGE}</div>` : ""}
+    ${proposer ? `<div class="act-by">${smallAvHtml(proposer, "act-by-av")}Proposed by ${esc(proposer.label)}</div>` : ""}
+    ${item.meta ? `<div class="sheet-sec"><div>${esc(item.meta)}</div></div>` : ""}
+    ${item.note ? `<div class="sheet-sec"><div class="muted">${esc(item.note)}</div></div>` : ""}
+    <div class="sheet-sec">${renderTimeChips(t, item.id, false) || '<div class="muted">No times proposed yet.</div>'}</div>
+    <div class="sheet-sec"><button type="button" class="fp-cta" id="actGoPlan">Open in Plan → Activities</button></div>
+    ${commentsBlock(item.id, t)}
+  `;
+  openSheetStayId = item.id;
+  showSheet();
+  wireVotes(content, "data-sheetvote");
+  wireSheetClose(item.id);
+  document.getElementById("actGoPlan")?.addEventListener("click", () => {
+    closeSheet();
+    setNav("plan");
+    setPlanTab("activities");
+    requestAnimationFrame(() => document.getElementById("slot-" + slot.id)?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" }));
+  });
+}
+
+function rankThumb(item) {
+  if (item.kind === "stay") {
+    const st = getStay(item.id);
+    const ph = st ? (stayPhotos(st)[0] || "") : "";
+    return ph ? `<span class="rank-thumb"><img src="${esc(ph)}" alt="" loading="lazy" /></span>` : '<span class="rank-thumb" aria-hidden="true">🏠</span>';
+  }
+  if (item.kind === "flight") {
+    const f = getFlight(item.id);
+    return `<span class="rank-thumb logo">${airlineLogos(f ? f.airline : "")}</span>`;
+  }
+  const found = findActivity(item.id);
+  return `<span class="rank-thumb act" aria-hidden="true">${found?.item?.official ? "💍" : "📍"}</span>`;
+}
+
+/* ================= Notification bell + drawer ================= */
+function feedSeenAt() { try { return Date.parse(localStorage.getItem("travis_feed_seen_at") || "") || 0; } catch { return 0; } }
+function updateBellBadge() {
+  const badge = document.getElementById("notiBadge");
+  if (!badge) return;
+  const seen = feedSeenAt();
+  const n = getActivityFeedEntries().filter(e => e.at && Date.parse(e.at) > seen).length;
+  badge.textContent = n > 99 ? "99+" : String(n);
+  badge.classList.toggle("hidden", n === 0);
+}
+function openNotiPanel() {
+  const panel = document.getElementById("notiPanel");
+  const bd = document.getElementById("notiBackdrop");
+  if (!panel) return;
+  renderActivityFeed();
+  panel.classList.remove("hidden");
+  bd.classList.remove("hidden");
+  document.getElementById("notiBellBtn")?.setAttribute("aria-expanded", "true");
+  document.body.style.overflow = "hidden";
+  try { localStorage.setItem("travis_feed_seen_at", new Date().toISOString()); } catch {}
+  updateBellBadge();
+}
+function closeNotiPanel() {
+  document.getElementById("notiPanel")?.classList.add("hidden");
+  document.getElementById("notiBackdrop")?.classList.add("hidden");
+  document.getElementById("notiBellBtn")?.setAttribute("aria-expanded", "false");
+  if (document.getElementById("sheetBackdrop")?.classList.contains("hidden")) document.body.style.overflow = "";
+}
+
+/* ================= Cartoon-style avatar conversion (client-side) ================= */
+function boxBlurArr(src, w, h, r, ch) {
+  if (r < 1) return src;
+  const tmp = new Float32Array(src.length), out = new Float32Array(src.length);
+  const k = 2 * r + 1;
+  for (let y = 0; y < h; y++) for (let c = 0; c < ch; c++) {
+    let acc = 0;
+    for (let x = -r; x <= r; x++) acc += src[(y * w + Math.min(w - 1, Math.max(0, x))) * ch + c];
+    for (let x = 0; x < w; x++) {
+      tmp[(y * w + x) * ch + c] = acc / k;
+      const add = Math.min(w - 1, x + r + 1), sub = Math.max(0, x - r);
+      acc += src[(y * w + add) * ch + c] - src[(y * w + sub) * ch + c];
+    }
+  }
+  for (let x = 0; x < w; x++) for (let c = 0; c < ch; c++) {
+    let acc = 0;
+    for (let y = -r; y <= r; y++) acc += tmp[(Math.min(h - 1, Math.max(0, y)) * w + x) * ch + c];
+    for (let y = 0; y < h; y++) {
+      out[(y * w + x) * ch + c] = acc / k;
+      const add = Math.min(h - 1, y + r + 1), sub = Math.max(0, y - r);
+      acc += tmp[(add * w + x) * ch + c] - tmp[(sub * w + x) * ch + c];
+    }
+  }
+  return out;
+}
+
+// Client-side treatment that pushes an uploaded photo toward the illustrated avatar look:
+// center square crop, edge-preserving smoothing, warmer/more saturated color, gentle tonal banding,
+// soft dark outlines. It is a filter, not an AI redraw: composition and background stay as in the photo.
+async function cartoonizePhoto(file, out = 320) {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => new Promise((res, rej) => {
+    const img = new Image(); img.onload = () => res(img); img.onerror = rej; img.src = URL.createObjectURL(file);
+  }));
+  const w0 = bmp.width, h0 = bmp.height, side = Math.min(w0, h0);
+  const cv = document.createElement("canvas");
+  cv.width = out; cv.height = out;
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bmp, (w0 - side) / 2, (h0 - side) / 2, side, side, 0, 0, out, out);
+  const id = ctx.getImageData(0, 0, out, out);
+  const px = id.data, n = out * out;
+  let a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { a[i * 3] = px[i * 4]; a[i * 3 + 1] = px[i * 4 + 1]; a[i * 3 + 2] = px[i * 4 + 2]; }
+  for (let it = 0; it < 10; it++) {
+    const b = boxBlurArr(a, out, out, 2, 3);
+    for (let i = 0; i < n; i++) {
+      const j = i * 3;
+      const d = (Math.abs(b[j] - a[j]) + Math.abs(b[j + 1] - a[j + 1]) + Math.abs(b[j + 2] - a[j + 2])) / 3;
+      const wgt = Math.pow(Math.max(0, Math.min(1, 1 - d / 18)), 2);
+      a[j] = a[j] * (1 - wgt) + b[j] * wgt;
+      a[j + 1] = a[j + 1] * (1 - wgt) + b[j + 1] * wgt;
+      a[j + 2] = a[j + 2] * (1 - wgt) + b[j + 2] * wgt;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const j = i * 3;
+    const l = 0.299 * a[j] + 0.587 * a[j + 1] + 0.114 * a[j + 2];
+    for (let c = 0; c < 3; c++) {
+      let v = l + (a[j + c] - l) * 1.35;
+      v = (v - 128) * 1.08 + 128;
+      a[j + c] = v * 1.04;
+    }
+  }
+  const band = new Float32Array(a.length);
+  for (let i = 0; i < a.length; i++) band[i] = Math.round(a[i] / 6) * 6;
+  const bandS = boxBlurArr(band, out, out, 1, 3);
+  for (let i = 0; i < a.length; i++) a[i] = 0.45 * a[i] + 0.55 * bandS[i];
+  const g = new Float32Array(n);
+  for (let i = 0; i < n; i++) g[i] = 0.299 * a[i * 3] + 0.587 * a[i * 3 + 1] + 0.114 * a[i * 3 + 2];
+  const mask = new Float32Array(n);
+  for (let y = 1; y < out - 1; y++) for (let x = 1; x < out - 1; x++) {
+    const gx = g[y * out + x + 1] - g[y * out + x - 1];
+    const gy = g[(y + 1) * out + x] - g[(y - 1) * out + x];
+    mask[y * out + x] = Math.max(0, Math.min(1, (Math.hypot(gx, gy) - 22) / 40));
+  }
+  const maskS = boxBlurArr(mask, out, out, 1, 1);
+  for (let i = 0; i < n; i++) {
+    const j = i * 3, k = 1 - 0.55 * maskS[i];
+    px[i * 4] = Math.max(0, Math.min(255, a[j] * k * 1.03 + 4));
+    px[i * 4 + 1] = Math.max(0, Math.min(255, a[j + 1] * k + 2));
+    px[i * 4 + 2] = Math.max(0, Math.min(255, a[j + 2] * k * 0.95));
+    px[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(id, 0, 0);
+  return cv.toDataURL("image/jpeg", 0.86);
+}
+
+/* ================= Traveler add / edit form ================= */
+var PENCIL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+var travelerDraft = null; // { mode, id, name, type, avatar, busy, host }
+
+function travelerFormHtml() {
+  const d = travelerDraft;
+  const types = [["solo", "Solo", "1 person"], ["shared", "Shared", "shares a room"], ["couple", "Couple", "counts as 2"]];
+  return `
+    <form class="traveler-form" id="travelerFormEl">
+      <h3>${d.mode === "add" ? "Add traveler" : "Edit traveler"}</h3>
+      <div class="tf-photo">
+        <div class="tf-preview" id="tfPreview">${d.busy ? "Making cartoon…" : (d.avatar ? `<img src="${esc(d.avatar)}" alt="Cartoon avatar preview" />` : "Cartoon<br>avatar")}</div>
+        <div class="tf-photo-actions">
+          <label class="propose-cancel" style="cursor:pointer">${d.avatar ? "Change photo" : "Add photo"}<input type="file" accept="image/*" id="tfPhoto" hidden /></label>
+          <span class="tf-hint">The photo turns into a cartoon-style avatar automatically.</span>
+        </div>
+      </div>
+      <label class="set-label">Name
+        <input class="propose-input" name="name" maxlength="32" placeholder="Name" value="${esc(d.name)}" />
+      </label>
+      <div>
+        <div class="set-label" style="margin-bottom:6px">Type</div>
+        <div class="tf-types">
+          ${types.map(([k, lbl, sub]) => `<button type="button" data-tf-type="${k}" class="${d.type === k ? "active" : ""}">${lbl}<small>${sub}</small></button>`).join("")}
+        </div>
+      </div>
+      <div class="set-actions">
+        <span class="tf-hint">Saved on this device only.</span>
+        <div class="set-row-btns">
+          <button type="button" class="propose-cancel" id="tfCancel">Cancel</button>
+          <button type="submit" class="propose-submit" ${d.busy ? "disabled" : ""}>${d.mode === "add" ? "Add traveler" : "Save"}</button>
+        </div>
+      </div>
+    </form>`;
+}
+
+function travelerHostEl() {
+  return travelerDraft?.host === "settings" ? document.getElementById("settingsTravelerForm") : document.getElementById("pickerTravelerForm");
+}
+
+function renderTravelerForm() {
+  const host = travelerHostEl();
+  if (!host) return;
+  if (!travelerDraft) { host.innerHTML = ""; host.classList.add("hidden"); return; }
+  host.classList.remove("hidden");
+  const prevName = host.querySelector('[name="name"]')?.value;
+  if (prevName != null) travelerDraft.name = prevName;
+  host.innerHTML = travelerFormHtml();
+  host.querySelectorAll("[data-tf-type]").forEach(b => b.addEventListener("click", () => {
+    travelerDraft.name = host.querySelector('[name="name"]').value;
+    travelerDraft.type = b.dataset.tfType;
+    renderTravelerForm();
+  }));
+  host.querySelector("#tfPhoto")?.addEventListener("change", async e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    travelerDraft.name = host.querySelector('[name="name"]').value;
+    travelerDraft.busy = true;
+    renderTravelerForm();
+    try {
+      // Autorun: conversion starts as soon as a photo is chosen.
+      travelerDraft.avatar = await cartoonizePhoto(file);
+    } catch {
+      showToast("Could not read that photo");
+    }
+    travelerDraft.busy = false;
+    renderTravelerForm();
+  });
+  host.querySelector("#tfCancel")?.addEventListener("click", closeTravelerForm);
+  host.querySelector("#travelerFormEl")?.addEventListener("submit", e => {
+    e.preventDefault();
+    saveTravelerDraft(String(new FormData(e.currentTarget).get("name") || "").trim());
+  });
+}
+
+function openTravelerForm(mode, id, host) {
+  const p = id ? getProfile(id) : null;
+  travelerDraft = { mode, id: id || null, name: p ? p.label : "", type: p ? (p.roomType || "solo") : "solo", avatar: p ? (p.avatar || "") : "", busy: false, host: host || "picker" };
+  if (travelerDraft.host === "picker") {
+    document.getElementById("profileGrid")?.classList.add("hidden");
+    document.getElementById("pickerSkip")?.classList.add("hidden");
+    document.querySelector("#pickerOverlay .picker-choose")?.classList.add("hidden");
+  } else {
+    renderSettings();
+    return;
+  }
+  renderTravelerForm();
+}
+
+function closeTravelerForm() {
+  const wasSettings = travelerDraft?.host === "settings";
+  if (travelerDraft) { const h = travelerHostEl(); if (h) { h.innerHTML = ""; h.classList.add("hidden"); } }
+  travelerDraft = null;
+  document.getElementById("profileGrid")?.classList.remove("hidden");
+  document.getElementById("pickerSkip")?.classList.remove("hidden");
+  document.querySelector("#pickerOverlay .picker-choose")?.classList.remove("hidden");
+  if (wasSettings) renderSettings();
+}
+
+function initialsOf(name) {
+  const parts = String(name).split(/\s*&\s*|\s+/).filter(Boolean);
+  return (parts.length > 1 ? parts[0][0] + "&" + parts[1][0] : String(name).slice(0, 2)).toUpperCase();
+}
+
+function saveTravelerDraft(name) {
+  const d = travelerDraft;
+  if (!d) return;
+  if (!name) { showToast("Add a name"); return; }
+  const r = loadRoster();
+  const type = ROOM_TYPES[d.type] ? d.type : "solo";
+  const mode = d.mode;
+  if (mode === "add") {
+    if (PROFILES.some(p => p.label.toLowerCase() === name.toLowerCase())) { showToast("That name is already on the list"); return; }
+    const id = "traveler-" + (name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 20) || "new") + "-" + Date.now().toString(36);
+    r.added.push({ id, label: name, initials: initialsOf(name), roomType: type, avatar: d.avatar || "", color: ROSTER_COLORS[r.added.length % ROSTER_COLORS.length] });
+  } else {
+    const isAdded = r.added.find(a => a.id === d.id);
+    if (isAdded) {
+      isAdded.label = name; isAdded.initials = initialsOf(name); isAdded.roomType = type;
+      if (d.avatar) isAdded.avatar = d.avatar;
+    } else {
+      r.types[d.id] = type;
+      const base = BASE_PROFILES.find(b => b.id === d.id);
+      r.edits[d.id] = { ...(r.edits[d.id] || {}), label: name };
+      if (d.avatar && d.avatar !== (r.edits[d.id].avatar || base?.avatar)) r.edits[d.id].avatar = d.avatar;
+    }
+  }
+  if (!saveRoster(r)) return;
+  applyRoster();
+  closeTravelerForm();
+  renderPicker();
+  renderAll();
+  updateProfileBtn();
+  if (settingsOpen) renderSettings();
+  showToast(mode === "add" ? "Traveler added on this device" : "Traveler updated on this device", "check");
+}
+
+function setTravelerType(id, type) {
+  if (!ROOM_TYPES[type]) return;
+  const r = loadRoster();
+  const added = r.added.find(a => a.id === id);
+  if (added) added.roomType = type; else r.types[id] = type;
+  if (!saveRoster(r)) return;
+  applyRoster();
+  renderPicker();
+  renderAll();
+  renderSettings();
+}
+
+/* ================= Settings / profile sheet ================= */
+var settingsOpen = false;
+function openSettings() {
+  if (!state.profileId || !getProfile(state.profileId)) { showPicker(); return; }
+  settingsOpen = true;
+  travelerDraft = null;
+  state.myContact = loadLocalMyContact(state.profileId);
+  renderSettings();
+  showSheet();
+}
+function renderSettings() {
+  if (!settingsOpen) return;
+  const p = getProfile(state.profileId);
+  if (!p) return;
+  const content = document.getElementById("sheetContent");
+  openSheetStayId = null;
+  const c = state.myContact || { email: "", whatsapp: "" };
+  content.innerHTML = `
+    ${SHEET_TOP}
+    <div class="sheet-head">
+      <div class="set-head">
+        <button type="button" class="set-av" data-open-choices="${esc(p.id)}" style="background:${p.color}" aria-label="${esc("View " + p.label + "'s choices")}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" />` : esc(p.initials)}</button>
+        <div>
+          <div class="set-title">${esc(p.label)}</div>
+          <div class="set-sub">${esc(p.tag)} · ${groupSize()} people · ${roomCount()} rooms</div>
+        </div>
+      </div>
+      ${CLOSE_BTN}
+    </div>
+    <div class="set-row-btns">
+      <button type="button" class="fp-cta" id="setSwitch">Switch profile</button>
+      <button type="button" class="roster-edit" id="setEditMe" aria-label="Edit my name and photo">${PENCIL_SVG}</button>
+    </div>
+
+    <div class="set-sec">
+      <h4>Notifications</h4>
+      <form class="set-fields" id="settingsContactForm">
+        <label class="set-label">Email
+          <input class="propose-input" type="email" name="email" maxlength="120" placeholder="you@example.com" value="${esc(c.email || "")}" />
+        </label>
+        <label class="set-label">WhatsApp
+          <input class="propose-input" type="tel" name="whatsapp" maxlength="40" placeholder="+52 55 1234 5678" value="${esc(c.whatsapp || "")}" />
+        </label>
+        <div class="set-actions">
+          <button type="submit" class="propose-submit">Save</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="set-sec">
+      <h4>Travelers</h4>
+      <div class="roster-list">
+        ${PROFILES.map(x => `
+          <div class="roster-row">
+            <button type="button" class="roster-av" data-open-choices="${esc(x.id)}" style="background:${x.color}" aria-label="${esc("View " + x.label + "'s choices")}">${x.avatar ? `<img src="${esc(x.avatar)}" alt="" />` : esc(x.initials)}</button>
+            <div class="roster-name">${esc(x.label)}<small>${esc(x.tag)}</small></div>
+            <button type="button" class="roster-edit" data-roster-edit="${esc(x.id)}" aria-label="Edit ${esc(x.label)}">${PENCIL_SVG}</button>
+          </div>`).join("")}
+      </div>
+      <div id="settingsTravelerForm" class="hidden"></div>
+      <button type="button" class="empty-btn" id="setAddTraveler">+ Add traveler</button>
+    </div>
+  `;
+  document.getElementById("closeSheetBtn").addEventListener("click", () => { settingsOpen = false; closeSheet(); });
+  document.getElementById("setSwitch").addEventListener("click", () => { settingsOpen = false; closeSheet(); setTimeout(showPicker, 260); });
+  document.getElementById("setEditMe").addEventListener("click", () => openTravelerForm("edit", p.id, "settings"));
+  document.getElementById("settingsContactForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    saveContact(String(fd.get("email") || "").trim(), String(fd.get("whatsapp") || "").trim());
+  });
+  content.querySelectorAll("[data-roster-type]").forEach(b => b.addEventListener("click", () => {
+    const idx = b.dataset.rosterType.lastIndexOf(":");
+    setTravelerType(b.dataset.rosterType.slice(0, idx), b.dataset.rosterType.slice(idx + 1));
+  }));
+  content.querySelectorAll("[data-roster-edit]").forEach(b => b.addEventListener("click", () => openTravelerForm("edit", b.dataset.rosterEdit, "settings")));
+  document.getElementById("setAddTraveler").addEventListener("click", () => openTravelerForm("add", null, "settings"));
+  if (travelerDraft?.host === "settings") renderTravelerForm();
+}
+
+
+/* ---------- Flight search engine links (same route + dates) ---------- */
+function flightDatesIso(f) {
+  const parts = String(f.dates || "").split(/\s+[–-]\s+/);
+  if (parts.length !== 2) return null;
+  const b = parts[1].match(/(\d+)\s+([A-Z][a-z]{2})/);
+  const a = parts[0].match(/(\d+)(?:\s+([A-Z][a-z]{2}))?/);
+  if (!a || !b || !FLIGHT_MONTHS[b[2]]) return null;
+  const am = FLIGHT_MONTHS[a[2] || b[2]];
+  return { out: `2027-${am}-${a[1].padStart(2, "0")}`, ret: `2027-${FLIGHT_MONTHS[b[2]]}-${b[1].padStart(2, "0")}` };
+}
+function flightEngineLinks(f) {
+  const d = flightDatesIso(f);
+  if (!d) return "";
+  const gq = `Flights from MEX to CLO on ${d.out} through ${d.ret}`;
+  const google = `https://www.google.com/travel/flights?q=${encodeURIComponent(gq)}&hl=en&curr=USD`;
+  const fmtD = s => new Date(s + "T12:00:00Z").toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" });
+  return `<div class="f-engines" data-stop-prop>
+    <div class="f-engines-lbl">Cheapest fares · MEX ⇄ CLO · ${fmtD(d.out)} – ${fmtD(d.ret)}</div>
+    <div class="f-engines-row"><a class="f-engine" href="${esc(google)}" target="_blank" rel="noopener noreferrer" data-engine-link>Google Flights <span aria-hidden="true">↗</span></a></div>
+  </div>`;
+}
