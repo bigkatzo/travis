@@ -50,23 +50,28 @@ function renderCalendar() {
     const dw = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()];
     const dd = Number(String(day.date).slice(8, 10));
     const evs = WEDDING_EVENTS.filter(e => e.date === day.date);
-    const slots = ACTIVITY_SLOTS.filter(s => s.date === day.date && slotVisible(s));
     const isArrival = !all && day.date === arrive;
     const isDeparture = !all && day.date === depart;
     const items = [];
-    if (isArrival) items.push('<div class="cal-note">Arrival day · flights land in Cali</div>');
-    for (const e of evs) items.push(evRow(e));
-    for (const s of slots) {
-      if (s.edge === "arrival") items.push(freeRow(s.id, s.label, s.when));
-      else if (s.edge === "departure") items.push(freeRow(s.id, s.label, s.when));
-      else items.push(freeRow(s.id, s.label, s.when));
-    }
-    if (!evs.length && !slots.length && !isArrival && !isDeparture) {
+    if (isArrival) items.push('<div class="cal-note">Arrival day · flights land in Madrid</div>');
+    if (day.date < "2027-05-27" && day.date !== depart) items.push(freeRow("arrival", "Free time", "after landing"));
+    if (day.date === "2027-05-27") {
+      items.push(evRow(evs[0]));
+      items.push(freeRow("thu-evening", "Free time", "17:00 – 21:00"));
+      items.push(evRow(evs[1]));
+    } else if (day.date === "2027-05-28") {
+      items.push(freeRow("fri-day", "Free daytime", "until late afternoon"));
+      items.push(freeRow("fri-late", "Free", "late afternoon · tardeo"));
+      items.push(evRow(evs[0]));
+    } else if (day.date === "2027-05-29") {
+      items.push(freeRow("sat", "Free day", "no wedding events"));
+    } else if (day.date === "2027-05-30") {
+      items.push(freeRow("sun-day", "Free daytime", "before 18:30"));
+      items.push(evRow(evs[0]));
+    } else if (day.date > "2027-05-30" && day.date !== arrive && !isDeparture) {
       items.push('<div class="cal-note">Free day</div>');
     }
-    if (isDeparture && !slots.some(s => s.edge === "departure")) {
-      items.push('<div class="cal-note">Departure day · flights home</div>');
-    }
+    if (isDeparture) items.push(freeRow("departure", "Departure day", "before the flight home"));
     const tag = isArrival ? '<span class="tag">Arrive</span>' : isDeparture ? '<span class="tag">Depart</span>' : "";
     return '<div class="cal-day"><div class="cal-date"><div class="dw">' + dw + '</div><div class="dn">' + dd + '</div><div class="dm">' + monthLabel(day.date) + "</div>" + tag + '</div><div class="cal-items">' + items.join("") + "</div></div>";
   }).join("");
@@ -91,6 +96,9 @@ function freeRow(slot, title, sub) {
 function slotVisible(slot) {
   const { arrive, depart, all } = tripRange();
   if (all) return true;
+  if (slot.id === "arrival") return arrive < "2027-05-27";
+  if (slot.id === "departure") return true;
+  if (!slot.date) return true;
   return slot.date >= arrive && slot.date <= depart;
 }
 function actScore(t) {
@@ -312,8 +320,11 @@ function recMatches(r, f) {
   return false;
 }
 function curatorLinks(r) {
-  return (r.curators || []).filter(c => !(r.couple && c.name === "Hosts")).map(c =>
-    '<a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.name) + (c.label && !/^Hosts/.test(c.name) ? " · " + esc(c.label) : "") + " ↗</a>").join("");
+  return (r.curators || [])
+    .filter(c => c.url && !(r.couple && c.name === "Hosts"))
+    .map(c =>
+      '<a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.name) + (c.label && !/^Hosts/.test(c.name) ? " · " + esc(c.label) : "") + " ↗</a>")
+    .join("");
 }
 function recCard(r) {
   const official = !!r.couple;
@@ -355,7 +366,7 @@ let leafletLoading = null, tripMap = null, mapGroups = {}, mapSig = "", touchHin
 let stayMarkers = {}, groupMarkers = [], selectedStayId = null, programmaticMove = false, mapReady = false;
 let previewIds = [], suppressCardScroll = false, regroupTimer = null;
 const CITY_BOUNDS = [[40.404, -3.724], [40.453, -3.676]];
-const CITY_CENTER = [3.4516, -76.5320];
+const CITY_CENTER = [40.4245, -3.7005];
 const defaultZoom = () => 14;
 const isTouch = window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
 function loadScript(src) {
@@ -1086,16 +1097,18 @@ function getStayCostForNights(stay, nights = 7) {
 const hasStayPrice = stay => !!stay && !stay.priceOnRequest && stay.nightlyTotalUsd != null;
 const GROUP_RATE = "Group-friendly rate";
 
-/* Neighbourhood emphasis: preferred Cali areas first. */
+/* Neighbourhood emphasis: preferred Madrid areas first. */
 const zoneRank = stay => stay?.weddingHotel ? -1 : stay?.zone === "preferred" ? 0 : stay?.zone === "centro" ? 2 : 1;
 /* Area groups for the Stays filter and the map chips. Preferred areas first, Centro & Sol last. */
 const AREA_GROUPS = [
-  { key: "granada", label: "Granada", hoods: ["Granada"], center: [3.4525, -76.5335], zoom: 15 },
-  { key: "sanantonio", label: "San Antonio", hoods: ["San Antonio"], center: [3.4478, -76.5380], zoom: 15 },
-  { key: "centro", label: "Centro", hoods: ["Centro"], center: [3.4516, -76.5320], zoom: 15 },
-  { key: "penon", label: "El Peñón", hoods: ["El Peñón", "Peñon"], center: [3.4555, -76.5450], zoom: 15 },
-  { key: "ciudadjardin", label: "Ciudad Jardín", hoods: ["Ciudad Jardín", "Ciudad Jardin"], center: [3.4400, -76.5250], zoom: 14 },
-  { key: "other", label: "Other areas", hoods: null, center: [3.4516, -76.5320], zoom: 13 },
+  { key: "chamberi", label: "Chamberí", hoods: ["Chamberí"], center: [40.4375, -3.7000], zoom: 15 },
+  { key: "malasana", label: "Malasaña", hoods: ["Malasaña"], center: [40.4265, -3.7045], zoom: 15 },
+  { key: "chueca", label: "Chueca", hoods: ["Chueca"], center: [40.4230, -3.6980], zoom: 15 },
+  { key: "nearby", label: "Justicia & nearby", hoods: ["Trafalgar", "Justicia", "Conde Duque", "Salesas", "Arapiles"], center: [40.4295, -3.7015], zoom: 15 },
+  { key: "granvia", label: "Gran Vía", hoods: ["Gran Vía"], center: [40.4207, -3.7067], zoom: 15 },
+  { key: "latina", label: "La Latina & Letras", hoods: ["La Latina", "Lavapiés", "Las Letras"], center: [40.4125, -3.7050], zoom: 15 },
+  { key: "other", label: "Other areas", hoods: null, center: [40.4230, -3.7000], zoom: 13 },
+  { key: "centro", label: "Centro & Sol", hoods: ["Centro", "Sol", "Plaza Mayor", "Ópera", "Austrias"], center: [40.4165, -3.7060], zoom: 15 },
 ];
 function areaGroupOf(stay) {
   const h = String(stay.hood || "");
@@ -1337,6 +1350,11 @@ async function refreshVotesQuietly() {
     const r = await fetch("/api/votes", { cache: "no-store" });
     let j = r.ok ? await r.json().catch(() => null) : null;
     if (j?.storeMeta) applyStoreMeta(j.storeMeta);
+    // Demo mode: stay on /api/votes (tmp store). Never fall through to a shared cloud ballot.
+    if (j?.storeMeta?.demo) {
+      if (j.ok && j.votes) { applyServerState(j); renderAll(); }
+      return;
+    }
     if (!j || !j.ok || j.clientDirect || !j.votes) {
       try { j = await directReadAllVotes(); } catch {
         if (!(j && j.ok && j.votes)) return;
@@ -1576,7 +1594,8 @@ async function fetchVotes() {
     const r = await fetch("/api/votes" + qs, { cache: "no-store" });
     let j = r.ok ? await r.json().catch(() => null) : null;
     if (j?.storeMeta) applyStoreMeta(j.storeMeta);
-    if (!j || !j.ok || j.clientDirect || !j.votes) {
+    // Demo mode: /api/votes is the only store — do not POST/GET a shared production ballot.
+    if (!(j?.storeMeta?.demo) && (!j || !j.ok || j.clientDirect || !j.votes)) {
       try {
         j = await directReadAllVotes();
       } catch (err) {
@@ -1613,10 +1632,14 @@ function sleepMs(ms) {
 const DIRECT_STORE = {
   base: "",
   ballots: {},
+  demo: true,
 };
 
 function applyStoreMeta(meta) {
   if (!meta || typeof meta !== "object") return;
+  if (meta.demo) DIRECT_STORE.demo = true;
+  // Never adopt a shared cloud ballot base while running the Travis demo.
+  if (DIRECT_STORE.demo) return;
   if (meta.base) DIRECT_STORE.base = meta.base;
   if (meta.ballots) Object.assign(DIRECT_STORE.ballots, meta.ballots);
   if (meta.shared) DIRECT_STORE.shared = meta.shared;
@@ -1766,6 +1789,13 @@ async function directReadBallot(voter) {
 }
 
 async function loadTravelerChoices(voterId) {
+  // Demo: choices come from the local /api/votes snapshot already in memory.
+  if (DIRECT_STORE.demo || !DIRECT_STORE.base) {
+    if (state.votesLoadOk && state.votes && typeof state.votes === "object") {
+      return { ok: true, items: state.votes[voterId] || {} };
+    }
+    return { ok: false, error: "Choices could not be loaded." };
+  }
   try {
     const items = await directReadBallot(voterId);
     return { ok: true, items };
@@ -1817,7 +1847,7 @@ function choicesCardModel(itemId, entry) {
     const f = getFlight(itemId);
     if (f) {
       title = f.airline + " · " + f.dates;
-      meta = (f.stops === 0 ? "Nonstop" : "1 stop via " + f.hub) + " · MEX↔CLO";
+      meta = (f.stops === 0 ? "Nonstop" : "1 stop via " + f.hub) + " · TLV↔MAD";
       priceHtml = '<div class="ch-price">' + fmt(f.ppUsd) + ' <span style="font-weight:600;color:var(--muted);font-size:12px">pp</span></div>';
       open = () => openFlightSheet(f.id);
     } else {
@@ -2114,6 +2144,8 @@ async function castVote(itemId, vote, comment, proposedTime) {
       try {
         j = await postVotes(body);
       } catch (err) {
+        // Demo votes stay on /api/votes (tmp). Never write a shared production ballot.
+        if (DIRECT_STORE.demo || !DIRECT_STORE.base) throw err;
         const detail = String(err?.message || err?.payload?.detail || err?.payload?.error || "");
         const unavailable = err?.status === 503 || err?.status === 409 || err?.status >= 500
           || /unavailable|root \d+|object read|store \d+|Could not save|Shared store/i.test(detail);
@@ -2572,8 +2604,8 @@ function renderFlights() {
     return;
   }
 
-  // Final destination is always CLO outbound / MEX return. Hub is a stop only — never the arrival airport.
-  const ORIGIN = "MEX", DEST = "CLO";
+  // Final destination is always MAD outbound / TLV return. Hub is a stop only — never the arrival airport.
+  const ORIGIN = "TLV", DEST = "MAD";
   const leg = (label, dir, from, dep, to, arr, dur, stops, hub) => `
     <div class="f-leg ${dir}">
       <div class="f-leg-label"><span class="f-leg-ico" aria-hidden="true">${dir === "back" ? "←" : "→"}</span>${label}</div>
@@ -2595,7 +2627,7 @@ function renderFlights() {
       : (f.statusLabel === "Est. May" ? '<span class="f-status">Estimate</span>' : "");
     const overnight = /^\d\d:\d\d$/.test(f.retDep) && Number(f.retDep.slice(0, 2)) < 5;
     const retDay = String(f.retDateNote || "").split(" ").slice(0, 3).join(" ");
-    const hub = f.stops > 0 ? (f.hub || "BOG") : null;
+    const hub = f.stops > 0 ? (f.hub || "FCO") : null;
     return `
       <article class="fcard ${f.weddingClash ? "clash" : ""}" data-open-flight="${esc(f.id)}" role="button" tabindex="0" aria-label="Open ${esc(f.airline)} ${esc(f.dates)} details">
         <div class="fcard-top">
@@ -3046,10 +3078,14 @@ function openPackageSheet() { /* Packages removed */ }
 
 
 const KEY_PLACES = [
-  { name: "Meetup spot", lat: VENUE.lat, lng: VENUE.lng, kind: "venue" },
-  { name: "Plaza de Cayzedo", lat: 3.4516, lng: -76.5320 },
-  { name: "San Antonio chapel", lat: 3.4478, lng: -76.5380 },
-  { name: "Cristo Rey", lat: 3.4350, lng: -76.5650 },
+  { name: "Wedding venue", lat: VENUE.lat, lng: VENUE.lng, kind: "venue" },
+  { name: "Prado", lat: 40.41379, lng: -3.69204 },
+  { name: "Retiro", lat: 40.41495, lng: -3.68328 },
+  { name: "Royal Palace", lat: 40.41674, lng: -3.71362 },
+  { name: "Plaza Mayor", lat: 40.41539, lng: -3.707 },
+  { name: "Gran Vía", lat: 40.42073, lng: -3.70666 },
+  { name: "Temple of Debod", lat: 40.42407, lng: -3.71761 },
+  { name: "Plaza de Olavide", lat: 40.43277, lng: -3.70103 },
 ];
 let stayModalMap = null;
 function destroyStayModalMap() {
@@ -3350,7 +3386,7 @@ function renderFinalSchedule(r2Flight, r2Stay) {
           <div class="sched-card">
             <div class="sched-card-k">Locked flight · ${r2Flight.locked.ppl}/${groupSize()} agreed</div>
             <div class="sched-card-n">${esc(f.airline)} · ${esc(f.dates)}</div>
-            <div class="sched-card-s">${f.stops === 0 ? "Nonstop" : "via " + esc(f.hub)} · MEX ${esc(f.outDep)} → CLO ${esc(f.outArr)} / CLO ${esc(f.retDep)} → MEX ${esc(f.retArr)}</div>
+            <div class="sched-card-s">${f.stops === 0 ? "Nonstop" : "via " + esc(f.hub)} · TLV ${esc(f.outDep)} → MAD ${esc(f.outArr)} / MAD ${esc(f.retDep)} → TLV ${esc(f.retArr)}</div>
             <div class="sched-card-s"><strong>${fmt(f.ppUsd)} per person</strong></div>
           </div>
         ` : ""}
@@ -4477,8 +4513,8 @@ function openFlightSheet(flightId) {
   if (!f) return;
   const t = getTally(f.id);
   const content = document.getElementById("sheetContent");
-  const ORIGIN = "MEX", DEST = "CLO";
-  const hub = f.stops > 0 ? (f.hub || "BOG") : null;
+  const ORIGIN = "TLV", DEST = "MAD";
+  const hub = f.stops > 0 ? (f.hub || "FCO") : null;
   const leg = (label, from, dep, to, arr, dur, stops, stopHub) => `
     <div class="sheet-sec" style="margin-top:10px">
       <h4>${label}</h4>
@@ -4937,11 +4973,11 @@ function flightDatesIso(f) {
 function flightEngineLinks(f) {
   const d = flightDatesIso(f);
   if (!d) return "";
-  const gq = `Flights from MEX to CLO on ${d.out} through ${d.ret}`;
+  const gq = `Flights from TLV to MAD on ${d.out} through ${d.ret}`;
   const google = `https://www.google.com/travel/flights?q=${encodeURIComponent(gq)}&hl=en&curr=USD`;
   const fmtD = s => new Date(s + "T12:00:00Z").toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" });
   return `<div class="f-engines" data-stop-prop>
-    <div class="f-engines-lbl">Cheapest fares · MEX ⇄ CLO · ${fmtD(d.out)} – ${fmtD(d.ret)}</div>
+    <div class="f-engines-lbl">Cheapest fares · TLV ⇄ MAD · ${fmtD(d.out)} – ${fmtD(d.ret)}</div>
     <div class="f-engines-row"><a class="f-engine" href="${esc(google)}" target="_blank" rel="noopener noreferrer" data-engine-link>Google Flights <span aria-hidden="true">↗</span></a></div>
   </div>`;
 }

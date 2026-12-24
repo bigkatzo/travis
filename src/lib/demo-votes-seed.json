@@ -1,0 +1,352 @@
+{
+  "votes": {
+    "Arik": {
+      "flt-ux-8d": {
+        "vote": "yes",
+        "comment": "",
+        "at": "2026-12-23T23:53:58.413Z"
+      },
+      "flt-ux-25-1-0115": {
+        "vote": "yes",
+        "comment": "",
+        "at": "2026-12-23T23:54:33.801Z"
+      },
+      "stay-libere-malasana": {
+        "vote": "yes",
+        "comment": "",
+        "at": "2026-12-24T00:12:33.253Z"
+      },
+      "stay-libere-chamberi": {
+        "vote": "yes",
+        "comment": "",
+        "at": "2026-12-24T00:13:09.431Z"
+      },
+      "stay-sardinero": {
+        "vote": "maybe",
+        "comment": "",
+        "at": "2026-12-24T00:13:52.498Z"
+      },
+      "stay-api-green-5-sol-mayor-apartment-garage-optio": {
+        "vote": "yes",
+        "comment": "",
+        "at": "2026-12-24T00:16:48.226Z"
+      },
+      "stay-api-beautiful-apartment-in-quevedo-downtown-": {
+        "vote": "yes",
+        "comment": "",
+        "at": "2026-12-24T04:05:50.823Z"
+      },
+      "stay-boho-chueca": {
+        "vote": "maybe",
+        "comment": "",
+        "at": "2026-12-24T04:06:35.500Z"
+      },
+      "stay-api-penthouse-with-terraces-on-gran-via-cent": {
+        "vote": "yes",
+        "comment": "",
+        "at": "2026-12-24T16:21:46.193Z"
+      },
+      "stay-api-bright-and-spacious-apartment-in-downtow": {
+        "vote": "yes",
+        "comment": "",
+        "at": "2026-12-24T04:10:36.008Z"
+      },
+      "stay-api-bellas-artes-v-apartment-in-madrid": {
+        "vote": "maybe",
+        "comment": "",
+        "at": "2026-12-24T04:12:00.902Z"
+      },
+      "flt-ux-26-2-0115": {
+        "vote": "yes",
+        "comment": "",
+        "at": "2026-12-24T05:37:00.518Z"
+      },
+      "flt-api-air-europa-0525-0602-0805-0115": {
+        "vote": "yes",
+        "comment": "",
+        "at": "2026-12-24T04:28:38.993Z"
+      },
+      "stay-limehome": {
+        "vote": "maybe",
+        "comment": "",
+        "at": "2026-12-24T04:46:58.294Z"
+      },
+      "stay-api-gran-via-by-skykey": {
+        "vote": "maybe",
+        "comment": "",
+        "at": "2026-12-24T16:38:34.373Z"
+      }
+    },
+    "Batya": {
+      "flt-ux-25-1-0115": {
+        "vote": "yes",
+        "comment": "",
+        "at": "2026-12-24T07:31:39.845Z"
+      },
+      "flt-ux-26-2-0115": {
+        "vote": "yes",
+        "comment": "",
+        "at": "2026-12-24T07:31:52.759Z"
+      },
+      "stay-nh-abascal": {
+        "vote": "maybe",
+        "comment": "",
+        "at": "2026-12-24T07:32:15.248Z"
+      },
+      "stay-api-beautiful-apartment-in-quevedo-downtown-": {
+        "vote": "yes",
+        "comment": "",
+        "at": "2026-12-24T07:32:20.858Z"
+      },
+      "stay-nh-chamberi": {
+        "vote": "no",
+        "comment": "",
+        "at": "2026-12-24T07:32:38.784Z"
+      },
+      "stay-api-gran-via-by-skykey": {
+        "vote": "yes",
+        "comment": "",
+        "at": "2026-12-24T07:32:50.496Z"
+      }
+    },
+    "Adina": {},
+    "Eitan & Gabi": {},
+    "Noy & Sebas": {}
+  },
+  "notes": {
+    "flt-ux-26-2-0115": [
+      {
+        "id": "note-verify-chunk1",
+        "by": "Arik",
+        "text": "best dates imo @Batya @Adina @Noy & Sebas @Eitan & Gabi",
+        "at": "2026-12-24T05:40:39.973Z"
+      }
+    ]
+  },
+  "presence": {
+    "Arik": {
+      "joinedAt": "2026-12-24T04:01:49.729Z",
+      "trip": null,
+      "at": "2026-12-24T04:02:26.509Z"
+    },
+    "Batya": {
+      "joinedAt": "2026-12-24T04:21:06.001Z",
+      "trip": null,
+      "at": null
+    },
+    "Noy & Sebas": {
+      "joinedAt": "2026-12-24T05:05:25.946Z",
+      "trip": null,
+      "at": null
+    },
+    "Eitan & Gabi": {
+      "joinedAt": "2026-12-24T16:18:25.065Z",
+      "trip": null,
+      "at": null
+    }
+  },
+  "proposals": [],
+  "round2": {
+    "flight": {
+      "votes": {},
+      "proposers": {}
+    },
+    "stay": {
+      "votes": {},
+      "proposers": {}
+    }
+  },
+  "activity": [
+    {
+      "voter": "Arik",
+      "itemId": "stay-api-gran-via-by-skykey",
+      "vote": "maybe",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T16:38:34.373Z"
+    },
+    {
+      "voter": "Arik",
+      "itemId": "stay-nh-chamberi",
+      "vote": null,
+      "prevVote": "no",
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T16:36:39.449Z"
+    },
+    {
+      "voter": "Arik",
+      "itemId": "stay-nh-chamberi",
+      "vote": "no",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T16:36:36.068Z"
+    },
+    {
+      "voter": "Arik",
+      "itemId": "stay-nh-chamberi",
+      "vote": null,
+      "prevVote": "maybe",
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T16:36:33.228Z"
+    },
+    {
+      "voter": "Arik",
+      "itemId": "stay-nh-chamberi",
+      "vote": "maybe",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T16:36:31.274Z"
+    },
+    {
+      "voter": "Arik",
+      "itemId": "stay-api-penthouse-with-terraces-on-gran-via-cent",
+      "vote": "yes",
+      "prevVote": "maybe",
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T16:21:46.193Z"
+    },
+    {
+      "voter": "Arik",
+      "itemId": "stay-api-penthouse-with-terraces-on-gran-via-cent",
+      "vote": "maybe",
+      "prevVote": "yes",
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T16:21:41.804Z"
+    },
+    {
+      "voter": "Batya",
+      "itemId": "stay-api-gran-via-by-skykey",
+      "vote": "yes",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T07:32:50.496Z"
+    },
+    {
+      "voter": "Batya",
+      "itemId": "stay-nh-chamberi",
+      "vote": "no",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T07:32:38.784Z"
+    },
+    {
+      "voter": "Batya",
+      "itemId": "stay-api-beautiful-apartment-in-quevedo-downtown-",
+      "vote": "yes",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T07:32:20.858Z"
+    },
+    {
+      "voter": "Batya",
+      "itemId": "stay-nh-abascal",
+      "vote": "maybe",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T07:32:15.248Z"
+    },
+    {
+      "voter": "Batya",
+      "itemId": "flt-ux-26-2-0115",
+      "vote": "yes",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T07:31:52.759Z"
+    },
+    {
+      "voter": "Batya",
+      "itemId": "flt-ux-25-1-0115",
+      "vote": "yes",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T07:31:39.845Z"
+    },
+    {
+      "voter": "Arik",
+      "itemId": "stay-limehome",
+      "vote": "maybe",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T04:46:58.294Z"
+    },
+    {
+      "voter": "Arik",
+      "itemId": "flt-api-air-europa-0525-0602-0805-0115",
+      "vote": "yes",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T04:28:38.993Z"
+    },
+    {
+      "voter": "Arik",
+      "itemId": "flt-ux-26-2-0115",
+      "vote": "yes",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T04:28:36.833Z"
+    },
+    {
+      "voter": "Arik",
+      "itemId": "stay-api-bellas-artes-v-apartment-in-madrid",
+      "vote": "maybe",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T04:12:00.902Z"
+    },
+    {
+      "voter": "Arik",
+      "itemId": "stay-api-bright-and-spacious-apartment-in-downtow",
+      "vote": "yes",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T04:10:36.008Z"
+    },
+    {
+      "voter": "Arik",
+      "itemId": "stay-api-penthouse-with-terraces-on-gran-via-cent",
+      "vote": "yes",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T04:07:24.966Z"
+    },
+    {
+      "voter": "Arik",
+      "itemId": "stay-boho-chueca",
+      "vote": "maybe",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T04:06:35.500Z"
+    },
+    {
+      "voter": "Arik",
+      "itemId": "stay-api-beautiful-apartment-in-quevedo-downtown-",
+      "vote": "yes",
+      "prevVote": null,
+      "proposedTime": "",
+      "comment": "",
+      "at": "2026-12-24T04:05:50.823Z"
+    }
+  ],
+  "updatedAt": "2026-12-24T16:38:34.373Z",
+  "snapshottedAt": "2026-12-24T17:54:13.661905Z"
+}
