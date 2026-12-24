@@ -5404,6 +5404,16 @@ function renderSettings() {
     </div>
 
     <div class="set-sec">
+      <h4>Appearance</h4>
+      <p class="set-note">Matches your device by default. Choose Light or Dark to lock it in.</p>
+      <div class="appear-seg" id="appearSeg" role="group" aria-label="Appearance">
+        <button type="button" data-theme-pref="system" aria-pressed="false">System</button>
+        <button type="button" data-theme-pref="light" aria-pressed="false">Light</button>
+        <button type="button" data-theme-pref="dark" aria-pressed="false">Dark</button>
+      </div>
+    </div>
+
+    <div class="set-sec">
       <h4>Notifications</h4>
       <form class="set-fields" id="settingsContactForm">
         <label class="set-label">Email
@@ -5440,6 +5450,7 @@ function renderSettings() {
     const fd = new FormData(e.currentTarget);
     saveContact(String(fd.get("email") || "").trim(), String(fd.get("whatsapp") || "").trim());
   });
+  bindAppearanceSeg(content.querySelector("#appearSeg"));
   content.querySelectorAll("[data-roster-type]").forEach(b => b.addEventListener("click", () => {
     const idx = b.dataset.rosterType.lastIndexOf(":");
     setTravelerType(b.dataset.rosterType.slice(0, idx), b.dataset.rosterType.slice(idx + 1));
@@ -5447,6 +5458,43 @@ function renderSettings() {
   content.querySelectorAll("[data-roster-edit]").forEach(b => b.addEventListener("click", () => openTravelerForm("edit", b.dataset.rosterEdit, "settings")));
   document.getElementById("setAddTraveler").addEventListener("click", () => openTravelerForm("add", null, "settings"));
   if (travelerDraft?.host === "settings") renderTravelerForm();
+}
+
+function readThemePref() {
+  try {
+    const v = localStorage.getItem("travis_theme");
+    if (v === "light" || v === "dark" || v === "system") return v;
+  } catch {}
+  return "system";
+}
+function applyThemePref(pref) {
+  if (window.TravisTheme?.apply) return window.TravisTheme.apply(pref);
+  try { localStorage.setItem("travis_theme", pref); } catch {}
+  const dark =
+    pref === "dark" ||
+    (pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const resolved = dark ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", resolved);
+  document.documentElement.style.colorScheme = resolved;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", resolved === "dark" ? "#171921" : "#073B30");
+  return { preference: pref, resolved };
+}
+function bindAppearanceSeg(root) {
+  if (!root) return;
+  const sync = () => {
+    const pref = readThemePref();
+    root.querySelectorAll("[data-theme-pref]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", btn.dataset.themePref === pref ? "true" : "false");
+    });
+  };
+  root.querySelectorAll("[data-theme-pref]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyThemePref(btn.dataset.themePref);
+      sync();
+    });
+  });
+  sync();
 }
 
 

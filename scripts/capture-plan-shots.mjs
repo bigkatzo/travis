@@ -136,7 +136,7 @@ const browser = await chromium.launch({ headless: true });
   await ctx.close();
 }
 
-// Dark mode (device prefers-color-scheme) — Explore + Tab
+// Dark mode — Explore + Tab (system dark + travis_theme)
 {
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -152,6 +152,10 @@ const browser = await chromium.launch({ headless: true });
     if (msg.type() === "error") errors.push(msg.text());
   });
 
+  await page.addInitScript(() => {
+    try { localStorage.setItem("travis_theme", "system"); } catch {}
+  });
+
   await boot(page, { profile: "Arik", tab: "explore", explore: "flights" });
   await page.waitForSelector("#exploreTabs .explore-tab.active, #flightsList", { timeout: 15000 });
   await page.waitForTimeout(1100);
@@ -161,6 +165,12 @@ const browser = await chromium.launch({ headless: true });
   await page.waitForSelector("#tabSummary .tab-net, #view-tab:not(.hidden)", { timeout: 8000 });
   await page.waitForTimeout(800);
   await shot(page, "plan-mobile-dark-tab.png");
+
+  // Appearance control lives in profile settings (no header toggle)
+  await page.locator("#openPickerBtn").click({ force: true });
+  await page.waitForSelector("#appearSeg, .appear-seg", { timeout: 8000 });
+  await page.waitForTimeout(500);
+  await shot(page, "plan-mobile-dark-appearance.png");
 
   if (errors.length) {
     console.error("DARK_CONSOLE_ERRORS", errors);

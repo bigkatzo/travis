@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard } from "@/components/liquid-glass";
+import { AppearanceControl } from "@/components/AppearanceControl";
 import { useDemoStore } from "@/lib/demo-store";
 
 function AuthInner() {
@@ -24,6 +25,9 @@ function AuthInner() {
           <p className="text-sm text-[var(--muted-foreground)]">{currentUser.email}</p>
         )}
         <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
+          <GlassCard className="p-4" surface="frosted">
+            <AppearanceControl />
+          </GlassCard>
           <GlassButton
             size="lg"
             material="tinted"

@@ -102,7 +102,7 @@ function CtaLink({
 }) {
   const styles =
     variant === "primary"
-      ? "bg-[var(--travis-green)] text-white shadow-[0_12px_32px_rgba(25,199,107,0.35)] hover:brightness-105"
+      ? "bg-[var(--travis-green)] text-white hover:brightness-105"
       : variant === "on-dark"
         ? "bg-white text-[var(--deep-forest)] shadow-[0_12px_32px_rgba(0,0,0,0.25)] hover:bg-[#F6F5EF]"
         : "border border-white/35 bg-white/10 text-white backdrop-blur-md hover:bg-white/18";

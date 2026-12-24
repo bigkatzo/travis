@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Nunito, Sora } from "next/font/google";
 import { DemoStoreProvider } from "@/lib/demo-store";
 import { GlassSurfaceProvider } from "@/components/liquid-glass";
+import { ThemeSync } from "@/components/ThemeSync";
+import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 const sora = Sora({
@@ -71,10 +73,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#073B30" },
-    { media: "(prefers-color-scheme: dark)", color: "#090B0A" },
-  ],
+  themeColor: "#073B30",
   colorScheme: "light dark",
   width: "device-width",
   initialScale: 1,
@@ -83,12 +82,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html
-      lang="en"
-      className={`${sora.variable} ${nunito.variable} h-full`}
-      style={{ colorScheme: "light dark" }}
-    >
+    <html lang="en" className={`${sora.variable} ${nunito.variable} h-full`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
       <body className="min-h-full flex flex-col font-[family-name:var(--font-body)]">
+        <ThemeSync />
         <GlassSurfaceProvider surface="liquid">
           <DemoStoreProvider>{children}</DemoStoreProvider>
         </GlassSurfaceProvider>
