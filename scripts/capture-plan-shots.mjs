@@ -281,6 +281,57 @@ const browser = await chromium.launch({ headless: true });
   await page.waitForTimeout(500);
   await shot(page, "plan-mobile-dark-appearance.png");
 
+  // Currency section + edit options
+  await page.waitForSelector("#setCurrencySec, .set-curr-switch", { timeout: 8000 });
+  await page.evaluate(() => {
+    document.getElementById("setCurrencySec")?.scrollIntoView({ block: "center" });
+  });
+  await page.waitForTimeout(400);
+  await shot(page, "plan-mobile-dark-currency-settings.png");
+
+  await page.locator("#setCurrEditBtn").click({ force: true });
+  await page.waitForSelector("#currEditPanel, .curr-edit-list", { timeout: 8000 });
+  await page.waitForTimeout(400);
+  await shot(page, "plan-mobile-dark-currency-edit.png");
+
+  // Toggle MXN into the picker and select it from settings
+  const mxnRow = page.locator('[data-toggle-curr="MXN"]');
+  if (await mxnRow.count()) {
+    const alreadyOn = await mxnRow.evaluate((el) => el.classList.contains("on"));
+    if (!alreadyOn) {
+      await mxnRow.click({ force: true });
+      await page.waitForTimeout(450);
+    }
+  }
+  const setMxn = page.locator('#setCurrSwitch .set-curr-btn[data-curr="MXN"]');
+  if (await setMxn.count()) {
+    await setMxn.click({ force: true });
+    await page.waitForTimeout(400);
+  } else {
+    console.error("FAIL: MXN should appear in settings currency segment after edit");
+    process.exitCode = 1;
+  }
+
+  // Close settings and verify header + live prices on Flights
+  await page.locator("#closeSheetBtn").click({ force: true });
+  await page.waitForTimeout(350);
+  await page.locator('.bottom-nav [data-nav="explore"]').click({ force: true });
+  await page.waitForSelector("#flightsList .amt, #explore-flights:not(.hidden)", { timeout: 10000 });
+  await page.waitForTimeout(700);
+
+  const headerHasMxn = await page.locator('#currSwitch .curr-btn[data-curr="MXN"]').count();
+  const active = await page.locator("#currSwitch .curr-btn.active").getAttribute("data-curr");
+  const priceSample = await page.locator(".amt").first().textContent().catch(() => null);
+  console.log("CURRENCY_VERIFY", JSON.stringify({ headerHasMxn, active, priceSample }));
+  if (!headerHasMxn || active !== "MXN") {
+    console.error("FAIL: header picker should include active MXN", { headerHasMxn, active });
+    process.exitCode = 1;
+  }
+  if (!priceSample || !/MX\$|MXN/.test(priceSample)) {
+    console.error("FAIL: flight/stay prices should show MXN symbol after switch", priceSample);
+    process.exitCode = 1;
+  }
+
   if (errors.length) {
     console.error("DARK_CONSOLE_ERRORS", errors);
     process.exitCode = 1;

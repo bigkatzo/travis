@@ -1,5 +1,14 @@
 var FLIGHT_MONTHS = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
-import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS } from "/plan/data.js";
+import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS, TRIP } from "/plan/data.js";
+import {
+  CURRENCY_CATALOG,
+  MAX_PICKER_CURRENCIES,
+  POPULAR_CURRENCIES,
+  smartDefaultCurrencies,
+  currencyButtonHtml,
+  detectLocalCurrency,
+  currencyForTripDestination,
+} from "/plan/currencies.js";
 
 /* ------------------------------------------------------------------
    Motion libraries (vendored in /vendor so the static deploy is self-contained)
@@ -881,12 +890,10 @@ function anim(targets, keyframes, options) {
   try { return M.animate(targets, keyframes, options); } catch { return null; }
 }
 
-const FX = {
-  USD: { rate: 1, symbol: "$" },
-  ILS: { rate: 3.3086, symbol: "₪" },
-  EUR: { rate: 0.9365, symbol: "€" },
-  date: "2026-12-23"
-};
+const FX = { date: "2026-12-24" };
+for (const [code, meta] of Object.entries(CURRENCY_CATALOG)) {
+  FX[code] = { rate: meta.rate, symbol: meta.symbol, name: meta.name };
+}
 
 const LEGACY_PROFILE_IDS = {};
 const renameLegacyProfile = id => LEGACY_PROFILE_IDS[id] || id;
@@ -964,6 +971,7 @@ function syncFilterControls() {
 const state = {
   profileId: renameLegacyProfile(new URLSearchParams(location.search).get("profile") || localStorage.getItem("travis_profile") || null) || null,
   currency: "USD",
+  currencyOptions: null,
   nav: new URLSearchParams(location.search).get("tab") || "explore",
   dates: "all",
   tier: "all",
@@ -1058,11 +1066,14 @@ const ICON = {
 };
 
 /* ---------------- price formatting + Ola interpolation ---------------- */
-const sym = c => c.symbol === "₪" ? '<span class="ils">₪</span>' : c.symbol;
+function currencySymHtml(curr) {
+  const c = FX[curr] || FX.USD;
+  if (curr === "ILS") return '<span class="ils">' + c.symbol + "</span>";
+  return c.symbol;
+}
 function money(usd, curr = state.currency) {
   const c = FX[curr] || FX.USD;
-  const symHtml = curr === "ILS" ? '<span class="ils">' + c.symbol + '</span>' : c.symbol;
-  return symHtml + Math.round(usd * c.rate).toLocaleString("en-US");
+  return currencySymHtml(curr) + Math.round(usd * c.rate).toLocaleString("en-US");
 }
 function moneyText(usd, curr = state.currency) {
   const c = FX[curr] || FX.USD;
@@ -1082,6 +1093,7 @@ function rollPrices(fromCurr) {
   }
   const to = FX[state.currency] || FX.USD;
   const from = FX[fromCurr] || to;
+  const symHtml = currencySymHtml(state.currency);
   const items = [...nodes].map(n => {
     const usd = Number(n.dataset.usd);
     const start = usd * from.rate, end = usd * to.rate;
@@ -1095,10 +1107,10 @@ function rollPrices(fromCurr) {
       if (!it.ola || !it.n.isConnected) continue;
       const v = it.ola.v;
       if (now - t0 < 650 && Math.abs(v - it.end) > 0.5) {
-        it.n.innerHTML = sym(to) + Math.round(v).toLocaleString("en-US");
+        it.n.innerHTML = symHtml + Math.round(v).toLocaleString("en-US");
         moving = true;
       } else {
-        it.n.innerHTML = sym(to) + Math.round(it.end).toLocaleString("en-US");
+        it.n.innerHTML = symHtml + Math.round(it.end).toLocaleString("en-US");
         it.ola = null;
       }
     }
@@ -1196,6 +1208,58 @@ function showToast(msg, icon) {
 }
 
 /* ---------------- currency ---------------- */
+const CURR_OPTS_KEY = pid => (pid ? "travis_curr_opts_" + pid : "travis_curr_opts_default");
+const CURR_ACTIVE_KEY = pid => (pid ? "travis_curr_" + pid : "travis_curr_default");
+let currencyEditOpen = false;
+let currencyEditQuery = "";
+
+function tripDestinationCurrency() {
+  return currencyForTripDestination(typeof TRIP !== "undefined" ? TRIP : { city: "Madrid", country: "Spain", countryCode: "ES", currency: "EUR" });
+}
+
+function defaultCurrencyOptions() {
+  return smartDefaultCurrencies(typeof TRIP !== "undefined" ? TRIP : { city: "Madrid", country: "Spain", countryCode: "ES", currency: "EUR" });
+}
+
+function sanitizeCurrencyList(list) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of list || []) {
+    const code = String(raw || "").toUpperCase();
+    if (!FX[code] || seen.has(code)) continue;
+    seen.add(code);
+    out.push(code);
+    if (out.length >= MAX_PICKER_CURRENCIES) break;
+  }
+  return out;
+}
+
+function readCurrencyOptions(pid) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CURR_OPTS_KEY(pid)) || "null");
+    if (Array.isArray(raw)) {
+      const cleaned = sanitizeCurrencyList(raw);
+      if (cleaned.length) return cleaned;
+    }
+  } catch {}
+  return defaultCurrencyOptions();
+}
+
+function writeCurrencyOptions(list) {
+  const cleaned = sanitizeCurrencyList(list);
+  const finalList = cleaned.length ? cleaned : defaultCurrencyOptions();
+  state.currencyOptions = finalList;
+  try { localStorage.setItem(CURR_OPTS_KEY(state.profileId), JSON.stringify(finalList)); } catch {}
+  return finalList;
+}
+
+function currencyOptionsEdited() {
+  const defaults = defaultCurrencyOptions();
+  const cur = state.currencyOptions || [];
+  if (cur.length !== defaults.length) return true;
+  return cur.some((c, i) => c !== defaults[i]);
+}
+
 function moveThumb(container, thumb, activeBtn, animateIt = true) {
   if (!container || !thumb || !activeBtn) return;
   const pad = parseFloat(getComputedStyle(container).paddingLeft) || 0;
@@ -1204,27 +1268,193 @@ function moveThumb(container, thumb, activeBtn, animateIt = true) {
   if (M && animateIt) anim(thumb, { x: left }, SPRING);
   else thumb.style.transform = `translateX(${left}px)`;
 }
+
+function renderHeaderCurrencySwitch() {
+  const switchEl = document.getElementById("currSwitch") || document.querySelector("header .curr-switch");
+  if (!switchEl) return;
+  const opts = sanitizeCurrencyList(state.currencyOptions || defaultCurrencyOptions());
+  state.currencyOptions = opts;
+  if (!opts.includes(state.currency)) state.currency = opts[0] || "USD";
+  switchEl.innerHTML =
+    '<span class="curr-thumb" id="currThumb" aria-hidden="true"></span>' +
+    opts.map(code =>
+      `<button class="curr-btn${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" type="button" aria-label="${esc(FX[code]?.name || code)}">${currencyButtonHtml(code)}</button>`
+    ).join("");
+  switchEl.querySelectorAll(".curr-btn").forEach(btn => {
+    btn.addEventListener("click", () => saveCurrency(btn.dataset.curr));
+  });
+}
+
 function syncCurrencyUI(animateIt = true) {
   document.querySelectorAll(".curr-btn").forEach(b => b.classList.toggle("active", b.dataset.curr === state.currency));
-  const active = document.querySelector(`.curr-btn[data-curr="${state.currency}"]`);
-  moveThumb(document.querySelector(".curr-switch"), document.getElementById("currThumb"), active, animateIt);
+  document.querySelectorAll(".set-curr-btn").forEach(b => {
+    const on = b.dataset.curr === state.currency;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  const switchEl = document.getElementById("currSwitch") || document.querySelector("header .curr-switch");
+  const active = switchEl?.querySelector(`.curr-btn[data-curr="${state.currency}"]`);
+  moveThumb(switchEl, document.getElementById("currThumb"), active, animateIt);
 }
 
 function loadCurrency(pid) {
-  const saved = pid ? localStorage.getItem("travis_curr_" + pid) : localStorage.getItem("travis_curr_default");
-  state.currency = (saved && FX[saved]) ? saved : "USD";
+  state.currencyOptions = readCurrencyOptions(pid);
+  const saved = localStorage.getItem(CURR_ACTIVE_KEY(pid));
+  if (saved && state.currencyOptions.includes(saved) && FX[saved]) state.currency = saved;
+  else if (state.currencyOptions.includes("USD")) state.currency = "USD";
+  else state.currency = state.currencyOptions[0] || "USD";
+  currencyEditOpen = false;
+  currencyEditQuery = "";
+  renderHeaderCurrencySwitch();
   syncCurrencyUI(false);
 }
 
 function saveCurrency(curr) {
   if (!FX[curr]) return;
+  if (!(state.currencyOptions || []).includes(curr)) {
+    const next = sanitizeCurrencyList([...(state.currencyOptions || []), curr]);
+    if (!next.includes(curr)) {
+      showToast("Picker is full · remove one first");
+      return;
+    }
+    writeCurrencyOptions(next);
+    renderHeaderCurrencySwitch();
+  }
   const prev = state.currency;
   state.currency = curr;
-  const key = state.profileId ? "travis_curr_" + state.profileId : "travis_curr_default";
-  localStorage.setItem(key, curr);
+  try { localStorage.setItem(CURR_ACTIVE_KEY(state.profileId), curr); } catch {}
   syncCurrencyUI(true);
+  if (settingsOpen) renderSettings();
   renderAll();
   if (prev !== curr) rollPrices(prev);
+}
+
+function setCurrencyOptions(list, { select } = {}) {
+  const prev = state.currency;
+  const next = writeCurrencyOptions(list);
+  if (select && next.includes(select)) state.currency = select;
+  else if (!next.includes(state.currency)) state.currency = next[0] || "USD";
+  try { localStorage.setItem(CURR_ACTIVE_KEY(state.profileId), state.currency); } catch {}
+  renderHeaderCurrencySwitch();
+  syncCurrencyUI(true);
+  if (settingsOpen) renderSettings();
+  renderAll();
+  if (prev !== state.currency) rollPrices(prev);
+  fetchPrices(false);
+}
+
+function toggleCurrencyOption(code) {
+  if (!FX[code]) return;
+  const cur = [...(state.currencyOptions || [])];
+  const idx = cur.indexOf(code);
+  if (idx >= 0) {
+    if (cur.length <= 1) { showToast("Keep at least one currency"); return; }
+    cur.splice(idx, 1);
+    setCurrencyOptions(cur);
+    return;
+  }
+  if (cur.length >= MAX_PICKER_CURRENCIES) {
+    showToast(`Up to ${MAX_PICKER_CURRENCIES} currencies in the header`);
+    return;
+  }
+  cur.push(code);
+  setCurrencyOptions(cur, { select: code });
+}
+
+function resetCurrencyOptions() {
+  try { localStorage.removeItem(CURR_OPTS_KEY(state.profileId)); } catch {}
+  currencyEditOpen = false;
+  currencyEditQuery = "";
+  const defaults = defaultCurrencyOptions();
+  setCurrencyOptions(defaults, { select: defaults.includes(state.currency) ? state.currency : defaults[0] });
+  showToast("Currencies reset", "check");
+}
+
+function fxFootText() {
+  const opts = (state.currencyOptions || defaultCurrencyOptions()).filter(c => c !== "USD" && FX[c]);
+  const bits = opts.slice(0, 4).map(c => `${FX[c].symbol}${Number(FX[c].rate).toFixed(c === "JPY" || c === "KRW" || Number(FX[c].rate) >= 100 ? 0 : 2)}`);
+  if (!bits.length) return `FX: USD base (ECB, ${FX.date})`;
+  return `FX: $1 = ${bits.join(" · ")} (ECB, ${FX.date})`;
+}
+
+function renderSettingsCurrencySection() {
+  const opts = state.currencyOptions || defaultCurrencyOptions();
+  const edited = currencyOptionsEdited();
+  const q = currencyEditQuery.trim().toLowerCase();
+  const catalogCodes = Object.keys(CURRENCY_CATALOG);
+  const ranked = [
+    ...POPULAR_CURRENCIES.filter(c => catalogCodes.includes(c)),
+    ...catalogCodes.filter(c => !POPULAR_CURRENCIES.includes(c)),
+  ];
+  const filtered = ranked.filter(code => {
+    if (!q) return true;
+    const meta = CURRENCY_CATALOG[code];
+    return code.toLowerCase().includes(q)
+      || meta.name.toLowerCase().includes(q)
+      || meta.symbol.toLowerCase().includes(q);
+  });
+  const local = detectLocalCurrency();
+  const dest = tripDestinationCurrency();
+  return `
+    <div class="set-sec" id="setCurrencySec">
+      <div class="set-sec-head">
+        <h4>Currency</h4>
+        <button type="button" class="set-link-btn" id="setCurrEditBtn">${currencyEditOpen ? "Done" : "Edit options"}</button>
+      </div>
+      <p class="set-note">Defaults: USD · your local (${esc(local)}) · ${esc((typeof TRIP !== "undefined" && TRIP.city) || "trip")} (${esc(dest)}).</p>
+      <div class="set-curr-switch" id="setCurrSwitch" role="group" aria-label="Display currency">
+        ${opts.map(code =>
+          `<button type="button" class="set-curr-btn${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" aria-pressed="${code === state.currency ? "true" : "false"}">${currencyButtonHtml(code)}<span class="set-curr-code">${esc(code)}</span></button>`
+        ).join("")}
+      </div>
+      ${edited ? `<button type="button" class="set-reset-link" id="setCurrReset">Reset to defaults</button>` : ""}
+      ${currencyEditOpen ? `
+        <div class="curr-edit" id="currEditPanel">
+          <input type="search" class="curr-edit-search propose-input" id="currEditSearch" placeholder="Search currencies" value="${esc(currencyEditQuery)}" autocomplete="off" />
+          <div class="curr-edit-hint">${opts.length}/${MAX_PICKER_CURRENCIES} in header picker</div>
+          <div class="curr-edit-list" role="listbox" aria-label="Currency options">
+            ${filtered.map(code => {
+              const on = opts.includes(code);
+              const meta = CURRENCY_CATALOG[code];
+              return `<button type="button" class="curr-edit-row${on ? " on" : ""}" data-toggle-curr="${esc(code)}" role="option" aria-selected="${on ? "true" : "false"}">
+                <span class="curr-edit-sym">${currencyButtonHtml(code)}</span>
+                <span class="curr-edit-meta"><strong>${esc(code)}</strong><small>${esc(meta.name)}</small></span>
+                <span class="curr-edit-check" aria-hidden="true">${on ? "✓" : ""}</span>
+              </button>`;
+            }).join("") || `<div class="curr-edit-empty">No matches</div>`}
+          </div>
+        </div>` : ""}
+    </div>
+  `;
+}
+
+function bindSettingsCurrency(root) {
+  if (!root) return;
+  root.querySelectorAll(".set-curr-btn").forEach(btn => {
+    btn.addEventListener("click", () => saveCurrency(btn.dataset.curr));
+  });
+  root.querySelector("#setCurrEditBtn")?.addEventListener("click", () => {
+    currencyEditOpen = !currencyEditOpen;
+    if (!currencyEditOpen) currencyEditQuery = "";
+    renderSettings();
+  });
+  root.querySelector("#setCurrReset")?.addEventListener("click", () => resetCurrencyOptions());
+  const search = root.querySelector("#currEditSearch");
+  if (search) {
+    search.addEventListener("input", () => {
+      currencyEditQuery = search.value || "";
+      renderSettings();
+      const again = document.getElementById("currEditSearch");
+      if (again) {
+        again.focus();
+        const len = again.value.length;
+        try { again.setSelectionRange(len, len); } catch {}
+      }
+    });
+  }
+  root.querySelectorAll("[data-toggle-curr]").forEach(btn => {
+    btn.addEventListener("click", () => toggleCurrencyOption(btn.dataset.toggleCurr));
+  });
 }
 
 
@@ -1502,13 +1732,26 @@ async function fetchPrices(manual = false) {
   const btn = document.getElementById("refreshPricesBtn");
   if (btn) { btn.disabled = true; btn.classList.add("busy"); }
   try {
-    const r = await fetch("/api/prices", { cache: "no-store" });
+    const want = new Set([
+      ...Object.keys(CURRENCY_CATALOG),
+      ...(state.currencyOptions || []),
+      state.currency,
+      detectLocalCurrency(),
+      tripDestinationCurrency(),
+    ].filter(Boolean));
+    const qs = new URLSearchParams({ currencies: [...want].join(",") });
+    const r = await fetch("/api/prices?" + qs.toString(), { cache: "no-store" });
     if (r.ok) {
       const j = await r.json();
-      if (j.fx?.ILS && j.fx?.EUR) {
-        FX.ILS.rate = j.fx.ILS;
-        FX.EUR.rate = j.fx.EUR;
-        FX.date = j.fx.date || FX.date;
+      if (j.fx && typeof j.fx === "object") {
+        for (const [code, rate] of Object.entries(j.fx)) {
+          if (!FX[code]) {
+            const meta = CURRENCY_CATALOG[code] || j.fxMeta?.[code] || { symbol: code, name: code };
+            FX[code] = { rate: 1, symbol: meta.symbol || code, name: meta.name || code };
+          }
+          if (typeof rate === "number" && rate > 0) FX[code].rate = rate;
+        }
+        FX.date = j.fxDate || j.date || FX.date;
       }
       applyLivePrices(j);
       if (j.liveFares?.wizzRefreshed && j.liveFares?.wizzMayEurOneWay) {
@@ -1523,7 +1766,7 @@ async function fetchPrices(manual = false) {
       state.faresAsOfLabel = j.faresAsOfLabel || state.faresAsOfLabel;
       state.checkedAt = j.checkedAt;
       const fxFoot = document.getElementById("fxFoot");
-      if (fxFoot) fxFoot.textContent = `FX: $1 = ₪${FX.ILS.rate.toFixed(2)} · €${FX.EUR.rate.toFixed(2)} (ECB, ${FX.date})`;
+      if (fxFoot) fxFoot.textContent = fxFootText();
       const asOf = document.getElementById("pricesAsOfText");
       if (asOf) {
         const when = j.checkedAt || j.asOf || state.checkedAt;
@@ -4092,7 +4335,7 @@ function profileLabel(id) {
   return getProfile(id)?.label || id;
 }
 function tabCurrencySym() {
-  return state.currency === "EUR" ? "€" : state.currency === "ILS" ? "₪" : "$";
+  return (FX[state.currency] || FX.USD).symbol;
 }
 function submitTabExpense() {
   const desc = (document.getElementById("tabDesc")?.value || "").trim();
@@ -4353,7 +4596,7 @@ function travisReply(text) {
   if (/constraint|hard no|must-do|must do/.test(q)) return replyConstraint(text);
   if (/wedding|schedule|viñuelas|vinuelas|ceremony/.test(q)) return replyWedding();
   if (/currency|shekel|euro|dollar|₪|€|\$/.test(q)) {
-    return `Prices show in <strong>${esc(state.currency)}</strong> right now. Use the ₪ / € / $ switcher in the header — everything converts live.`;
+    return `Prices show in <strong>${esc(state.currency)}</strong> right now. Use the header currency switcher, or Profile → Currency to edit options — everything converts live.`;
   }
   // Default: mix of cheap nonstop + top stay
   return `I can dig into flights, stays, votes, the wedding schedule, or save a constraint. Try a chip — or ask “cheapest nonstop” / “Chueca stay” / “what's leading?”.`;
@@ -4601,9 +4844,6 @@ document.addEventListener("click", e => {
 enableSheetDrag();
 setupDecks();
 
-document.querySelectorAll(".curr-btn").forEach(btn => {
-  btn.addEventListener("click", () => saveCurrency(btn.dataset.curr));
-});
 document.querySelectorAll("[data-nav]").forEach(btn => {
   btn.addEventListener("click", () => {
     const dir = Math.sign(NAVS.indexOf(btn.dataset.nav) - NAVS.indexOf(state.nav));
@@ -5375,6 +5615,8 @@ function openSettings() {
   if (!state.profileId || !getProfile(state.profileId)) { showPicker(); return; }
   settingsOpen = true;
   travelerDraft = null;
+  currencyEditOpen = false;
+  currencyEditQuery = "";
   state.myContact = loadLocalMyContact(state.profileId);
   renderSettings();
   showSheet();
@@ -5412,6 +5654,8 @@ function renderSettings() {
         <button type="button" data-theme-pref="dark" aria-pressed="false">Dark</button>
       </div>
     </div>
+
+    ${renderSettingsCurrencySection()}
 
     <div class="set-sec">
       <h4>Notifications</h4>
@@ -5451,6 +5695,7 @@ function renderSettings() {
     saveContact(String(fd.get("email") || "").trim(), String(fd.get("whatsapp") || "").trim());
   });
   bindAppearanceSeg(content.querySelector("#appearSeg"));
+  bindSettingsCurrency(content.querySelector("#setCurrencySec"));
   content.querySelectorAll("[data-roster-type]").forEach(b => b.addEventListener("click", () => {
     const idx = b.dataset.rosterType.lastIndexOf(":");
     setTravelerType(b.dataset.rosterType.slice(0, idx), b.dataset.rosterType.slice(idx + 1));
