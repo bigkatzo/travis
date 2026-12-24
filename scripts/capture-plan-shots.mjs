@@ -294,6 +294,36 @@ const browser = await chromium.launch({ headless: true });
   await page.waitForTimeout(400);
   await shot(page, "plan-mobile-dark-currency-edit.png");
 
+  // Long-press a settings pill to open the replace sheet (tap must not change currency)
+  const eurPill = page.locator('#setCurrSwitch .set-curr-btn[data-curr="EUR"]');
+  await eurPill.waitFor({ timeout: 8000 });
+  const eurBox = await eurPill.boundingBox();
+  if (!eurBox) {
+    console.error("FAIL: EUR pill missing for long-press");
+    process.exitCode = 1;
+  } else {
+    await page.mouse.move(eurBox.x + eurBox.width / 2, eurBox.y + eurBox.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(520);
+    await page.mouse.up();
+    await page.waitForSelector("#currReplaceBackdrop:not(.hidden) #currReplaceSheet .sheet-title", { timeout: 8000 });
+    const replaceTitle = await page.locator("#currReplaceSheet .sheet-title").textContent();
+    console.log("REPLACE_TITLE", replaceTitle);
+    if (!/Replace EUR/.test(replaceTitle || "")) {
+      console.error("FAIL: long-press should open Replace EUR", replaceTitle);
+      process.exitCode = 1;
+    }
+    const stillEur = await page.locator('#setCurrSwitch .set-curr-btn[data-curr="EUR"]').count();
+    if (!stillEur) {
+      console.error("FAIL: long-press should not remove EUR");
+      process.exitCode = 1;
+    }
+    await page.waitForTimeout(300);
+    await shot(page, "plan-mobile-dark-currency-replace.png");
+    await page.locator("#currReplaceClose").click({ force: true });
+    await page.waitForFunction(() => document.getElementById("currReplaceBackdrop")?.classList.contains("hidden"));
+  }
+
   // Toggle MXN into the picker and select it from settings
   const mxnRow = page.locator('[data-toggle-curr="MXN"]');
   if (await mxnRow.count()) {

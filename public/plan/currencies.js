@@ -3,7 +3,9 @@
  * Used by /plan/app.js. Rates are filled from /api/prices (Frankfurter + fallbacks).
  */
 
-export const MAX_PICKER_CURRENCIES = 4;
+/** Header + settings quick picker never holds more than three currencies. */
+export const MAX_CURRENCY_OPTIONS = 3;
+export const MAX_PICKER_CURRENCIES = MAX_CURRENCY_OPTIONS;
 
 export const CURRENCY_CATALOG = {
   USD: { symbol: "$", name: "US Dollar", rate: 1 },
@@ -263,7 +265,7 @@ export function currencyForTripDestination(trip) {
   return "EUR";
 }
 
-/** Smart defaults: USD + user local + trip destination (deduped, max 4). */
+/** Smart defaults: USD + user local + trip destination (deduped, max 3). */
 export function smartDefaultCurrencies(trip) {
   const local = detectLocalCurrency();
   const dest = currencyForTripDestination(trip);
@@ -275,7 +277,7 @@ export function smartDefaultCurrencies(trip) {
     if (!code || !CURRENCY_CATALOG[code] || seen.has(code)) continue;
     seen.add(code);
     out.push(code);
-    if (out.length >= MAX_PICKER_CURRENCIES) break;
+    if (out.length >= MAX_CURRENCY_OPTIONS) break;
   }
   if (!out.length) out.push("USD");
   return out;

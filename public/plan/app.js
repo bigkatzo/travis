@@ -2,7 +2,7 @@ var FLIGHT_MONTHS = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun
 import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS, TRIP } from "/plan/data.js";
 import {
   CURRENCY_CATALOG,
-  MAX_PICKER_CURRENCIES,
+  MAX_CURRENCY_OPTIONS,
   POPULAR_CURRENCIES,
   smartDefaultCurrencies,
   currencyButtonHtml,
@@ -1212,6 +1212,10 @@ const CURR_OPTS_KEY = pid => (pid ? "travis_curr_opts_" + pid : "travis_curr_opt
 const CURR_ACTIVE_KEY = pid => (pid ? "travis_curr_" + pid : "travis_curr_default");
 let currencyEditOpen = false;
 let currencyEditQuery = "";
+let replaceTarget = null;
+let replaceQuery = "";
+const LONG_PRESS_MS = 450;
+const LONG_PRESS_SLOP = 8;
 
 function tripDestinationCurrency() {
   return currencyForTripDestination(typeof TRIP !== "undefined" ? TRIP : { city: "Madrid", country: "Spain", countryCode: "ES", currency: "EUR" });
@@ -1229,7 +1233,7 @@ function sanitizeCurrencyList(list) {
     if (!FX[code] || seen.has(code)) continue;
     seen.add(code);
     out.push(code);
-    if (out.length >= MAX_PICKER_CURRENCIES) break;
+    if (out.length >= MAX_CURRENCY_OPTIONS) break;
   }
   return out;
 }
@@ -1239,7 +1243,14 @@ function readCurrencyOptions(pid) {
     const raw = JSON.parse(localStorage.getItem(CURR_OPTS_KEY(pid)) || "null");
     if (Array.isArray(raw)) {
       const cleaned = sanitizeCurrencyList(raw);
-      if (cleaned.length) return cleaned;
+      if (cleaned.length) {
+        const rawCodes = raw.map(c => String(c || "").toUpperCase());
+        const changed = rawCodes.length !== cleaned.length || cleaned.some((c, i) => c !== rawCodes[i]);
+        if (changed) {
+          try { localStorage.setItem(CURR_OPTS_KEY(pid), JSON.stringify(cleaned)); } catch {}
+        }
+        return cleaned;
+      }
     }
   } catch {}
   return defaultCurrencyOptions();
@@ -1278,11 +1289,9 @@ function renderHeaderCurrencySwitch() {
   switchEl.innerHTML =
     '<span class="curr-thumb" id="currThumb" aria-hidden="true"></span>' +
     opts.map(code =>
-      `<button class="curr-btn${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" type="button" aria-label="${esc(FX[code]?.name || code)}">${currencyButtonHtml(code)}</button>`
+      `<button class="curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" type="button" aria-label="${esc((FX[code]?.name || code) + ". Hold to replace")}">${currencyButtonHtml(code)}</button>`
     ).join("");
-  switchEl.querySelectorAll(".curr-btn").forEach(btn => {
-    btn.addEventListener("click", () => saveCurrency(btn.dataset.curr));
-  });
+  switchEl.querySelectorAll(".curr-btn").forEach(btn => bindCurrencyPill(btn));
 }
 
 function syncCurrencyUI(animateIt = true) {
@@ -1353,8 +1362,8 @@ function toggleCurrencyOption(code) {
     setCurrencyOptions(cur);
     return;
   }
-  if (cur.length >= MAX_PICKER_CURRENCIES) {
-    showToast(`Up to ${MAX_PICKER_CURRENCIES} currencies in the header`);
+  if (cur.length >= MAX_CURRENCY_OPTIONS) {
+    showToast(`Up to ${MAX_CURRENCY_OPTIONS} currencies in the header`);
     return;
   }
   cur.push(code);
@@ -1372,27 +1381,31 @@ function resetCurrencyOptions() {
 
 function fxFootText() {
   const opts = (state.currencyOptions || defaultCurrencyOptions()).filter(c => c !== "USD" && FX[c]);
-  const bits = opts.slice(0, 4).map(c => `${FX[c].symbol}${Number(FX[c].rate).toFixed(c === "JPY" || c === "KRW" || Number(FX[c].rate) >= 100 ? 0 : 2)}`);
+  const bits = opts.slice(0, MAX_CURRENCY_OPTIONS).map(c => `${FX[c].symbol}${Number(FX[c].rate).toFixed(c === "JPY" || c === "KRW" || Number(FX[c].rate) >= 100 ? 0 : 2)}`);
   if (!bits.length) return `FX: USD base (ECB, ${FX.date})`;
   return `FX: $1 = ${bits.join(" · ")} (ECB, ${FX.date})`;
 }
 
-function renderSettingsCurrencySection() {
-  const opts = state.currencyOptions || defaultCurrencyOptions();
-  const edited = currencyOptionsEdited();
-  const q = currencyEditQuery.trim().toLowerCase();
+function filterCurrencyCatalog(query) {
+  const q = String(query || "").trim().toLowerCase();
   const catalogCodes = Object.keys(CURRENCY_CATALOG);
   const ranked = [
     ...POPULAR_CURRENCIES.filter(c => catalogCodes.includes(c)),
     ...catalogCodes.filter(c => !POPULAR_CURRENCIES.includes(c)),
   ];
-  const filtered = ranked.filter(code => {
+  return ranked.filter(code => {
     if (!q) return true;
     const meta = CURRENCY_CATALOG[code];
     return code.toLowerCase().includes(q)
       || meta.name.toLowerCase().includes(q)
       || meta.symbol.toLowerCase().includes(q);
   });
+}
+
+function renderSettingsCurrencySection() {
+  const opts = state.currencyOptions || defaultCurrencyOptions();
+  const edited = currencyOptionsEdited();
+  const filtered = filterCurrencyCatalog(currencyEditQuery);
   const local = detectLocalCurrency();
   const dest = tripDestinationCurrency();
   return `
@@ -1404,14 +1417,15 @@ function renderSettingsCurrencySection() {
       <p class="set-note">Defaults: USD · your local (${esc(local)}) · ${esc((typeof TRIP !== "undefined" && TRIP.city) || "trip")} (${esc(dest)}).</p>
       <div class="set-curr-switch" id="setCurrSwitch" role="group" aria-label="Display currency">
         ${opts.map(code =>
-          `<button type="button" class="set-curr-btn${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" aria-pressed="${code === state.currency ? "true" : "false"}">${currencyButtonHtml(code)}<span class="set-curr-code">${esc(code)}</span></button>`
+          `<button type="button" class="set-curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" aria-pressed="${code === state.currency ? "true" : "false"}" aria-label="${esc((FX[code]?.name || code) + ". Hold to replace")}">${currencyButtonHtml(code)}<span class="set-curr-code">${esc(code)}</span></button>`
         ).join("")}
       </div>
+      <p class="set-note curr-hold-hint">Hold any currency to replace it.</p>
       ${edited ? `<button type="button" class="set-reset-link" id="setCurrReset">Reset to defaults</button>` : ""}
       ${currencyEditOpen ? `
         <div class="curr-edit" id="currEditPanel">
           <input type="search" class="curr-edit-search propose-input" id="currEditSearch" placeholder="Search currencies" value="${esc(currencyEditQuery)}" autocomplete="off" />
-          <div class="curr-edit-hint">${opts.length}/${MAX_PICKER_CURRENCIES} in header picker</div>
+          <div class="curr-edit-hint">${opts.length}/${MAX_CURRENCY_OPTIONS} in header picker</div>
           <div class="curr-edit-list" role="listbox" aria-label="Currency options">
             ${filtered.map(code => {
               const on = opts.includes(code);
@@ -1428,11 +1442,57 @@ function renderSettingsCurrencySection() {
   `;
 }
 
+function bindCurrencyPill(btn) {
+  const code = btn?.dataset?.curr;
+  if (!btn || !code || btn.dataset.holdBound === "1") return;
+  btn.dataset.holdBound = "1";
+  let timer = 0;
+  let sx = 0;
+  let sy = 0;
+  let longFired = false;
+  const cancel = () => {
+    if (timer) { clearTimeout(timer); timer = 0; }
+  };
+  btn.addEventListener("pointerdown", (e) => {
+    if (e.button != null && e.button !== 0) return;
+    longFired = false;
+    sx = e.clientX;
+    sy = e.clientY;
+    cancel();
+    try { btn.setPointerCapture(e.pointerId); } catch {}
+    timer = window.setTimeout(() => {
+      timer = 0;
+      longFired = true;
+      openCurrencyReplace(code);
+    }, LONG_PRESS_MS);
+  });
+  btn.addEventListener("pointermove", (e) => {
+    if (!timer) return;
+    if (Math.hypot(e.clientX - sx, e.clientY - sy) > LONG_PRESS_SLOP) cancel();
+  });
+  btn.addEventListener("pointerup", cancel);
+  btn.addEventListener("pointercancel", cancel);
+  btn.addEventListener("click", (e) => {
+    if (longFired) {
+      e.preventDefault();
+      e.stopPropagation();
+      longFired = false;
+      return;
+    }
+    saveCurrency(code);
+  });
+  btn.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    cancel();
+    longFired = true;
+    openCurrencyReplace(code);
+  });
+}
+
 function bindSettingsCurrency(root) {
   if (!root) return;
-  root.querySelectorAll(".set-curr-btn").forEach(btn => {
-    btn.addEventListener("click", () => saveCurrency(btn.dataset.curr));
-  });
+  root.querySelectorAll(".set-curr-btn").forEach(btn => bindCurrencyPill(btn));
   root.querySelector("#setCurrEditBtn")?.addEventListener("click", () => {
     currencyEditOpen = !currencyEditOpen;
     if (!currencyEditOpen) currencyEditQuery = "";
@@ -1455,6 +1515,102 @@ function bindSettingsCurrency(root) {
   root.querySelectorAll("[data-toggle-curr]").forEach(btn => {
     btn.addEventListener("click", () => toggleCurrencyOption(btn.dataset.toggleCurr));
   });
+}
+
+function renderCurrencyReplace() {
+  const sheet = document.getElementById("currReplaceSheet");
+  if (!sheet || !replaceTarget) return;
+  const from = replaceTarget;
+  const meta = CURRENCY_CATALOG[from] || FX[from] || { symbol: from, name: from };
+  const opts = state.currencyOptions || [];
+  const filtered = filterCurrencyCatalog(replaceQuery);
+  sheet.innerHTML = `
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-title">Replace ${esc(from)}</div>
+        <div class="sheet-sub">${currencyButtonHtml(from)} ${esc(meta.name || from)}</div>
+      </div>
+      <button class="sheet-close" id="currReplaceClose" type="button" aria-label="Close">${ICON.x}</button>
+    </div>
+    <input type="search" class="curr-edit-search propose-input" id="currReplaceSearch" placeholder="Search currencies" value="${esc(replaceQuery)}" autocomplete="off" />
+    <div class="curr-edit-list curr-replace-list" role="listbox" aria-label="Replacement currency">
+      ${filtered.map(code => {
+        const selected = opts.includes(code);
+        const isSlot = code === from;
+        const rowMeta = CURRENCY_CATALOG[code];
+        return `<button type="button" class="curr-edit-row${selected ? " on" : ""}${isSlot ? " is-slot" : ""}" data-replace-curr="${esc(code)}" role="option" aria-selected="${isSlot ? "true" : "false"}">
+          <span class="curr-edit-sym">${currencyButtonHtml(code)}</span>
+          <span class="curr-edit-meta"><strong>${esc(code)}</strong><small>${esc(rowMeta.name)}${selected && !isSlot ? " · swap" : ""}</small></span>
+          <span class="curr-edit-check" aria-hidden="true">${isSlot ? "•" : selected ? "✓" : ""}</span>
+        </button>`;
+      }).join("") || `<div class="curr-edit-empty">No matches</div>`}
+    </div>
+  `;
+  document.getElementById("currReplaceClose")?.addEventListener("click", closeCurrencyReplace);
+  const search = document.getElementById("currReplaceSearch");
+  if (search) {
+    search.addEventListener("input", () => {
+      replaceQuery = search.value || "";
+      renderCurrencyReplace();
+      const again = document.getElementById("currReplaceSearch");
+      if (again) {
+        again.focus();
+        const len = again.value.length;
+        try { again.setSelectionRange(len, len); } catch {}
+      }
+    });
+  }
+  sheet.querySelectorAll("[data-replace-curr]").forEach(btn => {
+    btn.addEventListener("click", () => replaceCurrencySlot(from, btn.dataset.replaceCurr));
+  });
+}
+
+function openCurrencyReplace(code) {
+  const target = String(code || "").toUpperCase();
+  if (!FX[target] || !(state.currencyOptions || []).includes(target)) return;
+  replaceTarget = target;
+  replaceQuery = "";
+  renderCurrencyReplace();
+  const bd = document.getElementById("currReplaceBackdrop");
+  if (!bd) return;
+  bd.classList.remove("hidden");
+  bd.setAttribute("aria-hidden", "false");
+  document.body.style.overflow = "hidden";
+}
+
+function closeCurrencyReplace() {
+  const bd = document.getElementById("currReplaceBackdrop");
+  if (bd) {
+    bd.classList.add("hidden");
+    bd.setAttribute("aria-hidden", "true");
+  }
+  replaceTarget = null;
+  replaceQuery = "";
+  const settingsOpenSheet = document.getElementById("sheetBackdrop");
+  if (!settingsOpenSheet || settingsOpenSheet.classList.contains("hidden")) {
+    document.body.style.overflow = "";
+  }
+}
+
+function replaceCurrencySlot(fromCode, toCode) {
+  const from = String(fromCode || "").toUpperCase();
+  const to = String(toCode || "").toUpperCase();
+  if (!FX[to] || !FX[from]) return;
+  if (from === to) { closeCurrencyReplace(); return; }
+  const cur = [...(state.currencyOptions || [])];
+  const fromIdx = cur.indexOf(from);
+  if (fromIdx < 0) { closeCurrencyReplace(); return; }
+  const toIdx = cur.indexOf(to);
+  if (toIdx >= 0) {
+    cur[toIdx] = from;
+    cur[fromIdx] = to;
+  } else {
+    cur[fromIdx] = to;
+  }
+  const wasActive = state.currency === from;
+  closeCurrencyReplace();
+  setCurrencyOptions(cur, { select: wasActive ? to : state.currency });
 }
 
 
@@ -4823,8 +4979,13 @@ document.getElementById("travisCompose")?.addEventListener("submit", e => {
 document.getElementById("sheetBackdrop").addEventListener("click", e => {
   if (e.target.id === "sheetBackdrop") { settingsOpen = false; closeSheet(); }
 });
+document.getElementById("currReplaceBackdrop")?.addEventListener("click", e => {
+  if (e.target.id === "currReplaceBackdrop") closeCurrencyReplace();
+});
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
+  const replaceBd = document.getElementById("currReplaceBackdrop");
+  if (replaceBd && !replaceBd.classList.contains("hidden")) { closeCurrencyReplace(); return; }
   if (!document.getElementById("travisSheet")?.classList.contains("hidden")) closeTravisAssistant();
   else if (!document.getElementById("choicesBackdrop")?.classList.contains("hidden")) closeChoicesView();
   else closeSheet();
