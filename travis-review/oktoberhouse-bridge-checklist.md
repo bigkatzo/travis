@@ -1,6 +1,6 @@
 # Oktoberhouse → Travis bridge checklist
 
-Source: github.com/bigkatzo/oktoberhouse @ 8e72d23
+Source: github.com/bigkatzo/oktoberhouse @ 8e72d23 (Madrid wedding demo seed in Travis)
 
 | Feature | In Travis? | Where |
 |---|---|---|

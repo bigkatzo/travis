@@ -35,7 +35,8 @@ import { extractTripFromText, buildFollowUpQuestions } from "./intake";
 import { equalSplits } from "./finance";
 import { hashPin } from "./pin";
 
-const STORAGE_KEY = "travis_demo_v1";
+/** Bumped so browsers with the old Cali seed pick up the Madrid wedding demo. */
+const STORAGE_KEY = "travis_demo_v2";
 
 type StoreApi = {
   ready: boolean;
@@ -588,10 +589,12 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         if (!store.currentUserId) return;
         const owner = store.profiles.find((p) => p.id === store.currentUserId);
         if (!owner) return;
+        // Skip without calling update() — a new object reference re-triggers effects.
+        if (store.trips.some((t) => t.id === "trip_demo_madrid")) return;
         // Functional update so Strict Mode double-invoke cannot double-seed.
         update((prev) => {
-          if (prev.trips.some((t) => t.id === "trip_demo_cali")) {
-            return sanitizeStore(prev);
+          if (prev.trips.some((t) => t.id === "trip_demo_madrid")) {
+            return prev;
           }
           const seed = seedDemoTrip(owner);
           return sanitizeStore({
@@ -600,6 +603,8 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
             members: [...prev.members, ...(seed.members || [])],
             invites: [...prev.invites, ...(seed.invites || [])],
             options: [...prev.options, ...(seed.options || [])],
+            votes: [...prev.votes, ...(seed.votes || [])],
+            notes: [...prev.notes, ...(seed.notes || [])],
             expenses: [...prev.expenses, ...(seed.expenses || [])],
             missions: [...prev.missions, ...(seed.missions || [])],
             assistantMessages: [
