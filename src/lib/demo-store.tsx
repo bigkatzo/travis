@@ -1,0 +1,675 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { nanoid } from "nanoid";
+import type {
+  AssistantMessage,
+  DemoStore,
+  Expense,
+  IntakeQuestion,
+  Profile,
+  Settlement,
+  Trip,
+  TripMember,
+  TripOption,
+  Vote,
+  VoteValue,
+} from "./types";
+import {
+  emptyStore,
+  seedDemoTrip,
+  seedDiscoverOptions,
+  sanitizeStore,
+  dedupeById,
+  COLORS,
+} from "./demo-data";
+import { extractTripFromText, buildFollowUpQuestions } from "./intake";
+import { equalSplits } from "./finance";
+import { hashPin } from "./pin";
+
+const STORAGE_KEY = "travis_demo_v1";
+
+type StoreApi = {
+  ready: boolean;
+  store: DemoStore;
+  isDemo: boolean;
+  currentUser: Profile | null;
+  signInDemo: (name: string, email?: string) => Profile;
+  signOut: () => void;
+  myTrips: () => Trip[];
+  getTrip: (id: string) => Trip | undefined;
+  getMembers: (tripId: string) => TripMember[];
+  getOptions: (tripId: string, type?: TripOption["type"]) => TripOption[];
+  getVotes: (tripId: string) => Vote[];
+  getInvite: (tripId: string) => ReturnType<typeof inviteForTrip>;
+  getInviteByToken: (token: string) => { invite: NonNullable<ReturnType<typeof inviteForTrip>>; trip: Trip } | null;
+  createTripFromIntake: (raw: string) => {
+    trip: Trip;
+    extracted: ReturnType<typeof extractTripFromText>;
+    questions: IntakeQuestion[];
+  };
+  saveQuizAnswers: (tripId: string, answers: Record<string, string>) => void;
+  setTravelers: (
+    tripId: string,
+    travelers: Array<{
+      displayName: string;
+      loreDescription?: string;
+      role?: string;
+      photoUrl?: string;
+    }>,
+  ) => void;
+  finalizeTrip: (tripId: string, opts?: { pin?: string }) => { token: string };
+  rotateInvite: (tripId: string) => string;
+  setInvitePin: (tripId: string, pin: string | null) => Promise<void>;
+  joinTrip: (token: string, memberId: string | "new", displayName?: string) => TripMember;
+  castVote: (tripId: string, targetId: string, memberId: string, value: VoteValue) => void;
+  addExpense: (
+    tripId: string,
+    input: {
+      description: string;
+      category: string;
+      amount: number;
+      currency: string;
+      payerId: string;
+      splitMemberIds: string[];
+      createdBy: string;
+    },
+  ) => Expense;
+  addSettlement: (
+    tripId: string,
+    fromMemberId: string,
+    toMemberId: string,
+    amount: number,
+    recordedBy: string,
+  ) => Settlement;
+  getExpenses: (tripId: string) => Expense[];
+  getSettlements: (tripId: string) => Settlement[];
+  getAssistantMessages: (tripId: string, memberId: string) => AssistantMessage[];
+  sendAssistantMessage: (tripId: string, memberId: string, content: string) => void;
+  getMissions: (tripId: string, memberId?: string) => DemoStore["missions"];
+  markSplashSeen: () => void;
+  ensureSeedTrip: () => void;
+};
+
+function inviteForTrip(store: DemoStore, tripId: string) {
+  return store.invites.find((i) => i.tripId === tripId && i.active) ?? null;
+}
+
+const Ctx = createContext<StoreApi | null>(null);
+
+function loadStore(): DemoStore {
+  if (typeof window === "undefined") return emptyStore();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return emptyStore();
+    const parsed = JSON.parse(raw) as DemoStore;
+    if (!parsed || parsed.version !== 1) return emptyStore();
+    return sanitizeStore(parsed);
+  } catch {
+    return emptyStore();
+  }
+}
+
+function persist(store: DemoStore) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitizeStore(store)));
+  } catch {
+    /* storage full — ignore in demo */
+  }
+}
+
+export function DemoStoreProvider({ children }: { children: ReactNode }) {
+  const [store, setStore] = useState<DemoStore>(emptyStore);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    setStore(loadStore());
+    setReady(true);
+  }, []);
+
+  const update = useCallback((fn: (prev: DemoStore) => DemoStore) => {
+    setStore((prev) => {
+      const next = fn(prev);
+      persist(next);
+      return next;
+    });
+  }, []);
+
+  const currentUser = useMemo(
+    () => store.profiles.find((p) => p.id === store.currentUserId) ?? null,
+    [store],
+  );
+
+  const api = useMemo<StoreApi>(() => {
+    return {
+      ready,
+      store,
+      isDemo: true,
+      currentUser,
+
+      signInDemo(name, email) {
+        const profile: Profile = {
+          id: `user_${nanoid(8)}`,
+          displayName: name.trim() || "Traveler",
+          email,
+          homeCurrency: "USD",
+          createdAt: new Date().toISOString(),
+        };
+        update((prev) => ({
+          ...prev,
+          profiles: [...prev.profiles.filter((p) => p.id !== profile.id), profile],
+          currentUserId: profile.id,
+        }));
+        return profile;
+      },
+
+      signOut() {
+        update((prev) => ({ ...prev, currentUserId: null }));
+      },
+
+      myTrips() {
+        if (!store.currentUserId) return [];
+        const memberTripIds = new Set(
+          store.members
+            .filter((m) => m.userId === store.currentUserId)
+            .map((m) => m.tripId),
+        );
+        return store.trips.filter(
+          (t) => t.ownerId === store.currentUserId || memberTripIds.has(t.id),
+        );
+      },
+
+      getTrip(id) {
+        return store.trips.find((t) => t.id === id);
+      },
+
+      getMembers(tripId) {
+        return store.members.filter((m) => m.tripId === tripId);
+      },
+
+      getOptions(tripId, type) {
+        return store.options.filter(
+          (o) => o.tripId === tripId && (!type || o.type === type),
+        );
+      },
+
+      getVotes(tripId) {
+        return store.votes.filter((v) => v.tripId === tripId);
+      },
+
+      getInvite(tripId) {
+        return inviteForTrip(store, tripId);
+      },
+
+      getInviteByToken(token) {
+        const invite = store.invites.find((i) => i.token === token && i.active);
+        if (!invite) return null;
+        const trip = store.trips.find((t) => t.id === invite.tripId);
+        if (!trip) return null;
+        return { invite, trip };
+      },
+
+      createTripFromIntake(raw) {
+        if (!store.currentUserId) throw new Error("Sign in first");
+        const extracted = extractTripFromText(raw);
+        const questions = buildFollowUpQuestions(extracted, raw);
+        const trip: Trip = {
+          id: `trip_${nanoid(8)}`,
+          ownerId: store.currentUserId,
+          name: extracted.name,
+          destination: extracted.destination,
+          occasion: extracted.occasion,
+          honoree: extracted.honoree,
+          groupSize: extracted.groupSize,
+          budgetLevel: extracted.budgetLevel,
+          vibe: extracted.vibe,
+          currency: "USD",
+          status: "draft",
+          intakeRawText: raw,
+          extractedJson: extracted as unknown as Record<string, unknown>,
+          invitePinEnabled: false,
+          invitePinHash: null,
+          coverImageUrl: "/brand/social/og-image.svg",
+          createdAt: new Date().toISOString(),
+        };
+        update((prev) => ({
+          ...prev,
+          trips: [...prev.trips, trip],
+          activity: [
+            ...prev.activity,
+            {
+              id: `act_${nanoid(6)}`,
+              tripId: trip.id,
+              actorMemberId: undefined,
+              type: "trip_drafted",
+              payload: { name: trip.name },
+              source: "system",
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        }));
+        return { trip, extracted, questions };
+      },
+
+      saveQuizAnswers(tripId, answers) {
+        update((prev) => ({
+          ...prev,
+          trips: prev.trips.map((t) =>
+            t.id === tripId
+              ? {
+                  ...t,
+                  extractedJson: {
+                    ...(t.extractedJson || {}),
+                    quizAnswers: answers,
+                  },
+                }
+              : t,
+          ),
+        }));
+      },
+
+      setTravelers(tripId, travelers) {
+        const owner = store.profiles.find((p) => p.id === store.currentUserId);
+        const trip = store.trips.find((t) => t.id === tripId);
+        const targetSize = Math.max(trip?.groupSize || 0, travelers.length, 2);
+        const padded = [...travelers];
+        while (padded.length < Math.min(targetSize, 12)) {
+          padded.push({ displayName: "" });
+        }
+        const members: TripMember[] = padded.map((t, i) => {
+          const named = (t.displayName || "").trim();
+          const isOpen = !named || /^P\d+$/i.test(named);
+          return {
+            id: `mem_${nanoid(8)}`,
+            tripId,
+            userId: i === 0 ? store.currentUserId : null,
+            slotLabel: `P${i + 1}`,
+            displayName: named || `P${i + 1}`,
+            loreDescription: t.loreDescription,
+            role: t.role,
+            photoUrl: t.photoUrl,
+            isLeader: i === 0,
+            // Open seats stay unjoined so invitees can claim them.
+            joinedAt: i === 0 ? new Date().toISOString() : isOpen && i > 0 ? null : null,
+            color: COLORS[i % COLORS.length],
+          };
+        });
+        if (owner && members[0] && (!members[0].displayName || /^P\d+$/i.test(members[0].displayName))) {
+          members[0].displayName = owner.displayName;
+        }
+        update((prev) => ({
+          ...prev,
+          members: [...prev.members.filter((m) => m.tripId !== tripId), ...members],
+          trips: prev.trips.map((t) =>
+            t.id === tripId ? { ...t, groupSize: Math.max(t.groupSize, members.length) } : t,
+          ),
+        }));
+      },
+
+      finalizeTrip(tripId, opts) {
+        const token = nanoid(12);
+        update((prev) => {
+          const trip = prev.trips.find((t) => t.id === tripId);
+          const leader = prev.members.find((m) => m.tripId === tripId && m.isLeader);
+          const hasOptions = prev.options.some((o) => o.tripId === tripId);
+          const starter = hasOptions
+            ? []
+            : seedDiscoverOptions(tripId, trip?.destination, leader?.id);
+          const trips = prev.trips.map((t) =>
+            t.id === tripId ? { ...t, status: "planning" as const } : t,
+          );
+          const invites = [
+            ...prev.invites.map((i) =>
+              i.tripId === tripId ? { ...i, active: false } : i,
+            ),
+            {
+              id: `inv_${nanoid(8)}`,
+              tripId,
+              token,
+              createdBy: prev.currentUserId!,
+              uses: 0,
+              active: true,
+            },
+          ];
+          return {
+            ...prev,
+            trips,
+            invites,
+            options: dedupeById([...prev.options, ...starter]),
+          };
+        });
+        if (opts?.pin) {
+          void hashPin(opts.pin).then((h) => {
+            update((prev) => ({
+              ...prev,
+              trips: prev.trips.map((t) =>
+                t.id === tripId
+                  ? { ...t, invitePinEnabled: true, invitePinHash: h }
+                  : t,
+              ),
+            }));
+          });
+        }
+        return { token };
+      },
+
+      rotateInvite(tripId) {
+        const token = nanoid(12);
+        update((prev) => ({
+          ...prev,
+          invites: [
+            ...prev.invites.map((i) =>
+              i.tripId === tripId ? { ...i, active: false } : i,
+            ),
+            {
+              id: `inv_${nanoid(8)}`,
+              tripId,
+              token,
+              createdBy: prev.currentUserId!,
+              uses: 0,
+              active: true,
+            },
+          ],
+        }));
+        return token;
+      },
+
+      async setInvitePin(tripId, pin) {
+        if (!pin) {
+          update((prev) => ({
+            ...prev,
+            trips: prev.trips.map((t) =>
+              t.id === tripId
+                ? { ...t, invitePinEnabled: false, invitePinHash: null }
+                : t,
+            ),
+          }));
+          return;
+        }
+        const h = await hashPin(pin);
+        update((prev) => ({
+          ...prev,
+          trips: prev.trips.map((t) =>
+            t.id === tripId
+              ? { ...t, invitePinEnabled: true, invitePinHash: h }
+              : t,
+          ),
+        }));
+      },
+
+      joinTrip(token, memberId, displayName) {
+        const found = store.invites.find((i) => i.token === token && i.active);
+        if (!found) throw new Error("Invite not found");
+        const tripId = found.tripId;
+        let joined: TripMember;
+
+        if (memberId === "new") {
+          const idx = store.members.filter((m) => m.tripId === tripId).length;
+          joined = {
+            id: `mem_${nanoid(8)}`,
+            tripId,
+            userId: store.currentUserId,
+            slotLabel: `P${idx + 1}`,
+            displayName: displayName || currentUser?.displayName || "Traveler",
+            isLeader: false,
+            joinedAt: new Date().toISOString(),
+            color: COLORS[idx % COLORS.length],
+          };
+          update((prev) => ({
+            ...prev,
+            members: [...prev.members, joined],
+            invites: prev.invites.map((i) =>
+              i.id === found.id ? { ...i, uses: i.uses + 1 } : i,
+            ),
+          }));
+        } else {
+          joined = store.members.find((m) => m.id === memberId)!;
+          update((prev) => ({
+            ...prev,
+            members: prev.members.map((m) =>
+              m.id === memberId
+                ? {
+                    ...m,
+                    userId: prev.currentUserId,
+                    joinedAt: new Date().toISOString(),
+                    displayName: displayName || m.displayName,
+                  }
+                : m,
+            ),
+            invites: prev.invites.map((i) =>
+              i.id === found.id ? { ...i, uses: i.uses + 1 } : i,
+            ),
+          }));
+        }
+        return joined;
+      },
+
+      castVote(tripId, targetId, memberId, value) {
+        update((prev) => {
+          const existing = prev.votes.find(
+            (v) =>
+              v.tripId === tripId &&
+              v.targetId === targetId &&
+              v.memberId === memberId,
+          );
+          const vote: Vote = {
+            id: existing?.id || `vote_${nanoid(8)}`,
+            tripId,
+            targetType: "option",
+            targetId,
+            memberId,
+            value,
+            updatedAt: new Date().toISOString(),
+          };
+          const votes = existing
+            ? prev.votes.map((v) => (v.id === existing.id ? vote : v))
+            : [...prev.votes, vote];
+          return { ...prev, votes };
+        });
+      },
+
+      addExpense(tripId, input) {
+        const amountMinor = Math.round(input.amount * 100);
+        const splits = equalSplits(input.splitMemberIds, amountMinor);
+        const expense: Expense = {
+          id: `exp_${nanoid(8)}`,
+          tripId,
+          description: input.description,
+          category: input.category,
+          amountMinor,
+          currency: input.currency,
+          fxRateToTripCurrency: 1,
+          tripAmountMinor: amountMinor,
+          expenseDate: new Date().toISOString().slice(0, 10),
+          splitMethod: "equal",
+          payers: [{ memberId: input.payerId, paidMinor: amountMinor }],
+          splits,
+          createdBy: input.createdBy,
+          createdAt: new Date().toISOString(),
+        };
+        update((prev) => ({ ...prev, expenses: [...prev.expenses, expense] }));
+        return expense;
+      },
+
+      addSettlement(tripId, fromMemberId, toMemberId, amount, recordedBy) {
+        const settlement: Settlement = {
+          id: `set_${nanoid(8)}`,
+          tripId,
+          fromMemberId,
+          toMemberId,
+          amountMinor: Math.round(amount * 100),
+          currency: store.trips.find((t) => t.id === tripId)?.currency || "USD",
+          settledAt: new Date().toISOString(),
+          recordedBy,
+        };
+        update((prev) => ({
+          ...prev,
+          settlements: [...prev.settlements, settlement],
+        }));
+        return settlement;
+      },
+
+      getExpenses(tripId) {
+        return store.expenses.filter((e) => e.tripId === tripId);
+      },
+
+      getSettlements(tripId) {
+        return store.settlements.filter((s) => s.tripId === tripId);
+      },
+
+      getAssistantMessages(tripId, memberId) {
+        return store.assistantMessages.filter(
+          (m) => m.tripId === tripId && m.memberId === memberId,
+        );
+      },
+
+      sendAssistantMessage(tripId, memberId, content) {
+        const userMsg: AssistantMessage = {
+          id: `am_${nanoid(8)}`,
+          tripId,
+          memberId,
+          role: "user",
+          content,
+          createdAt: new Date().toISOString(),
+        };
+        const reply = craftAssistantReply(content);
+        const assistantMsg: AssistantMessage = {
+          id: `am_${nanoid(8)}`,
+          tripId,
+          memberId,
+          role: "assistant",
+          content: reply.text,
+          createdAt: new Date().toISOString(),
+        };
+        update((prev) => {
+          let preferences = prev.preferences;
+          if (reply.preference) {
+            preferences = [
+              ...preferences,
+              {
+                id: `pref_${nanoid(8)}`,
+                tripId,
+                memberId,
+                ...reply.preference,
+                source: "assistant" as const,
+              },
+            ];
+          }
+          return {
+            ...prev,
+            assistantMessages: [...prev.assistantMessages, userMsg, assistantMsg],
+            preferences,
+          };
+        });
+      },
+
+      getMissions(tripId, memberId) {
+        return store.missions.filter(
+          (m) => m.tripId === tripId && (!memberId || m.memberId === memberId),
+        );
+      },
+
+      markSplashSeen() {
+        update((prev) => ({
+          ...prev,
+          splashSeenAt: new Date().toISOString(),
+        }));
+      },
+
+      ensureSeedTrip() {
+        if (!store.currentUserId) return;
+        const owner = store.profiles.find((p) => p.id === store.currentUserId);
+        if (!owner) return;
+        // Functional update so Strict Mode double-invoke cannot double-seed.
+        update((prev) => {
+          if (prev.trips.some((t) => t.id === "trip_demo_cali")) {
+            return sanitizeStore(prev);
+          }
+          const seed = seedDemoTrip(owner);
+          return sanitizeStore({
+            ...prev,
+            trips: [...prev.trips, ...(seed.trips || [])],
+            members: [...prev.members, ...(seed.members || [])],
+            invites: [...prev.invites, ...(seed.invites || [])],
+            options: [...prev.options, ...(seed.options || [])],
+            expenses: [...prev.expenses, ...(seed.expenses || [])],
+            missions: [...prev.missions, ...(seed.missions || [])],
+            assistantMessages: [
+              ...prev.assistantMessages,
+              ...(seed.assistantMessages || []),
+            ],
+            activity: [...prev.activity, ...(seed.activity || [])],
+          });
+        });
+      },
+    };
+  }, [store, ready, currentUser, update]);
+
+  return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
+}
+
+export function useDemoStore() {
+  const ctx = useContext(Ctx);
+  if (!ctx) throw new Error("useDemoStore must be used within DemoStoreProvider");
+  return ctx;
+}
+
+function craftAssistantReply(content: string): {
+  text: string;
+  preference?: {
+    kind: "must" | "preference" | "dealbreaker";
+    category: string;
+    value: string;
+    strength: "hard" | "soft";
+    visibility: "group" | "anonymous_group" | "private";
+  };
+} {
+  const lower = content.toLowerCase();
+  if (/saturday|no travel|can't fly|cannot fly/.test(lower)) {
+    return {
+      text: "Got it. I'll mark that as a hard no for you. Want me to tell the group anonymously (\"1 traveler can't travel that day\"), or keep it private?",
+      preference: {
+        kind: "dealbreaker",
+        category: "dates",
+        value: content,
+        strength: "hard",
+        visibility: "anonymous_group",
+      },
+    };
+  }
+  if (/vegan|vegetarian|gluten|allerg/.test(lower)) {
+    return {
+      text: "Noted — I'll bias restaurant picks toward that. Shared with the group as an anonymized food constraint unless you say otherwise.",
+      preference: {
+        kind: "preference",
+        category: "food",
+        value: content,
+        strength: "soft",
+        visibility: "anonymous_group",
+      },
+    };
+  }
+  if (/hostel|hotel|airbnb/.test(lower)) {
+    return {
+      text: "Stay preference locked in. I'll weigh options that match when you browse Discover.",
+      preference: {
+        kind: "preference",
+        category: "stays",
+        value: content,
+        strength: "soft",
+        visibility: "group",
+      },
+    };
+  }
+  return {
+    text: "I'm on it. In demo mode I can save preferences and talk through the plan — connect an AI model key later for live search. Anything else for your trip?",
+  };
+}

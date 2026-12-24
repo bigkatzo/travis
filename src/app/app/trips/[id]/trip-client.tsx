@@ -1,0 +1,529 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { Voyager, VoyagerFab } from "@/components/voyager/Voyager";
+import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
+import { useDemoStore } from "@/lib/demo-store";
+import { computeBalances, simplifyDebts, formatMoney } from "@/lib/finance";
+import type { TripOption, VoteValue } from "@/lib/types";
+
+type Tab = "discover" | "plan" | "tab" | "crew";
+
+export default function TripPage() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const api = useDemoStore();
+  const trip = api.getTrip(id);
+  const members = api.getMembers(id);
+  const options = api.getOptions(id);
+  const votes = api.getVotes(id);
+  const expenses = api.getExpenses(id);
+  const settlements = api.getSettlements(id);
+  const invite = api.getInvite(id);
+  const [tab, setTab] = useState<Tab>("discover");
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [filter, setFilter] = useState<"all" | TripOption["type"]>("all");
+  const [copied, setCopied] = useState(false);
+  const [expDesc, setExpDesc] = useState("");
+  const [expAmount, setExpAmount] = useState("");
+  const [chatInput, setChatInput] = useState("");
+
+  const me = members.find((m) => m.userId === api.currentUser?.id);
+  const isOwner = trip?.ownerId === api.currentUser?.id;
+
+  const balances = useMemo(
+    () => computeBalances(members.map((m) => m.id), expenses, settlements),
+    [members, expenses, settlements],
+  );
+  const debts = useMemo(() => simplifyDebts(balances), [balances]);
+
+  const filtered = options.filter((o) => filter === "all" || o.type === filter);
+
+  if (!api.ready) {
+    return (
+      <div className="grid min-h-dvh place-items-center">
+        <Voyager size={64} expression="thinking" />
+      </div>
+    );
+  }
+
+  if (!trip) {
+    return (
+      <div className="travis-shell grid min-h-dvh place-items-center px-5">
+        <GlassCard className="p-6 text-center" surface="frosted">
+          <p className="font-semibold">Trip not found</p>
+          <GlassButton className="mt-4" onClick={() => router.push("/app")}>
+            Back
+          </GlassButton>
+        </GlassCard>
+      </div>
+    );
+  }
+
+  if (!api.currentUser) {
+    router.replace(`/app/auth?next=/app/trips/${id}`);
+    return null;
+  }
+
+  const memberName = (mid: string) =>
+    members.find((m) => m.id === mid)?.displayName || "Someone";
+
+  function voteTally(optionId: string) {
+    const related = votes.filter((v) => v.targetId === optionId);
+    return {
+      yes: related.filter((v) => v.value === "yes").length,
+      maybe: related.filter((v) => v.value === "maybe").length,
+      no: related.filter((v) => v.value === "no").length,
+      mine: related.find((v) => v.memberId === me?.id)?.value,
+    };
+  }
+
+  function cast(optionId: string, value: VoteValue) {
+    if (!me) return;
+    api.castVote(id, optionId, me.id, value);
+  }
+
+  const inviteUrl =
+    typeof window !== "undefined" && invite
+      ? `${window.location.origin}/invite/${invite.token}`
+      : "";
+
+  const messages = me ? api.getAssistantMessages(id, me.id) : [];
+  const missions = me ? api.getMissions(id, me.id) : [];
+
+  return (
+    <div className="travis-shell pb-28 pt-4">
+      <header className="px-4 sm:px-6">
+        <Link href="/app" className="text-sm font-semibold text-[var(--muted-foreground)]">
+          ← Trips
+        </Link>
+        <div className="mt-2 flex items-start gap-3">
+          <div
+            className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl"
+            style={{
+              background: "linear-gradient(145deg, #19C76B, #073B30)",
+            }}
+          >
+            <Voyager size={36} expression="idle" color="#FFDA55" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display text-xl font-bold leading-tight">{trip.name}</h1>
+            <p className="text-sm text-[var(--muted-foreground)]">
+              {trip.destination}
+              {trip.vibe ? ` · ${trip.vibe}` : ""}
+            </p>
+          </div>
+        </div>
+
+        {isOwner && invite && (
+          <GlassCard className="mt-4 space-y-2 p-4" surface="frosted">
+            <p className="text-xs font-bold uppercase tracking-wide text-[var(--travis-green)]">
+              Owner invite link
+            </p>
+            <div className="flex gap-2">
+              <input
+                readOnly
+                className="min-w-0 flex-1 truncate rounded-lg border border-[var(--border)] bg-white/70 px-2 py-1.5 text-xs"
+                value={inviteUrl}
+              />
+              <GlassButton
+                size="sm"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(inviteUrl);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1200);
+                }}
+              >
+                {copied ? "Copied" : "Copy"}
+              </GlassButton>
+            </div>
+            <button
+              type="button"
+              className="text-xs font-semibold text-[var(--sky)]"
+              onClick={() => api.rotateInvite(id)}
+            >
+              Rotate link
+            </button>
+          </GlassCard>
+        )}
+      </header>
+
+      <div className="mt-5 px-4 sm:px-6">
+        <GlassTabs
+          aria-label="Trip sections"
+          options={[
+            { value: "discover", label: "Discover" },
+            { value: "plan", label: "Plan" },
+            { value: "tab", label: "Tab" },
+            { value: "crew", label: "Crew" },
+          ]}
+          value={tab}
+          onValueChange={(v) => setTab(v as Tab)}
+          className="w-full"
+        />
+      </div>
+
+      <main className="mt-4 px-4 sm:px-6">
+        {tab === "discover" && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ["all", "All"],
+                  ["flight", "Flights"],
+                  ["stay", "Stays"],
+                  ["restaurant", "Food"],
+                  ["activity", "Do"],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setFilter(k)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-bold ${
+                    filter === k
+                      ? "bg-[var(--deep-forest)] text-white"
+                      : "bg-white/70 text-[var(--deep-forest)]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {filtered.map((opt) => {
+              const tally = voteTally(opt.id);
+              return (
+                <GlassCard key={opt.id} className="p-4" surface="frosted">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted-foreground)]">
+                        {opt.type}
+                      </p>
+                      <h3 className="font-display font-bold">{opt.title}</h3>
+                      {opt.subtitle && (
+                        <p className="text-sm text-[var(--muted-foreground)]">{opt.subtitle}</p>
+                      )}
+                      {opt.priceAmount != null && (
+                        <p className="mt-1 text-sm font-semibold text-[var(--travis-green)]">
+                          {formatMoney(Math.round(opt.priceAmount * 100), opt.priceCurrency || trip.currency)}
+                          {opt.pricePerPerson ? " / person" : " total"}
+                        </p>
+                      )}
+                    </div>
+                    <div className="text-right text-xs text-[var(--muted-foreground)]">
+                      <div>👍 {tally.yes}</div>
+                      <div>🤔 {tally.maybe}</div>
+                      <div>👎 {tally.no}</div>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex gap-2">
+                    {(
+                      [
+                        ["yes", "Yes", "vote-yes"],
+                        ["maybe", "Maybe", "vote-maybe"],
+                        ["no", "No", "vote-no"],
+                      ] as const
+                    ).map(([value, label, cls]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        disabled={!me}
+                        onClick={() => cast(opt.id, value)}
+                        className={`flex-1 rounded-xl py-2 text-sm font-bold ${cls} ${
+                          tally.mine === value ? "ring-2 ring-[var(--deep-forest)]" : ""
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </GlassCard>
+              );
+            })}
+          </div>
+        )}
+
+        {tab === "plan" && (
+          <div className="space-y-4">
+            <GlassCard className="p-5" surface="frosted">
+              <h3 className="font-display font-bold">Together, not tied together</h3>
+              <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+                Group blocks from votes — free time stays yours. Full itinerary editor lands with
+                the itinerary phase; here&apos;s the working plan from top votes.
+              </p>
+              <ul className="mt-4 space-y-3">
+                {options
+                  .filter((o) => voteTally(o.id).yes > 0)
+                  .sort((a, b) => voteTally(b.id).yes - voteTally(a.id).yes)
+                  .slice(0, 5)
+                  .map((o) => (
+                    <li
+                      key={o.id}
+                      className="flex items-center justify-between rounded-xl bg-white/60 px-3 py-2"
+                    >
+                      <span className="text-sm font-semibold">{o.title}</span>
+                      <span className="text-xs text-[var(--travis-green)]">
+                        {voteTally(o.id).yes} yes
+                      </span>
+                    </li>
+                  ))}
+                {options.every((o) => voteTally(o.id).yes === 0) && (
+                  <li className="text-sm text-[var(--muted-foreground)]">
+                    Vote on options in Discover to fill the plan.
+                  </li>
+                )}
+              </ul>
+            </GlassCard>
+
+            {me && (
+              <GlassCard className="p-5" surface="frosted">
+                <h3 className="font-display font-bold">Your missions</h3>
+                <ul className="mt-3 space-y-2">
+                  {missions.map((m) => (
+                    <li
+                      key={m.id}
+                      className="flex items-center justify-between text-sm"
+                    >
+                      <span>
+                        {m.status === "done" ? "✓ " : "○ "}
+                        {m.label}
+                      </span>
+                      <span className="text-[var(--muted-foreground)]">+{m.points}</span>
+                    </li>
+                  ))}
+                </ul>
+              </GlassCard>
+            )}
+          </div>
+        )}
+
+        {tab === "tab" && (
+          <div className="space-y-4">
+            <GlassCard className="p-5" surface="frosted">
+              <h3 className="font-display font-bold">Balances</h3>
+              <ul className="mt-3 space-y-2">
+                {members.map((m) => {
+                  const bal = balances[m.id] || 0;
+                  return (
+                    <li key={m.id} className="flex justify-between text-sm">
+                      <span className="font-semibold">{m.displayName}</span>
+                      <span
+                        className={
+                          bal > 0
+                            ? "text-[var(--travis-green)]"
+                            : bal < 0
+                              ? "text-red-600"
+                              : "text-[var(--muted-foreground)]"
+                        }
+                      >
+                        {formatMoney(bal, trip.currency)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+              {debts.length > 0 && (
+                <>
+                  <h4 className="mt-4 text-xs font-bold uppercase tracking-wide text-[var(--muted-foreground)]">
+                    Who owes whom
+                  </h4>
+                  <ul className="mt-2 space-y-1 text-sm">
+                    {debts.map((d, i) => (
+                      <li key={i}>
+                        {memberName(d.from)} owes {memberName(d.to)}{" "}
+                        <strong>{formatMoney(d.amountMinor, trip.currency)}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </GlassCard>
+
+            <GlassCard className="space-y-3 p-5" surface="frosted">
+              <h3 className="font-display font-bold">Add expense</h3>
+              <input
+                className="w-full rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+                placeholder="What was it?"
+                value={expDesc}
+                onChange={(e) => setExpDesc(e.target.value)}
+              />
+              <input
+                className="w-full rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+                placeholder="Amount"
+                inputMode="decimal"
+                value={expAmount}
+                onChange={(e) => setExpAmount(e.target.value)}
+              />
+              <GlassButton
+                className="w-full font-bold"
+                disabled={!me || !expDesc.trim() || !Number(expAmount)}
+                onClick={() => {
+                  if (!me) return;
+                  api.addExpense(id, {
+                    description: expDesc.trim(),
+                    category: "general",
+                    amount: Number(expAmount),
+                    currency: trip.currency,
+                    payerId: me.id,
+                    splitMemberIds: members.map((m) => m.id),
+                    createdBy: me.id,
+                  });
+                  setExpDesc("");
+                  setExpAmount("");
+                }}
+              >
+                Split equally
+              </GlassButton>
+              <p className="text-xs text-[var(--muted-foreground)]">
+                Tracking only — payments come later.
+              </p>
+            </GlassCard>
+
+            <div className="space-y-2">
+              {expenses.map((e) => (
+                <GlassCard key={e.id} className="p-4" surface="frosted">
+                  <div className="flex justify-between gap-2">
+                    <div>
+                      <p className="font-semibold">{e.description}</p>
+                      <p className="text-xs text-[var(--muted-foreground)]">
+                        Paid by {memberName(e.payers[0]?.memberId)} · {e.expenseDate}
+                      </p>
+                    </div>
+                    <p className="font-bold">
+                      {formatMoney(e.tripAmountMinor, trip.currency)}
+                    </p>
+                  </div>
+                </GlassCard>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {tab === "crew" && (
+          <div className="space-y-3">
+            {members.map((m) => (
+              <GlassCard key={m.id} className="flex items-center gap-3 p-4" surface="frosted">
+                <div
+                  className="grid h-12 w-12 place-items-center rounded-full text-lg font-bold text-white"
+                  style={{ background: m.color }}
+                >
+                  {m.displayName.slice(0, 1)}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold">
+                    {m.displayName}
+                    {m.isLeader ? " · Leader" : ""}
+                  </p>
+                  <p className="truncate text-sm text-[var(--muted-foreground)]">
+                    {m.role || m.slotLabel}
+                    {m.loreDescription ? ` — ${m.loreDescription}` : ""}
+                  </p>
+                </div>
+                <span className="text-[10px] font-semibold text-[var(--muted-foreground)]">
+                  {m.joinedAt ? "Joined" : "Invited"}
+                </span>
+              </GlassCard>
+            ))}
+          </div>
+        )}
+      </main>
+
+      <nav className="bottom-nav">
+        <div className="bottom-nav-inner">
+          {(
+            [
+              ["discover", "Discover"],
+              ["plan", "Plan"],
+              ["tab", "Tab"],
+              ["crew", "Crew"],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              className="bnav-btn"
+              data-active={tab === k}
+              onClick={() => setTab(k)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      {me && (
+        <VoyagerFab
+          expression={assistantOpen ? "thinking" : "idle"}
+          onClick={() => setAssistantOpen(true)}
+        />
+      )}
+
+      {assistantOpen && me && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 p-3 sm:items-center">
+          <GlassCard className="flex max-h-[80dvh] w-full max-w-md flex-col p-0" surface="frosted">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Voyager size={36} expression="idle" />
+                <div>
+                  <p className="font-display font-bold">Travis</p>
+                  <p className="text-[10px] text-[var(--muted-foreground)]">
+                    Your private trip assistant
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="text-sm font-semibold"
+                onClick={() => setAssistantOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+            <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
+              {messages.length === 0 && (
+                <p className="text-sm text-[var(--muted-foreground)]">
+                  Tell me hard no&apos;s, must-dos, or ask for options. Demo replies are local —
+                  plug in an AI key for live search.
+                </p>
+              )}
+              {messages.map((m) => (
+                <div
+                  key={m.id}
+                  className={`max-w-[90%] rounded-2xl px-3 py-2 text-sm ${
+                    m.role === "user"
+                      ? "ml-auto bg-[var(--travis-green)] text-white"
+                      : "bg-white/80 text-[var(--deep-forest)]"
+                  }`}
+                >
+                  {m.content}
+                </div>
+              ))}
+            </div>
+            <form
+              className="flex gap-2 border-t border-[var(--border)] p-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!chatInput.trim()) return;
+                api.sendAssistantMessage(id, me.id, chatInput.trim());
+                setChatInput("");
+              }}
+            >
+              <input
+                className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+                placeholder="I do not want to travel on Saturday…"
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+              />
+              <GlassButton type="submit" size="sm">
+                Send
+              </GlassButton>
+            </form>
+          </GlassCard>
+        </div>
+      )}
+    </div>
+  );
+}
