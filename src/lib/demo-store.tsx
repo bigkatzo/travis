@@ -278,20 +278,31 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
 
       setTravelers(tripId, travelers) {
         const owner = store.profiles.find((p) => p.id === store.currentUserId);
-        const members: TripMember[] = travelers.map((t, i) => ({
-          id: `mem_${nanoid(8)}`,
-          tripId,
-          userId: i === 0 ? store.currentUserId : null,
-          slotLabel: `P${i + 1}`,
-          displayName: t.displayName,
-          loreDescription: t.loreDescription,
-          role: t.role,
-          photoUrl: t.photoUrl,
-          isLeader: i === 0,
-          joinedAt: i === 0 ? new Date().toISOString() : null,
-          color: COLORS[i % COLORS.length],
-        }));
-        if (owner && members[0] && !members[0].displayName) {
+        const trip = store.trips.find((t) => t.id === tripId);
+        const targetSize = Math.max(trip?.groupSize || 0, travelers.length, 2);
+        const padded = [...travelers];
+        while (padded.length < Math.min(targetSize, 12)) {
+          padded.push({ displayName: "" });
+        }
+        const members: TripMember[] = padded.map((t, i) => {
+          const named = (t.displayName || "").trim();
+          const isOpen = !named || /^P\d+$/i.test(named);
+          return {
+            id: `mem_${nanoid(8)}`,
+            tripId,
+            userId: i === 0 ? store.currentUserId : null,
+            slotLabel: `P${i + 1}`,
+            displayName: named || `P${i + 1}`,
+            loreDescription: t.loreDescription,
+            role: t.role,
+            photoUrl: t.photoUrl,
+            isLeader: i === 0,
+            // Open seats stay unjoined so invitees can claim them.
+            joinedAt: i === 0 ? new Date().toISOString() : isOpen && i > 0 ? null : null,
+            color: COLORS[i % COLORS.length],
+          };
+        });
+        if (owner && members[0] && (!members[0].displayName || /^P\d+$/i.test(members[0].displayName))) {
           members[0].displayName = owner.displayName;
         }
         update((prev) => ({

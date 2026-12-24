@@ -205,28 +205,34 @@ export default function InviteJoinPage() {
         </p>
 
         <div className="profile-grid mt-8">
-          {members.map((m) => (
+          {members.map((m) => {
+            const claimed = !!m.userId && m.userId !== currentUser?.id;
+            const openSeat = !m.userId && (!m.displayName || /^P\d+$/i.test(m.displayName));
+            const label = openSeat ? "Open seat" : m.displayName;
+            const initial = openSeat ? m.slotLabel.replace(/^P/, "") : m.displayName.slice(0, 1).toUpperCase();
+            return (
             <button
               key={m.id}
               type="button"
               className="profile-tile"
               onClick={() => claim(m.id)}
-              disabled={!!m.userId && m.userId !== currentUser?.id}
+              disabled={claimed}
             >
               <div
                 className="profile-avatar"
-                style={{ background: m.color, opacity: m.userId ? 0.55 : 1 }}
+                style={{ background: m.color, opacity: claimed ? 0.55 : 1 }}
               >
-                {m.displayName.slice(0, 1).toUpperCase()}
+                {initial}
               </div>
               <span className="profile-name text-center text-sm font-bold">
-                {m.displayName}
+                {label}
               </span>
               <span className="text-[10px] text-[var(--muted-foreground)]">
-                {m.userId ? "Claimed" : m.slotLabel}
+                {claimed ? "Claimed" : m.slotLabel}
               </span>
             </button>
-          ))}
+            );
+          })}
           <button
             type="button"
             className="profile-tile"

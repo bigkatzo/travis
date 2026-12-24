@@ -81,6 +81,14 @@ export default function CreateTripPage() {
     const count = Math.max(ex.groupSize, 2);
     setTravelerDrafts((prev) => {
       const next = [...prev];
+      if (next[0] && !next[0].displayName.trim() && currentUser?.displayName) {
+        next[0] = {
+          ...next[0],
+          displayName: currentUser.displayName,
+          loreDescription: next[0].loreDescription || "Trip captain",
+          role: next[0].role || "Leader",
+        };
+      }
       while (next.length < Math.min(count, 12)) {
         next.push({
           displayName: "",
@@ -106,14 +114,28 @@ export default function CreateTripPage() {
 
   function onTravelersNext() {
     if (!tripId) return;
-    const filled = travelers.filter((t) => t.displayName.trim());
-    if (filled.length < 1) return;
+    const seats = [...travelers];
+    // Always keep a named leader seat.
+    if (!seats[0]?.displayName.trim() && currentUser?.displayName) {
+      seats[0] = {
+        ...(seats[0] || { loreDescription: "", role: "Leader" }),
+        displayName: currentUser.displayName,
+        role: seats[0]?.role || "Leader",
+        loreDescription: seats[0]?.loreDescription || "Trip captain",
+      };
+    }
+    if (!seats.some((t) => t.displayName.trim())) return;
+    // Pad to group size so invite picker shows every open seat (P2…Pn).
+    const target = Math.max(extracted?.groupSize || seats.length, seats.length, 2);
+    while (seats.length < Math.min(target, 12)) {
+      seats.push({ displayName: "", loreDescription: "", role: "" });
+    }
     setTravelers(
       tripId,
-      filled.map((t) => ({
-        displayName: t.displayName.trim(),
+      seats.map((t, i) => ({
+        displayName: t.displayName.trim() || (i === 0 ? currentUser?.displayName || `P${i + 1}` : `P${i + 1}`),
         loreDescription: t.loreDescription.trim() || undefined,
-        role: t.role.trim() || undefined,
+        role: t.role.trim() || (i === 0 ? "Leader" : undefined),
       })),
     );
     setStep("building");
