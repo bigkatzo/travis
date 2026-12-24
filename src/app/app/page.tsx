@@ -48,34 +48,53 @@ export default function AppHomePage() {
 
   if (!currentUser) {
     return (
-      <div className="travis-shell flex min-h-dvh flex-col items-center justify-center px-5 py-10">
-        <Voyager size={88} expression="idle" pose="hover" />
-        <h1 className="mt-4 font-display text-3xl font-bold text-[var(--deep-forest)]">
-          Start trip
-        </h1>
-        <p className="mt-2 max-w-sm text-center text-[var(--muted-foreground)]">
-          Invite friends, or open a trip you&apos;ve been invited to.
-        </p>
-        <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
-          <GlassButton
-            size="lg"
-            className="w-full font-bold"
-            onClick={() => router.push("/app/auth")}
-          >
-            Sign in
-          </GlassButton>
-          <GlassButton
-            asChild
-            size="lg"
-            surface="frosted"
-            className="w-full"
-          >
-            <Link href="/">Back to Travis</Link>
-          </GlassButton>
+      <div
+        className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden px-5 py-10"
+        style={{
+          background:
+            "radial-gradient(ellipse 90% 60% at 50% -15%, rgba(25,199,107,0.28), transparent 52%), radial-gradient(ellipse 55% 45% at 100% 100%, rgba(101,184,245,0.2), transparent 48%), radial-gradient(ellipse 45% 40% at 0% 85%, rgba(255,218,85,0.14), transparent 42%), linear-gradient(165deg, #F6F5EF 0%, #eef6f1 55%, #e8f0f6 100%)",
+        }}
+      >
+        <div className="landing-noise pointer-events-none absolute inset-0 opacity-35" aria-hidden />
+        <div
+          className="pointer-events-none absolute -right-16 top-16 h-56 w-56 rounded-full opacity-40 blur-3xl"
+          style={{ background: "rgba(25,199,107,0.35)" }}
+          aria-hidden
+        />
+        <div
+          className="pointer-events-none absolute -left-12 bottom-24 h-48 w-48 rounded-full opacity-35 blur-3xl"
+          style={{ background: "rgba(101,184,245,0.3)" }}
+          aria-hidden
+        />
+        <div className="relative z-10 w-full max-w-md overflow-hidden rounded-[2rem] border border-[var(--deep-forest)]/8 bg-white/70 p-8 shadow-[0_24px_64px_rgba(7,59,48,0.12)] backdrop-blur-xl sm:p-10">
+          <div className="flex flex-col items-center">
+            <Voyager size={104} expression="idle" pose="hover" />
+            <p className="mt-3 font-display text-sm font-bold tracking-tight text-[var(--travis-green)]">
+              Travis
+            </p>
+            <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-[var(--deep-forest)] sm:text-4xl">
+              Start trip
+            </h1>
+            <p className="mt-2 max-w-xs text-center text-[15px] leading-relaxed text-[var(--muted-foreground)]">
+              Invite friends, or open a trip you&apos;ve been invited to.
+            </p>
+            <div className="mt-8 flex w-full flex-col gap-3">
+              <GlassButton
+                size="lg"
+                className="w-full font-bold"
+                onClick={() => router.push("/app/auth")}
+              >
+                Sign in
+              </GlassButton>
+              <GlassButton asChild size="lg" surface="frosted" className="w-full">
+                <Link href="/">Back to Travis</Link>
+              </GlassButton>
+            </div>
+            <p className="mt-7 text-center text-xs text-[var(--muted-foreground)]">
+              Demo mode — no email is sent. Supabase auth plugs in later.
+            </p>
+          </div>
         </div>
-        <p className="mt-6 text-center text-xs text-[var(--muted-foreground)]">
-          Demo mode — no email is sent. Supabase auth plugs in later.
-        </p>
       </div>
     );
   }
