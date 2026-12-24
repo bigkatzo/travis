@@ -404,9 +404,6 @@ function Hero() {
           <p className="mt-4 max-w-lg font-display text-xl font-semibold tracking-tight text-[#FFDA55] sm:text-2xl">
             Travel, made multiplayer.
           </p>
-          <p className="mt-3 max-w-md text-base text-white/85 sm:text-lg">
-            Everyone on the same wavelength.
-          </p>
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
             <CtaLink href="/app" variant="on-dark" className="min-w-[168px]">
               Start trip
