@@ -62,7 +62,8 @@ export default function CreateTripPage() {
           <Voyager size={64} expression="waiting" className="mx-auto" />
           <p className="mt-3 font-semibold">Sign in to start a trip</p>
           <GlassButton
-            className="mt-4 w-full font-bold"
+            material="tinted"
+            className="mt-4 w-full bg-[var(--travis-green)] font-bold text-white"
             onClick={() => router.push("/app/auth?next=/app/create")}
           >
             Sign in
@@ -197,7 +198,8 @@ export default function CreateTripPage() {
           </button>
           <GlassButton
             size="lg"
-            className="w-full font-bold"
+            material="tinted"
+            className="w-full bg-[var(--travis-green)] font-bold text-white"
             disabled={raw.trim().length < 12}
             onClick={() => void onIntakeNext()}
           >
@@ -250,7 +252,12 @@ export default function CreateTripPage() {
               )}
             </GlassCard>
           ))}
-          <GlassButton size="lg" className="w-full font-bold" onClick={onQuizNext}>
+          <GlassButton
+            size="lg"
+            material="tinted"
+            className="w-full bg-[var(--travis-green)] font-bold text-white"
+            onClick={onQuizNext}
+          >
             Continue
           </GlassButton>
         </div>
@@ -327,7 +334,8 @@ export default function CreateTripPage() {
 
           <GlassButton
             size="lg"
-            className="w-full font-bold"
+            material="tinted"
+            className="w-full bg-[var(--travis-green)] font-bold text-white"
             disabled={!travelers.some((t) => t.displayName.trim())}
             onClick={onTravelersNext}
           >
@@ -414,7 +422,8 @@ export default function CreateTripPage() {
               )}
               <GlassButton
                 size="lg"
-                className="w-full font-bold"
+                material="tinted"
+                className="w-full bg-[var(--travis-green)] font-bold text-white"
                 onClick={() => router.push(`/app/trips/${tripId}`)}
               >
                 Open trip

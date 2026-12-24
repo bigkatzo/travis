@@ -24,7 +24,12 @@ function AuthInner() {
           <p className="text-sm text-[var(--muted-foreground)]">{currentUser.email}</p>
         )}
         <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
-          <GlassButton size="lg" className="w-full font-bold" onClick={() => router.push(next)}>
+          <GlassButton
+            size="lg"
+            material="tinted"
+            className="w-full bg-[var(--travis-green)] font-bold text-white"
+            onClick={() => router.push(next)}
+          >
             Continue
           </GlassButton>
           <GlassButton
@@ -75,7 +80,8 @@ function AuthInner() {
         </label>
         <GlassButton
           size="lg"
-          className="w-full font-bold"
+          material="tinted"
+          className="w-full bg-[var(--travis-green)] font-bold text-white"
           disabled={!name.trim()}
           onClick={() => {
             signInDemo(name, email || undefined);
