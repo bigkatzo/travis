@@ -208,15 +208,42 @@ const browser = await chromium.launch({ headless: true });
     process.exitCode = 1;
   }
   const orderOk =
-    topState.actionsOrder?.[0]?.includes("curr") &&
-    topState.actionsOrder?.[1] === "openPickerBtn" &&
-    topState.actionsOrder?.[2] === "notiBellBtn";
+    topState.actionsOrder?.[0] === "datesToggleBtn" &&
+    topState.actionsOrder?.[1]?.includes("curr") &&
+    topState.actionsOrder?.[2] === "openPickerBtn" &&
+    topState.actionsOrder?.[3] === "notiBellBtn";
   if (!orderOk) {
-    console.error("FAIL: header actions order should be currency → profile → bell", topState.actionsOrder);
+    console.error("FAIL: header actions order should be calendar → currency → profile → bell", topState.actionsOrder);
     process.exitCode = 1;
   }
   if (!topState.calendarVisible || topState.datesPressed !== "true") {
     console.error("FAIL: calendar toggle should be visible and dates open by default", topState);
+    process.exitCode = 1;
+  }
+  // Calendar must sit in the top header, immediately left of currency pills
+  const calPos = await page.evaluate(() => {
+    const cal = document.getElementById("datesToggleBtn");
+    const curr = document.querySelector(".header-actions .curr-switch");
+    const pin = document.getElementById("pinTabsRow");
+    const calBox = cal?.getBoundingClientRect();
+    const currBox = curr?.getBoundingClientRect();
+    const inHeader = !!cal?.closest(".header-actions");
+    const inPin = !!cal?.closest("#pinTabsRow, .pin-tabs-row");
+    return {
+      inHeader,
+      inPin,
+      calRight: calBox ? Math.round(calBox.right) : null,
+      currLeft: currBox ? Math.round(currBox.left) : null,
+      pinHasCalendar: !!pin?.querySelector("#datesToggleBtn"),
+    };
+  });
+  console.log("CALENDAR_POS", JSON.stringify(calPos));
+  if (!calPos.inHeader || calPos.inPin || calPos.pinHasCalendar) {
+    console.error("FAIL: calendar toggle must live in top header actions, not pin tabs row", calPos);
+    process.exitCode = 1;
+  }
+  if ((calPos.calRight ?? 999) > (calPos.currLeft ?? 0) + 2) {
+    console.error("FAIL: calendar icon must sit immediately left of currency pills", calPos);
     process.exitCode = 1;
   }
   await shot(page, "plan-mobile-dark-top.png");

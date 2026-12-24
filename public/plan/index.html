@@ -390,33 +390,34 @@
     .pin-tabs-row {
       max-width: 1200px; margin: 0 auto;
       padding: 6px var(--gutter) 8px;
-      display: flex; align-items: center; gap: 8px;
     }
     .pin-tabs-row .pin-tabs-slot {
-      flex: 1; min-width: 0;
+      width: 100%;
+      min-width: 0;
     }
+    /* Match .bell-btn in the top header action cluster */
     .dates-toggle-btn {
       position: relative;
       flex-shrink: 0;
       width: 36px; height: 36px;
       border-radius: 50%;
-      border: 1px solid var(--glass-border);
+      border: 1px solid var(--line);
       background: var(--card);
       color: var(--text);
       display: grid; place-items: center;
       cursor: pointer;
       box-shadow: 0 1px 2px rgba(0,0,0,0.06);
     }
-    .dates-toggle-btn svg { width: 17px; height: 17px; }
+    .dates-toggle-btn svg { width: 18px; height: 18px; }
     .dates-toggle-btn:active { transform: scale(0.96); }
     .dates-toggle-btn[aria-pressed="true"] {
-      border-color: color-mix(in srgb, var(--travis-green) 55%, var(--glass-border));
+      border-color: color-mix(in srgb, var(--travis-green) 55%, var(--line));
       background: color-mix(in srgb, var(--travis-green) 14%, var(--card));
       color: var(--deep-forest);
     }
     .dates-toggle-btn .dates-filter-dot {
-      position: absolute; top: 5px; right: 5px;
-      width: 7px; height: 7px; border-radius: 50%;
+      position: absolute; top: -2px; right: -2px;
+      width: 8px; height: 8px; border-radius: 50%;
       background: var(--travis-green);
       box-shadow: 0 0 0 2px var(--bg);
       display: none;
@@ -445,6 +446,8 @@
     .pin-tabs-slot .explore-tabs,
     .pin-tabs-slot .plan-tabs {
       margin: 0;
+      width: 100%;
+      max-width: none;
     }
     .brand { display: flex; align-items: center; gap: 0; min-width: 0; cursor: pointer; flex-shrink: 0; }
     .brand-mark { width: 36px; height: 36px; flex-shrink: 0; display: block; }
@@ -1807,14 +1810,15 @@
     .noti-close { width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--surface-2); color: var(--text); font-size: 14px; cursor: pointer; }
     .noti-panel .feed-sec { margin-top: 4px; padding-top: 8px; border-top: 0; }
     .noti-panel .feed-filters { margin: 0 0 12px; padding: 0; }
-    @media (max-width: 420px) {
+      @media (max-width: 420px) {
       .header-actions { gap: 6px; }
       .header-top { gap: 6px; }
       .brand { gap: 7px; }
       .brand-mark { width: 30px; height: 30px; }
       .tab-trigger span { display: none; }
       .brand-name { font-size: 15px; }
-      .bell-btn { width: 34px; height: 34px; }
+      .bell-btn, .dates-toggle-btn { width: 34px; height: 34px; }
+      .dates-toggle-btn svg { width: 17px; height: 17px; }
       .profile-btn #pName { display: none; }
       .profile-btn { padding-right: 3px; }
       .profile-btn { padding-right: 9px; }
@@ -2039,7 +2043,7 @@
         .date-chip { background: var(--card); color: var(--text); border-color: var(--border); }
         .date-chip.active { background: #F3F5FA; color: #171921; border-color: #F3F5FA; }
         .explore-tab.active, .plan-tab.active { background: var(--travis-green); color: #04140c; box-shadow: none; }
-        .refresh-btn, .bell-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
+        .refresh-btn, .bell-btn, .dates-toggle-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
           background: var(--card); color: var(--text); border-color: var(--border);
         }
         .vbtn { color: var(--text); }
@@ -2099,7 +2103,7 @@
       .date-chip { background: var(--card); color: var(--text); border-color: var(--border); }
       .date-chip.active { background: #F3F5FA; color: #171921; border-color: #F3F5FA; }
       .explore-tab.active, .plan-tab.active { background: var(--travis-green); color: #04140c; box-shadow: none; }
-      .refresh-btn, .bell-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
+      .refresh-btn, .bell-btn, .dates-toggle-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
         background: var(--card); color: var(--text); border-color: var(--border);
       }
       .vbtn { color: var(--text); }
@@ -2217,6 +2221,10 @@
         </nav>
 
         <div class="header-actions">
+          <button id="datesToggleBtn" class="dates-toggle-btn" type="button" aria-label="Show or hide trip dates" aria-pressed="true" aria-controls="dateStripWrap" title="Dates">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+            <span class="dates-filter-dot" aria-hidden="true"></span>
+          </button>
           <div class="curr-switch" role="group" aria-label="Currency">
             <span class="curr-thumb" id="currThumb" aria-hidden="true"></span>
             <button class="curr-btn" data-curr="ILS" type="button"><span class="ils">₪</span></button>
@@ -2241,10 +2249,6 @@
 
     <div class="header-pin" id="planChromePin">
       <div class="pin-tabs-row" id="pinTabsRow">
-        <button id="datesToggleBtn" class="dates-toggle-btn" type="button" aria-label="Show or hide trip dates" aria-pressed="true" aria-controls="dateStripWrap" title="Dates">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
-          <span class="dates-filter-dot" aria-hidden="true"></span>
-        </button>
         <div class="pin-tabs-slot" id="pinTabsSlot">
           <div class="pin-band" id="exploreTabsBand">
             <div class="explore-tabs" id="exploreTabs" role="tablist" aria-label="Explore">

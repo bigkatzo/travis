@@ -2551,9 +2551,9 @@ function syncPlanChromePin() {
   document.getElementById("pinFiltersStays")?.classList.toggle("hidden", !(explore && state.exploreTab === "stays"));
   document.getElementById("pinFiltersFood")?.classList.toggle("hidden", !(explore && state.exploreTab === "food"));
   document.getElementById("pinFiltersVotes")?.classList.toggle("hidden", !votes);
-  // Keep calendar toggle reachable even when no sub-tabs (Tab / Votes / Home)
   const tabsSlotEmpty = !explore && !plan;
   document.getElementById("pinTabsSlot")?.classList.toggle("hidden", tabsSlotEmpty);
+  document.getElementById("pinTabsRow")?.classList.toggle("hidden", tabsSlotEmpty);
   if (typeof window.__syncPlanChromeMetrics === "function") window.__syncPlanChromeMetrics();
 }
 
