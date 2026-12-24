@@ -1,6 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Voyager, VoyagerFab } from "@/components/voyager/Voyager";
@@ -10,6 +16,109 @@ import { computeBalances, simplifyDebts, formatMoney } from "@/lib/finance";
 import type { TripOption, VoteValue } from "@/lib/types";
 
 type Tab = "discover" | "plan" | "tab" | "crew";
+
+function useBodyScrollLock(locked: boolean) {
+  const yRef = useRef(0);
+  useEffect(() => {
+    if (!locked) return;
+    const html = document.documentElement;
+    const body = document.body;
+    yRef.current = window.scrollY || html.scrollTop || 0;
+    const prev = {
+      htmlOverscroll: html.style.overscrollBehavior,
+      bodyOverscroll: body.style.overscrollBehavior,
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+      overflow: body.style.overflow,
+    };
+    html.style.overscrollBehavior = "none";
+    body.style.overscrollBehavior = "none";
+    body.style.position = "fixed";
+    body.style.top = `-${yRef.current}px`;
+    body.style.left = "0";
+    body.style.right = "0";
+    body.style.width = "100%";
+    body.style.overflow = "hidden";
+    return () => {
+      html.style.overscrollBehavior = prev.htmlOverscroll;
+      body.style.overscrollBehavior = prev.bodyOverscroll;
+      body.style.position = prev.position;
+      body.style.top = prev.top;
+      body.style.left = prev.left;
+      body.style.right = prev.right;
+      body.style.width = prev.width;
+      body.style.overflow = prev.overflow;
+      window.scrollTo(0, yRef.current);
+    };
+  }, [locked]);
+}
+
+function useVisualViewportPin(
+  active: boolean,
+  ref: RefObject<HTMLElement | null>,
+) {
+  useEffect(() => {
+    if (!active) return;
+    const el = ref.current;
+    if (!el) return;
+
+    const sync = () => {
+      if (window.matchMedia("(min-width: 640px)").matches) {
+        el.style.top = "";
+        el.style.height = "";
+        el.style.left = "";
+        el.style.right = "";
+        return;
+      }
+      const vv = window.visualViewport;
+      const top = vv ? vv.offsetTop : 0;
+      const height = vv && vv.height > 0 ? vv.height : null;
+      el.style.position = "fixed";
+      el.style.left = "0";
+      el.style.right = "0";
+      el.style.top = `${top}px`;
+      el.style.height = height != null ? `${height}px` : "100dvh";
+    };
+
+    sync();
+    const vv = window.visualViewport;
+    window.addEventListener("resize", sync);
+    vv?.addEventListener("resize", sync);
+    vv?.addEventListener("scroll", sync);
+    return () => {
+      window.removeEventListener("resize", sync);
+      vv?.removeEventListener("resize", sync);
+      vv?.removeEventListener("scroll", sync);
+      el.style.top = "";
+      el.style.height = "";
+      el.style.left = "";
+      el.style.right = "";
+    };
+  }, [active, ref]);
+}
+
+function useAssistantTouchGuard(active: boolean, shellRef: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!active) return;
+    const onTouchMove = (e: TouchEvent) => {
+      const t = e.target;
+      if (!(t instanceof Element)) {
+        e.preventDefault();
+        return;
+      }
+      if (t.closest("[data-assistant-scroll]")) return;
+      // Only guard while the event is inside the assistant shell
+      const shell = shellRef.current;
+      if (shell && !shell.contains(t)) return;
+      e.preventDefault();
+    };
+    document.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => document.removeEventListener("touchmove", onTouchMove);
+  }, [active, shellRef]);
+}
 
 export default function TripPage() {
   const { id } = useParams<{ id: string }>();
@@ -29,6 +138,12 @@ export default function TripPage() {
   const [expDesc, setExpDesc] = useState("");
   const [expAmount, setExpAmount] = useState("");
   const [chatInput, setChatInput] = useState("");
+  const [highlightOptionId, setHighlightOptionId] = useState<string | null>(null);
+  const assistantShellRef = useRef<HTMLDivElement>(null);
+
+  useBodyScrollLock(assistantOpen);
+  useVisualViewportPin(assistantOpen, assistantShellRef);
+  useAssistantTouchGuard(assistantOpen, assistantShellRef);
 
   const me = members.find((m) => m.userId === api.currentUser?.id);
   const isOwner = trip?.ownerId === api.currentUser?.id;
@@ -196,7 +311,12 @@ export default function TripPage() {
             {filtered.map((opt) => {
               const tally = voteTally(opt.id);
               return (
-                <GlassCard key={opt.id} className="p-4" surface="frosted">
+                <GlassCard
+                  key={opt.id}
+                  id={`opt-${opt.id}`}
+                  className={`p-4 ${highlightOptionId === opt.id ? "ring-2 ring-[var(--travis-green)]" : ""}`}
+                  surface="frosted"
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted-foreground)]">
@@ -462,9 +582,22 @@ export default function TripPage() {
       )}
 
       {assistantOpen && me && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 p-3 sm:items-center">
-          <GlassCard className="flex max-h-[80dvh] w-full max-w-md flex-col p-0" surface="frosted">
-            <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
+        <div
+          ref={assistantShellRef}
+          className="fixed inset-0 z-50 flex h-dvh flex-col bg-black/30 p-0 sm:items-center sm:justify-center sm:p-3"
+          style={{ overscrollBehavior: "none", touchAction: "none" }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setAssistantOpen(false);
+          }}
+        >
+          <GlassCard
+            className="flex h-full max-h-none w-full flex-col rounded-none p-0 sm:h-auto sm:max-h-[80dvh] sm:max-w-md sm:rounded-2xl"
+            surface="frosted"
+          >
+            <div
+              className="flex shrink-0 items-center justify-between border-b border-[var(--border)] px-4 py-3"
+              style={{ touchAction: "none" }}
+            >
               <div className="flex items-center gap-2">
                 <Voyager size={36} expression="idle" />
                 <div>
@@ -476,13 +609,16 @@ export default function TripPage() {
               </div>
               <button
                 type="button"
-                className="text-sm font-semibold"
+                className="text-sm font-semibold touch-manipulation"
                 onClick={() => setAssistantOpen(false)}
               >
                 Close
               </button>
             </div>
-            <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
+            <div
+              data-assistant-scroll
+              className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3"
+            >
               {messages.length === 0 && (
                 <p className="text-sm text-[var(--muted-foreground)]">
                   Tell me hard no&apos;s, must-dos, or ask for options. Demo replies are local —
@@ -492,18 +628,89 @@ export default function TripPage() {
               {messages.map((m) => (
                 <div
                   key={m.id}
-                  className={`max-w-[90%] rounded-2xl px-3 py-2 text-sm ${
+                  className={`rounded-2xl px-3 py-2 text-sm ${
                     m.role === "user"
-                      ? "ml-auto bg-[var(--travis-green)] text-white"
-                      : "bg-[var(--card)]/90 text-[var(--deep-forest)]"
+                      ? "ml-auto max-w-[90%] bg-[var(--travis-green)] text-white"
+                      : m.previews?.length
+                        ? "w-full max-w-full bg-[var(--card)]/90 text-[var(--deep-forest)]"
+                        : "max-w-[90%] bg-[var(--card)]/90 text-[var(--deep-forest)]"
                   }`}
                 >
-                  {m.content}
+                  <p className={m.previews?.length ? "mb-2 font-semibold" : undefined}>
+                    {m.content}
+                  </p>
+                  {m.previews && m.previews.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      {m.previews.map((p) => (
+                        <button
+                          key={p.optionId}
+                          type="button"
+                          className="flex w-full min-w-0 items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--muted)]/40 px-2.5 py-2 text-left"
+                          onClick={() => {
+                            setAssistantOpen(false);
+                            setTab("discover");
+                            setFilter(
+                              p.kind === "flight" ||
+                                p.kind === "stay" ||
+                                p.kind === "restaurant" ||
+                                p.kind === "activity"
+                                ? p.kind
+                                : "all",
+                            );
+                            setHighlightOptionId(p.optionId);
+                            window.setTimeout(() => {
+                              document
+                                .getElementById(`opt-${p.optionId}`)
+                                ?.scrollIntoView({ block: "center", behavior: "smooth" });
+                            }, 80);
+                            window.setTimeout(() => setHighlightOptionId(null), 2000);
+                          }}
+                        >
+                          {p.imageUrl ? (
+                            <img
+                              src={p.imageUrl}
+                              alt=""
+                              width={40}
+                              height={40}
+                              className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                            />
+                          ) : null}
+                          <span className="min-w-0 flex-1">
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <span className="truncate text-[13px] font-bold">{p.title}</span>
+                              {p.tag ? (
+                                <span className="shrink-0 text-[10.5px] font-extrabold text-[var(--travis-green)]">
+                                  {p.tag}
+                                </span>
+                              ) : null}
+                            </span>
+                            {p.subtitle ? (
+                              <span className="mt-0.5 block truncate text-[12px] text-[var(--muted-foreground)]">
+                                {p.subtitle}
+                              </span>
+                            ) : null}
+                          </span>
+                          {p.priceAmount != null && p.priceAmount > 0 ? (
+                            <span className="shrink-0 text-[13px] font-extrabold tabular-nums">
+                              {formatMoney(
+                                Math.round(p.priceAmount * 100),
+                                p.priceCurrency || trip.currency,
+                              )}
+                            </span>
+                          ) : null}
+                          <span className="shrink-0 text-[var(--muted-foreground)]" aria-hidden>
+                            →
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
             <form
-              className="flex gap-2 border-t border-[var(--border)] p-3"
+              className="flex shrink-0 gap-2 border-t border-[var(--border)] p-3"
+              style={{ touchAction: "none" }}
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!chatInput.trim()) return;
@@ -512,7 +719,7 @@ export default function TripPage() {
               }}
             >
               <input
-                className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+                className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-base outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
                 placeholder="I do not want to travel on Saturday…"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}

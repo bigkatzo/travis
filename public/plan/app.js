@@ -1088,6 +1088,10 @@ function moneyText(usd, curr = state.currency) {
 function fmt(usd) {
   return `<span class="amt" data-usd="${Number(usd) || 0}">${money(usd)}</span>`;
 }
+function fmtPrice(usd) {
+  if (usd == null || !Number.isFinite(Number(usd))) return "—";
+  return fmt(usd);
+}
 
 const rollers = [];
 function rollPrices(fromCurr) {
@@ -4649,19 +4653,183 @@ function renderTab() {
   `).join("") || '<div class="empty">No expenses yet.</div>';
 }
 
+/* ---------------- Body scroll lock (iOS Safari-safe) ---------------- */
+let bodyScrollLockCount = 0;
+let bodyScrollLockY = 0;
+let bodyScrollLockStyles = null;
+/** True while restoring scroll after unlock — header chrome must ignore the jump. */
+let scrollLockRestoring = false;
+
+function lockBodyScroll() {
+  if (bodyScrollLockCount === 0) {
+    bodyScrollLockY = window.scrollY || document.documentElement.scrollTop || 0;
+    const html = document.documentElement;
+    const body = document.body;
+    bodyScrollLockStyles = {
+      htmlOverscroll: html.style.overscrollBehavior,
+      bodyOverscroll: body.style.overscrollBehavior,
+      bodyPosition: body.style.position,
+      bodyTop: body.style.top,
+      bodyLeft: body.style.left,
+      bodyRight: body.style.right,
+      bodyWidth: body.style.width,
+      bodyOverflow: body.style.overflow,
+    };
+    html.style.overscrollBehavior = "none";
+    body.style.overscrollBehavior = "none";
+    body.style.position = "fixed";
+    body.style.top = `-${bodyScrollLockY}px`;
+    body.style.left = "0";
+    body.style.right = "0";
+    body.style.width = "100%";
+    body.style.overflow = "hidden";
+  }
+  bodyScrollLockCount += 1;
+}
+
+function unlockBodyScroll() {
+  if (bodyScrollLockCount === 0) return;
+  bodyScrollLockCount -= 1;
+  if (bodyScrollLockCount > 0) return;
+  const y = bodyScrollLockY || 0;
+  const html = document.documentElement;
+  const body = document.body;
+  const saved = bodyScrollLockStyles;
+  if (saved) {
+    html.style.overscrollBehavior = saved.htmlOverscroll;
+    body.style.overscrollBehavior = saved.bodyOverscroll;
+    body.style.position = saved.bodyPosition;
+    body.style.top = saved.bodyTop;
+    body.style.left = saved.bodyLeft;
+    body.style.right = saved.bodyRight;
+    body.style.width = saved.bodyWidth;
+    body.style.overflow = saved.bodyOverflow;
+  }
+  bodyScrollLockStyles = null;
+  bodyScrollLockY = 0;
+  scrollLockRestoring = true;
+  window.scrollTo(0, y);
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      scrollLockRestoring = false;
+    });
+  });
+}
+
 /* ---------------- Travis Assistant (demo, in-planner) ---------------- */
 let travisOpen = false;
 let travisThread = [];
 let travisConstraints = [];
+let travisVvCleanup = null;
+let travisTouchGuardCleanup = null;
+
+function isCoarsePointer() {
+  try {
+    if (window.matchMedia("(pointer: coarse)").matches) return true;
+  } catch { /* ignore */ }
+  return "ontouchstart" in window || (navigator.maxTouchPoints || 0) > 0;
+}
+
+function syncTravisSheetToVisualViewport() {
+  const sheet = document.getElementById("travisSheet");
+  if (!sheet || !travisOpen) return;
+  if (window.matchMedia("(min-width: 860px)").matches) {
+    sheet.style.top = "";
+    sheet.style.height = "";
+    sheet.style.left = "";
+    sheet.style.right = "";
+    sheet.style.width = "";
+    sheet.style.bottom = "";
+    sheet.style.maxHeight = "";
+    sheet.style.transform = "";
+    return;
+  }
+  const vv = window.visualViewport;
+  const top = vv ? vv.offsetTop : 0;
+  const height = vv && vv.height > 0 ? vv.height : null;
+  sheet.style.position = "fixed";
+  sheet.style.left = "0";
+  sheet.style.right = "0";
+  sheet.style.width = "100%";
+  sheet.style.bottom = "auto";
+  sheet.style.transform = "none";
+  sheet.style.maxHeight = "none";
+  sheet.style.top = `${top}px`;
+  sheet.style.height = height != null ? `${height}px` : "100dvh";
+}
+
+function startTravisViewportPin() {
+  stopTravisViewportPin();
+  const sync = () => syncTravisSheetToVisualViewport();
+  sync();
+  const vv = window.visualViewport;
+  window.addEventListener("resize", sync);
+  vv?.addEventListener("resize", sync);
+  vv?.addEventListener("scroll", sync);
+  travisVvCleanup = () => {
+    window.removeEventListener("resize", sync);
+    vv?.removeEventListener("resize", sync);
+    vv?.removeEventListener("scroll", sync);
+    const sheet = document.getElementById("travisSheet");
+    if (sheet) {
+      sheet.style.top = "";
+      sheet.style.height = "";
+      sheet.style.left = "";
+      sheet.style.right = "";
+      sheet.style.width = "";
+      sheet.style.bottom = "";
+      sheet.style.maxHeight = "";
+      sheet.style.transform = "";
+    }
+    travisVvCleanup = null;
+  };
+}
+
+function stopTravisViewportPin() {
+  if (travisVvCleanup) travisVvCleanup();
+}
+
+function travisAllowsTouchScroll(target) {
+  const node = target instanceof Element ? target : target?.parentElement;
+  if (!node) return false;
+  const msgs = document.getElementById("travisMsgs");
+  const chips = document.getElementById("travisChips");
+  if (msgs && (node === msgs || msgs.contains(node))) return true;
+  if (chips && (node === chips || chips.contains(node))) return true;
+  return false;
+}
+
+function startTravisTouchGuard() {
+  stopTravisTouchGuard();
+  const onTouchMove = (e) => {
+    if (!travisOpen) return;
+    if (travisAllowsTouchScroll(e.target)) return;
+    e.preventDefault();
+  };
+  document.addEventListener("touchmove", onTouchMove, { passive: false });
+  travisTouchGuardCleanup = () => {
+    document.removeEventListener("touchmove", onTouchMove);
+    travisTouchGuardCleanup = null;
+  };
+}
+
+function stopTravisTouchGuard() {
+  if (travisTouchGuardCleanup) travisTouchGuardCleanup();
+}
 
 function travelerName() {
   return getProfile(state.profileId)?.label || "traveler";
 }
 function openTravisAssistant() {
+  if (travisOpen) return;
   travisOpen = true;
   const sheet = document.getElementById("travisSheet");
   const bd = document.getElementById("travisBackdrop");
-  if (!sheet || !bd) return;
+  if (!sheet || !bd) {
+    travisOpen = false;
+    return;
+  }
+  lockBodyScroll();
   bd.classList.remove("hidden");
   sheet.classList.remove("hidden");
   bd.setAttribute("aria-hidden", "false");
@@ -4676,14 +4844,23 @@ function openTravisAssistant() {
     });
   }
   renderTravisMsgs();
-  document.getElementById("travisInput")?.focus();
+  startTravisViewportPin();
+  startTravisTouchGuard();
+  // Don't auto-focus on touch/mobile — avoids iOS keyboard jump + zoom on open
+  if (!isCoarsePointer()) {
+    document.getElementById("travisInput")?.focus();
+  }
 }
 function closeTravisAssistant() {
+  if (!travisOpen) return;
   travisOpen = false;
+  stopTravisViewportPin();
+  stopTravisTouchGuard();
   document.getElementById("travisSheet")?.classList.add("hidden");
   document.getElementById("travisBackdrop")?.classList.add("hidden");
   document.getElementById("travisBackdrop")?.setAttribute("aria-hidden", "true");
   document.querySelectorAll("[data-open-travis]").forEach(b => b.setAttribute("aria-pressed", "false"));
+  unlockBodyScroll();
 }
 function greetTravisHtml() {
   const name = travelerName();
@@ -4699,45 +4876,116 @@ function renderTravisChips() {
   el.innerHTML = TRAVIS_CHIPS.map(c => `<button type="button" class="travis-chip" data-chip="${esc(c)}">${esc(c)}</button>`).join("");
   el.querySelectorAll("[data-chip]").forEach(b => b.addEventListener("click", () => sendTravisMessage(b.dataset.chip)));
 }
+function jumpFromTravisChat(tab, selector) {
+  closeTravisAssistant();
+  setExploreTab(tab, { scroll: false });
+  const go = () => {
+    const target = document.querySelector(selector);
+    if (!target) {
+      window.scrollTo({ top: 0, behavior: "auto" });
+      return;
+    }
+    target.scrollIntoView({ block: "center", behavior: reducedMotion ? "auto" : "smooth" });
+    target.classList.add("is-chat-target");
+    window.setTimeout(() => target.classList.remove("is-chat-target"), 2000);
+  };
+  requestAnimationFrame(() => requestAnimationFrame(go));
+}
+
 function renderTravisMsgs() {
   const el = document.getElementById("travisMsgs");
   if (!el) return;
   el.innerHTML = travisThread.map(m => {
     if (m.role === "user") return `<div class="travis-msg user">${esc(m.text)}</div>`;
-    return `<div class="travis-msg bot">${m.html}</div>`;
+    const hasPrev = /class="travis-prev/.test(m.html || "");
+    return `<div class="travis-msg bot${hasPrev ? " has-prev" : ""}">${m.html}</div>`;
   }).join("");
   el.querySelectorAll("[data-jump-flight]").forEach(b => b.addEventListener("click", () => {
-    closeTravisAssistant();
-    setExploreTab("flights");
-    openFlightSheet(b.dataset.jumpFlight);
+    jumpFromTravisChat("flights", `[data-open-flight="${CSS.escape(b.dataset.jumpFlight)}"]`);
   }));
   el.querySelectorAll("[data-jump-stay]").forEach(b => b.addEventListener("click", () => {
-    closeTravisAssistant();
-    setExploreTab("stays");
-    openStaySheet(b.dataset.jumpStay);
+    jumpFromTravisChat("stays", `[data-open-stay="${CSS.escape(b.dataset.jumpStay)}"]`);
+  }));
+  el.querySelectorAll("[data-jump-food]").forEach(b => b.addEventListener("click", () => {
+    jumpFromTravisChat("food", `[data-pick-id="${CSS.escape(b.dataset.jumpFood)}"]`);
+  }));
+  el.querySelectorAll("[data-jump-activity]").forEach(b => b.addEventListener("click", () => {
+    jumpFromTravisChat("activities", `[data-pick-id="${CSS.escape(b.dataset.jumpActivity)}"]`);
   }));
   el.querySelectorAll("[data-jump-votes]").forEach(b => b.addEventListener("click", () => {
     closeTravisAssistant();
     setNav("results");
   }));
-  el.querySelectorAll("[data-assist-vote]").forEach(b => b.addEventListener("click", () => {
-    const [id, v] = b.dataset.assistVote.split(":");
-    castVote(id, v);
-    showToast("Voted " + v, "check");
-  }));
   el.scrollTop = el.scrollHeight;
 }
-function optionCardHtml(kind, id, title, sub) {
-  const jump = kind === "flight"
-    ? `data-jump-flight="${esc(id)}"`
-    : `data-jump-stay="${esc(id)}"`;
-  return `<div class="opt"><div class="opt-title">${esc(title)}</div><div class="opt-sub">${esc(sub)}</div><div class="opt-actions"><button type="button" ${jump}>Jump</button><button type="button" class="ghost" data-assist-vote="${esc(id)}:yes">Vote Yes</button><button type="button" class="ghost" data-assist-vote="${esc(id)}:maybe">Maybe</button></div></div>`;
+
+function travisPrevHtml({ jumpAttr, thumb, kicker, tag, sub, priceHtml }) {
+  const thumbHtml = thumb
+    ? `<img class="travis-prev-thumb" src="${esc(thumb)}" alt="" width="40" height="40" loading="lazy" />`
+    : "";
+  const tagHtml = tag ? `<span class="travis-prev-tag">${esc(tag)}</span>` : "";
+  const price = priceHtml
+    ? `<span class="travis-prev-price">${priceHtml}</span>`
+    : "";
+  return `<button type="button" class="travis-prev" ${jumpAttr}>
+    ${thumbHtml}
+    <span class="travis-prev-main">
+      <span class="travis-prev-kicker"><span class="travis-prev-name">${esc(kicker)}</span>${tagHtml}</span>
+      ${sub ? `<span class="travis-prev-sub">${esc(sub)}</span>` : ""}
+    </span>
+    <span class="travis-prev-side">${price}<span class="travis-prev-go" aria-hidden="true">→</span></span>
+  </button>`;
 }
+
+function flightPrevHtml(f) {
+  const tag = f.stops === 0 ? "Nonstop" : "";
+  return travisPrevHtml({
+    jumpAttr: `data-jump-flight="${esc(f.id)}"`,
+    kicker: f.airline,
+    tag,
+    sub: `TLV ⇄ MAD · ${f.dates}`,
+    priceHtml: fmtPrice(f.ppUsd),
+  });
+}
+
+function stayPrevHtml(s) {
+  const nights = getSelectedNights() || 7;
+  const tot = getStayCostForNights(s, nights);
+  const votes = getTally(s.id).yesPpl;
+  const room = String(s.setup || s.categoryLabel || "").split(" · ")[0];
+  const bits = [s.hood || s.area, room, votes > 0 ? `${votes} yes` : null].filter(Boolean);
+  const thumb = s.photo || (Array.isArray(s.photos) ? s.photos[0] : "") || "";
+  return travisPrevHtml({
+    jumpAttr: `data-jump-stay="${esc(s.id)}"`,
+    thumb,
+    kicker: s.name,
+    sub: bits.join(" · "),
+    priceHtml: tot != null ? fmtPrice(tot / groupSize()) : "—",
+  });
+}
+
+function foodPrevHtml(r) {
+  return travisPrevHtml({
+    jumpAttr: `data-jump-food="${esc(r.id)}"`,
+    kicker: r.name,
+    tag: r.tag || "",
+    sub: [r.area, r.kind === "eat" ? "Eat" : r.kind].filter(Boolean).join(" · "),
+  });
+}
+
+function activityPrevHtml(a) {
+  return travisPrevHtml({
+    jumpAttr: `data-jump-activity="${esc(a.id)}"`,
+    kicker: a.name,
+    tag: a.tag || "",
+    sub: a.area || "",
+  });
+}
+
 function replyCheapestNonstop() {
   const list = FLIGHTS.filter(f => f.stops === 0).slice().sort((a, b) => a.ppUsd - b.ppUsd).slice(0, 3);
-  if (!list.length) return "I couldn't find nonstop options in the Madrid set.";
-  return `Here are the cheapest <strong>nonstop</strong> flights (per person, ${esc(state.currency)}):` +
-    list.map(f => optionCardHtml("flight", f.id, `${f.airline} · ${f.dates}`, `${moneyText(f.ppUsd)} pp · ${f.outDep}→${f.outArr} · ${getTally(f.id).yesPpl}/${groupSize()} yes`)).join("");
+  if (!list.length) return "No nonstop options in the Madrid set.";
+  return `<p class="travis-intro">Cheapest nonstop flights</p><div class="travis-prevs">${list.map(flightPrevHtml).join("")}</div>`;
 }
 function replyChuecaStay() {
   const nights = getSelectedNights() || 7;
@@ -4746,29 +4994,33 @@ function replyChuecaStay() {
     .map(s => ({ s, tot: getStayCostForNights(s, nights), t: getTally(s.id) }))
     .sort((a, b) => (b.t.score - a.t.score) || ((a.tot ?? Infinity) - (b.tot ?? Infinity)))
     .slice(0, 3);
-  if (!list.length) return "No Chueca stays matched — try Malasaña or Chamberí from Stays.";
-  return `Best stays near <strong>Chueca</strong> for the group of 7 (${nights} nights):` +
-    list.map(({ s, tot, t }) => optionCardHtml(
-      "stay",
-      s.id,
-      s.name,
-      `${s.area} · ${tot != null ? moneyText(tot / groupSize()) + " pp" : "group rate"} · ${t.yesPpl}/${groupSize()} yes`
-    )).join("");
+  if (!list.length) return "No Chueca stays matched.";
+  return `<p class="travis-intro">Best stays near Chueca · ${nights} nights</p><div class="travis-prevs">${list.map(({ s }) => stayPrevHtml(s)).join("")}</div>`;
+}
+function replyFoodPicks() {
+  const list = RECOMMENDATIONS
+    .filter(r => r.kind === "eat" || r.kind === "drink" || r.kind === "coffee" || r.kind === "bar")
+    .slice()
+    .sort((a, b) => Number(!!b.couple) - Number(!!a.couple) || (a.num || 99) - (b.num || 99))
+    .slice(0, 3);
+  if (!list.length) return "No food picks loaded.";
+  return `<p class="travis-intro">Food picks</p><div class="travis-prevs">${list.map(foodPrevHtml).join("")}</div>`;
+}
+function replyActivityPicks() {
+  const list = (EXPLORE_ACTIVITIES || []).slice(0, 3);
+  if (!list.length) return "No activities loaded.";
+  return `<p class="travis-intro">Things to do</p><div class="travis-prevs">${list.map(activityPrevHtml).join("")}</div>`;
 }
 function replyLeadingVote() {
   const topF = FLIGHTS.map(f => ({ f, t: getTally(f.id) })).sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.f.ppUsd - b.f.ppUsd)[0];
   const nights = getSelectedNights() || 7;
   const topS = STAYS.map(s => ({ s, tot: getStayCostForNights(s, nights), t: getTally(s.id) }))
     .sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || ((a.tot ?? Infinity) - (b.tot ?? Infinity)))[0];
-  let html = `Here's what's leading the ballot right now (${esc(state.currency)}):`;
-  if (topF && topF.t.yesPpl > 0) {
-    html += optionCardHtml("flight", topF.f.id, `Flight · ${topF.f.airline}`, `${topF.f.dates} · ${moneyText(topF.f.ppUsd)} pp · ${topF.t.yesPpl}/${groupSize()} yes`);
-  } else html += `<div class="opt"><div class="opt-sub">No flight has a Yes yet — cast the first vote.</div></div>`;
-  if (topS && topS.t.yesPpl > 0) {
-    html += optionCardHtml("stay", topS.s.id, `Stay · ${topS.s.name}`, `${topS.s.area} · ${topS.t.yesPpl}/${groupSize()} yes`);
-  } else html += `<div class="opt"><div class="opt-sub">No stay has a Yes yet.</div></div>`;
-  html += `<div class="opt-actions" style="margin-top:8px"><button type="button" data-jump-votes>Open Votes</button></div>`;
-  return html;
+  const cards = [];
+  if (topF && topF.t.yesPpl > 0) cards.push(flightPrevHtml(topF.f));
+  if (topS && topS.t.yesPpl > 0) cards.push(stayPrevHtml(topS.s));
+  if (!cards.length) return `<p class="travis-intro">Nothing is leading yet.</p>`;
+  return `<p class="travis-intro">Leading the vote</p><div class="travis-prevs">${cards.join("")}</div><div class="opt-actions"><button type="button" data-jump-votes>Open Votes</button></div>`;
 }
 function replyConstraint(text) {
   const note = text.replace(/add a constraint[:\s]*/i, "").trim() || text.trim();
@@ -4791,7 +5043,9 @@ function travisReply(text) {
   const q = String(text || "").toLowerCase();
   if (/cheap|nonstop|flight/.test(q) && !/stay|hotel|apartment/.test(q)) return replyCheapestNonstop();
   if (/chueca|stay|hotel|apartment|best stay/.test(q)) return replyChuecaStay();
-  if (/lead|vote|ballot|winning|winning/.test(q) || /what'?s leading/.test(q)) return replyLeadingVote();
+  if (/food|restaurant|eat|dinner|lunch|tapas/.test(q)) return replyFoodPicks();
+  if (/activit|museum|toledo|prado|park|do next|things to do/.test(q)) return replyActivityPicks();
+  if (/lead|vote|ballot|winning/.test(q) || /what'?s leading/.test(q)) return replyLeadingVote();
   if (/constraint|hard no|must-do|must do/.test(q)) return replyConstraint(text);
   if (/wedding|schedule|viñuelas|vinuelas|ceremony/.test(q)) return replyWedding();
   if (/currency|shekel|euro|dollar|₪|€|\$/.test(q)) {
@@ -6010,6 +6264,14 @@ function flightEngineLinks(f) {
     requestAnimationFrame(() => {
       ticking = false;
       const y = window.scrollY || document.documentElement.scrollTop || 0;
+      // Ignore scroll while Travis (or other) body lock is active / restoring —
+      // otherwise unlocking position:fixed → scrollTo jumps hide the header.
+      if (scrollLockRestoring || bodyScrollLockCount > 0) {
+        lastY = y;
+        accDown = 0;
+        accUp = 0;
+        return;
+      }
       const dy = y - lastY;
       const docH = document.documentElement.scrollHeight || 0;
       const viewH = window.innerHeight || 0;
