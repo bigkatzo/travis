@@ -213,7 +213,10 @@ function Hero() {
       <div className="landing-noise pointer-events-none absolute inset-0 opacity-40" aria-hidden />
 
       <motion.div style={{ y: drift }} className="pointer-events-none absolute inset-0" aria-hidden>
-        <FlightTrail className="absolute left-[10%] top-[16%] hidden w-[min(480px,46vw)] opacity-35 lg:block" tone="light" />
+        <FlightTrail
+          className="absolute left-[4%] top-[38%] hidden w-[min(440px,42vw)] opacity-35 lg:block xl:left-[6%] xl:top-[36%]"
+          tone="light"
+        />
         <div
           className="absolute inset-x-0 bottom-0 h-40 opacity-40"
           style={{
@@ -243,16 +246,23 @@ function Hero() {
           transition={{ duration: 0.9, ease: EASE }}
           className="flex flex-col items-center text-center lg:items-start lg:text-left"
         >
-          <motion.div
-            animate={reduce ? undefined : { y: [0, -10, 0], rotate: [-4, -2, -4] }}
-            transition={{ duration: 4.8, repeat: Infinity, ease: "easeInOut" }}
-            className="mb-1"
-          >
-            <Voyager size={112} expression="idle" pose="lift-off" color="#19C76B" />
-          </motion.div>
-          <h1 className="font-display text-[clamp(3.5rem,12vw,7rem)] font-extrabold leading-[0.9] tracking-[-0.045em] text-white">
-            Travis
-          </h1>
+          <div className="flex flex-col items-center lg:flex-row lg:items-center lg:gap-4 xl:gap-5">
+            <motion.div
+              animate={reduce ? undefined : { y: [0, -10, 0], rotate: [-4, -2, -4] }}
+              transition={{ duration: 4.8, repeat: Infinity, ease: "easeInOut" }}
+              className="mb-1 shrink-0 lg:mb-0"
+            >
+              <span className="inline-flex lg:hidden">
+                <Voyager size={112} expression="idle" pose="lift-off" color="#19C76B" />
+              </span>
+              <span className="hidden lg:inline-flex">
+                <Voyager size={88} expression="idle" pose="lift-off" color="#19C76B" />
+              </span>
+            </motion.div>
+            <h1 className="font-display text-[clamp(3.5rem,12vw,7rem)] font-extrabold leading-[0.9] tracking-[-0.045em] text-white">
+              Travis
+            </h1>
+          </div>
           <p className="mt-4 max-w-md font-display text-xl font-semibold tracking-tight text-[#FFDA55] sm:text-2xl">
             Travel, made multiplayer.
           </p>
