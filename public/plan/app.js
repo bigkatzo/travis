@@ -850,7 +850,8 @@ function setStaysView(mode) {
   const fab = document.getElementById("staysViewFab");
   if (fab) fab.innerHTML = mapOn ? LIST_SVG + "List" : MAP_SVG + "Map";
   if (mapOn) {
-    const top = (document.getElementById("explore-stays") || document.getElementById("view-explore")).getBoundingClientRect().top + window.scrollY - 70;
+    const pad = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--plan-chrome-pad")) || 148;
+    const top = (document.getElementById("explore-stays") || document.getElementById("view-explore")).getBoundingClientRect().top + window.scrollY - pad - 8;
     window.scrollTo({ top: Math.max(0, top), behavior: "auto" });
     renderMap();
   } else renderStays();
@@ -918,7 +919,7 @@ function migrateLegacyVotes(votes) {
 
 
 const UI_KEY = "travis_ui_state";
-const UI_FIELDS = ["nav", "dates", "tier", "pkgSort", "fltStops", "fltSort", "fltVotedOnly", "stayCat", "staySort", "stayVotedOnly", "actMostVoted", "actVotedOnly", "areas", "planTab", "recFilter", "staysView", "resTab", "resSort", "resVotedOnly", "resNoVeto", "feedFilter", "exploreTab", "foodFilter"];
+const UI_FIELDS = ["nav", "dates", "datesOpen", "tier", "pkgSort", "fltStops", "fltSort", "fltVotedOnly", "stayCat", "staySort", "stayVotedOnly", "actMostVoted", "actVotedOnly", "areas", "planTab", "recFilter", "staysView", "resTab", "resSort", "resVotedOnly", "resNoVeto", "feedFilter", "exploreTab", "foodFilter"];
 function readUiState() {
   try {
     const raw = JSON.parse(localStorage.getItem(UI_KEY) || "null");
@@ -942,6 +943,10 @@ function applySavedUiState() {
     if (k === "exploreTab" && params.get("explore")) continue;
     if (k === "areas") {
       if (Array.isArray(saved.areas)) state.areas = saved.areas.filter(a => typeof a === "string").slice(0, 20);
+      continue;
+    }
+    if (k === "datesOpen") {
+      state.datesOpen = saved.datesOpen !== false;
       continue;
     }
     state[k] = saved[k];
@@ -974,6 +979,7 @@ const state = {
   currencyOptions: null,
   nav: new URLSearchParams(location.search).get("tab") || "explore",
   dates: "all",
+  datesOpen: true,
   tier: "all",
   pkgSort: "recommended",
   fltStops: "all",
@@ -2898,8 +2904,26 @@ function renderPickerContact() {
   document.getElementById("contactDoneBtn")?.addEventListener("click", hidePicker);
 }
 
+function syncDatesToggleBtn() {
+  const btn = document.getElementById("datesToggleBtn");
+  if (!btn) return;
+  const open = state.datesOpen !== false;
+  btn.setAttribute("aria-pressed", String(open));
+  btn.classList.toggle("has-date-filter", state.dates !== "all");
+  btn.title = open ? "Hide dates" : "Show dates";
+}
+
+function setDatesOpen(open, { persist = true } = {}) {
+  state.datesOpen = !!open;
+  document.getElementById("planChrome")?.classList.toggle("dates-collapsed", !state.datesOpen);
+  syncDatesToggleBtn();
+  if (persist) saveUiState();
+  if (typeof window.__syncPlanChromeMetrics === "function") window.__syncPlanChromeMetrics();
+}
+
 function renderDateStrip() {
   const strip = document.getElementById("dateStrip");
+  if (!strip) return;
   strip.innerHTML = DATE_WINDOWS.map(d => `
     <button class="date-chip ${state.dates === d.key ? "active" : ""}" data-dates="${d.key}" type="button" aria-pressed="${state.dates === d.key}">${esc(d.label)}</button>
   `).join("");
@@ -2913,6 +2937,23 @@ function renderDateStrip() {
       enterList(currentList(), 10);
     });
   });
+  syncDatesToggleBtn();
+}
+
+function syncPlanChromePin() {
+  const explore = state.nav === "explore";
+  const plan = state.nav === "plan";
+  const votes = state.nav === "results";
+  document.getElementById("exploreTabsBand")?.classList.toggle("hidden", !explore);
+  document.getElementById("planTabsBand")?.classList.toggle("hidden", !plan);
+  document.getElementById("pinFiltersFlights")?.classList.toggle("hidden", !(explore && state.exploreTab === "flights"));
+  document.getElementById("pinFiltersStays")?.classList.toggle("hidden", !(explore && state.exploreTab === "stays"));
+  document.getElementById("pinFiltersFood")?.classList.toggle("hidden", !(explore && state.exploreTab === "food"));
+  document.getElementById("pinFiltersVotes")?.classList.toggle("hidden", !votes);
+  const tabsSlotEmpty = !explore && !plan;
+  document.getElementById("pinTabsSlot")?.classList.toggle("hidden", tabsSlotEmpty);
+  document.getElementById("pinTabsRow")?.classList.toggle("hidden", tabsSlotEmpty);
+  if (typeof window.__syncPlanChromeMetrics === "function") window.__syncPlanChromeMetrics();
 }
 
 function currentList() {
@@ -2951,6 +2992,7 @@ function setExploreTab(tab, { scroll = true } = {}) {
   state.exploreTab = tab;
   if (state.nav !== "explore") state.nav = "explore";
   syncExplorePanels();
+  syncPlanChromePin();
   document.querySelectorAll("[data-nav]").forEach(b => b.classList.toggle("active", b.dataset.nav === "explore"));
   document.getElementById("view-explore")?.classList.remove("hidden");
   [...VIEWS].forEach(v => {
@@ -2973,6 +3015,7 @@ function setNav(nav, dir = 0) {
   document.querySelectorAll("[data-nav]").forEach(b => b.classList.toggle("active", b.dataset.nav === nav));
   [...VIEWS].forEach(v => { const el = document.getElementById("view-" + v); if (el) el.classList.toggle("hidden", v !== nav); });
   if (nav === "explore") syncExplorePanels();
+  syncPlanChromePin();
   document.getElementById("brandHome")?.classList.toggle("is-home", nav === "home");
   window.scrollTo({ top: 0, behavior: "auto" });
   renderAll();
@@ -5926,50 +5969,39 @@ function flightEngineLinks(f) {
   </div>`;
 }
 
-/* ---------- Smart header chrome: hide on scroll down, show on scroll up ---------- */
-(function initHeaderChromeScroll() {
-  const header = document.querySelector(".header");
-  if (!header) return;
-  const CHROME_THRESHOLD = 48;
-  const DELTA = 10;
-  const TOP_REVEAL = 8;
+/* ---------- Fixed header chrome: GPU translate3d collapse (iOS Safari safe) ---------- */
+(function initPlanFixedChrome() {
+  const header = document.getElementById("planChrome") || document.querySelector(".header");
+  const collapseEl = document.getElementById("planChromeCollapse");
+  if (!header || !collapseEl) return;
+
+  const HIDE_AFTER_Y = 72;
+  const TOP_KEEP_VISIBLE = 12;
+  const ACC_HIDE = 18;
+  const ACC_SHOW = 14;
+  const EDGE_SLACK = 12;
+
   let lastY = window.scrollY || 0;
+  let accDown = 0;
+  let accUp = 0;
   let hidden = false;
   let ticking = false;
 
-  function visibleTabsBand() {
-    const exploreView = document.getElementById("view-explore");
-    const planView = document.getElementById("view-plan");
-    if (exploreView && !exploreView.classList.contains("hidden")) {
-      return document.getElementById("exploreTabsBand") || document.getElementById("exploreTabs");
-    }
-    if (planView && !planView.classList.contains("hidden")) {
-      return document.getElementById("planTabsBand") || document.querySelector(".plan-tabs");
-    }
-    return null;
-  }
-
-  function syncStickyOffsets() {
-    const h = header.offsetHeight || 0;
-    document.documentElement.style.setProperty("--plan-header-h", `${h}px`);
-    const tabs = visibleTabsBand();
-    const th = tabs && !tabs.classList.contains("hidden") ? tabs.offsetHeight : 0;
-    document.documentElement.style.setProperty("--plan-tabs-h", `${th}px`);
+  function measure() {
+    // collapse-h = top chrome + dates (when dates open). Pin stays flush at y=0 when translated.
+    const ch = Math.max(0, Math.round(collapseEl.getBoundingClientRect().height));
+    document.documentElement.style.setProperty("--collapse-h", `${ch}px`);
+    // Content padding always matches the full expanded shell (no reflow on scroll hide).
+    const full = Math.max(0, Math.round(header.getBoundingClientRect().height));
+    // When scroll-hidden, getBoundingClientRect still reports layout size (transform doesn't change layout box).
+    document.documentElement.style.setProperty("--plan-chrome-pad", `${full}px`);
   }
 
   function setChromeHidden(next) {
-    if (hidden === next) {
-      syncStickyOffsets();
-      return;
-    }
+    if (hidden === next) return;
     hidden = next;
     header.classList.toggle("is-chrome-hidden", hidden);
     header.setAttribute("data-chrome", hidden ? "hidden" : "visible");
-    // Wait a frame for max-height transition to affect layout, then measure
-    requestAnimationFrame(() => {
-      syncStickyOffsets();
-      requestAnimationFrame(syncStickyOffsets);
-    });
   }
 
   function onScroll() {
@@ -5979,39 +6011,68 @@ function flightEngineLinks(f) {
       ticking = false;
       const y = window.scrollY || document.documentElement.scrollTop || 0;
       const dy = y - lastY;
+      const docH = document.documentElement.scrollHeight || 0;
+      const viewH = window.innerHeight || 0;
 
-      // Ignore rubber-band / overscroll jitter near edges
-      const maxY = Math.max(0, (document.documentElement.scrollHeight || 0) - window.innerHeight);
-      if (y <= 0 || y >= maxY) {
-        if (y <= TOP_REVEAL) setChromeHidden(false);
+      // iOS rubber-band: ignore top bounce and bottom overscroll
+      if (y <= 0) {
+        setChromeHidden(false);
+        accDown = 0;
+        accUp = 0;
+        lastY = 0;
+        return;
+      }
+      if (y + viewH >= docH - EDGE_SLACK) {
+        lastY = y;
+        accDown = 0;
+        accUp = 0;
+        return;
+      }
+
+      if (y <= TOP_KEEP_VISIBLE) {
+        setChromeHidden(false);
+        accDown = 0;
+        accUp = 0;
         lastY = y;
         return;
       }
 
-      if (y <= TOP_REVEAL) {
-        setChromeHidden(false);
-      } else if (y > CHROME_THRESHOLD && dy > DELTA) {
-        setChromeHidden(true);
-      } else if (dy < -DELTA) {
-        setChromeHidden(false);
+      if (dy > 0) {
+        accDown += dy;
+        accUp = 0;
+        if (!hidden && y > HIDE_AFTER_Y && accDown >= ACC_HIDE) {
+          setChromeHidden(true);
+          accDown = 0;
+        }
+      } else if (dy < 0) {
+        accUp += -dy;
+        accDown = 0;
+        if (hidden && accUp >= ACC_SHOW) {
+          setChromeHidden(false);
+          accUp = 0;
+        }
       }
       lastY = y;
     });
   }
 
+  window.__syncPlanChromeMetrics = measure;
   window.addEventListener("scroll", onScroll, { passive: true });
-  window.addEventListener("resize", syncStickyOffsets, { passive: true });
-  header.addEventListener("transitionend", (e) => {
-    if (e.target === header.querySelector(".header-top") || e.propertyName === "max-height") {
-      syncStickyOffsets();
-    }
+  window.addEventListener("resize", measure, { passive: true });
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(header);
+    ro.observe(collapseEl);
+  }
+
+  document.getElementById("datesToggleBtn")?.addEventListener("click", () => {
+    setDatesOpen(!(state.datesOpen !== false));
   });
 
-  // Keep offsets correct when switching primary nav / explore tabs
-  const mo = new MutationObserver(() => syncStickyOffsets());
-  mo.observe(document.body, { attributes: true, subtree: true, attributeFilter: ["class", "hidden"] });
-
-  syncStickyOffsets();
+  // Restore dates open/collapsed from saved UI state
+  setDatesOpen(state.datesOpen !== false, { persist: false });
+  syncPlanChromePin();
+  measure();
   setChromeHidden(false);
 })();
 
