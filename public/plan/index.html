@@ -862,19 +862,48 @@
       *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
     }
 
-    /* ---------- Plan (calendar, activities, map, picks) ---------- */
-    .plan-tabs {
+    /* ---------- Explore + Plan sub-tabs ---------- */
+    .explore-tabs, .plan-tabs {
       display: flex; gap: 4px;
       background: color-mix(in srgb, white 70%, transparent);
       backdrop-filter: blur(12px);
       border: 1px solid var(--glass-border);
-      border-radius: var(--pill); padding: 4px; margin: 2px var(--gutter) 16px;
+      border-radius: var(--pill); padding: 4px; margin: 2px var(--gutter) 14px;
     }
-    @media (min-width: 700px) { .plan-tabs { margin-left: 0; margin-right: 0; max-width: 460px; } }
-    .plan-tab { flex: 1; border: none; background: transparent; color: var(--muted); font-size: 13.5px; font-weight: 700; padding: 8px 6px; border-radius: var(--pill); cursor: pointer; }
-    .plan-tab.active { background: var(--travis-green); color: #fff; box-shadow: 0 6px 16px rgba(25, 199, 107, 0.28); }
+    @media (min-width: 700px) {
+      .explore-tabs, .plan-tabs { margin-left: 0; margin-right: 0; }
+      .explore-tabs { max-width: 520px; }
+      .plan-tabs { max-width: 460px; }
+    }
+    .explore-tab, .plan-tab {
+      flex: 1; border: none; background: transparent; color: var(--muted);
+      font-size: 13px; font-weight: 700; padding: 8px 4px; border-radius: var(--pill); cursor: pointer;
+      white-space: nowrap;
+    }
+    .explore-tab.active, .plan-tab.active {
+      background: var(--travis-green); color: #fff;
+      box-shadow: 0 6px 16px rgba(25, 199, 107, 0.28);
+    }
+    .explore-panel { padding: 0; }
+    .explore-panel.hidden { display: none; }
     .plan-panel { padding: 0 var(--gutter); }
     @media (min-width: 700px) { .plan-panel { padding: 0; } }
+    .pick-list { display: flex; flex-direction: column; gap: 10px; }
+    .pick-card {
+      border: 1px solid var(--border); border-radius: var(--r-lg); padding: 14px;
+      background: #fff; display: flex; flex-direction: column; gap: 10px;
+    }
+    .pick-card-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+    .pick-card-title { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; }
+    .pick-card-meta { font-size: 13px; color: var(--muted); margin-top: 3px; font-weight: 500; }
+    .pick-card-note { font-size: 13.5px; color: var(--text); margin-top: 6px; line-height: 1.4; }
+    .pick-card-badge {
+      flex-shrink: 0; font-size: 11px; font-weight: 800; padding: 5px 9px;
+      border-radius: var(--pill); background: var(--surface-2); color: var(--deep-forest);
+    }
+    .pick-card-badge.host { background: #1f1a17; color: #f6e7c8; }
+    .pick-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+    .pick-toolbar .page-sub { margin: 0; }
     .plan-head { margin: 0 0 12px; }
     .plan-head h2 { font-size: 22px; font-weight: 800; letter-spacing: -0.03em; margin: 0; }
     .plan-head p { margin: 3px 0 0; font-size: 13px; color: var(--muted); font-weight: 500; }
@@ -1048,11 +1077,11 @@
     @media (min-width: 860px) { .stays-map #tripMap { height: 680px; } }
     .deck-nav.map-hidden { display: none !important; }
     .view-fab { display: none; }
-    #view-stays .view-fab { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 110; display: inline-flex; align-items: center; gap: 7px; border: none; background: #222; color: #fff; border-radius: 999px; padding: 11px 18px; font-size: 14px; font-weight: 700; box-shadow: 0 4px 14px rgba(0,0,0,0.25); cursor: pointer; }
-    #view-stays.hidden .view-fab { display: none; }
-    #view-stays .view-fab svg { width: 16px; height: 16px; }
-    @media (min-width: 860px) { #view-stays .view-fab { bottom: 28px; } }
-    #view-stays.map-mode { padding-bottom: 0; }
+    #explore-stays .view-fab { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 110; display: inline-flex; align-items: center; gap: 7px; border: none; background: #222; color: #fff; border-radius: 999px; padding: 11px 18px; font-size: 14px; font-weight: 700; box-shadow: 0 4px 14px rgba(0,0,0,0.25); cursor: pointer; }
+    #explore-stays.hidden .view-fab { display: none; }
+    #explore-stays .view-fab svg { width: 16px; height: 16px; }
+    @media (min-width: 860px) { #explore-stays .view-fab { bottom: 28px; } }
+    #explore-stays.map-mode { padding-bottom: 0; }
 
     .pbubble.selected { background: #222; color: #fff; border-color: #222; z-index: 3; transform: translate(-50%, -50%) scale(1.06); }
     .leaflet-marker-icon.pbubble-wrap:has(.pbubble.selected) { z-index: 900 !important; }
@@ -1089,25 +1118,25 @@
 
     /* Map mode: give the map the screen, Airbnb style */
     @media (max-width: 859px) {
-      #view-stays.map-mode .page-head, #view-stays.map-mode .hood-row { display: none; }
-      #view-stays.map-mode .filter-row { margin-bottom: 8px; }
-      #view-stays.map-mode .stays-map .map-areas, #view-stays.map-mode .stays-map .map-legend { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); padding: 0 var(--gutter) 2px; }
-      #view-stays.map-mode .stays-map .map-areas::-webkit-scrollbar, #view-stays.map-mode .stays-map .map-legend::-webkit-scrollbar { display: none; }
-      #view-stays.map-mode .stays-map .map-areas .cat-pill, #view-stays.map-mode .stays-map .map-legend button { flex: 0 0 auto; white-space: nowrap; }
-      #view-stays.map-mode .stays-map { padding: 0; }
-      #view-stays.map-mode .stays-map #tripMap { height: calc(100dvh - 262px); min-height: 380px; border-radius: 0; border-left: none; border-right: none; }
-      #view-stays.map-mode .map-area-note { margin-bottom: 8px; }
+      #explore-stays.map-mode .pick-toolbar, #explore-stays.map-mode .hood-row { display: none; }
+      #explore-stays.map-mode .filter-row { margin-bottom: 8px; }
+      #explore-stays.map-mode .stays-map .map-areas, #explore-stays.map-mode .stays-map .map-legend { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); padding: 0 var(--gutter) 2px; }
+      #explore-stays.map-mode .stays-map .map-areas::-webkit-scrollbar, #explore-stays.map-mode .stays-map .map-legend::-webkit-scrollbar { display: none; }
+      #explore-stays.map-mode .stays-map .map-areas .cat-pill, #explore-stays.map-mode .stays-map .map-legend button { flex: 0 0 auto; white-space: nowrap; }
+      #explore-stays.map-mode .stays-map { padding: 0; }
+      #explore-stays.map-mode .stays-map #tripMap { height: calc(100dvh - 262px); min-height: 380px; border-radius: 0; border-left: none; border-right: none; }
+      #explore-stays.map-mode .map-area-note { margin-bottom: 8px; }
     }
-    #view-stays.map-mode .map-area-foot { display: none; }
+    #explore-stays.map-mode .map-area-foot { display: none; }
     @media (max-width: 859px) {
-      #view-stays.map-mode .stays-map #tripMap { height: calc(100dvh - 328px); min-height: 340px; }
+      #explore-stays.map-mode .stays-map #tripMap { height: calc(100dvh - 328px); min-height: 340px; }
       .map-preview { bottom: 12px; }
-      #view-stays.map-mode:has(#mapPreview:not([hidden])) .view-fab { display: none; }
+      #explore-stays.map-mode:has(#mapPreview:not([hidden])) .view-fab { display: none; }
     }
     .mpc-price, .mpc-price span { white-space: nowrap; }
     @media (min-width: 860px) {
-      #view-stays.map-mode .stays-map .map-areas { display: none; }
-      #view-stays.map-mode .stays-map #tripMap { height: min(680px, calc(100dvh - 320px)); min-height: 460px; }
+      #explore-stays.map-mode .stays-map .map-areas { display: none; }
+      #explore-stays.map-mode .stays-map #tripMap { height: min(680px, calc(100dvh - 320px)); min-height: 460px; }
     }
   
     /* ---------- stay photo galleries + listing button ---------- */
@@ -1843,20 +1872,16 @@
       </div>
 
       <nav class="desktop-nav" aria-label="Main navigation">
-        <button class="dnav-btn active" data-nav="flights" type="button">Flights</button>
-        <button class="dnav-btn" data-nav="stays" type="button">Stays</button>
+        <button class="dnav-btn active" data-nav="explore" type="button">Explore</button>
+        <button class="dnav-btn" data-nav="plan" type="button">Plan</button>
         <button class="dnav-btn dnav-travis" data-open-travis type="button" aria-label="Chat with Travis">
           <img src="/brand/logos/travis-mark.svg" width="26" height="26" alt="" />Travis
         </button>
-        <button class="dnav-btn" data-nav="plan" type="button">Plan</button>
         <button class="dnav-btn" data-nav="results" type="button">Votes</button>
+        <button class="dnav-btn" data-nav="tab" type="button">Tab</button>
       </nav>
 
       <div class="header-actions">
-        <button id="tabTriggerBtn" class="tab-trigger" data-nav="tab" type="button" aria-label="Open Tab expenses">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-6 3h6v5h-6a2.5 2.5 0 0 1 0-5z"/></svg>
-          <span>Tab</span>
-        </button>
         <button id="notiBellBtn" class="bell-btn" type="button" aria-label="Notifications and activity" aria-haspopup="dialog" aria-expanded="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
           <span id="notiBadge" class="bell-badge hidden">0</span>
@@ -1889,87 +1914,108 @@
       <div id="homeCounts" class="home-counts"></div>
       <div id="homeSummary"></div>
       <div class="home-links">
-        <button class="home-link" data-home-go="flights" type="button">Flights<small>Vote on flights</small></button>
-        <button class="home-link" data-home-go="stays" type="button">Stays<small>Vote on places to stay</small></button>
-        <button class="home-link" data-home-go="plan" type="button">Plan<small>Calendar and activities</small></button>
+        <button class="home-link" data-home-go="explore" type="button">Explore<small>Flights, stays, food &amp; activities</small></button>
+        <button class="home-link" data-home-go="plan" type="button">Plan<small>Calendar and schedule</small></button>
         <button class="home-link" data-home-go="results" type="button">Votes<small>See the group results</small></button>
         <button class="home-link" data-home-go="tab" type="button">Tab<small>Split shared expenses</small></button>
         <button class="home-link" data-open-travis type="button">Travis<small>Chat with your assistant</small></button>
       </div>
     </section>
 
-    <!-- FLIGHTS VIEW -->
-    <section id="view-flights" class="view">
-      <div class="page-head">
-        <div>
-          <h2 class="section-title">Flights</h2>
+    <!-- EXPLORE: Flights · Stays · Food · Activities -->
+    <section id="view-explore" class="view">
+      <div class="explore-tabs" id="exploreTabs" role="tablist" aria-label="Explore">
+        <button class="explore-tab active" data-explore="flights" type="button" role="tab" aria-selected="true">Flights</button>
+        <button class="explore-tab" data-explore="stays" type="button" role="tab" aria-selected="false">Stays</button>
+        <button class="explore-tab" data-explore="food" type="button" role="tab" aria-selected="false">Food</button>
+        <button class="explore-tab" data-explore="activities" type="button" role="tab" aria-selected="false">Activities</button>
+      </div>
+
+      <div id="explore-flights" class="explore-panel">
+        <div class="pick-toolbar">
           <div class="page-sub soft" id="pricesAsOfText">Prices per person</div>
+          <button id="refreshPricesBtn" class="refresh-btn" type="button" aria-label="Refresh prices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9L3 10"/><path d="M3 4v6h6"/><path d="M4 13a8 8 0 0 0 14.9 3.9L21 14"/><path d="M21 20v-6h-6"/></svg></button>
         </div>
-        <button id="refreshPricesBtn" class="refresh-btn" type="button" aria-label="Refresh prices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9L3 10"/><path d="M3 4v6h6"/><path d="M4 13a8 8 0 0 0 14.9 3.9L21 14"/><path d="M21 20v-6h-6"/></svg></button>
+        <div class="filter-row">
+          <div class="pill-group" id="stopPills">
+            <button class="cat-pill active" data-stops="all" type="button">All</button>
+            <button class="cat-pill pill-accent" id="fltMostVotedBtn" type="button" aria-pressed="false">Most voted</button>
+            <button class="cat-pill pill-accent" id="fltVotedOnlyBtn" type="button" aria-pressed="false">Voted</button>
+            <button class="cat-pill" data-stops="nonstop" type="button">Nonstop</button>
+            <button class="cat-pill" data-stops="1stop" type="button">1 stop</button>
+          </div>
+          <div class="sort-wrap">
+            <span class="count-label" id="fltCount" hidden></span>
+            <select id="fltSort" class="sort-select" aria-label="Sort flights">
+              <option value="price-asc">Cheapest</option>
+              <option value="nonstop-first">Nonstop first</option>
+              <option value="votes-desc">Most voted</option>
+            </select>
+          </div>
+        </div>
+        <div id="flightsList" class="flight-list"></div>
       </div>
 
-      <div class="filter-row">
-        <div class="pill-group" id="stopPills">
-          <button class="cat-pill active" data-stops="all" type="button">All</button>
-          <button class="cat-pill pill-accent" id="fltMostVotedBtn" type="button" aria-pressed="false">Most voted</button>
-          <button class="cat-pill pill-accent" id="fltVotedOnlyBtn" type="button" aria-pressed="false">Voted</button>
-          <button class="cat-pill" data-stops="nonstop" type="button">Nonstop</button>
-          <button class="cat-pill" data-stops="1stop" type="button">1 stop</button>
-        </div>
-        <div class="sort-wrap">
-          <span class="count-label" id="fltCount" hidden></span>
-          <select id="fltSort" class="sort-select" aria-label="Sort flights">
-            <option value="price-asc">Cheapest</option>
-            <option value="nonstop-first">Nonstop first</option>
-            <option value="votes-desc">Most voted</option>
-          </select>
-        </div>
-      </div>
-      <div id="flightsList" class="flight-list"></div>
-    </section>
-
-    <!-- STAYS VIEW -->
-    <section id="view-stays" class="view hidden">
-      <div class="page-head">
-        <div>
-          <h2 class="section-title">Stays</h2>
+      <div id="explore-stays" class="explore-panel hidden">
+        <div class="pick-toolbar">
           <div class="page-sub soft" id="staysMeta">4 rooms · 7 nights</div>
         </div>
+        <div class="filter-row">
+          <div class="pill-group" id="stayCatPills">
+            <button class="cat-pill active" data-scat="all" type="button">All</button>
+            <button class="cat-pill pill-accent" id="stayMostVotedBtn" type="button" aria-pressed="false">Most voted</button>
+            <button class="cat-pill pill-accent" id="stayVotedOnlyBtn" type="button" aria-pressed="false">Voted</button>
+            <button class="cat-pill" data-scat="apartment" type="button">4BR flat</button>
+            <button class="cat-pill" data-scat="hostel" type="button">Hostel</button>
+            <button class="cat-pill" data-scat="budget" type="button">Budget</button>
+            <button class="cat-pill" data-scat="aparthotel" type="button">Aparthotel</button>
+            <button class="cat-pill" data-scat="midrange" type="button">3★–4★</button>
+            <button class="cat-pill" data-scat="confirmed" type="button">Confirmed</button>
+          </div>
+          <div class="sort-wrap">
+            <span class="count-label" id="stayCount" hidden></span>
+            <select id="staySort" class="sort-select" aria-label="Sort stays">
+              <option value="recommended" selected>Recommended</option>
+              <option value="price-asc">Price ↑</option>
+              <option value="price-desc">Price ↓</option>
+              <option value="votes-desc">Most voted</option>
+            </select>
+          </div>
+        </div>
+        <div class="hood-row">
+          <div class="pill-group area-pills" id="stayHoodPills" role="group" aria-label="Areas"></div>
+        </div>
+        <div id="mapAreaNote" class="map-area-note hidden"><span>Showing stays in the map area</span><button type="button" id="clearMapArea">Show all stays</button></div>
+        <div id="staysGrid" class="card-grid"></div>
+        <div id="staysMap" class="stays-map hidden"></div>
+        <div class="deck-nav" id="stayDeck">
+          <div class="deck-dots" id="stayDots"></div>
+          <div class="deck-right"><span class="deck-pos" id="stayPos"></span><div class="deck-arrows"><button class="deck-arrow" data-deck="staysGrid:-1" type="button" aria-label="Previous stay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button><button class="deck-arrow" data-deck="staysGrid:1" type="button" aria-label="Next stay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button></div></div>
+        </div>
+        <button class="view-fab" id="staysViewFab" type="button"></button>
       </div>
 
-      <div class="filter-row">
-        <div class="pill-group" id="stayCatPills">
-          <button class="cat-pill active" data-scat="all" type="button">All</button>
-          <button class="cat-pill pill-accent" id="stayMostVotedBtn" type="button" aria-pressed="false">Most voted</button>
-          <button class="cat-pill pill-accent" id="stayVotedOnlyBtn" type="button" aria-pressed="false">Voted</button>
-          <button class="cat-pill" data-scat="apartment" type="button">4BR flat</button>
-          <button class="cat-pill" data-scat="hostel" type="button">Hostel</button>
-          <button class="cat-pill" data-scat="budget" type="button">Budget</button>
-          <button class="cat-pill" data-scat="aparthotel" type="button">Aparthotel</button>
-          <button class="cat-pill" data-scat="midrange" type="button">3★–4★</button>
-          <button class="cat-pill" data-scat="confirmed" type="button">Confirmed</button>
+      <div id="explore-food" class="explore-panel hidden">
+        <div class="pick-toolbar">
+          <div class="page-sub soft" id="foodMeta">Restaurants, tapas &amp; bars</div>
         </div>
-        <div class="sort-wrap">
-          <span class="count-label" id="stayCount" hidden></span>
-          <select id="staySort" class="sort-select" aria-label="Sort stays">
-            <option value="recommended" selected>Recommended</option>
-            <option value="price-asc">Price ↑</option>
-            <option value="price-desc">Price ↓</option>
-            <option value="votes-desc">Most voted</option>
-          </select>
+        <div class="filter-row">
+          <div class="pill-group" id="foodFilterPills">
+            <button class="cat-pill active" data-foodf="all" type="button">All</button>
+            <button class="cat-pill" data-foodf="hosts" type="button">Hosts</button>
+            <button class="cat-pill" data-foodf="eat" type="button">Eat</button>
+            <button class="cat-pill" data-foodf="drink" type="button">Drink &amp; coffee</button>
+          </div>
         </div>
+        <div id="foodList" class="pick-list"></div>
       </div>
-      <div class="hood-row">
-        <div class="pill-group area-pills" id="stayHoodPills" role="group" aria-label="Areas"></div>
+
+      <div id="explore-activities" class="explore-panel hidden">
+        <div class="pick-toolbar">
+          <div class="page-sub soft" id="exploreActMeta">Things to do in Madrid</div>
+        </div>
+        <div id="exploreActList" class="pick-list"></div>
       </div>
-      <div id="mapAreaNote" class="map-area-note hidden"><span>Showing stays in the map area</span><button type="button" id="clearMapArea">Show all stays</button></div>
-      <div id="staysGrid" class="card-grid"></div>
-      <div id="staysMap" class="stays-map hidden"></div>
-      <div class="deck-nav" id="stayDeck">
-        <div class="deck-dots" id="stayDots"></div>
-        <div class="deck-right"><span class="deck-pos" id="stayPos"></span><div class="deck-arrows"><button class="deck-arrow" data-deck="staysGrid:-1" type="button" aria-label="Previous stay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button><button class="deck-arrow" data-deck="staysGrid:1" type="button" aria-label="Next stay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button></div></div>
-      </div>
-      <button class="view-fab" id="staysViewFab" type="button"></button>
     </section>
 
     <!-- PLAN VIEW: calendar, activities, map, picks -->
@@ -2050,16 +2096,16 @@
     <div class="sheet" id="sheetContent"></div>
   </div>
 
-  <!-- Mobile bottom navigation: Flights | Stays | Voyager | Plan | Votes -->
+  <!-- Mobile bottom navigation: Explore | Plan | Voyager | Votes | Tab -->
   <nav class="bottom-nav" aria-label="Mobile navigation">
-    <button class="bnav-btn active" data-nav="flights" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.8 19.2 16 11l3.5-3.5a2.1 2.1 0 0 0-3-3L13 8 4.8 6.2a.5.5 0 0 0-.5.8l3.9 3.9-2.1 2.1H4l-1 1 3 2 2 3 1-1v-2.1l2.1-2.1 3.9 3.9a.5.5 0 0 0 .8-.5Z"/></svg>Flights</button>
-    <button class="bnav-btn" data-nav="stays" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19V6"/><path d="M3 11h18v8"/><path d="M21 15H3"/><circle cx="7.5" cy="9" r="1.8"/></svg>Stays</button>
+    <button class="bnav-btn active" data-nav="explore" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Explore</button>
+    <button class="bnav-btn" data-nav="plan" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m8.5 15 2.2 2.2 4.5-4.5"/></svg>Plan</button>
     <button class="bnav-btn bnav-travis" data-open-travis type="button" aria-label="Chat with Travis">
       <span class="voyager-dock"><img src="/brand/logos/travis-mark.svg" width="40" height="40" alt="" /></span>
       <span class="label">Travis</span>
     </button>
-    <button class="bnav-btn" data-nav="plan" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m8.5 15 2.2 2.2 4.5-4.5"/></svg>Plan</button>
     <button class="bnav-btn" data-nav="results" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M17 5h3v2a3 3 0 0 1-3 3"/><path d="M7 5H4v2a3 3 0 0 0 3 3"/></svg>Votes</button>
+    <button class="bnav-btn" data-nav="tab" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-6 3h6v5h-6a2.5 2.5 0 0 1 0-5z"/></svg>Tab</button>
   </nav>
 
   <!-- Travis Assistant chat drawer -->

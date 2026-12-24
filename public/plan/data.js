@@ -2783,6 +2783,22 @@ export const ATTRACTIONS = [
   { "id": "att-olavide", "name": "Plaza de Olavide", "lat": 40.43277, "lng": -3.70103, "couple": true }
 ];
 
+/** Voteable Explore → Activities catalog (non-food experiences). */
+export const EXPLORE_ACTIVITIES = [
+  { id: "xp-toledo", name: "Day trip to Toledo", area: "Toledo", tag: "Day trip", note: "Wedding group outing · Thu 27 May", couple: true },
+  { id: "xp-prado", name: "Museo del Prado", area: "Retiro", tag: "Museum", note: "Spain's landmark art museum — go early", couple: false, lat: 40.41379, lng: -3.69204 },
+  { id: "xp-thyssen", name: "Thyssen-Bornemisza", area: "Paseo del Prado", tag: "Museum", note: "Pair with Prado for a full art morning", couple: true },
+  { id: "xp-retiro", name: "El Retiro Park", area: "Retiro", tag: "Park", note: "Puerta de Alcalá to Palacio de Cristal", couple: true, lat: 40.41495, lng: -3.68328 },
+  { id: "xp-debod", name: "Sunset at Temple of Debod", area: "Parque del Oeste", tag: "Sunset", note: "Hosts' favourite sunset ritual", couple: true, lat: 40.42407, lng: -3.71761 },
+  { id: "xp-palace", name: "Royal Palace", area: "Ópera", tag: "Landmark", note: "Grand interiors + Plaza de Oriente", couple: false, lat: 40.41674, lng: -3.71362 },
+  { id: "xp-flamenco", name: "Flamenco night", area: "Lavapiés / Letras", tag: "Culture", note: "Tablao show with drinks — book ahead for May", couple: false },
+  { id: "xp-rooftop", name: "Rooftop views", area: "Centro / Chueca", tag: "Views", note: "Golden-hour drinks above the city", couple: false },
+  { id: "xp-olavide", name: "Plaza de Olavide stroll", area: "Chamberí", tag: "Neighborhood", note: "Slow coffee, then car-free Fuencarral Saturdays", couple: true, lat: 40.43277, lng: -3.70103 },
+  { id: "xp-vintage", name: "Vintage Letras → Chueca", area: "Letras / Chueca", tag: "Walk", note: "Santa Ana, Chueca, Salesas plazas", couple: true },
+  { id: "xp-shopping", name: "Serrano & Colón shopping", area: "Salamanca", tag: "Shopping", note: "Colón, Serrano, El Corte Inglés", couple: true },
+  { id: "xp-tourist", name: "Classic tourist loop", area: "Centro", tag: "Walk", note: "Plaza Mayor, San Miguel, Sol, Gran Vía", couple: true }
+];
+
 // Curated recommendations. couple: true = from Maia & Rafael's wedding site (The MaiaLin Guide / What to Do)
 export const RECOMMENDATIONS = [
   { "id": "rec-mr-el-senor-martin", "name": "El Señor Martín", "kind": "eat", "area": "Salesas", "tag": "Seafood", "note": "Seafood, cooked simply.", "order": "Order a whole fish (the red snapper, if they have it).", "couple": true, "linStars": 3, "num": 1, "lat": 40.42609, "lng": -3.69388, "maps": "https://www.google.com/maps/search/?api=1&query=40.42609,-3.69388", "curators": [

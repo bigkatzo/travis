@@ -15,23 +15,27 @@ async function shot(page, name) {
   console.log("wrote", path);
 }
 
-async function boot(page, { profile = "Arik", tab = "flights", showPicker = false } = {}) {
-  const url = showPicker
-    ? `${base}?tab=${tab}`
-    : `${base}?profile=${encodeURIComponent(profile)}&tab=${tab}`;
-  await page.goto(url, { waitUntil: "domcontentloaded" });
-  await page.evaluate(({ profile, showPicker }) => {
+async function boot(page, { profile = "Arik", tab = "explore", explore = "flights", showPicker = false } = {}) {
+  const qs = new URLSearchParams();
+  if (!showPicker) qs.set("profile", profile);
+  qs.set("tab", tab);
+  if (explore) qs.set("explore", explore);
+  await page.goto(`${base}?${qs.toString()}`, { waitUntil: "domcontentloaded" });
+  await page.evaluate(({ profile, showPicker, explore }) => {
     document.getElementById("splash")?.classList.add("hidden");
     document.getElementById("splash")?.remove();
+    try { localStorage.removeItem("travis_ui_state"); } catch {}
     if (showPicker) {
       try { localStorage.removeItem("travis_profile"); } catch {}
-      const ov = document.getElementById("pickerOverlay");
-      if (ov) ov.classList.remove("hidden");
+      document.getElementById("pickerOverlay")?.classList.remove("hidden");
     } else {
       try { localStorage.setItem("travis_profile", profile); } catch {}
       document.getElementById("pickerOverlay")?.classList.add("hidden");
+      if (explore && typeof setExploreTab === "function") {
+        // fall through — URL params + applySavedUiState handle it
+      }
     }
-  }, { profile, showPicker });
+  }, { profile, showPicker, explore });
   await page.waitForTimeout(500);
 }
 
@@ -47,15 +51,21 @@ const browser = await chromium.launch({ headless: true });
   });
   const page = await ctx.newPage();
 
-  await boot(page, { showPicker: true });
+  await boot(page, { showPicker: true, tab: "explore" });
   await page.waitForSelector(".picker-eyebrow, .picker-brand, .profile-tile", { timeout: 8000 });
   await page.waitForTimeout(600);
   await shot(page, "plan-mobile-01-profile-picker.png");
 
-  await boot(page, { profile: "Arik", tab: "flights" });
-  await page.waitForSelector("#flightsList", { timeout: 15000 });
+  await boot(page, { profile: "Arik", tab: "explore", explore: "flights" });
+  await page.waitForSelector("#exploreTabs .explore-tab.active, #flightsList", { timeout: 15000 });
   await page.waitForTimeout(1000);
+  await shot(page, "plan-mobile-02-explore-flights.png");
   await shot(page, "plan-mobile-02-flights-dock.png");
+
+  await page.locator('#exploreTabs [data-explore="food"]').click({ force: true });
+  await page.waitForSelector("#foodList .pick-card, #explore-food:not(.hidden)", { timeout: 8000 });
+  await page.waitForTimeout(700);
+  await shot(page, "plan-mobile-06-explore-food.png");
 
   await page.locator(".bnav-travis").click({ force: true });
   await page.waitForSelector("#travisSheet:not(.hidden)", { timeout: 8000 });
@@ -73,11 +83,11 @@ const browser = await chromium.launch({ headless: true });
   await page.locator("#travisCloseBtn").click({ force: true }).catch(() => {});
   await page.waitForTimeout(200);
 
-  await page.locator('.bottom-nav [data-nav="stays"]').click({ force: true });
+  await page.locator('#exploreTabs [data-explore="stays"]').click({ force: true });
   await page.waitForTimeout(1100);
   await shot(page, "plan-mobile-04-stays.png");
 
-  await page.locator("#tabTriggerBtn").click({ force: true });
+  await page.locator('.bottom-nav [data-nav="tab"]').click({ force: true });
   await page.waitForSelector("#tabSummary .tab-net, #view-tab:not(.hidden)", { timeout: 8000 });
   await page.waitForTimeout(700);
   await shot(page, "plan-mobile-05-tab.png");
@@ -97,7 +107,7 @@ const browser = await chromium.launch({ headless: true });
   await page.waitForTimeout(600);
   await shot(page, "plan-desktop-01-profile-picker.png");
 
-  await boot(page, { profile: "Arik", tab: "flights" });
+  await boot(page, { profile: "Arik", tab: "explore", explore: "flights" });
   await page.waitForSelector("#flightsList", { timeout: 15000 });
   await page.waitForTimeout(1000);
   await shot(page, "plan-desktop-02-flights.png");
@@ -116,11 +126,11 @@ const browser = await chromium.launch({ headless: true });
   await shot(page, "plan-desktop-03-travis-assistant.png");
   await page.locator("#travisCloseBtn").click({ force: true }).catch(() => {});
 
-  await page.locator('.desktop-nav [data-nav="stays"]').click({ force: true });
+  await page.locator('#exploreTabs [data-explore="stays"]').click({ force: true });
   await page.waitForTimeout(1100);
   await shot(page, "plan-desktop-04-stays.png");
 
-  await page.locator("#tabTriggerBtn").click({ force: true });
+  await page.locator('.desktop-nav [data-nav="tab"]').click({ force: true });
   await page.waitForTimeout(900);
   await shot(page, "plan-desktop-05-tab.png");
   await ctx.close();
