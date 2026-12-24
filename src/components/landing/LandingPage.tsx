@@ -292,16 +292,18 @@ export function LandingPage() {
       <ScrollVoyager />
       <Hero />
 
-      <div className="overflow-hidden border-y border-[var(--deep-forest)] bg-[var(--deep-forest)] py-3.5 text-[#FFDA55]">
+      <div className="overflow-hidden border-y border-[#5B3CE8] bg-[#6D4AFF] py-4 text-white">
         <div
-          className={`flex gap-10 whitespace-nowrap text-sm font-semibold tracking-wide ${
+          className={`flex gap-12 whitespace-nowrap font-display text-[13px] font-semibold tracking-[-0.01em] sm:text-sm sm:tracking-[-0.015em] ${
             reduce ? "" : "landing-marquee"
           }`}
         >
           {[...VOICE, ...VOICE].map((line, i) => (
-            <span key={`${line}-${i}`} className="inline-flex items-center gap-10">
+            <span key={`${line}-${i}`} className="inline-flex items-center gap-12">
               {line}
-              <span className="text-[var(--travis-green)]">✦</span>
+              <span aria-hidden className="text-[rgba(255,255,255,0.45)]">
+                ·
+              </span>
             </span>
           ))}
         </div>
