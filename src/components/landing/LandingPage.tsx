@@ -10,6 +10,7 @@ import {
   useTransform,
 } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
+import { LandingBotGathering } from "@/components/landing/LandingBotGathering";
 import { ScrollVoyager } from "@/components/landing/ScrollVoyager";
 import { FlightTrail, HorizonGlow } from "@/components/landing/TravelMotifs";
 import {
@@ -311,16 +312,10 @@ export function LandingPage() {
       <section
         id="start"
         data-benefit="closing"
-        className="landing-band-soft relative flex min-h-[78dvh] flex-col items-center justify-center overflow-hidden px-5 py-24 text-center sm:px-8"
+        className="landing-band-soft relative flex min-h-[78dvh] flex-col items-center justify-center overflow-x-clip px-5 py-24 text-center sm:px-8"
       >
-        <Reveal className="relative z-10">
-          <motion.div
-            animate={reduce ? undefined : { y: [0, -10, 0], rotate: [-6, -3, -6] }}
-            transition={{ duration: 4.2, repeat: Infinity, ease: "easeInOut" }}
-            className="inline-block"
-          >
-            <Voyager size={104} expression="celebrating" pose="lift-off" />
-          </motion.div>
+        <Reveal className="relative z-10 w-full max-w-lg">
+          <LandingBotGathering className="mb-2" />
           <h2 className="mt-6 font-display text-4xl font-bold text-[var(--deep-forest)] sm:text-5xl">
             Start trip.
           </h2>
