@@ -133,12 +133,12 @@ function BenefitSection({
   const visualY = useTransform(scrollYProgress, [0, 1], [reduce ? 0 : 48, reduce ? 0 : -32]);
   const textY = useTransform(scrollYProgress, [0, 1], [reduce ? 0 : 24, reduce ? 0 : -12]);
 
-  const bg =
+  const bandClass =
     item.band === "forest"
-      ? "linear-gradient(160deg, #031612 0%, #073B30 42%, #0a5744 100%)"
+      ? "landing-band-forest"
       : item.band === "sky"
-        ? "linear-gradient(165deg, #f2f8fc 0%, #e0f0f8 50%, #d0e8f4 100%)"
-        : "linear-gradient(180deg, #F6F5EF 0%, #eef5f0 100%)";
+        ? "landing-band-sky"
+        : "landing-band-canvas";
 
   const titleColor = item.band === "forest" ? "text-white" : "text-[var(--deep-forest)]";
   const bodyColor = item.band === "forest" ? "text-white/80" : "text-[var(--muted-foreground)]";
@@ -149,8 +149,7 @@ function BenefitSection({
       ref={ref}
       id={item.id}
       data-benefit={item.id}
-      className="relative flex min-h-[92dvh] items-center overflow-hidden px-5 py-16 sm:px-8 sm:py-24"
-      style={{ background: bg }}
+      className={`relative flex min-h-[92dvh] items-center overflow-hidden px-5 py-16 sm:px-8 sm:py-24 ${bandClass}`}
     >
       <HorizonGlow
         variant={
@@ -313,11 +312,7 @@ export function LandingPage() {
       <section
         id="start"
         data-benefit="closing"
-        className="relative flex min-h-[78dvh] flex-col items-center justify-center overflow-hidden px-5 py-24 text-center sm:px-8"
-        style={{
-          background:
-            "radial-gradient(ellipse 70% 50% at 50% 0%, rgba(25,199,107,0.14), transparent 55%), linear-gradient(180deg, #F6F5EF 0%, #e8f4ec 100%)",
-        }}
+        className="landing-band-soft relative flex min-h-[78dvh] flex-col items-center justify-center overflow-hidden px-5 py-24 text-center sm:px-8"
       >
         <Reveal className="relative z-10">
           <motion.div

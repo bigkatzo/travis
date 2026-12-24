@@ -138,7 +138,7 @@ export default function InviteJoinPage() {
         </h1>
         <GlassCard className="mt-6 space-y-3 p-5" surface="frosted">
           <input
-            className="w-full rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2.5 outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2.5 outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
             placeholder="Your name"
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -170,7 +170,7 @@ export default function InviteJoinPage() {
         </p>
         <GlassCard className="mt-6 space-y-3 p-5" surface="frosted">
           <input
-            className="w-full rounded-xl border border-[var(--border)] bg-white/80 px-3 py-3 text-center text-2xl tracking-[0.4em] outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-3 text-center text-2xl tracking-[0.4em] outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
             inputMode="numeric"
             maxLength={8}
             value={pin}

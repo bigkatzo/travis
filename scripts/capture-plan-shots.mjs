@@ -136,5 +136,40 @@ const browser = await chromium.launch({ headless: true });
   await ctx.close();
 }
 
+// Dark mode (device prefers-color-scheme) — Explore + Tab
+{
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+    colorScheme: "dark",
+  });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (msg) => {
+    if (msg.type() === "error") errors.push(msg.text());
+  });
+
+  await boot(page, { profile: "Arik", tab: "explore", explore: "flights" });
+  await page.waitForSelector("#exploreTabs .explore-tab.active, #flightsList", { timeout: 15000 });
+  await page.waitForTimeout(1100);
+  await shot(page, "plan-mobile-dark-explore.png");
+
+  await page.locator('.bottom-nav [data-nav="tab"]').click({ force: true });
+  await page.waitForSelector("#tabSummary .tab-net, #view-tab:not(.hidden)", { timeout: 8000 });
+  await page.waitForTimeout(800);
+  await shot(page, "plan-mobile-dark-tab.png");
+
+  if (errors.length) {
+    console.error("DARK_CONSOLE_ERRORS", errors);
+    process.exitCode = 1;
+  } else {
+    console.log("dark mode: zero console errors");
+  }
+  await ctx.close();
+}
+
 await browser.close();
 console.log("done");

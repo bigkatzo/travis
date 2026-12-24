@@ -48,13 +48,7 @@ export default function AppHomePage() {
 
   if (!currentUser) {
     return (
-      <div
-        className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden px-5 py-10"
-        style={{
-          background:
-            "radial-gradient(ellipse 90% 60% at 50% -15%, rgba(25,199,107,0.28), transparent 52%), radial-gradient(ellipse 55% 45% at 100% 100%, rgba(101,184,245,0.2), transparent 48%), radial-gradient(ellipse 45% 40% at 0% 85%, rgba(255,218,85,0.14), transparent 42%), linear-gradient(165deg, #F6F5EF 0%, #eef6f1 55%, #e8f0f6 100%)",
-        }}
-      >
+      <div className="app-signin-shell relative flex min-h-dvh flex-col items-center justify-center overflow-hidden px-5 py-10">
         <div className="landing-noise pointer-events-none absolute inset-0 opacity-35" aria-hidden />
         <div
           className="pointer-events-none absolute -right-16 top-16 h-56 w-56 rounded-full opacity-40 blur-3xl"
@@ -66,7 +60,7 @@ export default function AppHomePage() {
           style={{ background: "rgba(101,184,245,0.3)" }}
           aria-hidden
         />
-        <div className="relative z-10 w-full max-w-md overflow-hidden rounded-[2rem] border border-[var(--deep-forest)]/8 bg-white/70 p-8 shadow-[0_24px_64px_rgba(7,59,48,0.12)] backdrop-blur-xl sm:p-10">
+        <div className="app-signin-card relative z-10 w-full max-w-md overflow-hidden rounded-[2rem] border border-[var(--glass-border)] bg-[var(--glass)] p-8 shadow-[var(--shadow-float)] backdrop-blur-xl sm:p-10">
           <div className="flex flex-col items-center">
             <Voyager size={104} expression="idle" pose="hover" />
             <p className="mt-3 font-display text-sm font-bold tracking-tight text-[var(--travis-green)]">

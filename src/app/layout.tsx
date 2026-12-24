@@ -65,10 +65,17 @@ export const metadata: Metadata = {
     title: "Travis",
     statusBarStyle: "default",
   },
+  other: {
+    "color-scheme": "light dark",
+  },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#073B30",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#073B30" },
+    { media: "(prefers-color-scheme: dark)", color: "#090B0A" },
+  ],
+  colorScheme: "light dark",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -76,7 +83,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${sora.variable} ${nunito.variable} h-full`}>
+    <html
+      lang="en"
+      className={`${sora.variable} ${nunito.variable} h-full`}
+      style={{ colorScheme: "light dark" }}
+    >
       <body className="min-h-full flex flex-col font-[family-name:var(--font-body)]">
         <GlassSurfaceProvider surface="liquid">
           <DemoStoreProvider>{children}</DemoStoreProvider>
