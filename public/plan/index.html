@@ -184,7 +184,7 @@
     .hidden { display: none !important; }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-    /* ---------- Profile picker (trip invite) ---------- */
+    /* ---------- Profile picker (sleek black invite) ---------- */
     .picker-overlay {
       position: fixed; inset: 0; z-index: 1000;
       color: #fff;
@@ -192,14 +192,11 @@
       padding: max(28px, env(safe-area-inset-top)) 18px max(28px, env(safe-area-inset-bottom));
       overflow-y: auto;
       background:
-        radial-gradient(ellipse 90% 70% at 50% -10%, rgba(25, 199, 107, 0.28), transparent 55%),
-        radial-gradient(ellipse 55% 45% at 100% 85%, rgba(255, 218, 85, 0.16), transparent 50%),
-        radial-gradient(ellipse 50% 40% at 0% 70%, rgba(101, 184, 245, 0.12), transparent 50%),
-        linear-gradient(165deg, #041f19 0%, #073B30 48%, #052e26 100%);
+        radial-gradient(120% 80% at 50% 0%, #1d1d1f 0%, #0e0e10 55%, #09090B 100%);
     }
     .picker-overlay::before {
       content: "";
-      position: absolute; inset: 0; pointer-events: none; opacity: 0.07;
+      position: absolute; inset: 0; pointer-events: none; opacity: 0.045;
       background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
     }
     .picker-inner {
@@ -210,8 +207,8 @@
       width: 96px; height: 96px; margin: 0 auto 18px;
       display: grid; place-items: center;
       border-radius: 50%;
-      background: radial-gradient(circle at 50% 40%, rgba(25, 199, 107, 0.35), transparent 68%);
-      filter: drop-shadow(0 16px 36px rgba(25, 199, 107, 0.4));
+      background: radial-gradient(circle at 50% 40%, rgba(255,255,255,0.1), transparent 68%);
+      filter: drop-shadow(0 14px 28px rgba(0,0,0,0.55));
     }
     .picker-voyager {
       width: 84px; height: 84px; display: block;
@@ -226,24 +223,25 @@
       display: inline-flex; align-items: center; gap: 6px;
       margin: 0 0 14px; padding: 6px 12px;
       border-radius: var(--pill);
-      background: rgba(255,255,255,0.08);
-      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.1);
       backdrop-filter: blur(12px);
       font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
-      color: rgba(255,255,255,0.78);
+      color: rgba(255,255,255,0.72);
     }
     .picker-eyebrow::before {
       content: ""; width: 6px; height: 6px; border-radius: 50%;
-      background: var(--travis-green); box-shadow: 0 0 10px rgba(25, 199, 107, 0.8);
+      background: rgba(255,255,255,0.85);
+      box-shadow: 0 0 0 3px rgba(255,255,255,0.12);
     }
     .picker-brand {
       font-size: clamp(28px, 7vw, 40px); font-weight: 800;
       letter-spacing: -0.04em; line-height: 1.1; margin: 0 0 8px;
-      color: #F6F5EF;
+      color: #ffffff;
     }
     .picker-edition { display: none; }
     .picker-choose {
-      font-size: 15px; font-weight: 500; color: rgba(255,255,255,0.72);
+      font-size: 15px; font-weight: 500; color: rgba(255,255,255,0.58);
       margin: 0 0 28px; letter-spacing: -0.01em;
     }
     .profile-grid.hidden, .picker-skip.hidden, .picker-choose.hidden, #pickerTravelerForm.hidden, #settingsTravelerForm.hidden, .r2-body.hidden { display: none; }
@@ -251,11 +249,11 @@
       margin: 0 auto 22px;
       padding: 22px 16px 18px;
       border-radius: 28px;
-      background: rgba(255,255,255,0.07);
-      border: 1px solid rgba(255,255,255,0.12);
-      backdrop-filter: blur(22px) saturate(140%);
-      -webkit-backdrop-filter: blur(22px) saturate(140%);
-      box-shadow: 0 24px 64px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.1);
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      backdrop-filter: blur(18px) saturate(120%);
+      -webkit-backdrop-filter: blur(18px) saturate(120%);
+      box-shadow: 0 24px 64px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.06);
     }
     .profile-grid {
       display: flex; flex-wrap: wrap; justify-content: center;
@@ -276,8 +274,8 @@
       display: grid; place-items: center;
       font-weight: 800; font-size: 24px; color: #fff; letter-spacing: -0.03em;
       box-shadow:
-        0 0 0 1px rgba(255,255,255,0.16),
-        0 12px 28px rgba(0,0,0,0.32);
+        inset 0 0 0 1px rgba(255,255,255,0.14),
+        0 12px 28px rgba(0,0,0,0.4);
       transition: box-shadow 0.22s var(--ease-out), transform 0.22s var(--ease-out);
       will-change: transform;
     }
@@ -285,36 +283,31 @@
     .profile-tile:focus-visible .profile-avatar,
     .profile-tile:hover .profile-avatar {
       box-shadow:
-        0 0 0 3px rgba(25, 199, 107, 0.95),
-        0 0 0 6px rgba(25, 199, 107, 0.22),
-        0 14px 32px rgba(0,0,0,0.35);
+        inset 0 0 0 3px #fff,
+        0 14px 32px rgba(0,0,0,0.45);
     }
     .profile-tile.current .profile-avatar {
       box-shadow:
-        0 0 0 3px #fff,
-        0 0 0 6px rgba(25, 199, 107, 0.35),
-        0 14px 32px rgba(0,0,0,0.35);
+        inset 0 0 0 3px #fff,
+        0 14px 32px rgba(0,0,0,0.45);
     }
-    .profile-name { font-size: 13.5px; font-weight: 700; line-height: 1.2; color: rgba(255,255,255,0.94); }
+    .profile-name { font-size: 13.5px; font-weight: 700; line-height: 1.2; color: rgba(255,255,255,0.92); }
     .profile-tag { font-size: 11.5px; font-weight: 500; color: rgba(255,255,255,0.48); margin-top: -4px; }
     .profile-avatar.add-avatar {
-      background: linear-gradient(160deg, rgba(255,255,255,0.12), rgba(255,255,255,0.04)) !important;
-      border: 1.5px dashed rgba(255,255,255,0.38);
+      background: rgba(255,255,255,0.04) !important;
+      border: 1.5px dashed rgba(255,255,255,0.34);
       box-shadow:
-        inset 0 1px 0 rgba(255,255,255,0.14),
-        0 8px 20px rgba(0,0,0,0.18) !important;
+        inset 0 1px 0 rgba(255,255,255,0.08),
+        0 8px 20px rgba(0,0,0,0.22) !important;
       font-size: 28px; font-weight: 300; color: rgba(255,255,255,0.82);
-      backdrop-filter: blur(14px) saturate(140%);
-      -webkit-backdrop-filter: blur(14px) saturate(140%);
     }
     .add-tile:hover .profile-avatar.add-avatar,
     .add-tile:focus-visible .profile-avatar.add-avatar {
       border-style: solid;
-      border-color: rgba(25, 199, 107, 0.65);
+      border-color: rgba(255,255,255,0.55);
       box-shadow:
-        0 0 0 3px rgba(25, 199, 107, 0.35),
-        inset 0 1px 0 rgba(255,255,255,0.18),
-        0 12px 28px rgba(0,0,0,0.28) !important;
+        inset 0 0 0 3px #fff,
+        0 12px 28px rgba(0,0,0,0.4) !important;
     }
     .add-tile .profile-name { font-weight: 600; color: rgba(255,255,255,0.7); font-size: 12.5px; }
     .add-tile .profile-tag { display: none; }
@@ -1896,29 +1889,43 @@
     .brand { user-select: none; }
 
 
-    /* ---------- Splash ---------- */
+    /* ---------- Splash (per-trip; TRIP.splash in data.js) ---------- */
     .splash {
       position: fixed; inset: 0; z-index: 4000;
-      background: #f3c98a;
+      background: var(--splash-backdrop, #f3c98a);
       display: flex; align-items: center; justify-content: center;
       overflow: hidden; cursor: pointer;
+      -webkit-overflow-scrolling: touch;
+      touch-action: manipulation;
+      overscroll-behavior: none;
     }
     .splash.hidden { display: none; }
-    html:has(.splash:not(.hidden)), body:has(.splash:not(.hidden)) { overflow: hidden; }
+    html:has(.splash:not(.hidden)), body:has(.splash:not(.hidden)) {
+      overflow: hidden;
+      height: 100%;
+      overscroll-behavior: none;
+    }
     .splash-bg {
       position: absolute; inset: -8%;
       width: 116%; height: 116%;
       object-fit: cover;
       filter: blur(28px) saturate(1.15);
       transform: scale(1.08);
+      pointer-events: none;
+    }
+    .splash-bg.is-fallback {
+      inset: 0; width: 100%; height: 100%;
+      filter: none; transform: none;
     }
     .splash-stage {
       position: relative;
       width: 100%;
       height: 100%;
       z-index: 1;
+      pointer-events: none;
     }
-    .splash-stage video {
+    .splash-stage video,
+    .splash-stage .splash-poster {
       position: absolute; inset: 0;
       width: 100%; height: 100%;
       object-fit: cover; object-position: center 42%;
@@ -1926,12 +1933,23 @@
     .splash-title {
       position: absolute; z-index: 2;
       left: 0; right: 0; top: 4.5%;
-      text-align: center; color: #1a120c;
+      text-align: center; color: var(--splash-title-color, #1a120c);
       pointer-events: none;
       text-shadow: 0 2px 16px rgba(255, 220, 160, 0.7);
+      padding: 0 16px;
+    }
+    .splash-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      margin: 0 0 10px; padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(26, 18, 12, 0.12);
+      border: 1px solid rgba(26, 18, 12, 0.14);
+      font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+      opacity: 0;
+      animation: splashKicker 0.9s cubic-bezier(.2,.8,.2,1) 0.05s forwards;
     }
     .splash-kicker {
-      font-size: clamp(20px, 4.2vw, 40px);
+      font-size: clamp(18px, 3.8vw, 34px);
       font-weight: 800; letter-spacing: -0.04em;
       opacity: 0;
       animation: splashKicker 1.05s cubic-bezier(.2,.8,.2,1) 0.2s forwards,
@@ -1941,8 +1959,28 @@
       font-size: clamp(52px, 12vw, 104px);
       font-weight: 900; letter-spacing: -0.06em; line-height: 0.88;
       opacity: 0;
+      margin-top: 4px;
       animation: splashRm 1.25s cubic-bezier(.16,.84,.24,1) 0.55s forwards,
                  splashFloat 3.4s ease-in-out 1.9s infinite;
+    }
+    .splash-tagline {
+      margin-top: 12px;
+      font-size: clamp(13px, 2.4vw, 16px);
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      opacity: 0;
+      color: color-mix(in srgb, var(--splash-title-color, #1a120c) 72%, transparent);
+      animation: splashKicker 1s cubic-bezier(.2,.8,.2,1) 0.85s forwards;
+    }
+    .splash-hint {
+      position: absolute; z-index: 2; left: 0; right: 0; bottom: max(28px, env(safe-area-inset-bottom));
+      text-align: center;
+      font-size: 12px; font-weight: 600;
+      letter-spacing: 0.08em; text-transform: uppercase;
+      color: color-mix(in srgb, var(--splash-title-color, #1a120c) 55%, transparent);
+      opacity: 0;
+      animation: splashKicker 0.8s ease 1.4s forwards;
+      pointer-events: none;
     }
     @keyframes splashKicker {
       from { opacity: 0; transform: translateY(16px) scale(0.92); letter-spacing: 0.22em; }
@@ -1957,17 +1995,22 @@
       0%, 100% { transform: translateY(0); }
       50% { transform: translateY(-7px); }
     }
-    .splash.leaving { animation: splashOut 0.45s ease forwards; }
-    @keyframes splashOut { to { opacity: 0; } }
+    .splash.leaving { animation: splashOut 0.42s ease forwards; pointer-events: none; }
+    @keyframes splashOut { to { opacity: 0; transform: scale(1.02); } }
     @media (prefers-reduced-motion: reduce) {
-      .splash-kicker, .splash-rm { animation: none; opacity: 1; }
+      .splash-badge, .splash-kicker, .splash-rm, .splash-tagline, .splash-hint { animation: none; opacity: 1; }
+      .splash.leaving { animation: splashOut 0.2s ease forwards; }
+      .splash-stage video { animation: none !important; }
     }
     @media (orientation: portrait) {
       .splash-bg { display: none; }
       .splash-stage { width: 100%; height: 100%; }
-      .splash-stage video {
+      .splash-stage video,
+      .splash-stage .splash-poster {
         object-fit: cover;
         object-position: 50% 40%;
+      }
+      .splash-stage video {
         animation: splashPan 5.2s ease-in-out forwards;
       }
       .splash-title { top: 7%; }
@@ -2107,13 +2150,17 @@
   </head>
 <body>
 
-  <div id="splash" class="splash" role="button" tabindex="0" aria-label="Travis. Tap to continue">
-    <div class="splash-bg" aria-hidden="true" style="background:linear-gradient(165deg,#041f19 0%,#073B30 42%,#19C76B 120%);position:absolute;inset:0;"></div>
+  <div id="splash" class="splash" role="button" tabindex="0" aria-label="Rafa &amp; Maia · Madrid. Tap to continue">
+    <video class="splash-bg" id="splashBgVideo" src="/plan/splash/madrid-group.mp4" autoplay muted playsinline loop poster="/plan/splash/madrid-group.jpg" aria-hidden="true"></video>
     <div class="splash-stage">
+      <video id="splashStageVideo" src="/plan/splash/madrid-group.mp4" autoplay muted playsinline loop poster="/plan/splash/madrid-group.jpg" aria-hidden="true"></video>
       <div class="splash-title" aria-hidden="true">
-        <div class="splash-kicker">Travis</div>
-        <div class="splash-rm">Travel, made<br>multiplayer</div>
+        <div class="splash-badge" id="splashBadge">Madrid · May 2027</div>
+        <div class="splash-kicker" id="splashKicker">Rafa &amp; Maia</div>
+        <div class="splash-rm" id="splashTitle">R&amp;M</div>
+        <div class="splash-tagline" id="splashTagline">Wedding weekend</div>
       </div>
+      <div class="splash-hint" id="splashHint">Tap to continue</div>
     </div>
   </div>
   <script>
@@ -2129,10 +2176,10 @@
       <div class="picker-voyager-wrap">
         <img class="picker-voyager" src="/brand/mascot/expressions/idle.svg" width="84" height="84" alt="" />
       </div>
-      <div class="picker-eyebrow">Madrid · May 2027</div>
-      <h1 class="picker-brand">Rafa &amp; Maia · Madrid</h1>
+      <div class="picker-eyebrow" id="pickerEyebrow">Madrid · May 2027</div>
+      <h1 class="picker-brand" id="pickerBrand">Rafa &amp; Maia · Madrid</h1>
       <div class="picker-edition" aria-hidden="true">Travel, made multiplayer</div>
-      <div class="picker-choose">Who&rsquo;s joining?</div>
+      <div class="picker-choose" id="pickerChoose">Who&rsquo;s joining?</div>
       <div class="picker-glass">
         <div id="profileGrid" class="profile-grid"></div>
         <div id="pickerTravelerForm" class="hidden"></div>

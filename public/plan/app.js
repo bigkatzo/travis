@@ -1,5 +1,5 @@
 var FLIGHT_MONTHS = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
-import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS } from "/plan/data.js";
+import { TRIP, PROFILES, DATE_WINDOWS, FLIGHTS, STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS } from "/plan/data.js";
 
 /* ------------------------------------------------------------------
    Motion libraries (vendored in /vendor so the static deploy is self-contained)
@@ -4526,27 +4526,89 @@ function resetDeck(gridId, sig) {
 }
 
 
+function applyTripChrome() {
+  const trip = TRIP || {};
+  const splashCfg = trip.splash || {};
+  const root = document.documentElement;
+  if (splashCfg.backdrop) root.style.setProperty("--splash-backdrop", splashCfg.backdrop);
+  if (splashCfg.titleColor) root.style.setProperty("--splash-title-color", splashCfg.titleColor);
+
+  const splash = document.getElementById("splash");
+  if (splash && splashCfg.ariaLabel) splash.setAttribute("aria-label", splashCfg.ariaLabel);
+
+  const setText = (id, value, asHtml = false) => {
+    const el = document.getElementById(id);
+    if (!el || value == null) return;
+    if (asHtml) el.innerHTML = value;
+    else el.textContent = value;
+  };
+  setText("splashBadge", splashCfg.badge);
+  setText("splashKicker", splashCfg.kicker);
+  setText("splashTitle", splashCfg.titleHtml || splashCfg.title, Boolean(splashCfg.titleHtml));
+  setText("splashTagline", splashCfg.tagline);
+
+  const wireMedia = (el) => {
+    if (!el) return;
+    if (splashCfg.poster) el.setAttribute("poster", splashCfg.poster);
+    if (splashCfg.video && el.tagName === "VIDEO") {
+      if (el.getAttribute("src") !== splashCfg.video) el.setAttribute("src", splashCfg.video);
+    }
+  };
+  wireMedia(document.getElementById("splashBgVideo"));
+  wireMedia(document.getElementById("splashStageVideo"));
+
+  setText("pickerEyebrow", trip.inviteEyebrow || [trip.location, trip.dateLabel].filter(Boolean).join(" · "));
+  setText("pickerBrand", trip.name);
+  setText("pickerChoose", trip.inviteChoose || "Who’s joining?");
+}
+
+function stopSplashMedia(splash) {
+  splash?.querySelectorAll("video").forEach(v => {
+    try { v.pause(); } catch {}
+    try { v.removeAttribute("src"); v.load(); } catch {}
+  });
+}
+
 function playSplash() {
   const splash = document.getElementById("splash");
   if (!splash) return;
   if (state.profileId) {
     splash.classList.add("hidden");
+    stopSplashMedia(splash);
     return;
   }
+  applyTripChrome();
+  // Kick iOS autoplay after user gesture isn't required for muted+playsinline,
+  // but ensure play() is attempted once the element is ready.
+  splash.querySelectorAll("video").forEach(v => {
+    const tryPlay = () => { v.play?.().catch(() => {}); };
+    if (v.readyState >= 2) tryPlay();
+    else v.addEventListener("loadeddata", tryPlay, { once: true });
+  });
+
   let closed = false;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const close = () => {
     if (closed) return;
     closed = true;
     splash.classList.add("leaving");
-    setTimeout(() => splash.classList.add("hidden"), 420);
+    const hideMs = reduced ? 180 : 420;
+    setTimeout(() => {
+      splash.classList.add("hidden");
+      stopSplashMedia(splash);
+    }, hideMs);
   };
-  splash.addEventListener("click", close);
-  splash.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); close(); } });
-  const wait = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 900 : 2800;
+  splash.addEventListener("pointerup", close, { once: true });
+  splash.addEventListener("click", close, { once: true });
+  splash.addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); close(); }
+  });
+  const wait = reduced ? 900 : 2800;
   setTimeout(close, wait);
 }
 
 /* ---------------- boot ---------------- */
+applyTripChrome();
 renderPicker();
 renderDateStrip();
 loadCurrency(state.profileId);
