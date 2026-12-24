@@ -10,6 +10,29 @@ import {
   currencyForTripDestination,
 } from "/plan/currencies.js";
 import {
+  loadCalendarStore,
+  saveCalendarStore,
+  entriesForDate,
+  findEntryBySource,
+  findEntryById,
+  catalogItems,
+  resolveCatalogItem,
+  visibleTripDays,
+  defaultScheduleSlot,
+  nextId,
+  timeRangeLabel,
+  scheduleBadgeLabel,
+  dayMeta,
+  hourOptions,
+  durationOptions,
+  HOUR_START,
+  HOUR_END,
+  DEFAULT_DURATION_MIN,
+  entryStartsInHour,
+  isHourCovered,
+  minutesToTime,
+} from "/plan/calendar.js";
+import {
   lockBodyScroll,
   unlockBodyScroll,
   isBodyScrollLocked,
@@ -55,57 +78,546 @@ function monthLabel(iso) {
   return MONTH_SHORT[m - 1] || "";
 }
 
-/* ---------- Calendar ---------- */
+/* ---------- Calendar (day-by-day + hourly, Activity ↔ Calendar sync) ---------- */
+function persistCalendar() {
+  saveCalendarStore({
+    entries: state.calEntries || [],
+    customActivities: state.customActivities || [],
+  });
+}
+
+function hydrateCalendar() {
+  const store = loadCalendarStore();
+  state.calEntries = store.entries;
+  state.customActivities = store.customActivities;
+  if (!state.calDay) state.calDay = null;
+}
+
+function tripDaysVisible() {
+  const { arrive, depart, all } = tripRange();
+  return visibleTripDays(arrive, depart, all);
+}
+
+function openCalDay(date) {
+  state.calDay = date || null;
+  if (state.nav !== "plan") setNav("plan");
+  if (state.planTab !== "calendar") setPlanTab("calendar");
+  else renderCalendar();
+  saveUiState();
+}
+
+function closeCalDay() {
+  state.calDay = null;
+  renderCalendar();
+  saveUiState();
+}
+
+function upsertCalEntry(entry) {
+  const list = [...(state.calEntries || [])].filter(e => e.id !== entry.id);
+  if (entry.sourceId) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i].sourceId === entry.sourceId) list.splice(i, 1);
+    }
+  }
+  list.push(entry);
+  state.calEntries = list;
+  persistCalendar();
+}
+
+function removeCalEntry(id) {
+  const entry = findEntryById(state.calEntries, id);
+  if (!entry || entry.locked) {
+    showToast(entry?.locked ? "Wedding events stay on the calendar" : "Not found");
+    return;
+  }
+  state.calEntries = (state.calEntries || []).filter(e => e.id !== id);
+  persistCalendar();
+  showToast("Removed from calendar", "check");
+  renderAll();
+}
+
+function scheduleSourceOnCalendar({ sourceId, title, place, notes, category, date, start, durationMin }) {
+  const existing = sourceId ? findEntryBySource(state.calEntries, sourceId) : null;
+  const entry = {
+    id: existing?.id || nextId("cal"),
+    date,
+    start,
+    durationMin: durationMin || DEFAULT_DURATION_MIN,
+    title,
+    place: place || "",
+    notes: notes || "",
+    category: category || "activity",
+    sourceId: sourceId || null,
+    locked: false,
+  };
+  upsertCalEntry(entry);
+  showToast("Added to calendar", "check");
+  renderAll();
+  return entry;
+}
+
+function createActivityAndSchedule({ title, date, start, durationMin, place, notes, category }) {
+  const actId = nextId("xp-custom");
+  const activity = {
+    id: actId,
+    name: title,
+    area: place || "",
+    tag: category || "Activity",
+    note: notes || "",
+    category: category || "Activity",
+    couple: false,
+  };
+  state.customActivities = [activity, ...(state.customActivities || [])].slice(0, 100);
+  const entry = scheduleSourceOnCalendar({
+    sourceId: actId,
+    title,
+    place,
+    notes,
+    category: "activity",
+    date,
+    start,
+    durationMin,
+  });
+  persistCalendar();
+  return { activity, entry };
+}
+
+function allExploreActivities() {
+  return [
+    ...(EXPLORE_ACTIVITIES || []),
+    ...(state.customActivities || []),
+  ];
+}
+
 function renderCalendar() {
   const el = document.getElementById("plan-calendar");
+  if (!el) return;
+  const days = tripDaysVisible();
+  const w = selectedWindow();
   const { arrive, depart, all } = tripRange();
-  const days = TRIP_DAYS.filter(d => all || (d.date >= arrive && d.date <= depart));
-  const fmtD = iso => { const d = new Date(iso + "T12:00:00Z"); return d; };
-  const html = days.map(day => {
-    const d = fmtD(day.date);
-    const dw = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()];
-    const dd = Number(String(day.date).slice(8, 10));
-    const evs = WEDDING_EVENTS.filter(e => e.date === day.date);
+
+  if (state.calDay && !days.some(d => d.date === state.calDay)) {
+    state.calDay = null;
+  }
+
+  if (state.calDay) {
+    el.innerHTML = renderCalDayView(state.calDay, days, all ? "All trip dates" : w.label);
+    wireCalDayView(el, days);
+    return;
+  }
+
+  const cards = days.map(day => {
+    const meta = dayMeta(day.date);
+    const items = entriesForDate(state.calEntries, day.date);
     const isArrival = !all && day.date === arrive;
     const isDeparture = !all && day.date === depart;
-    const items = [];
-    if (isArrival) items.push('<div class="cal-note">Arrival day · flights land in Madrid</div>');
-    if (day.date < "2027-05-27" && day.date !== depart) items.push(freeRow("arrival", "Free time", "after landing"));
-    if (day.date === "2027-05-27") {
-      items.push(evRow(evs[0]));
-      items.push(freeRow("thu-evening", "Free time", "17:00 – 21:00"));
-      items.push(evRow(evs[1]));
-    } else if (day.date === "2027-05-28") {
-      items.push(freeRow("fri-day", "Free daytime", "until late afternoon"));
-      items.push(freeRow("fri-late", "Free", "late afternoon · tardeo"));
-      items.push(evRow(evs[0]));
-    } else if (day.date === "2027-05-29") {
-      items.push(freeRow("sat", "Free day", "no wedding events"));
-    } else if (day.date === "2027-05-30") {
-      items.push(freeRow("sun-day", "Free daytime", "before 18:30"));
-      items.push(evRow(evs[0]));
-    } else if (day.date > "2027-05-30" && day.date !== arrive && !isDeparture) {
-      items.push('<div class="cal-note">Free day</div>');
-    }
-    if (isDeparture) items.push(freeRow("departure", "Departure day", "before the flight home"));
+    const previews = items.slice(0, 3).map(e =>
+      '<div class="cal-preview ' + (e.locked ? "wedding" : "") + '">' +
+        '<span class="cal-preview-t">' + esc(timeRangeLabel(e)) + "</span>" +
+        '<span class="cal-preview-n">' + esc(e.title) + "</span>" +
+      "</div>"
+    ).join("");
+    const more = items.length > 3 ? '<div class="cal-preview-more">+' + (items.length - 3) + " more</div>" : "";
+    const empty = !items.length
+      ? '<div class="cal-preview muted">' + (day.date === "2027-05-29" ? "Open day · tap to schedule" : "Tap to open hourly schedule") + "</div>"
+      : "";
     const tag = isArrival ? '<span class="tag">Arrive</span>' : isDeparture ? '<span class="tag">Depart</span>' : "";
-    return '<div class="cal-day"><div class="cal-date"><div class="dw">' + dw + '</div><div class="dn">' + dd + '</div><div class="dm">' + monthLabel(day.date) + "</div>" + tag + '</div><div class="cal-items">' + items.join("") + "</div></div>";
+    return (
+      '<button type="button" class="cal-day-card" data-open-day="' + esc(day.date) + '">' +
+        '<div class="cal-day-card-left">' +
+          '<div class="dw">' + esc(meta.dow) + "</div>" +
+          '<div class="dn">' + meta.day + "</div>" +
+          '<div class="dm">' + esc(meta.month) + "</div>" +
+          tag +
+        "</div>" +
+        '<div class="cal-day-card-body">' +
+          '<div class="cal-day-card-top">' +
+            '<span class="cal-day-card-title">' + esc(meta.label) + "</span>" +
+            '<span class="cal-count-badge">' + items.length + "</span>" +
+          "</div>" +
+          '<div class="cal-previews">' + (previews || empty) + more + "</div>" +
+        "</div>" +
+        '<span class="cal-day-card-go" aria-hidden="true">›</span>' +
+      "</button>"
+    );
   }).join("");
-  const w = selectedWindow();
-  el.innerHTML = '<div class="plan-head"><h2>Calendar</h2><p>' + esc(all ? "All trip dates" : w.label) + "</p></div>" + html;
-  el.querySelectorAll("[data-goto-slot]").forEach(b => b.addEventListener("click", () => {
-    setPlanTab("activities");
-    requestAnimationFrame(() => document.getElementById("slot-" + b.dataset.gotoSlot)?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" }));
-  }));
+
+  el.innerHTML =
+    '<div class="plan-head"><h2>Calendar</h2><p>' + esc(all ? "All trip dates" : w.label) + " · tap a day for the hourly schedule</p></div>" +
+    '<div class="cal-day-list">' + cards + "</div>";
+
+  el.querySelectorAll("[data-open-day]").forEach(btn => {
+    btn.addEventListener("click", () => openCalDay(btn.dataset.openDay));
+  });
 }
-function evRow(e) {
-  if (!e) return "";
-  const time = e.end ? e.start + "–" + e.end : (e.start || e.time || "");
-  const sub = [e.note, e.place].filter(Boolean).join(" · ");
-  return '<div class="cal-ev"><div class="t">' + esc(time) + '</div><div><div class="n">' + esc(e.title) + "</div>" + (sub ? '<div class="p">' + esc(sub) + "</div>" : "") + "</div></div>";
+
+function renderCalDayView(date, days, rangeLabel) {
+  const meta = dayMeta(date);
+  const idx = days.findIndex(d => d.date === date);
+  const prev = idx > 0 ? days[idx - 1].date : null;
+  const next = idx >= 0 && idx < days.length - 1 ? days[idx + 1].date : null;
+  const items = entriesForDate(state.calEntries, date);
+  const hours = [];
+  for (let h = HOUR_START; h <= HOUR_END; h++) {
+    const label = minutesToTime(h * 60);
+    const starting = items.filter(e => entryStartsInHour(e, h));
+    const covered = items.some(e => isHourCovered(e, h) && !entryStartsInHour(e, h));
+    let body = "";
+    if (starting.length) {
+      body = starting.map(e => {
+        const sub = [e.place, e.notes].filter(Boolean).join(" · ");
+        return (
+          '<button type="button" class="cal-block ' + (e.locked ? "wedding" : "user") + '" data-cal-entry="' + esc(e.id) + '">' +
+            '<div class="cal-block-time">' + esc(timeRangeLabel(e)) + "</div>" +
+            '<div class="cal-block-title">' + esc(e.title) + "</div>" +
+            (sub ? '<div class="cal-block-sub">' + esc(sub) + "</div>" : "") +
+            (e.locked ? '<span class="cal-block-lock">Wedding</span>' : "") +
+          "</button>"
+        );
+      }).join("");
+    } else if (!covered) {
+      body =
+        '<button type="button" class="cal-slot-add" data-add-at="' + esc(date) + '" data-hour="' + esc(label) + '">' +
+          '<span class="cal-slot-plus">+</span> Add activity' +
+        "</button>";
+    } else {
+      body = '<div class="cal-slot-cont" aria-hidden="true"></div>';
+    }
+    hours.push(
+      '<div class="cal-hour-row' + (covered && !starting.length ? " continued" : "") + '">' +
+        '<div class="cal-hour-label">' + esc(label) + "</div>" +
+        '<div class="cal-hour-body">' + body + "</div>" +
+      "</div>"
+    );
+  }
+
+  return (
+    '<div class="cal-day-view">' +
+      '<div class="cal-day-toolbar">' +
+        '<button type="button" class="cal-back-btn" data-cal-back>← Days</button>' +
+        '<div class="cal-day-nav">' +
+          '<button type="button" class="cal-nav-btn" data-cal-prev ' + (prev ? "" : "disabled") + ' aria-label="Previous day">‹</button>' +
+          '<div class="cal-day-nav-label"><strong>' + esc(meta.label) + "</strong><span>" + esc(rangeLabel) + "</span></div>" +
+          '<button type="button" class="cal-nav-btn" data-cal-next ' + (next ? "" : "disabled") + ' aria-label="Next day">›</button>' +
+        "</div>" +
+      "</div>" +
+      '<div class="cal-day-summary">' +
+        '<span>' + items.length + " scheduled</span>" +
+        '<button type="button" class="cal-add-top" data-add-at="' + esc(date) + '" data-hour="14:00">+ Add activity</button>' +
+      "</div>" +
+      '<div class="cal-timeline">' + hours.join("") + "</div>" +
+    "</div>"
+  );
 }
-function freeRow(slot, title, sub) {
-  return '<button class="cal-free" type="button" data-goto-slot="' + slot + '"><span><b>' + esc(title) + "</b> · " + esc(sub) + '</span><span class="go">Vote ›</span></button>';
+
+function wireCalDayView(el, days) {
+  const idx = days.findIndex(d => d.date === state.calDay);
+  el.querySelector("[data-cal-back]")?.addEventListener("click", closeCalDay);
+  el.querySelector("[data-cal-prev]")?.addEventListener("click", () => {
+    if (idx > 0) openCalDay(days[idx - 1].date);
+  });
+  el.querySelector("[data-cal-next]")?.addEventListener("click", () => {
+    if (idx >= 0 && idx < days.length - 1) openCalDay(days[idx + 1].date);
+  });
+  el.querySelectorAll("[data-add-at]").forEach(btn => {
+    btn.addEventListener("click", () => openAddActivitySheet({ date: btn.dataset.addAt, start: btn.dataset.hour || "14:00" }));
+  });
+  el.querySelectorAll("[data-cal-entry]").forEach(btn => {
+    btn.addEventListener("click", () => openCalEntrySheet(btn.dataset.calEntry));
+  });
+}
+
+function openAddToCalendarSheet(item) {
+  const days = tripDaysVisible();
+  const existing = findEntryBySource(state.calEntries, item.id);
+  const def = existing
+    ? { date: existing.date, start: existing.start, durationMin: existing.durationMin }
+    : defaultScheduleSlot(days, item.kind === "food" ? "20:00" : "14:00");
+  const dayChips = days.map(d => {
+    const m = dayMeta(d.date);
+    return '<button type="button" class="cal-chip' + (d.date === def.date ? " active" : "") + '" data-cal-date="' + esc(d.date) + '">' + esc(m.shortBadge) + "</button>";
+  }).join("");
+  const hourOpts = hourOptions().map(h =>
+    '<option value="' + esc(h) + '"' + (h === def.start ? " selected" : "") + ">" + esc(h) + "</option>"
+  ).join("");
+  const durOpts = durationOptions().map(d =>
+    '<option value="' + d.value + '"' + ((def.durationMin || DEFAULT_DURATION_MIN) === d.value ? " selected" : "") + ">" + esc(d.label) + "</option>"
+  ).join("");
+
+  const content = document.getElementById("sheetContent");
+  openSheetStayId = null;
+  content.innerHTML =
+    '<div class="sheet-grab"></div>' +
+    '<div class="sheet-head"><div><div class="sheet-title">Add to calendar</div>' +
+      '<div class="sheet-sub">' + esc(item.name) + (item.area ? " · " + esc(item.area) : "") + "</div></div>" +
+      '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
+    '<div class="cal-sheet-section"><div class="cal-sheet-label">Day</div><div class="cal-chip-row" data-date-chips>' + dayChips + "</div></div>" +
+    '<div class="cal-sheet-grid">' +
+      '<label class="cal-field"><span>Time</span><select class="cal-input" data-cal-start>' + hourOpts + "</select></label>" +
+      '<label class="cal-field"><span>Duration</span><select class="cal-input" data-cal-dur>' + durOpts + "</select></label>" +
+    "</div>" +
+    '<div class="cal-sheet-actions">' +
+      '<button type="button" class="propose-submit" data-cal-save-source>Save to calendar</button>' +
+      (existing ? '<button type="button" class="propose-cancel" data-cal-remove-source>Remove</button>' : "") +
+      '<button type="button" class="propose-cancel" data-close-sheet>Cancel</button>' +
+    "</div>";
+
+  let pickedDate = def.date;
+  content.querySelectorAll("[data-cal-date]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      pickedDate = btn.dataset.calDate;
+      content.querySelectorAll("[data-cal-date]").forEach(b => b.classList.toggle("active", b.dataset.calDate === pickedDate));
+    });
+  });
+  content.querySelector("[data-cal-save-source]")?.addEventListener("click", () => {
+    const start = content.querySelector("[data-cal-start]")?.value || "14:00";
+    const durationMin = Number(content.querySelector("[data-cal-dur]")?.value) || DEFAULT_DURATION_MIN;
+    scheduleSourceOnCalendar({
+      sourceId: item.id,
+      title: item.name,
+      place: item.area || "",
+      notes: item.note || "",
+      category: item.kind === "food" ? "food" : "activity",
+      date: pickedDate,
+      start,
+      durationMin,
+    });
+    closeSheet();
+  });
+  content.querySelector("[data-cal-remove-source]")?.addEventListener("click", () => {
+    if (existing) removeCalEntry(existing.id);
+    closeSheet();
+  });
+  content.querySelectorAll("[data-close-sheet]").forEach(b => b.addEventListener("click", closeSheet));
+  showSheet();
+}
+
+function openAddActivitySheet({ date, start }) {
+  const days = tripDaysVisible();
+  const catalog = catalogItems(state.customActivities);
+  const dayChips = days.map(d => {
+    const m = dayMeta(d.date);
+    return '<button type="button" class="cal-chip' + (d.date === date ? " active" : "") + '" data-cal-date="' + esc(d.date) + '">' + esc(m.shortBadge) + "</button>";
+  }).join("");
+  const hourOpts = hourOptions().map(h =>
+    '<option value="' + esc(h) + '"' + (h === start ? " selected" : "") + ">" + esc(h) + "</option>"
+  ).join("");
+  const durOpts = durationOptions().map(d =>
+    '<option value="' + d.value + '"' + (d.value === DEFAULT_DURATION_MIN ? " selected" : "") + ">" + esc(d.label) + "</option>"
+  ).join("");
+  const pickList = catalog.all.slice(0, 40).map(it => {
+    const scheduled = findEntryBySource(state.calEntries, it.id);
+    return (
+      '<button type="button" class="cal-pick-row" data-pick-item="' + esc(it.id) + '">' +
+        '<div><div class="cal-pick-name">' + esc(it.name) + "</div>" +
+        '<div class="cal-pick-meta">' + esc([it.area, it.tag].filter(Boolean).join(" · ")) + "</div></div>" +
+        (scheduled ? '<span class="cal-sched-badge tiny">' + esc(scheduleBadgeLabel(scheduled)) + "</span>" : '<span class="cal-pick-add">Add</span>') +
+      "</button>"
+    );
+  }).join("");
+
+  const content = document.getElementById("sheetContent");
+  openSheetStayId = null;
+  content.innerHTML =
+    '<div class="sheet-grab"></div>' +
+    '<div class="sheet-head"><div><div class="sheet-title">Add activity</div>' +
+      '<div class="sheet-sub">Schedule into this hour — or create something new</div></div>' +
+      '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
+    '<div class="cal-mode-tabs" role="tablist">' +
+      '<button type="button" class="cal-mode-tab active" data-cal-mode="pick">Pick existing</button>' +
+      '<button type="button" class="cal-mode-tab" data-cal-mode="create">Create new</button>' +
+    "</div>" +
+    '<div class="cal-sheet-section"><div class="cal-sheet-label">When</div><div class="cal-chip-row" data-date-chips>' + dayChips + "</div></div>" +
+    '<div class="cal-sheet-grid">' +
+      '<label class="cal-field"><span>Time</span><select class="cal-input" data-cal-start>' + hourOpts + "</select></label>" +
+      '<label class="cal-field"><span>Duration</span><select class="cal-input" data-cal-dur>' + durOpts + "</select></label>" +
+    "</div>" +
+    '<div data-cal-panel="pick" class="cal-pick-panel">' +
+      '<div class="cal-pick-list">' + (pickList || '<div class="empty">No activities yet.</div>') + "</div>" +
+    "</div>" +
+    '<div data-cal-panel="create" class="cal-create-panel hidden">' +
+      '<label class="cal-field"><span>Title</span><input class="cal-input" data-cal-title type="text" maxlength="80" placeholder="e.g. Mercado de San Miguel tapas" autocomplete="off" /></label>' +
+      '<div class="cal-sheet-grid">' +
+        '<label class="cal-field"><span>Location</span><input class="cal-input" data-cal-place type="text" maxlength="60" placeholder="Optional" autocomplete="off" /></label>' +
+        '<label class="cal-field"><span>Category</span><input class="cal-input" data-cal-cat type="text" maxlength="40" placeholder="Activity" autocomplete="off" /></label>' +
+      "</div>" +
+      '<label class="cal-field"><span>Notes</span><input class="cal-input" data-cal-notes type="text" maxlength="160" placeholder="Optional" autocomplete="off" /></label>' +
+      '<div class="cal-sheet-actions"><button type="button" class="propose-submit" data-cal-create>Save &amp; schedule</button></div>' +
+    "</div>" +
+    '<div class="cal-sheet-actions"><button type="button" class="propose-cancel" data-close-sheet>Cancel</button></div>';
+
+  let pickedDate = date;
+  const syncWhen = () => ({
+    date: pickedDate,
+    start: content.querySelector("[data-cal-start]")?.value || start || "14:00",
+    durationMin: Number(content.querySelector("[data-cal-dur]")?.value) || DEFAULT_DURATION_MIN,
+  });
+
+  content.querySelectorAll("[data-cal-date]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      pickedDate = btn.dataset.calDate;
+      content.querySelectorAll("[data-cal-date]").forEach(b => b.classList.toggle("active", b.dataset.calDate === pickedDate));
+    });
+  });
+  content.querySelectorAll("[data-cal-mode]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const mode = btn.dataset.calMode;
+      content.querySelectorAll("[data-cal-mode]").forEach(b => b.classList.toggle("active", b.dataset.calMode === mode));
+      content.querySelectorAll("[data-cal-panel]").forEach(p => p.classList.toggle("hidden", p.dataset.calPanel !== mode));
+    });
+  });
+  content.querySelectorAll("[data-pick-item]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const item = catalog.all.find(i => i.id === btn.dataset.pickItem);
+      if (!item) return;
+      const when = syncWhen();
+      scheduleSourceOnCalendar({
+        sourceId: item.id,
+        title: item.name,
+        place: item.area || "",
+        notes: item.note || "",
+        category: item.kind === "food" ? "food" : "activity",
+        ...when,
+      });
+      closeSheet();
+      openCalDay(when.date);
+    });
+  });
+  content.querySelector("[data-cal-create]")?.addEventListener("click", () => {
+    const title = String(content.querySelector("[data-cal-title]")?.value || "").trim();
+    if (!title) {
+      showToast("Add a title first");
+      content.querySelector("[data-cal-title]")?.focus();
+      return;
+    }
+    const when = syncWhen();
+    createActivityAndSchedule({
+      title,
+      place: String(content.querySelector("[data-cal-place]")?.value || "").trim(),
+      notes: String(content.querySelector("[data-cal-notes]")?.value || "").trim(),
+      category: String(content.querySelector("[data-cal-cat]")?.value || "").trim() || "Activity",
+      ...when,
+    });
+    closeSheet();
+    openCalDay(when.date);
+  });
+  content.querySelectorAll("[data-close-sheet]").forEach(b => b.addEventListener("click", closeSheet));
+  showSheet();
+}
+
+function openCalEntrySheet(entryId) {
+  const entry = findEntryById(state.calEntries, entryId);
+  if (!entry) return;
+  const days = tripDaysVisible();
+  const meta = dayMeta(entry.date);
+  const content = document.getElementById("sheetContent");
+  openSheetStayId = null;
+
+  if (entry.locked) {
+    content.innerHTML =
+      '<div class="sheet-grab"></div>' +
+      '<div class="sheet-head"><div><div class="sheet-title">' + esc(entry.title) + "</div>" +
+        '<div class="sheet-sub">' + esc(meta.label) + " · " + esc(timeRangeLabel(entry)) + "</div></div>" +
+        '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
+      (entry.place ? '<div class="sheet-sec"><h4>Place</h4><p class="muted">' + esc(entry.place) + "</p></div>" : "") +
+      (entry.notes ? '<div class="sheet-sec"><h4>Notes</h4><p class="muted">' + esc(entry.notes) + "</p></div>" : "") +
+      '<div class="sheet-sec"><p class="muted">Wedding / trip anchor — always on the calendar.</p></div>' +
+      '<div class="cal-sheet-actions"><button type="button" class="propose-cancel" data-close-sheet>Close</button></div>';
+    content.querySelectorAll("[data-close-sheet]").forEach(b => b.addEventListener("click", closeSheet));
+    showSheet();
+    return;
+  }
+
+  const dayChips = days.map(d => {
+    const m = dayMeta(d.date);
+    return '<button type="button" class="cal-chip' + (d.date === entry.date ? " active" : "") + '" data-cal-date="' + esc(d.date) + '">' + esc(m.shortBadge) + "</button>";
+  }).join("");
+  const hourOpts = hourOptions().map(h =>
+    '<option value="' + esc(h) + '"' + (h === entry.start ? " selected" : "") + ">" + esc(h) + "</option>"
+  ).join("");
+  const durOpts = durationOptions().map(d =>
+    '<option value="' + d.value + '"' + ((entry.durationMin || DEFAULT_DURATION_MIN) === d.value ? " selected" : "") + ">" + esc(d.label) + "</option>"
+  ).join("");
+
+  content.innerHTML =
+    '<div class="sheet-grab"></div>' +
+    '<div class="sheet-head"><div><div class="sheet-title">' + esc(entry.title) + "</div>" +
+      '<div class="sheet-sub">Reschedule or remove from calendar</div></div>' +
+      '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
+    '<div class="cal-sheet-section"><div class="cal-sheet-label">Day</div><div class="cal-chip-row">' + dayChips + "</div></div>" +
+    '<div class="cal-sheet-grid">' +
+      '<label class="cal-field"><span>Time</span><select class="cal-input" data-cal-start>' + hourOpts + "</select></label>" +
+      '<label class="cal-field"><span>Duration</span><select class="cal-input" data-cal-dur>' + durOpts + "</select></label>" +
+    "</div>" +
+    '<div class="cal-sheet-actions">' +
+      '<button type="button" class="propose-submit" data-cal-save-entry>Save changes</button>' +
+      '<button type="button" class="propose-cancel danger" data-cal-remove-entry>Remove from calendar</button>' +
+      '<button type="button" class="propose-cancel" data-close-sheet>Cancel</button>' +
+    "</div>";
+
+  let pickedDate = entry.date;
+  content.querySelectorAll("[data-cal-date]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      pickedDate = btn.dataset.calDate;
+      content.querySelectorAll("[data-cal-date]").forEach(b => b.classList.toggle("active", b.dataset.calDate === pickedDate));
+    });
+  });
+  content.querySelector("[data-cal-save-entry]")?.addEventListener("click", () => {
+    upsertCalEntry({
+      ...entry,
+      date: pickedDate,
+      start: content.querySelector("[data-cal-start]")?.value || entry.start,
+      durationMin: Number(content.querySelector("[data-cal-dur]")?.value) || entry.durationMin || DEFAULT_DURATION_MIN,
+    });
+    showToast("Updated", "check");
+    closeSheet();
+    openCalDay(pickedDate);
+  });
+  content.querySelector("[data-cal-remove-entry]")?.addEventListener("click", () => {
+    removeCalEntry(entry.id);
+    closeSheet();
+    renderCalendar();
+  });
+  content.querySelectorAll("[data-close-sheet]").forEach(b => b.addEventListener("click", closeSheet));
+  showSheet();
+}
+
+function openScheduledBadgeMenu(sourceId) {
+  const entry = findEntryBySource(state.calEntries, sourceId);
+  if (!entry) return;
+  const content = document.getElementById("sheetContent");
+  openSheetStayId = null;
+  content.innerHTML =
+    '<div class="sheet-grab"></div>' +
+    '<div class="sheet-head"><div><div class="sheet-title">' + esc(entry.title) + "</div>" +
+      '<div class="sheet-sub">Scheduled · ' + esc(scheduleBadgeLabel(entry)) + "</div></div>" +
+      '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
+    '<div class="cal-sheet-actions stacked">' +
+      '<button type="button" class="propose-submit" data-cal-jump>Open day schedule</button>' +
+      '<button type="button" class="propose-cancel" data-cal-resched>Reschedule</button>' +
+      '<button type="button" class="propose-cancel danger" data-cal-unschedule>Remove from calendar</button>' +
+    "</div>";
+  content.querySelector("[data-cal-jump]")?.addEventListener("click", () => {
+    closeSheet();
+    openCalDay(entry.date);
+  });
+  content.querySelector("[data-cal-resched]")?.addEventListener("click", () => {
+    closeSheet();
+    const item = resolveCatalogItem(sourceId, state.customActivities) || {
+      id: sourceId,
+      name: entry.title,
+      area: entry.place,
+      note: entry.notes,
+      kind: entry.category === "food" ? "food" : "activity",
+    };
+    openAddToCalendarSheet(item);
+  });
+  content.querySelector("[data-cal-unschedule]")?.addEventListener("click", () => {
+    removeCalEntry(entry.id);
+    closeSheet();
+  });
+  content.querySelectorAll("[data-close-sheet]").forEach(b => b.addEventListener("click", closeSheet));
+  showSheet();
 }
 
 /* ---------- Activities ---------- */
@@ -926,7 +1438,7 @@ function migrateLegacyVotes(votes) {
 
 
 const UI_KEY = "travis_ui_state";
-const UI_FIELDS = ["nav", "dates", "datesOpen", "tier", "pkgSort", "fltStops", "fltSort", "fltVotedOnly", "stayCat", "staySort", "stayVotedOnly", "actMostVoted", "actVotedOnly", "areas", "planTab", "recFilter", "staysView", "resTab", "resSort", "resVotedOnly", "resNoVeto", "feedFilter", "exploreTab", "foodFilter"];
+const UI_FIELDS = ["nav", "dates", "datesOpen", "tier", "pkgSort", "fltStops", "fltSort", "fltVotedOnly", "stayCat", "staySort", "stayVotedOnly", "actMostVoted", "actVotedOnly", "areas", "planTab", "recFilter", "staysView", "resTab", "resSort", "resVotedOnly", "resNoVeto", "feedFilter", "exploreTab", "foodFilter", "calDay"];
 function readUiState() {
   try {
     const raw = JSON.parse(localStorage.getItem(UI_KEY) || "null");
@@ -1022,7 +1534,10 @@ const state = {
   presence: {},
   notes: {},
   faresAsOfLabel: "Dec 23, 2026",
-  checkedAt: null
+  checkedAt: null,
+  calDay: null,
+  calEntries: [],
+  customActivities: [],
 };
 
 const NAVS = ["explore", "plan", "results", "tab"];
@@ -5545,6 +6060,10 @@ function pickCardHtml(item, voteAttr) {
   const meta = [item.area, item.tag && item.couple ? item.tag : null].filter(Boolean).join(" · ");
   const note = [item.note, item.order].filter(Boolean).join(" ");
   const tally = actScore(getTally(item.id));
+  const scheduled = findEntryBySource(state.calEntries, item.id);
+  const calAction = scheduled
+    ? `<button type="button" class="cal-sched-badge" data-cal-badge="${esc(item.id)}" title="Scheduled — tap to manage">${esc(scheduleBadgeLabel(scheduled))}</button>`
+    : `<button type="button" class="cal-add-btn" data-add-cal="${esc(item.id)}">Add to calendar</button>`;
   return `
     <article class="pick-card" data-pick-id="${esc(item.id)}">
       <div class="pick-card-top">
@@ -5556,8 +6075,39 @@ function pickCardHtml(item, voteAttr) {
         ${badge}
       </div>
       ${voteButtons(item.id, myVote, voteAttr)}
+      <div class="pick-card-cal">${calAction}</div>
     </article>`;
 }
+
+function wirePickCalendarActions(root) {
+  if (!root) return;
+  root.querySelectorAll("[data-add-cal]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      const id = btn.dataset.addCal;
+      const item = resolveCatalogItem(id, state.customActivities)
+        || exploreFoodItems().find(r => r.id === id)
+        || allExploreActivities().find(a => a.id === id);
+      if (!item) return;
+      openAddToCalendarSheet({
+        id: item.id,
+        name: item.name,
+        area: item.area || "",
+        note: item.note || "",
+        kind: item.kind === "eat" || item.kind === "drink" || item.kind === "coffee" || item.kind === "bar" || item.kind === "food"
+          ? "food"
+          : "activity",
+      });
+    });
+  });
+  root.querySelectorAll("[data-cal-badge]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      openScheduledBadgeMenu(btn.dataset.calBadge);
+    });
+  });
+}
+
 function renderExploreFood() {
   const list = document.getElementById("foodList");
   const meta = document.getElementById("foodMeta");
@@ -5569,15 +6119,17 @@ function renderExploreFood() {
   if (meta) meta.textContent = `${items.length} food & drink pick${items.length === 1 ? "" : "s"}`;
   list.innerHTML = items.map(r => pickCardHtml(r, "data-foodvote")).join("") || '<div class="empty">No food picks match this filter.</div>';
   wireVotes(list, "data-foodvote");
+  wirePickCalendarActions(list);
 }
 function renderExploreActivities() {
   const list = document.getElementById("exploreActList");
   const meta = document.getElementById("exploreActMeta");
   if (!list) return;
-  const items = EXPLORE_ACTIVITIES || [];
+  const items = allExploreActivities();
   if (meta) meta.textContent = `${items.length} experience${items.length === 1 ? "" : "s"}`;
   list.innerHTML = items.map(a => pickCardHtml(a, "data-xpvote")).join("") || '<div class="empty">No activities yet.</div>';
   wireVotes(list, "data-xpvote");
+  wirePickCalendarActions(list);
 }
 function renderExplore() {
   syncExplorePanels();
@@ -5875,7 +6427,9 @@ document.getElementById("shareSummaryBtn").addEventListener("click", copyGroupSu
 window.addEventListener("resize", () => { syncCurrencyUI(false); syncSegThumb(false); });
 if (document.fonts?.ready) document.fonts.ready.then(() => { syncCurrencyUI(false); syncSegThumb(false); });
 
+hydrateCalendar();
 applySavedUiState();
+if (state.calDay && typeof state.calDay === "string" && !/^\d{4}-\d{2}-\d{2}$/.test(state.calDay)) state.calDay = null;
 syncFilterControls();
 setNav(state.nav);
 saveUiState();
