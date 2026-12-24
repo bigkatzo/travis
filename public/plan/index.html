@@ -333,43 +333,118 @@
       .profile-avatar { width: 92px; height: 92px; border-radius: 26px; }
     }
 
-    /* ---------- Header ---------- */
+    /* ---------- Fixed plan chrome (zero-jitter iOS Safari) ---------- */
     :root {
-      --plan-header-h: 96px;
-      --plan-tabs-h: 52px;
+      --plan-chrome-pad: 148px;
+      --collapse-h: 52px;
+      --chrome-top-h: 52px;
     }
+    html { min-height: 100dvh; }
     .header {
-      position: sticky; top: 0; z-index: 100;
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 100;
       background: var(--bg);
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
       border-bottom: 1px solid var(--glass-border);
-      padding-top: env(safe-area-inset-top);
+      padding-top: env(safe-area-inset-top, 0px);
+      transform: translate3d(0, 0, 0);
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+      /* Opaque shell — cards never bleed behind status bar or chrome */
+      box-shadow: none;
+    }
+    .header.is-chrome-hidden {
+      transform: translate3d(0, calc(-1 * var(--collapse-h)), 0);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .header { transition: none; }
     }
     .header-top {
       max-width: 1200px; margin: 0 auto;
-      padding: 10px var(--gutter) 8px;
+      height: var(--chrome-top-h);
+      padding: 0 var(--gutter);
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      overflow: hidden;
-      max-height: 72px;
-      opacity: 1;
-      transform: translateY(0);
-      transition:
-        max-height 0.28s var(--ease-out),
-        opacity 0.2s var(--ease-out),
-        padding 0.28s var(--ease-out),
-        transform 0.28s var(--ease-out);
+      box-sizing: border-box;
     }
-    .header.is-chrome-hidden .header-top {
+    .date-strip-wrap {
+      overflow: hidden;
+      max-height: 64px;
+      opacity: 1;
+      transition:
+        max-height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .header.dates-collapsed .date-strip-wrap {
       max-height: 0;
       opacity: 0;
-      padding-top: 0;
-      padding-bottom: 0;
-      transform: translateY(-8px);
       pointer-events: none;
     }
     @media (prefers-reduced-motion: reduce) {
-      .header-top { transition: none; }
+      .date-strip-wrap { transition: none; }
+    }
+    .header-pin {
+      background: var(--bg);
+    }
+    .pin-tabs-row {
+      max-width: 1200px; margin: 0 auto;
+      padding: 6px var(--gutter) 8px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .pin-tabs-row .pin-tabs-slot {
+      flex: 1; min-width: 0;
+    }
+    .dates-toggle-btn {
+      position: relative;
+      flex-shrink: 0;
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      border: 1px solid var(--glass-border);
+      background: var(--card);
+      color: var(--text);
+      display: grid; place-items: center;
+      cursor: pointer;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+    }
+    .dates-toggle-btn svg { width: 17px; height: 17px; }
+    .dates-toggle-btn:active { transform: scale(0.96); }
+    .dates-toggle-btn[aria-pressed="true"] {
+      border-color: color-mix(in srgb, var(--travis-green) 55%, var(--glass-border));
+      background: color-mix(in srgb, var(--travis-green) 14%, var(--card));
+      color: var(--deep-forest);
+    }
+    .dates-toggle-btn .dates-filter-dot {
+      position: absolute; top: 5px; right: 5px;
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--travis-green);
+      box-shadow: 0 0 0 2px var(--bg);
+      display: none;
+    }
+    .dates-toggle-btn.has-date-filter .dates-filter-dot { display: block; }
+    .pin-band {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 0 var(--gutter) 8px;
+      background: var(--bg);
+    }
+    .pin-band .filter-row,
+    .pin-band .act-filter-row,
+    .pin-band .res-filter-row {
+      position: relative;
+      margin: 0 0 2px;
+      padding: 0;
+      background: transparent;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    .pin-band .pill-group { padding-left: 0; padding-right: 0; }
+    .pin-band .sort-wrap { padding-left: 0; padding-right: 0; margin-top: 0; }
+    .pin-band .explore-tabs,
+    .pin-band .plan-tabs,
+    .pin-tabs-slot .explore-tabs,
+    .pin-tabs-slot .plan-tabs {
+      margin: 0;
     }
     .brand { display: flex; align-items: center; gap: 0; min-width: 0; cursor: pointer; flex-shrink: 0; }
     .brand-mark { width: 36px; height: 36px; flex-shrink: 0; display: block; }
@@ -417,6 +492,7 @@
       padding: 2px var(--gutter) 10px;
       display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
       scroll-snap-type: x proximity; scroll-padding-inline: var(--gutter);
+      -webkit-overflow-scrolling: touch;
     }
     .date-strip::-webkit-scrollbar, .pill-group::-webkit-scrollbar { display: none; }
     .date-chip {
@@ -433,7 +509,10 @@
     .date-chip.active { background: var(--deep-forest); color: #fff; border-color: var(--deep-forest); }
 
     /* ---------- Main ---------- */
-    .main { max-width: 1200px; margin: 0 auto; padding: 14px 0 calc(96px + env(safe-area-inset-bottom)); }
+    .main {
+      max-width: 1200px; margin: 0 auto;
+      padding: calc(var(--plan-chrome-pad) + 10px) 0 calc(96px + env(safe-area-inset-bottom));
+    }
     @media (min-width: 860px) { .main { padding-bottom: 48px; } }
 
     /* Primary Travis buttons */
@@ -872,8 +951,8 @@
     /* ---------- Bottom nav (slim floating Liquid Glass dock) ---------- */
     .bottom-nav {
       position: fixed; z-index: 120;
-      left: 50%; bottom: calc(10px + env(safe-area-inset-bottom));
-      transform: translateX(-50%);
+      left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      transform: translate3d(-50%, 0, 0);
       width: min(440px, calc(100% - 20px));
       background: var(--glass);
       -webkit-backdrop-filter: saturate(180%) blur(22px);
@@ -886,6 +965,7 @@
       align-items: end;
       overflow: visible;
       min-height: 48px;
+      will-change: transform;
     }
     @media (min-width: 860px) { .bottom-nav { display: none; } }
     .bnav-btn {
@@ -976,34 +1056,7 @@
       *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
     }
 
-    /* ---------- Explore + Plan sub-tabs ---------- */
-    /* Full-bleed opaque sticky bands (break out of .view gutter) so cards never show through */
-    .sticky-band {
-      position: sticky;
-      z-index: 95;
-      box-sizing: border-box;
-      width: auto;
-      margin-left: calc(-1 * var(--gutter));
-      margin-right: calc(-1 * var(--gutter));
-      padding-left: var(--gutter);
-      padding-right: var(--gutter);
-      background: var(--bg);
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-    }
-    .sticky-band-tabs {
-      top: var(--plan-header-h);
-      padding-top: 8px;
-      padding-bottom: 8px;
-      z-index: 95;
-    }
-    .sticky-band-filters {
-      top: calc(var(--plan-header-h) + var(--plan-tabs-h));
-      padding-top: 8px;
-      padding-bottom: 8px;
-      z-index: 94;
-      margin-bottom: 6px;
-    }
+    /* ---------- Explore + Plan sub-tabs (hosted in fixed pin chrome) ---------- */
     .explore-tabs, .plan-tabs {
       display: flex; gap: 4px;
       position: relative;
@@ -1020,18 +1073,6 @@
       .explore-tabs { max-width: 520px; }
       .plan-tabs { max-width: 460px; }
     }
-    .sticky-band .filter-row,
-    .sticky-band .act-filter-row,
-    .sticky-band .res-filter-row {
-      position: relative;
-      margin: 0;
-      padding: 0;
-      background: transparent;
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-    }
-    .sticky-band .pill-group { padding-left: 0; padding-right: 0; }
-    .sticky-band .sort-wrap { padding-left: 0; padding-right: 0; }
     .explore-tab, .plan-tab {
       flex: 1; border: none; background: transparent; color: var(--muted);
       font-size: 13px; font-weight: 700; padding: 8px 4px; border-radius: var(--pill); cursor: pointer;
@@ -2007,7 +2048,15 @@
         .vbtn.maybe.active { background: #FBBF24; color: #1a1400; box-shadow: none; }
         .vbtn.no.active { background: #F87171; color: #1a0505; box-shadow: none; }
         .date-chip, .refresh-btn, .profile-btn { backdrop-filter: none; }
-        .sticky-band { background: var(--bg); }
+        .header, .header-pin, .pin-band { background: var(--bg); }
+        .dates-toggle-btn {
+          background: var(--card); color: var(--text); border-color: var(--border);
+        }
+        .dates-toggle-btn[aria-pressed="true"] {
+          background: color-mix(in srgb, var(--travis-green) 18%, var(--card));
+          border-color: color-mix(in srgb, var(--travis-green) 45%, var(--border));
+          color: var(--text);
+        }
         .explore-tabs, .plan-tabs {
           background: var(--glass); border-color: var(--glass-border);
         }
@@ -2059,7 +2108,15 @@
       .vbtn.maybe.active { background: #FBBF24; color: #1a1400; box-shadow: none; }
       .vbtn.no.active { background: #F87171; color: #1a0505; box-shadow: none; }
       .date-chip, .refresh-btn, .profile-btn { backdrop-filter: none; }
-      .sticky-band { background: var(--bg); }
+      .header, .header-pin, .pin-band { background: var(--bg); }
+      .dates-toggle-btn {
+        background: var(--card); color: var(--text); border-color: var(--border);
+      }
+      .dates-toggle-btn[aria-pressed="true"] {
+        background: color-mix(in srgb, var(--travis-green) 18%, var(--card));
+        border-color: color-mix(in srgb, var(--travis-green) 45%, var(--border));
+        color: var(--text);
+      }
       .explore-tabs, .plan-tabs {
         background: var(--glass); border-color: var(--glass-border);
       }
@@ -2141,42 +2198,146 @@
     </div>
   </div>
 
-  <!-- Sticky Header -->
-  <header class="header">
-    <div class="header-top">
-      <div class="brand" id="brandHome" role="button" tabindex="0" aria-label="Travis" title="Travis">
-        <img class="brand-mark" src="/brand/mascot/expressions/idle.svg" width="36" height="36" alt="" />
+  <!-- Fixed header shell: collapse (top chrome + dates) + pin (tabs + filters) -->
+  <header class="header" id="planChrome" data-chrome="visible">
+    <div class="header-collapse" id="planChromeCollapse">
+      <div class="header-top">
+        <div class="brand" id="brandHome" role="button" tabindex="0" aria-label="Travis" title="Travis">
+          <img class="brand-mark" src="/brand/mascot/expressions/idle.svg" width="36" height="36" alt="" />
+        </div>
+
+        <nav class="desktop-nav" aria-label="Main navigation">
+          <button class="dnav-btn active" data-nav="explore" type="button">Explore</button>
+          <button class="dnav-btn" data-nav="plan" type="button">Plan</button>
+          <button class="dnav-btn dnav-travis" data-open-travis type="button" aria-label="Chat with Travis">
+            <img src="/brand/logos/travis-mark.svg" width="26" height="26" alt="" />Travis
+          </button>
+          <button class="dnav-btn" data-nav="results" type="button">Votes</button>
+          <button class="dnav-btn" data-nav="tab" type="button">Tab</button>
+        </nav>
+
+        <div class="header-actions">
+          <div class="curr-switch" role="group" aria-label="Currency">
+            <span class="curr-thumb" id="currThumb" aria-hidden="true"></span>
+            <button class="curr-btn" data-curr="ILS" type="button"><span class="ils">₪</span></button>
+            <button class="curr-btn" data-curr="EUR" type="button">€</button>
+            <button class="curr-btn active" data-curr="USD" type="button">$</button>
+          </div>
+          <button id="openPickerBtn" class="profile-btn" type="button">
+            <span id="pDot" class="p-dot" style="background:#19C76B">?</span>
+            <span id="pName">Profile</span>
+          </button>
+          <button id="notiBellBtn" class="bell-btn" type="button" aria-label="Notifications and activity" aria-haspopup="dialog" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            <span id="notiBadge" class="bell-badge hidden">0</span>
+          </button>
+        </div>
       </div>
 
-      <nav class="desktop-nav" aria-label="Main navigation">
-        <button class="dnav-btn active" data-nav="explore" type="button">Explore</button>
-        <button class="dnav-btn" data-nav="plan" type="button">Plan</button>
-        <button class="dnav-btn dnav-travis" data-open-travis type="button" aria-label="Chat with Travis">
-          <img src="/brand/logos/travis-mark.svg" width="26" height="26" alt="" />Travis
-        </button>
-        <button class="dnav-btn" data-nav="results" type="button">Votes</button>
-        <button class="dnav-btn" data-nav="tab" type="button">Tab</button>
-      </nav>
-
-      <div class="header-actions">
-        <div class="curr-switch" role="group" aria-label="Currency">
-          <span class="curr-thumb" id="currThumb" aria-hidden="true"></span>
-          <button class="curr-btn" data-curr="ILS" type="button"><span class="ils">₪</span></button>
-          <button class="curr-btn" data-curr="EUR" type="button">€</button>
-          <button class="curr-btn active" data-curr="USD" type="button">$</button>
-        </div>
-        <button id="openPickerBtn" class="profile-btn" type="button">
-          <span id="pDot" class="p-dot" style="background:#19C76B">?</span>
-          <span id="pName">Profile</span>
-        </button>
-        <button id="notiBellBtn" class="bell-btn" type="button" aria-label="Notifications and activity" aria-haspopup="dialog" aria-expanded="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-          <span id="notiBadge" class="bell-badge hidden">0</span>
-        </button>
+      <div class="date-strip-wrap" id="dateStripWrap">
+        <div class="date-strip" id="dateStrip" role="group" aria-label="Trip dates"></div>
       </div>
     </div>
 
-    <div class="date-strip" id="dateStrip" role="group" aria-label="Trip dates"></div>
+    <div class="header-pin" id="planChromePin">
+      <div class="pin-tabs-row" id="pinTabsRow">
+        <button id="datesToggleBtn" class="dates-toggle-btn" type="button" aria-label="Show or hide trip dates" aria-pressed="true" aria-controls="dateStripWrap" title="Dates">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+          <span class="dates-filter-dot" aria-hidden="true"></span>
+        </button>
+        <div class="pin-tabs-slot" id="pinTabsSlot">
+          <div class="pin-band" id="exploreTabsBand">
+            <div class="explore-tabs" id="exploreTabs" role="tablist" aria-label="Explore">
+              <button class="explore-tab active" data-explore="flights" type="button" role="tab" aria-selected="true">Flights</button>
+              <button class="explore-tab" data-explore="stays" type="button" role="tab" aria-selected="false">Stays</button>
+              <button class="explore-tab" data-explore="food" type="button" role="tab" aria-selected="false">Food</button>
+              <button class="explore-tab" data-explore="activities" type="button" role="tab" aria-selected="false">Activities</button>
+            </div>
+          </div>
+          <div class="pin-band hidden" id="planTabsBand">
+            <div class="plan-tabs" id="planTabs" role="tablist" aria-label="Plan">
+              <button class="plan-tab active" data-plan="calendar" type="button" role="tab">Calendar</button>
+              <button class="plan-tab" data-plan="activities" type="button" role="tab">Activities</button>
+              <button class="plan-tab" data-plan="picks" type="button" role="tab">Picks</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pin-band" id="pinFiltersFlights">
+        <div class="filter-row">
+          <div class="pill-group" id="stopPills">
+            <button class="cat-pill active" data-stops="all" type="button">All</button>
+            <button class="cat-pill pill-accent" id="fltMostVotedBtn" type="button" aria-pressed="false">Most voted</button>
+            <button class="cat-pill pill-accent" id="fltVotedOnlyBtn" type="button" aria-pressed="false">Voted</button>
+            <button class="cat-pill" data-stops="nonstop" type="button">Nonstop</button>
+            <button class="cat-pill" data-stops="1stop" type="button">1 stop</button>
+          </div>
+          <div class="sort-wrap">
+            <span class="count-label" id="fltCount" hidden></span>
+            <select id="fltSort" class="sort-select" aria-label="Sort flights">
+              <option value="price-asc">Cheapest</option>
+              <option value="nonstop-first">Nonstop first</option>
+              <option value="votes-desc">Most voted</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="pin-band hidden" id="pinFiltersStays">
+        <div class="filter-row">
+          <div class="pill-group" id="stayCatPills">
+            <button class="cat-pill active" data-scat="all" type="button">All</button>
+            <button class="cat-pill pill-accent" id="stayMostVotedBtn" type="button" aria-pressed="false">Most voted</button>
+            <button class="cat-pill pill-accent" id="stayVotedOnlyBtn" type="button" aria-pressed="false">Voted</button>
+            <button class="cat-pill" data-scat="apartment" type="button">4BR flat</button>
+            <button class="cat-pill" data-scat="hostel" type="button">Hostel</button>
+            <button class="cat-pill" data-scat="budget" type="button">Budget</button>
+            <button class="cat-pill" data-scat="aparthotel" type="button">Aparthotel</button>
+            <button class="cat-pill" data-scat="midrange" type="button">3★–4★</button>
+            <button class="cat-pill" data-scat="confirmed" type="button">Confirmed</button>
+          </div>
+          <div class="sort-wrap">
+            <span class="count-label" id="stayCount" hidden></span>
+            <select id="staySort" class="sort-select" aria-label="Sort stays">
+              <option value="recommended" selected>Recommended</option>
+              <option value="price-asc">Price ↑</option>
+              <option value="price-desc">Price ↓</option>
+              <option value="votes-desc">Most voted</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="pin-band hidden" id="pinFiltersFood">
+        <div class="filter-row">
+          <div class="pill-group" id="foodFilterPills">
+            <button class="cat-pill active" data-foodf="all" type="button">All</button>
+            <button class="cat-pill" data-foodf="hosts" type="button">Hosts</button>
+            <button class="cat-pill" data-foodf="eat" type="button">Eat</button>
+            <button class="cat-pill" data-foodf="drink" type="button">Drink &amp; coffee</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pin-band hidden" id="pinFiltersVotes">
+        <div class="filter-row res-filter-row">
+          <div class="pill-group" id="resFilterPills">
+            <button class="cat-pill pill-accent active" id="resMostVotedBtn" type="button" aria-pressed="true">Most voted</button>
+            <button class="cat-pill pill-accent active" id="resVotedOnlyBtn" type="button" aria-pressed="true">Voted</button>
+            <button class="cat-pill" id="resNoVetoBtn" type="button" aria-pressed="false">No vetoes</button>
+          </div>
+          <div class="sort-wrap">
+            <span class="count-label" id="resCount" hidden></span>
+            <select id="resSort" class="sort-select" aria-label="Sort rankings">
+              <option value="votes-desc" selected>Most voted</option>
+              <option value="yes-desc">Most Yes</option>
+              <option value="price-asc">Cheapest</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
   </header>
 
   <main class="main">
@@ -2199,40 +2360,12 @@
       </div>
     </section>
 
-    <!-- EXPLORE: Flights · Stays · Food · Activities -->
+    <!-- EXPLORE: Flights · Stays · Food · Activities (tabs/filters live in fixed chrome) -->
     <section id="view-explore" class="view">
-      <div class="sticky-band sticky-band-tabs" id="exploreTabsBand">
-        <div class="explore-tabs" id="exploreTabs" role="tablist" aria-label="Explore">
-          <button class="explore-tab active" data-explore="flights" type="button" role="tab" aria-selected="true">Flights</button>
-          <button class="explore-tab" data-explore="stays" type="button" role="tab" aria-selected="false">Stays</button>
-          <button class="explore-tab" data-explore="food" type="button" role="tab" aria-selected="false">Food</button>
-          <button class="explore-tab" data-explore="activities" type="button" role="tab" aria-selected="false">Activities</button>
-        </div>
-      </div>
-
       <div id="explore-flights" class="explore-panel">
         <div class="pick-toolbar">
           <div class="page-sub soft" id="pricesAsOfText">Prices per person</div>
           <button id="refreshPricesBtn" class="refresh-btn" type="button" aria-label="Refresh prices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9L3 10"/><path d="M3 4v6h6"/><path d="M4 13a8 8 0 0 0 14.9 3.9L21 14"/><path d="M21 20v-6h-6"/></svg></button>
-        </div>
-        <div class="sticky-band sticky-band-filters">
-          <div class="filter-row">
-            <div class="pill-group" id="stopPills">
-              <button class="cat-pill active" data-stops="all" type="button">All</button>
-              <button class="cat-pill pill-accent" id="fltMostVotedBtn" type="button" aria-pressed="false">Most voted</button>
-              <button class="cat-pill pill-accent" id="fltVotedOnlyBtn" type="button" aria-pressed="false">Voted</button>
-              <button class="cat-pill" data-stops="nonstop" type="button">Nonstop</button>
-              <button class="cat-pill" data-stops="1stop" type="button">1 stop</button>
-            </div>
-            <div class="sort-wrap">
-              <span class="count-label" id="fltCount" hidden></span>
-              <select id="fltSort" class="sort-select" aria-label="Sort flights">
-                <option value="price-asc">Cheapest</option>
-                <option value="nonstop-first">Nonstop first</option>
-                <option value="votes-desc">Most voted</option>
-              </select>
-            </div>
-          </div>
         </div>
         <div id="flightsList" class="flight-list"></div>
       </div>
@@ -2240,30 +2373,6 @@
       <div id="explore-stays" class="explore-panel hidden">
         <div class="pick-toolbar">
           <div class="page-sub soft" id="staysMeta">4 rooms · 7 nights</div>
-        </div>
-        <div class="sticky-band sticky-band-filters">
-          <div class="filter-row">
-            <div class="pill-group" id="stayCatPills">
-              <button class="cat-pill active" data-scat="all" type="button">All</button>
-              <button class="cat-pill pill-accent" id="stayMostVotedBtn" type="button" aria-pressed="false">Most voted</button>
-              <button class="cat-pill pill-accent" id="stayVotedOnlyBtn" type="button" aria-pressed="false">Voted</button>
-              <button class="cat-pill" data-scat="apartment" type="button">4BR flat</button>
-              <button class="cat-pill" data-scat="hostel" type="button">Hostel</button>
-              <button class="cat-pill" data-scat="budget" type="button">Budget</button>
-              <button class="cat-pill" data-scat="aparthotel" type="button">Aparthotel</button>
-              <button class="cat-pill" data-scat="midrange" type="button">3★–4★</button>
-              <button class="cat-pill" data-scat="confirmed" type="button">Confirmed</button>
-            </div>
-            <div class="sort-wrap">
-              <span class="count-label" id="stayCount" hidden></span>
-              <select id="staySort" class="sort-select" aria-label="Sort stays">
-                <option value="recommended" selected>Recommended</option>
-                <option value="price-asc">Price ↑</option>
-                <option value="price-desc">Price ↓</option>
-                <option value="votes-desc">Most voted</option>
-              </select>
-            </div>
-          </div>
         </div>
         <div class="hood-row">
           <div class="pill-group area-pills" id="stayHoodPills" role="group" aria-label="Areas"></div>
@@ -2282,16 +2391,6 @@
         <div class="pick-toolbar">
           <div class="page-sub soft" id="foodMeta">Restaurants, tapas &amp; bars</div>
         </div>
-        <div class="sticky-band sticky-band-filters">
-          <div class="filter-row">
-            <div class="pill-group" id="foodFilterPills">
-              <button class="cat-pill active" data-foodf="all" type="button">All</button>
-              <button class="cat-pill" data-foodf="hosts" type="button">Hosts</button>
-              <button class="cat-pill" data-foodf="eat" type="button">Eat</button>
-              <button class="cat-pill" data-foodf="drink" type="button">Drink &amp; coffee</button>
-            </div>
-          </div>
-        </div>
         <div id="foodList" class="pick-list"></div>
       </div>
 
@@ -2305,13 +2404,6 @@
 
     <!-- PLAN VIEW: calendar, activities, map, picks -->
     <section id="view-plan" class="view hidden">
-      <div class="sticky-band sticky-band-tabs" id="planTabsBand">
-        <div class="plan-tabs" id="planTabs" role="tablist" aria-label="Plan">
-          <button class="plan-tab active" data-plan="calendar" type="button" role="tab">Calendar</button>
-          <button class="plan-tab" data-plan="activities" type="button" role="tab">Activities</button>
-          <button class="plan-tab" data-plan="picks" type="button" role="tab">Picks</button>
-        </div>
-      </div>
       <div id="plan-calendar" class="plan-panel"></div>
       <div id="plan-activities" class="plan-panel hidden"></div>
       <div id="plan-picks" class="plan-panel hidden"></div>
@@ -2336,24 +2428,6 @@
         <button class="cat-pill active" data-rtab="all" type="button" role="tab">All</button>
         <button class="cat-pill" data-rtab="flights" type="button" role="tab">Flights</button>
         <button class="cat-pill" data-rtab="stays" type="button" role="tab">Stays</button>
-      </div>
-
-      <div class="sticky-band sticky-band-filters">
-        <div class="filter-row res-filter-row">
-          <div class="pill-group" id="resFilterPills">
-            <button class="cat-pill pill-accent active" id="resMostVotedBtn" type="button" aria-pressed="true">Most voted</button>
-            <button class="cat-pill pill-accent active" id="resVotedOnlyBtn" type="button" aria-pressed="true">Voted</button>
-            <button class="cat-pill" id="resNoVetoBtn" type="button" aria-pressed="false">No vetoes</button>
-          </div>
-          <div class="sort-wrap">
-            <span class="count-label" id="resCount" hidden></span>
-            <select id="resSort" class="sort-select" aria-label="Sort rankings">
-              <option value="votes-desc" selected>Most voted</option>
-              <option value="yes-desc">Most Yes</option>
-              <option value="price-asc">Cheapest</option>
-            </select>
-          </div>
-        </div>
       </div>
 
       <div id="rankList" class="rank-list"></div>
