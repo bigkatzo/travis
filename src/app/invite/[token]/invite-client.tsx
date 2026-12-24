@@ -1,0 +1,254 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { motion } from "framer-motion";
+import { Voyager } from "@/components/voyager/Voyager";
+import { GlassButton, GlassCard } from "@/components/liquid-glass";
+import { useDemoStore } from "@/lib/demo-store";
+import { verifyPin } from "@/lib/pin";
+
+type Phase = "splash" | "auth" | "pin" | "picker" | "done";
+
+export default function InviteJoinPage() {
+  const { token } = useParams<{ token: string }>();
+  const router = useRouter();
+  const {
+    ready,
+    currentUser,
+    getInviteByToken,
+    getMembers,
+    joinTrip,
+    signInDemo,
+  } = useDemoStore();
+
+  const found = useMemo(
+    () => (ready ? getInviteByToken(token) : null),
+    [ready, token, getInviteByToken],
+  );
+
+  const [phase, setPhase] = useState<Phase>("splash");
+  const [pin, setPin] = useState("");
+  const [pinError, setPinError] = useState("");
+  const [name, setName] = useState("");
+  const [tries, setTries] = useState(0);
+
+  if (!ready) {
+    return (
+      <div className="grid min-h-dvh place-items-center">
+        <Voyager size={72} expression="thinking" />
+      </div>
+    );
+  }
+
+  if (!found) {
+    return (
+      <div className="travis-shell grid min-h-dvh place-items-center px-5">
+        <GlassCard className="w-full max-w-sm p-6 text-center" surface="frosted">
+          <Voyager size={64} expression="concerned" className="mx-auto" />
+          <h1 className="mt-3 font-display text-xl font-bold">Invite not found</h1>
+          <p className="mt-2 text-sm text-[var(--muted-foreground)]">
+            This link may have been rotated or turned off by the trip owner.
+          </p>
+          <GlassButton className="mt-4 w-full" onClick={() => router.push("/")}>
+            Go to Travis
+          </GlassButton>
+        </GlassCard>
+      </div>
+    );
+  }
+
+  const { trip } = found;
+  const members = getMembers(trip.id);
+
+  async function advanceFromSplash() {
+    if (!currentUser) {
+      setPhase("auth");
+      return;
+    }
+    if (trip.invitePinEnabled && trip.invitePinHash) {
+      setPhase("pin");
+      return;
+    }
+    setPhase("picker");
+  }
+
+  async function checkPin() {
+    if (tries >= 8) {
+      setPinError("Too many tries. Ask the owner for a new link.");
+      return;
+    }
+    const ok = await verifyPin(pin, trip.invitePinHash);
+    if (!ok) {
+      setTries((t) => t + 1);
+      setPinError("Wrong PIN");
+      return;
+    }
+    setPinError("");
+    setPhase("picker");
+  }
+
+  function claim(memberId: string | "new") {
+    joinTrip(token, memberId, name || undefined);
+    setPhase("done");
+    setTimeout(() => router.push(`/app/trips/${trip.id}`), 900);
+  }
+
+  if (phase === "splash") {
+    return (
+      <div
+        className="flex min-h-dvh flex-col items-center justify-center px-5 text-center text-white"
+        style={{
+          background:
+            "linear-gradient(160deg, #073B30 0%, #0d5c48 45%, #19C76B 100%)",
+        }}
+      >
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6 }}
+          className="flex flex-col items-center"
+        >
+          <Voyager size={110} expression="celebrating" pose="lift-off" color="#FFDA55" />
+          <p className="mt-6 text-sm font-semibold uppercase tracking-[0.2em] text-white/70">
+            You&apos;ve been invited to
+          </p>
+          <h1 className="mt-2 max-w-md font-display text-3xl font-extrabold sm:text-4xl">
+            {trip.name}
+          </h1>
+          <p className="mt-2 text-[#FFDA55]">{trip.destination}</p>
+          <GlassButton
+            size="lg"
+            className="mt-10 min-w-[180px] font-bold"
+            onClick={() => void advanceFromSplash()}
+          >
+            Join the crew
+          </GlassButton>
+        </motion.div>
+      </div>
+    );
+  }
+
+  if (phase === "auth") {
+    return (
+      <div className="travis-shell flex min-h-dvh flex-col justify-center px-5">
+        <Voyager size={64} expression="waiting" className="mx-auto" />
+        <h1 className="mt-4 text-center font-display text-2xl font-bold">
+          Sign in to join
+        </h1>
+        <GlassCard className="mt-6 space-y-3 p-5" surface="frosted">
+          <input
+            className="w-full rounded-xl border border-[var(--border)] bg-white/80 px-3 py-2.5 outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+            placeholder="Your name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <GlassButton
+            size="lg"
+            className="w-full font-bold"
+            disabled={!name.trim()}
+            onClick={() => {
+              signInDemo(name.trim());
+              if (trip.invitePinEnabled && trip.invitePinHash) setPhase("pin");
+              else setPhase("picker");
+            }}
+          >
+            Continue
+          </GlassButton>
+        </GlassCard>
+      </div>
+    );
+  }
+
+  if (phase === "pin") {
+    return (
+      <div className="travis-shell flex min-h-dvh flex-col justify-center px-5">
+        <Voyager size={64} expression="concerned" className="mx-auto" />
+        <h1 className="mt-4 text-center font-display text-2xl font-bold">Enter PIN</h1>
+        <p className="mt-2 text-center text-sm text-[var(--muted-foreground)]">
+          This trip is PIN-protected by the owner.
+        </p>
+        <GlassCard className="mt-6 space-y-3 p-5" surface="frosted">
+          <input
+            className="w-full rounded-xl border border-[var(--border)] bg-white/80 px-3 py-3 text-center text-2xl tracking-[0.4em] outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+            inputMode="numeric"
+            maxLength={8}
+            value={pin}
+            onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+            placeholder="····"
+          />
+          {pinError && <p className="text-center text-sm text-red-600">{pinError}</p>}
+          <GlassButton
+            size="lg"
+            className="w-full font-bold"
+            disabled={pin.length < 2}
+            onClick={() => void checkPin()}
+          >
+            Unlock
+          </GlassButton>
+        </GlassCard>
+      </div>
+    );
+  }
+
+  if (phase === "picker") {
+    return (
+      <div className="travis-shell px-5 py-10">
+        <p className="text-center text-xs font-bold uppercase tracking-[0.18em] text-[var(--travis-green)]">
+          Who&apos;s traveling?
+        </p>
+        <h1 className="mt-2 text-center font-display text-2xl font-bold">
+          Pick your seat
+        </h1>
+        <p className="mt-1 text-center text-sm text-[var(--muted-foreground)]">
+          {trip.name}
+        </p>
+
+        <div className="profile-grid mt-8">
+          {members.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className="profile-tile"
+              onClick={() => claim(m.id)}
+              disabled={!!m.userId && m.userId !== currentUser?.id}
+            >
+              <div
+                className="profile-avatar"
+                style={{ background: m.color, opacity: m.userId ? 0.55 : 1 }}
+              >
+                {m.displayName.slice(0, 1).toUpperCase()}
+              </div>
+              <span className="profile-name text-center text-sm font-bold">
+                {m.displayName}
+              </span>
+              <span className="text-[10px] text-[var(--muted-foreground)]">
+                {m.userId ? "Claimed" : m.slotLabel}
+              </span>
+            </button>
+          ))}
+          <button
+            type="button"
+            className="profile-tile"
+            onClick={() => claim("new")}
+          >
+            <div
+              className="profile-avatar"
+              style={{ background: "var(--deep-forest)" }}
+            >
+              +
+            </div>
+            <span className="text-sm font-bold">New traveler</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid min-h-dvh place-items-center">
+      <Voyager size={88} expression="celebrating" pose="lift-off" />
+      <p className="mt-4 font-display text-xl font-bold">Welcome aboard</p>
+    </div>
+  );
+}

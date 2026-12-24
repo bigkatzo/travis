@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Travis brand preview</title>
+    <link rel="stylesheet" href="../animations/voyager-motion.css" />
+    <style>
+      :root {
+        --forest: #073b30;
+        --green: #19c76b;
+        --canvas: #f6f5ef;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        background: var(--canvas);
+        color: var(--forest);
+        line-height: 1.45;
+      }
+      header {
+        padding: 2rem clamp(1rem, 4vw, 3rem);
+        border-bottom: 1px solid #dddcd3;
+      }
+      h1 {
+        margin: 0 0 0.25rem;
+        font-size: 1.75rem;
+      }
+      main {
+        padding: 2rem clamp(1rem, 4vw, 3rem) 4rem;
+        display: grid;
+        gap: 2.5rem;
+      }
+      section h2 {
+        margin: 0 0 1rem;
+        font-size: 1.125rem;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #557066;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+        gap: 1rem;
+      }
+      .card {
+        background: #fff;
+        border-radius: 12px;
+        padding: 1rem;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.5rem;
+        border: 1px solid #eceae3;
+      }
+      .card img,
+      .card object {
+        width: 96px;
+        height: 96px;
+        object-fit: contain;
+      }
+      .card.wide img {
+        width: 100%;
+        max-width: 280px;
+        height: auto;
+      }
+      .card span {
+        font-size: 0.8rem;
+        text-align: center;
+        word-break: break-all;
+        color: #557066;
+      }
+      .dark-strip {
+        background: var(--forest);
+        padding: 1.5rem;
+        border-radius: 12px;
+      }
+      .motion-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2rem;
+        align-items: flex-end;
+      }
+      .motion-row > div {
+        text-align: center;
+      }
+      .motion-row .voyager-motion {
+        width: 96px;
+        height: 96px;
+      }
+      .chip {
+        display: inline-block;
+        margin-top: 0.35rem;
+        font-size: 0.75rem;
+        color: #557066;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Travis brand kit</h1>
+      <p>Vector assets for logos, Voyager mascot, product &amp; UI icons, and app icons.</p>
+    </header>
+    <main>
+      <section>
+        <h2>Animated mascot</h2>
+        <div class="motion-row">
+          <div>
+            <div class="voyager-motion voyager-motion--hover voyager-motion--blink">
+              <img class="voyager-svg" src="../mascot/expressions/idle.svg" alt="Idle" width="96" height="96" />
+            </div>
+            <div class="chip">Hover bob + blink</div>
+          </div>
+          <div>
+            <div class="voyager-motion voyager-motion--cruise">
+              <img class="voyager-svg" src="../mascot/poses/cruise.svg" alt="Cruise" width="96" height="96" />
+            </div>
+            <div class="chip">Cruise</div>
+          </div>
+          <div>
+            <div class="voyager-motion voyager-motion--bank">
+              <img class="voyager-svg" src="../mascot/poses/bank.svg" alt="Bank" width="96" height="96" />
+            </div>
+            <div class="chip">Bank</div>
+          </div>
+          <div>
+            <div class="voyager-motion voyager-motion--lift-off">
+              <img class="voyager-svg" src="../mascot/poses/lift-off.svg" alt="Lift off" width="96" height="96" />
+            </div>
+            <div class="chip">Lift off</div>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>Logos</h2>
+        <div class="grid" id="logos-grid"></div>
+        <div class="dark-strip" id="logos-dark"></div>
+        <script>
+          const logos = [
+            "travis-wordmark.svg",
+            "travis-wordmark-light.svg",
+            "travis-lockup.svg",
+            "travis-lockup-mono.svg",
+            "travis-lockup-on-light.svg",
+          ];
+          const lg = document.getElementById("logos-grid");
+          for (const f of logos) {
+            lg.innerHTML += `<div class="card wide"><img src="../logos/${f}" alt="${f}"/><span>logos/${f}</span></div>`;
+          }
+          document.getElementById("logos-dark").innerHTML =
+            '<div class="card wide" style="background:transparent;border:none"><img src="../logos/travis-lockup-on-dark.svg" alt="travis-lockup-on-dark.svg"/><span style="color:#b7d7c8">logos/travis-lockup-on-dark.svg</span></div>';
+        </script>
+      </section>
+
+      <section>
+        <h2>Expressions</h2>
+        <div class="grid" id="expressions-grid"></div>
+        <script>
+          const ex = [
+            "idle",
+            "thinking",
+            "searching",
+            "found",
+            "concerned",
+            "waiting",
+            "celebrating",
+            "sleeping",
+          ];
+          const eg = document.getElementById("expressions-grid");
+          for (const n of ex) {
+            eg.innerHTML += `<div class="card"><img src="../mascot/expressions/${n}.svg" alt="${n}"/><span>expressions/${n}.svg</span></div>`;
+          }
+        </script>
+      </section>
+
+      <section>
+        <h2>Product icons</h2>
+        <div class="grid" id="product-grid"></div>
+        <script>
+          const pro = ["trips", "discover", "lists", "match", "plan", "book", "tab"];
+          const pg = document.getElementById("product-grid");
+          for (const n of pro) {
+            pg.innerHTML += `<div class="card"><img src="../icons/product/${n}.svg" alt="${n}" width="48" height="48"/><span>product/${n}.svg</span></div>`;
+          }
+        </script>
+      </section>
+
+      <section>
+        <h2>UI icons</h2>
+        <div class="grid" id="ui-grid"></div>
+        <script>
+          const ui = [
+            "vote-yes",
+            "vote-maybe",
+            "vote-no",
+            "share",
+            "copy",
+            "pin",
+            "lock",
+            "users",
+            "chat",
+            "plus",
+            "close",
+            "chevron-left",
+            "chevron-right",
+            "check",
+            "currency",
+          ];
+          const ug = document.getElementById("ui-grid");
+          for (const n of ui) {
+            ug.innerHTML += `<div class="card"><img src="../icons/ui/${n}.svg" alt="${n}" width="48" height="48"/><span>ui/${n}.svg</span></div>`;
+          }
+        </script>
+      </section>
+
+      <section>
+        <h2>App icons &amp; social</h2>
+        <div class="grid">
+          <div class="card"><img src="../app-icons/icon-primary.svg" alt="Primary" width="64" height="64" /><span>icon-primary.svg</span></div>
+          <div class="card"><img src="../app-icons/icon-dark.svg" alt="Dark" width="64" height="64" /><span>icon-dark.svg</span></div>
+          <div class="card"><img src="../app-icons/icon-accent.svg" alt="Accent" width="64" height="64" /><span>icon-accent.svg</span></div>
+          <div class="card wide"><img src="../social/og-image.svg" alt="OG" style="max-width:100%;height:auto;width:320px"/><span>social/og-image.svg</span></div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
