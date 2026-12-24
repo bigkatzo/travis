@@ -2907,18 +2907,43 @@ function renderPickerContact() {
 function syncDatesToggleBtn() {
   const btn = document.getElementById("datesToggleBtn");
   if (!btn) return;
+  const explore = state.nav === "explore";
   const open = state.datesOpen !== false;
   btn.setAttribute("aria-pressed", String(open));
-  btn.classList.toggle("has-date-filter", state.dates !== "all");
+  btn.classList.toggle("has-date-filter", explore && state.dates !== "all");
   btn.title = open ? "Hide dates" : "Show dates";
+  btn.classList.toggle("is-off-explore", !explore);
+  btn.tabIndex = explore ? 0 : -1;
+  btn.setAttribute("aria-hidden", String(!explore));
+  if (explore) btn.removeAttribute("aria-disabled");
+  else btn.setAttribute("aria-disabled", "true");
+  const slot = document.getElementById("datesToggleSlot");
+  if (slot) slot.setAttribute("aria-hidden", String(!explore));
+}
+
+/** Dates strip + calendar toggle are Explore-only; keep a reserved slot so currency/avatar/bell never shift. */
+function syncDatesChromeForNav({ animate = false } = {}) {
+  const header = document.getElementById("planChrome");
+  if (!header) return;
+  const explore = state.nav === "explore";
+  const primary = state.nav === "results" ? "votes" : state.nav;
+  header.setAttribute("data-primary-nav", primary);
+  if (!animate) header.classList.add("chrome-nav-sync");
+  // Off Explore always collapse the strip; on Explore respect datesOpen.
+  const showStrip = explore && state.datesOpen !== false;
+  header.classList.toggle("dates-collapsed", !showStrip);
+  syncDatesToggleBtn();
+  if (typeof window.__syncPlanChromeMetrics === "function") window.__syncPlanChromeMetrics();
+  if (!animate) {
+    // Drop the no-transition flag after layout has been measured this frame.
+    requestAnimationFrame(() => header.classList.remove("chrome-nav-sync"));
+  }
 }
 
 function setDatesOpen(open, { persist = true } = {}) {
   state.datesOpen = !!open;
-  document.getElementById("planChrome")?.classList.toggle("dates-collapsed", !state.datesOpen);
-  syncDatesToggleBtn();
+  syncDatesChromeForNav({ animate: state.nav === "explore" });
   if (persist) saveUiState();
-  if (typeof window.__syncPlanChromeMetrics === "function") window.__syncPlanChromeMetrics();
 }
 
 function renderDateStrip() {
@@ -2953,7 +2978,7 @@ function syncPlanChromePin() {
   const tabsSlotEmpty = !explore && !plan;
   document.getElementById("pinTabsSlot")?.classList.toggle("hidden", tabsSlotEmpty);
   document.getElementById("pinTabsRow")?.classList.toggle("hidden", tabsSlotEmpty);
-  if (typeof window.__syncPlanChromeMetrics === "function") window.__syncPlanChromeMetrics();
+  syncDatesChromeForNav({ animate: false });
 }
 
 function currentList() {
@@ -2986,6 +3011,13 @@ function syncExplorePanels() {
   });
 }
 
+function resetChromeForTabSwitch() {
+  // Same-frame: reveal top chrome, jump scroll to 0, then measure pad (no rAF wait).
+  if (typeof window.__setPlanChromeHidden === "function") window.__setPlanChromeHidden(false);
+  window.scrollTo({ top: 0, behavior: "auto" });
+  if (typeof window.__syncPlanChromeMetrics === "function") window.__syncPlanChromeMetrics();
+}
+
 function setExploreTab(tab, { scroll = true } = {}) {
   if (!EXPLORE_TABS.includes(tab)) tab = "flights";
   const changed = tab !== state.exploreTab;
@@ -2999,7 +3031,8 @@ function setExploreTab(tab, { scroll = true } = {}) {
     if (v === "explore") return;
     document.getElementById("view-" + v)?.classList.add("hidden");
   });
-  if (scroll) window.scrollTo({ top: 0, behavior: "auto" });
+  if (scroll) resetChromeForTabSwitch();
+  else if (typeof window.__syncPlanChromeMetrics === "function") window.__syncPlanChromeMetrics();
   renderAll();
   if (changed) enterList(currentList(), 10, 0);
 }
@@ -3017,7 +3050,7 @@ function setNav(nav, dir = 0) {
   if (nav === "explore") syncExplorePanels();
   syncPlanChromePin();
   document.getElementById("brandHome")?.classList.toggle("is-home", nav === "home");
-  window.scrollTo({ top: 0, behavior: "auto" });
+  resetChromeForTabSwitch();
   renderAll();
   if (nav === "home") refreshVotesQuietly();
   if (changed) {
@@ -6003,6 +6036,7 @@ function flightEngineLinks(f) {
     header.classList.toggle("is-chrome-hidden", hidden);
     header.setAttribute("data-chrome", hidden ? "hidden" : "visible");
   }
+  window.__setPlanChromeHidden = setChromeHidden;
 
   function onScroll() {
     if (ticking) return;
@@ -6066,10 +6100,11 @@ function flightEngineLinks(f) {
   }
 
   document.getElementById("datesToggleBtn")?.addEventListener("click", () => {
+    if (state.nav !== "explore") return;
     setDatesOpen(!(state.datesOpen !== false));
   });
 
-  // Restore dates open/collapsed from saved UI state
+  // Restore dates open/collapsed from saved UI state (Explore-only strip/toggle)
   setDatesOpen(state.datesOpen !== false, { persist: false });
   syncPlanChromePin();
   measure();

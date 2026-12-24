@@ -208,12 +208,26 @@ const browser = await chromium.launch({ headless: true });
     process.exitCode = 1;
   }
   const orderOk =
-    topState.actionsOrder?.[0] === "datesToggleBtn" &&
-    topState.actionsOrder?.[1]?.includes("curr") &&
-    topState.actionsOrder?.[2] === "openPickerBtn" &&
-    topState.actionsOrder?.[3] === "notiBellBtn";
+    (topState.actionsOrder?.[0] === "datesToggleSlot" || topState.actionsOrder?.[0] === "datesToggleBtn") &&
+    (topState.actionsOrder?.[1] === "headerActionsCluster" ||
+      (topState.actionsOrder?.[1]?.includes("curr") &&
+        topState.actionsOrder?.[2] === "openPickerBtn" &&
+        topState.actionsOrder?.[3] === "notiBellBtn"));
   if (!orderOk) {
-    console.error("FAIL: header actions order should be calendar → currency → profile → bell", topState.actionsOrder);
+    console.error("FAIL: header actions order should be calendar slot → [currency · profile · bell]", topState.actionsOrder);
+    process.exitCode = 1;
+  }
+  const clusterOrder = await page.evaluate(() =>
+    [...(document.querySelectorAll("#headerActionsCluster > *, .header-actions-cluster > *") || [])].map(
+      (el) => el.id || el.className?.toString?.().split(" ")[0] || el.tagName
+    )
+  );
+  const clusterOk =
+    clusterOrder[0]?.includes("curr") &&
+    clusterOrder[1] === "openPickerBtn" &&
+    clusterOrder[2] === "notiBellBtn";
+  if (!clusterOk) {
+    console.error("FAIL: right cluster order should be currency → profile → bell", clusterOrder);
     process.exitCode = 1;
   }
   if (!topState.calendarVisible || topState.datesPressed !== "true") {

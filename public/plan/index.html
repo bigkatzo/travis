@@ -163,11 +163,18 @@
     }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html {
+      min-height: 100dvh;
+      width: 100%;
+      overflow-x: hidden;
+      scrollbar-gutter: stable;
+    }
     html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
     body {
       font-family: var(--font-body);
       -webkit-font-smoothing: antialiased;
-      overflow-x: clip;
+      width: 100%;
+      overflow-x: hidden;
       overscroll-behavior-x: none;
       letter-spacing: -0.005em;
       min-height: 100dvh;
@@ -339,7 +346,6 @@
       --collapse-h: 52px;
       --chrome-top-h: 52px;
     }
-    html { min-height: 100dvh; }
     .header {
       position: fixed;
       top: 0; left: 0; right: 0;
@@ -364,6 +370,7 @@
     .header-top {
       max-width: 1200px; margin: 0 auto;
       height: var(--chrome-top-h);
+      min-height: var(--chrome-top-h);
       padding: 0 var(--gutter);
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
       box-sizing: border-box;
@@ -376,10 +383,15 @@
         max-height 220ms cubic-bezier(0.22, 1, 0.36, 1),
         opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
     }
-    .header.dates-collapsed .date-strip-wrap {
+    .header.dates-collapsed .date-strip-wrap,
+    .header[data-primary-nav]:not([data-primary-nav="explore"]) .date-strip-wrap {
       max-height: 0;
       opacity: 0;
       pointer-events: none;
+    }
+    /* Instant hide/show when switching primary tabs — no empty-gap animation */
+    .header.chrome-nav-sync .date-strip-wrap {
+      transition: none !important;
     }
     @media (prefers-reduced-motion: reduce) {
       .date-strip-wrap { transition: none; }
@@ -394,6 +406,14 @@
     .pin-tabs-row .pin-tabs-slot {
       width: 100%;
       min-width: 0;
+    }
+    /* Fixed-width slot so hiding the calendar on non-Explore never shifts currency/avatar/bell */
+    .dates-toggle-slot {
+      width: 36px;
+      height: 36px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
     }
     /* Same neutral shell as .bell-btn; open/closed is icon contrast only */
     .dates-toggle-btn {
@@ -425,6 +445,12 @@
       pointer-events: none;
     }
     .dates-toggle-btn.has-date-filter .dates-filter-dot { display: block; }
+    /* Off Explore: invisible but still occupies the slot (zero layout shift) */
+    .header[data-primary-nav]:not([data-primary-nav="explore"]) .dates-toggle-btn,
+    .dates-toggle-btn.is-off-explore {
+      visibility: hidden;
+      pointer-events: none;
+    }
     .pin-band {
       box-sizing: border-box;
       width: 100%;
@@ -476,7 +502,19 @@
     .tab-trigger.active { background: var(--travis-green); color: #fff; border-color: var(--travis-green); }
     .tab-trigger.active svg { stroke: #fff; }
 
-    .header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+      margin-left: auto;
+    }
+    .header-actions-cluster {
+      display: flex;
+      align-items: center;
+      gap: inherit;
+      flex-shrink: 0;
+    }
     .curr-switch { position: relative; display: inline-flex; background: var(--surface-2); border-radius: var(--pill); padding: 3px; max-width: min(176px, 46vw); }
     .curr-thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; width: 30px; border-radius: var(--pill); background: var(--thumb); box-shadow: 0 1px 3px rgba(0,0,0,0.14); pointer-events: none; }
     .curr-btn { position: relative; z-index: 1; border: none; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 700; min-width: 28px; width: auto; padding: 0 7px; height: 28px; border-radius: var(--pill); cursor: pointer; transition: color 0.2s; white-space: nowrap; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -515,7 +553,10 @@
 
     /* ---------- Main ---------- */
     .main {
-      max-width: 1200px; margin: 0 auto;
+      max-width: 1200px;
+      width: 100%;
+      margin: 0 auto;
+      box-sizing: border-box;
       padding: calc(var(--plan-chrome-pad) + 10px) 0 calc(96px + env(safe-area-inset-bottom));
     }
     @media (min-width: 860px) { .main { padding-bottom: 48px; } }
@@ -958,37 +999,46 @@
       position: fixed; z-index: 120;
       left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
       transform: translate3d(-50%, 0, 0);
-      width: min(440px, calc(100% - 20px));
+      width: min(358px, calc(100vw - 24px));
+      box-sizing: border-box;
       background: var(--glass);
       -webkit-backdrop-filter: saturate(180%) blur(22px);
       backdrop-filter: saturate(180%) blur(22px);
       border: 1px solid var(--glass-border);
       border-radius: 20px;
       box-shadow: var(--shadow-float);
-      display: grid; grid-template-columns: repeat(5, 1fr);
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       padding: 3px 4px 4px;
       align-items: end;
       overflow: visible;
-      min-height: 48px;
+      height: 54px;
+      min-height: 54px;
       will-change: transform;
     }
     @media (min-width: 860px) { .bottom-nav { display: none; } }
     .bnav-btn {
       border: none; background: transparent; color: #7a8a84;
       display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
-      gap: 1px; padding: 4px 2px 2px; min-height: 44px; font-size: 9.5px; font-weight: 700;
+      gap: 1px; padding: 4px 2px 2px;
+      width: 100%;
+      height: 44px; min-height: 44px; max-height: 44px;
+      box-sizing: border-box;
+      font-size: 9.5px; font-weight: 700; line-height: 1.15;
       white-space: nowrap; cursor: pointer; transition: color 0.2s;
       overflow: visible;
     }
-    .bnav-btn svg { width: 19px; height: 19px; stroke-width: 1.9; transition: transform 0.25s var(--ease-out); }
-    .bnav-btn.active { color: var(--deep-forest); }
-    .bnav-btn.active svg { transform: translateY(-1px); stroke-width: 2.2; color: var(--travis-green); }
+    .bnav-btn svg { width: 19px; height: 19px; stroke-width: 1.9; flex-shrink: 0; }
+    .bnav-btn.active { color: var(--deep-forest); font-weight: 700; }
+    .bnav-btn.active svg { stroke-width: 2.2; color: var(--travis-green); }
     .bnav-travis {
       position: relative;
       margin-top: -22px;
       margin-bottom: 0;
       padding: 0;
+      height: auto;
       min-height: 0;
+      max-height: none;
       justify-content: center;
       align-items: center;
       z-index: 3;
@@ -1079,12 +1129,18 @@
       .plan-tabs { max-width: 460px; }
     }
     .explore-tab, .plan-tab {
-      flex: 1; border: none; background: transparent; color: var(--muted);
-      font-size: 13px; font-weight: 700; padding: 8px 4px; border-radius: var(--pill); cursor: pointer;
+      flex: 1 1 0;
+      min-width: 0;
+      border: none; background: transparent; color: var(--muted);
+      font-size: 13px; font-weight: 700; line-height: 1.2;
+      height: 34px; min-height: 34px;
+      padding: 0 4px; border-radius: var(--pill); cursor: pointer;
       white-space: nowrap;
+      box-sizing: border-box;
     }
     .explore-tab.active, .plan-tab.active {
       background: var(--travis-green); color: #fff;
+      font-weight: 700;
       box-shadow: none;
     }
     .explore-panel { padding: 0; }
@@ -1819,7 +1875,7 @@
       .brand-mark { width: 30px; height: 30px; }
       .tab-trigger span { display: none; }
       .brand-name { font-size: 15px; }
-      .bell-btn, .dates-toggle-btn { width: 34px; height: 34px; }
+      .bell-btn, .dates-toggle-btn, .dates-toggle-slot { width: 34px; height: 34px; }
       .dates-toggle-btn svg { width: 17px; height: 17px; }
       .profile-btn #pName { display: none; }
       .profile-btn { padding-right: 3px; }
@@ -2282,21 +2338,25 @@
         </nav>
 
         <div class="header-actions">
-          <button id="datesToggleBtn" class="dates-toggle-btn" type="button" aria-label="Show or hide trip dates" aria-pressed="true" aria-controls="dateStripWrap" title="Dates">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
-            <span class="dates-filter-dot" aria-hidden="true"></span>
-          </button>
-          <div class="curr-switch" id="currSwitch" role="group" aria-label="Currency">
-            <span class="curr-thumb" id="currThumb" aria-hidden="true"></span>
+          <div class="dates-toggle-slot" id="datesToggleSlot" aria-hidden="false">
+            <button id="datesToggleBtn" class="dates-toggle-btn" type="button" aria-label="Show or hide trip dates" aria-pressed="true" aria-controls="dateStripWrap" title="Dates">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+              <span class="dates-filter-dot" aria-hidden="true"></span>
+            </button>
           </div>
-          <button id="openPickerBtn" class="profile-btn" type="button">
-            <span id="pDot" class="p-dot" style="background:#19C76B">?</span>
-            <span id="pName">Profile</span>
-          </button>
-          <button id="notiBellBtn" class="bell-btn" type="button" aria-label="Notifications and activity" aria-haspopup="dialog" aria-expanded="false">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-            <span id="notiBadge" class="bell-badge hidden">0</span>
-          </button>
+          <div class="header-actions-cluster" id="headerActionsCluster">
+            <div class="curr-switch" id="currSwitch" role="group" aria-label="Currency">
+              <span class="curr-thumb" id="currThumb" aria-hidden="true"></span>
+            </div>
+            <button id="openPickerBtn" class="profile-btn" type="button">
+              <span id="pDot" class="p-dot" style="background:#19C76B">?</span>
+              <span id="pName">Profile</span>
+            </button>
+            <button id="notiBellBtn" class="bell-btn" type="button" aria-label="Notifications and activity" aria-haspopup="dialog" aria-expanded="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+              <span id="notiBadge" class="bell-badge hidden">0</span>
+            </button>
+          </div>
         </div>
       </div>
 
