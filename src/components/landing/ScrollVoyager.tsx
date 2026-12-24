@@ -15,14 +15,15 @@ const STAGES: Array<{ expression: VoyagerExpression; pose: VoyagerPose }> = [
   { expression: "idle", pose: "hover" },
 ];
 
-/** Fixed-side UFO that banks through the page as you scroll. Hidden on small screens in flow. */
+/** Fixed-side UFO that banks through the page as you scroll. Hidden on small screens. */
 export function ScrollVoyager() {
   const reduce = useReducedMotion();
   const { scrollYProgress } = useScroll();
-  const smooth = useSpring(scrollYProgress, { stiffness: 80, damping: 28, mass: 0.4 });
-  const y = useTransform(smooth, [0, 1], ["12vh", "78vh"]);
-  const x = useTransform(smooth, [0, 0.2, 0.45, 0.7, 1], ["4vw", "6vw", "2vw", "7vw", "3vw"]);
-  const rotate = useTransform(smooth, [0, 0.25, 0.5, 0.75, 1], [-6, -18, -4, -20, -8]);
+  const smooth = useSpring(scrollYProgress, { stiffness: 70, damping: 26, mass: 0.45 });
+  const y = useTransform(smooth, [0, 1], ["10vh", "82vh"]);
+  const x = useTransform(smooth, [0, 0.18, 0.4, 0.65, 0.85, 1], ["3vw", "7vw", "1vw", "8vw", "2vw", "5vw"]);
+  const rotate = useTransform(smooth, [0, 0.2, 0.45, 0.7, 1], [-4, -22, -6, -24, -10]);
+  const scale = useTransform(smooth, [0, 0.5, 1], [0.92, 1.05, 0.95]);
   const [stage, setStage] = useState(0);
 
   useEffect(() => {
@@ -40,11 +41,11 @@ export function ScrollVoyager() {
   return (
     <motion.div
       className="pointer-events-none fixed right-2 top-0 z-20 hidden md:block lg:right-6"
-      style={{ y, x, rotate }}
+      style={{ y, x, rotate, scale }}
       aria-hidden
     >
       <Voyager
-        size={88}
+        size={96}
         expression={current.expression}
         pose={current.pose}
         animate={false}

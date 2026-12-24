@@ -264,10 +264,28 @@
 }
 .landing-marquee {
   width: max-content;
-  animation: landing-marquee 36s linear infinite;
+  animation: landing-marquee 32s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .landing-marquee {
+    animation: none;
+  }
+}
+
+@keyframes landing-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+.landing-float {
+  animation: landing-float 4.5s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-float {
     animation: none;
   }
 }
