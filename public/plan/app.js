@@ -2756,35 +2756,159 @@ function wireChoicesPanel(body) {
   });
 }
 
+function travelerTabExpenses(travelerId) {
+  const id = String(travelerId || "");
+  return (tabExpenses || []).filter(e =>
+    e.payerId === id || (e.splitIds || []).includes(id)
+  );
+}
+
+function tabCategoryLabel(cat) {
+  const c = String(cat || "general").toLowerCase();
+  if (c === "stay") return "Stay";
+  if (c === "food") return "Food";
+  if (c === "activity") return "Activity";
+  if (c === "transport" || c === "flight") return "Transport";
+  if (c === "general") return "General";
+  return c.charAt(0).toUpperCase() + c.slice(1);
+}
+
+function travelerExpenseShareMinor(expense, travelerId) {
+  const splits = (expense.splitIds || []).filter(Boolean);
+  if (!splits.length) return 0;
+  if (!splits.includes(travelerId)) return 0;
+  return Math.round((Number(expense.amountMinor) || 0) / splits.length);
+}
+
+function travelerTabPaidMinor(travelerId) {
+  const id = String(travelerId || "");
+  let paid = 0;
+  for (const e of travelerTabExpenses(id)) {
+    if (e.payerId === id) paid += Number(e.amountMinor) || 0;
+  }
+  return paid;
+}
+
+function travelerTabShareMinor(travelerId) {
+  const id = String(travelerId || "");
+  let share = 0;
+  for (const e of travelerTabExpenses(id)) share += travelerExpenseShareMinor(e, id);
+  return share;
+}
+
+function renderChoicesTabPanel(travelerId) {
+  const id = String(travelerId || "");
+  const name = profileLabel(id);
+  const rows = travelerTabExpenses(id);
+  const bal = tabBalances();
+  const net = bal[id] != null ? bal[id] : (travelerTabPaidMinor(id) - travelerTabShareMinor(id));
+  const paid = travelerTabPaidMinor(id);
+  const share = travelerTabShareMinor(id);
+  const netCls = net > 1 ? "pos" : net < -1 ? "neg" : "zero";
+  const netLabel = net > 1 ? "Owed" : net < -1 ? "Owes" : "Settled up";
+  const netAmt = (net > 1 ? "+" : net < -1 ? "−" : "") + formatTabMoney(Math.abs(net));
+
+  if (!rows.length) {
+    return '<div class="choices-empty ch-tab-empty">' +
+      '<div>No expenses involving ' + esc(name) + " yet.</div>" +
+      '<button type="button" class="empty-btn" data-choices-goto-tab>Open Tab</button>' +
+      "</div>";
+  }
+
+  const list = rows.map(e => {
+    const myShare = travelerExpenseShareMinor(e, id);
+    const paidByMe = e.payerId === id;
+    const impactMinor = paidByMe ? (Number(e.amountMinor) || 0) - myShare : -myShare;
+    const impactCls = impactMinor > 1 ? "pos" : impactMinor < -1 ? "neg" : "zero";
+    const impactLbl = impactMinor > 1
+      ? "+" + formatTabMoney(impactMinor)
+      : impactMinor < -1
+        ? "−" + formatTabMoney(Math.abs(impactMinor))
+        : formatTabMoney(0);
+    const metaBits = [
+      "Paid by " + profileLabel(e.payerId),
+      e.expenseDate || "",
+      tabCategoryLabel(e.category)
+    ].filter(Boolean);
+    return '<div class="ch-tab-row">' +
+      '<div class="ch-tab-main">' +
+        '<div class="ch-tab-desc">' + esc(e.description) + "</div>" +
+        '<div class="ch-tab-meta">' + esc(metaBits.join(" · ")) + "</div>" +
+        '<div class="ch-tab-share">Share ' + formatTabMoney(myShare) +
+          (paidByMe ? " · paid full" : "") +
+        "</div>" +
+      "</div>" +
+      '<div class="ch-tab-side">' +
+        '<div class="ch-tab-total">' + formatTabMoney(e.amountMinor) + "</div>" +
+        '<div class="ch-tab-impact ' + impactCls + '">' + impactLbl + "</div>" +
+      "</div>" +
+    "</div>";
+  }).join("");
+
+  return '<div class="ch-tab-panel">' +
+    '<div class="ch-tab-summary">' +
+      '<div class="ch-tab-stats">' +
+        '<div class="ch-tab-stat"><span class="ch-tab-stat-l">Paid</span><span class="ch-tab-stat-v">' + formatTabMoney(paid) + "</span></div>" +
+        '<div class="ch-tab-stat"><span class="ch-tab-stat-l">Share</span><span class="ch-tab-stat-v">' + formatTabMoney(share) + "</span></div>" +
+        '<div class="ch-tab-stat"><span class="ch-tab-stat-l">' + netLabel + '</span><span class="ch-tab-stat-v ' + netCls + '">' + netAmt + "</span></div>" +
+      "</div>" +
+    "</div>" +
+    '<div class="ch-tab-list">' + list + "</div>" +
+    '<button type="button" class="ch-tab-link" data-choices-goto-tab>View full Tab</button>' +
+  "</div>";
+}
+
+function wireChoicesTabPanel(body) {
+  body.querySelectorAll("[data-choices-goto-tab]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      closeChoicesView();
+      setNav("tab");
+    });
+  });
+}
+
 function renderChoicesView(items, { preferTab = false } = {}) {
   const body = document.getElementById("choicesBody");
   if (!body) return;
+  const travelerId = choicesOpenFor;
   const buckets = buildChoicesBuckets(items);
+  const tabCount = travelerId ? travelerTabExpenses(travelerId).length : 0;
   const counts = {
     yes: choicesCount(buckets.yes),
     maybe: choicesCount(buckets.maybe),
-    no: choicesCount(buckets.no)
+    no: choicesCount(buckets.no),
+    tab: tabCount
   };
-  const total = counts.yes + counts.maybe + counts.no;
-  if (!total) {
-    body.innerHTML = '<div class="choices-empty">No Yes, Maybe, or No votes yet.</div>';
-    return;
-  }
-  // On first open, land on a tab that has votes. Explicit tab taps keep their selection
+  const voteTotal = counts.yes + counts.maybe + counts.no;
+  // On first open, land on a tab that has content. Explicit tab taps keep their selection
   // even when empty ("Nothing in this tab yet.").
-  if (preferTab || !["yes", "maybe", "no"].includes(choicesTab)) {
-    choicesTab = counts.yes ? "yes" : counts.maybe ? "maybe" : "no";
+  if (preferTab || !["yes", "maybe", "no", "tab"].includes(choicesTab)) {
+    choicesTab = counts.yes
+      ? "yes"
+      : counts.maybe
+        ? "maybe"
+        : counts.no
+          ? "no"
+          : tabCount
+            ? "tab"
+            : "yes";
   }
+  const panelHtml = choicesTab === "tab"
+    ? renderChoicesTabPanel(travelerId)
+    : (voteTotal || counts[choicesTab]
+      ? renderChoicesPanel(buckets[choicesTab])
+      : '<div class="choices-empty">No Yes, Maybe, or No votes yet.</div>');
+
   body.innerHTML =
-    '<div class="choices-tabs" role="tablist" aria-label="Vote type">' +
-      [["yes", "Yes"], ["maybe", "Maybe"], ["no", "No"]].map(([key, label]) =>
+    '<div class="choices-tabs" role="tablist" aria-label="Traveler details">' +
+      [["yes", "Yes"], ["maybe", "Maybe"], ["no", "No"], ["tab", "Tab"]].map(([key, label]) =>
         '<button type="button" class="choices-tab ' + key + (choicesTab === key ? " active" : "") + '" role="tab" aria-selected="' + (choicesTab === key) + '" data-choices-tab="' + key + '">' +
           '<span class="ch-tab-n">' + counts[key] + "</span>" +
           "<span>" + label + "</span>" +
         "</button>"
       ).join("") +
     "</div>" +
-    '<div class="choices-panel" role="tabpanel">' + renderChoicesPanel(buckets[choicesTab]) + "</div>";
+    '<div class="choices-panel" role="tabpanel">' + panelHtml + "</div>";
 
   body.querySelectorAll("[data-choices-tab]").forEach(tab => {
     tab.addEventListener("click", () => {
@@ -2792,7 +2916,8 @@ function renderChoicesView(items, { preferTab = false } = {}) {
       renderChoicesView(choicesItemsCache || items);
     });
   });
-  wireChoicesPanel(body);
+  if (choicesTab === "tab") wireChoicesTabPanel(body);
+  else wireChoicesPanel(body);
 }
 
 let choicesOpenFor = null;
@@ -5532,6 +5657,9 @@ function renderAll() {
   if (state.nav === "results") renderResults();
   if (state.nav === "plan") renderPlan();
   if (state.nav === "tab") renderTab();
+  if (choicesOpenFor != null && choicesItemsCache != null) {
+    renderChoicesView(choicesItemsCache);
+  }
   if (pendingConfirm) requestAnimationFrame(confirmVote);
   refreshSheetVotes();
   if (settingsOpen && !travelerDraft) renderSettings();
