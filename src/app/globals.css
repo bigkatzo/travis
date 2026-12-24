@@ -308,6 +308,12 @@ html[data-theme="dark"] {
   }
 }
 
+/* Backup when JS body-scroll-lock is active (iOS Safari). */
+html[data-body-scroll-locked],
+body[data-body-scroll-locked] {
+  overscroll-behavior: none;
+}
+
 .bottom-nav {
   position: fixed;
   bottom: 0;

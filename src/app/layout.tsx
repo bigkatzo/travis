@@ -3,6 +3,7 @@ import { Nunito, Sora } from "next/font/google";
 import { DemoStoreProvider } from "@/lib/demo-store";
 import { GlassSurfaceProvider } from "@/components/liquid-glass";
 import { ThemeSync } from "@/components/ThemeSync";
+import { BodyScrollLock } from "@/components/BodyScrollLock";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -94,6 +95,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col font-[family-name:var(--font-body)]">
         <ThemeSync />
+        <BodyScrollLock />
         <GlassSurfaceProvider surface="liquid">
           <DemoStoreProvider>{children}</DemoStoreProvider>
         </GlassSurfaceProvider>

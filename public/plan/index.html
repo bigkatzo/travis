@@ -1033,7 +1033,7 @@
     .sheet {
       background: var(--sheet-bg); width: 100%; max-width: 560px; max-height: 92vh; max-height: 92dvh; overflow-y: auto;
       border-radius: 22px 22px 0 0; padding: 8px 20px calc(28px + env(safe-area-inset-bottom));
-      box-shadow: var(--shadow-float); overscroll-behavior: contain;
+      box-shadow: var(--shadow-float); overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
     }
     @media (min-width: 640px) { .sheet { border-radius: 22px; padding-top: 20px; } .sheet-grab { display: none; } }
     .sheet-grab { width: 38px; height: 5px; border-radius: 3px; background: #d6d6d6; margin: 4px auto 12px; }
@@ -1596,7 +1596,7 @@
     .choices-sheet {
       background: var(--sheet-bg); width: 100%; max-width: 520px; max-height: 90vh; max-height: 90dvh;
       overflow-y: auto; border-radius: 22px 22px 0 0; padding: 8px 0 calc(20px + env(safe-area-inset-bottom));
-      box-shadow: var(--shadow-float); overscroll-behavior: contain;
+      box-shadow: var(--shadow-float); overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
     }
     @media (min-width: 640px) {
       .choices-sheet { border-radius: 22px; padding-top: 14px; }
@@ -2061,7 +2061,7 @@
     .bell-badge.hidden { display: none; }
     .noti-backdrop { position: fixed; inset: 0; z-index: 800; background: rgba(0,0,0,0.35); }
     .noti-backdrop.hidden, .noti-panel.hidden { display: none; }
-    .noti-panel { position: fixed; z-index: 810; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); background: var(--sheet-bg); box-shadow: -8px 0 30px rgba(0,0,0,0.14); display: flex; flex-direction: column; padding: calc(12px + env(safe-area-inset-top)) 18px 18px; overflow-y: auto; }
+    .noti-panel { position: fixed; z-index: 810; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); background: var(--sheet-bg); box-shadow: -8px 0 30px rgba(0,0,0,0.14); display: flex; flex-direction: column; padding: calc(12px + env(safe-area-inset-top)) 18px 18px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
     .noti-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 6px; }
     .noti-panel-head h3 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.02em; }
     .noti-close { width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--surface-2); color: var(--text); font-size: 14px; cursor: pointer; }

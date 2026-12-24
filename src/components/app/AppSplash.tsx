@@ -19,6 +19,10 @@ export function AppSplash({ onDone }: { onDone: () => void }) {
     <AnimatePresence>
       {show && (
         <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Travis"
+          data-body-scroll-lock=""
           className="fixed inset-0 z-50 flex flex-col items-center justify-center"
           style={{
             background:
