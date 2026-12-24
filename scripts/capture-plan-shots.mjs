@@ -174,24 +174,29 @@ const browser = await chromium.launch({ headless: true });
     const header = document.querySelector(".header");
     const top = document.querySelector(".header-top");
     const dates = document.querySelector(".date-strip");
-    const tabs = document.getElementById("exploreTabs");
-    const filters = document.querySelector("#explore-flights .filter-row");
+    const tabsBand = document.getElementById("exploreTabsBand");
+    const filtersBand = document.querySelector("#explore-flights .sticky-band-filters");
     const headerTopHidden = header?.classList.contains("is-chrome-hidden");
     const topBox = top?.getBoundingClientRect();
-    const datesBox = dates?.getBoundingClientRect();
-    const tabsBox = tabs?.getBoundingClientRect();
-    const filtersBox = filters?.getBoundingClientRect();
+    const headerBox = header?.getBoundingClientRect();
+    const tabsBox = tabsBand?.getBoundingClientRect();
+    const filtersBox = filtersBand?.getBoundingClientRect();
     const actions = [...(document.querySelectorAll(".header-actions > *") || [])].map(
       (el) => el.id || el.className?.toString?.().split(" ")[0] || el.tagName
     );
     return {
       headerTopHidden,
       topHeight: topBox ? Math.round(topBox.height) : null,
-      datesTop: datesBox ? Math.round(datesBox.top) : null,
+      datesTop: dates ? Math.round(dates.getBoundingClientRect().top) : null,
+      headerBottom: headerBox ? Math.round(headerBox.bottom) : null,
       tabsTop: tabsBox ? Math.round(tabsBox.top) : null,
+      tabsBottom: tabsBox ? Math.round(tabsBox.bottom) : null,
+      tabsLeft: tabsBox ? Math.round(tabsBox.left) : null,
+      tabsWidth: tabsBox ? Math.round(tabsBox.width) : null,
       filtersTop: filtersBox ? Math.round(filtersBox.top) : null,
       scrollY: window.scrollY,
       actionsOrder: actions,
+      bandBg: tabsBand ? getComputedStyle(tabsBand).backgroundColor : null,
     };
   });
   console.log("SCROLL_DOWN_CHROME", JSON.stringify(chromeDown));
@@ -201,6 +206,32 @@ const browser = await chromium.launch({ headless: true });
   }
   if ((chromeDown.datesTop ?? 99) > 12) {
     console.error("FAIL: date strip should stay near top:0 when chrome hidden", chromeDown);
+    process.exitCode = 1;
+  }
+  const gapDatesTabs = (chromeDown.tabsTop ?? 0) - (chromeDown.headerBottom ?? 0);
+  const gapTabsFilters = (chromeDown.filtersTop ?? 0) - (chromeDown.tabsBottom ?? 0);
+  console.log("STICKY_GAPS", JSON.stringify({ gapDatesTabs, gapTabsFilters }));
+  if (Math.abs(gapDatesTabs) > 3 || Math.abs(gapTabsFilters) > 3) {
+    console.error("FAIL: sticky bars should abut without gaps", { gapDatesTabs, gapTabsFilters });
+    process.exitCode = 1;
+  }
+  if ((chromeDown.tabsLeft ?? 99) > 2 || (chromeDown.tabsWidth ?? 0) < 380) {
+    console.error("FAIL: sticky tab band should be full-bleed", chromeDown);
+    process.exitCode = 1;
+  }
+  // Gutter beside the sub-tab pill must be the opaque sticky band (not a flight card)
+  const gutterCover = await page.evaluate(() => {
+    const band = document.getElementById("exploreTabsBand");
+    const y = Math.round(band.getBoundingClientRect().top + 20);
+    const left = document.elementsFromPoint(8, y).map((el) => el.id || el.className?.toString?.().split(" ")[0] || el.tagName);
+    const right = document.elementsFromPoint(382, y).map((el) => el.id || el.className?.toString?.().split(" ")[0] || el.tagName);
+    const hasCard = (stack) => stack.some((s) => String(s).includes("fcard") || s === "ARTICLE");
+    return { y, left: left.slice(0, 4), right: right.slice(0, 4), cardBleed: hasCard(left) || hasCard(right) };
+  });
+  console.log("STICKY_GUTTER_COVER", JSON.stringify(gutterCover));
+  const covers = (stack) => stack.some((s) => String(s).includes("sticky-band") || s === "exploreTabsBand");
+  if (!covers(gutterCover.left) || !covers(gutterCover.right) || gutterCover.cardBleed) {
+    console.error("FAIL: sticky band should cover side gutters over scrolling cards", gutterCover);
     process.exitCode = 1;
   }
   // Expect order: curr-switch, openPickerBtn, notiBellBtn

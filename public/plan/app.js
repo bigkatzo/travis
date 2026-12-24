@@ -5531,14 +5531,14 @@ function flightEngineLinks(f) {
   let hidden = false;
   let ticking = false;
 
-  function visibleTabsEl() {
+  function visibleTabsBand() {
     const exploreView = document.getElementById("view-explore");
     const planView = document.getElementById("view-plan");
     if (exploreView && !exploreView.classList.contains("hidden")) {
-      return document.getElementById("exploreTabs");
+      return document.getElementById("exploreTabsBand") || document.getElementById("exploreTabs");
     }
     if (planView && !planView.classList.contains("hidden")) {
-      return document.querySelector(".plan-tabs");
+      return document.getElementById("planTabsBand") || document.querySelector(".plan-tabs");
     }
     return null;
   }
@@ -5546,8 +5546,8 @@ function flightEngineLinks(f) {
   function syncStickyOffsets() {
     const h = header.offsetHeight || 0;
     document.documentElement.style.setProperty("--plan-header-h", `${h}px`);
-    const tabs = visibleTabsEl();
-    const th = tabs && !tabs.classList.contains("hidden") ? tabs.offsetHeight + 10 : 0;
+    const tabs = visibleTabsBand();
+    const th = tabs && !tabs.classList.contains("hidden") ? tabs.offsetHeight : 0;
     document.documentElement.style.setProperty("--plan-tabs-h", `${th}px`);
   }
 
