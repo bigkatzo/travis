@@ -5519,3 +5519,93 @@ function flightEngineLinks(f) {
     <div class="f-engines-row"><a class="f-engine" href="${esc(google)}" target="_blank" rel="noopener noreferrer" data-engine-link>Google Flights <span aria-hidden="true">↗</span></a></div>
   </div>`;
 }
+
+/* ---------- Smart header chrome: hide on scroll down, show on scroll up ---------- */
+(function initHeaderChromeScroll() {
+  const header = document.querySelector(".header");
+  if (!header) return;
+  const CHROME_THRESHOLD = 48;
+  const DELTA = 10;
+  const TOP_REVEAL = 8;
+  let lastY = window.scrollY || 0;
+  let hidden = false;
+  let ticking = false;
+
+  function visibleTabsEl() {
+    const exploreView = document.getElementById("view-explore");
+    const planView = document.getElementById("view-plan");
+    if (exploreView && !exploreView.classList.contains("hidden")) {
+      return document.getElementById("exploreTabs");
+    }
+    if (planView && !planView.classList.contains("hidden")) {
+      return document.querySelector(".plan-tabs");
+    }
+    return null;
+  }
+
+  function syncStickyOffsets() {
+    const h = header.offsetHeight || 0;
+    document.documentElement.style.setProperty("--plan-header-h", `${h}px`);
+    const tabs = visibleTabsEl();
+    const th = tabs && !tabs.classList.contains("hidden") ? tabs.offsetHeight + 10 : 0;
+    document.documentElement.style.setProperty("--plan-tabs-h", `${th}px`);
+  }
+
+  function setChromeHidden(next) {
+    if (hidden === next) {
+      syncStickyOffsets();
+      return;
+    }
+    hidden = next;
+    header.classList.toggle("is-chrome-hidden", hidden);
+    header.setAttribute("data-chrome", hidden ? "hidden" : "visible");
+    // Wait a frame for max-height transition to affect layout, then measure
+    requestAnimationFrame(() => {
+      syncStickyOffsets();
+      requestAnimationFrame(syncStickyOffsets);
+    });
+  }
+
+  function onScroll() {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false;
+      const y = window.scrollY || document.documentElement.scrollTop || 0;
+      const dy = y - lastY;
+
+      // Ignore rubber-band / overscroll jitter near edges
+      const maxY = Math.max(0, (document.documentElement.scrollHeight || 0) - window.innerHeight);
+      if (y <= 0 || y >= maxY) {
+        if (y <= TOP_REVEAL) setChromeHidden(false);
+        lastY = y;
+        return;
+      }
+
+      if (y <= TOP_REVEAL) {
+        setChromeHidden(false);
+      } else if (y > CHROME_THRESHOLD && dy > DELTA) {
+        setChromeHidden(true);
+      } else if (dy < -DELTA) {
+        setChromeHidden(false);
+      }
+      lastY = y;
+    });
+  }
+
+  window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", syncStickyOffsets, { passive: true });
+  header.addEventListener("transitionend", (e) => {
+    if (e.target === header.querySelector(".header-top") || e.propertyName === "max-height") {
+      syncStickyOffsets();
+    }
+  });
+
+  // Keep offsets correct when switching primary nav / explore tabs
+  const mo = new MutationObserver(() => syncStickyOffsets());
+  mo.observe(document.body, { attributes: true, subtree: true, attributeFilter: ["class", "hidden"] });
+
+  syncStickyOffsets();
+  setChromeHidden(false);
+})();
+

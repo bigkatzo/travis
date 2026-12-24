@@ -161,6 +161,84 @@ const browser = await chromium.launch({ headless: true });
   await page.waitForTimeout(1100);
   await shot(page, "plan-mobile-dark-explore.png");
 
+  // Scroll-away chrome: hide brand/avatar row on scroll down; dates + tabs stay pinned
+  await page.evaluate(async () => {
+    const step = 40;
+    for (let i = 0; i < 12; i++) {
+      window.scrollBy(0, step);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    }
+  });
+  await page.waitForTimeout(450);
+  const chromeDown = await page.evaluate(() => {
+    const header = document.querySelector(".header");
+    const top = document.querySelector(".header-top");
+    const dates = document.querySelector(".date-strip");
+    const tabs = document.getElementById("exploreTabs");
+    const filters = document.querySelector("#explore-flights .filter-row");
+    const headerTopHidden = header?.classList.contains("is-chrome-hidden");
+    const topBox = top?.getBoundingClientRect();
+    const datesBox = dates?.getBoundingClientRect();
+    const tabsBox = tabs?.getBoundingClientRect();
+    const filtersBox = filters?.getBoundingClientRect();
+    const actions = [...(document.querySelectorAll(".header-actions > *") || [])].map(
+      (el) => el.id || el.className?.toString?.().split(" ")[0] || el.tagName
+    );
+    return {
+      headerTopHidden,
+      topHeight: topBox ? Math.round(topBox.height) : null,
+      datesTop: datesBox ? Math.round(datesBox.top) : null,
+      tabsTop: tabsBox ? Math.round(tabsBox.top) : null,
+      filtersTop: filtersBox ? Math.round(filtersBox.top) : null,
+      scrollY: window.scrollY,
+      actionsOrder: actions,
+    };
+  });
+  console.log("SCROLL_DOWN_CHROME", JSON.stringify(chromeDown));
+  if (!chromeDown.headerTopHidden || (chromeDown.topHeight ?? 99) > 4) {
+    console.error("FAIL: top chrome should be hidden after scroll down", chromeDown);
+    process.exitCode = 1;
+  }
+  if ((chromeDown.datesTop ?? 99) > 12) {
+    console.error("FAIL: date strip should stay near top:0 when chrome hidden", chromeDown);
+    process.exitCode = 1;
+  }
+  // Expect order: curr-switch, openPickerBtn, notiBellBtn
+  const orderOk =
+    chromeDown.actionsOrder?.[0]?.includes("curr") &&
+    chromeDown.actionsOrder?.[1] === "openPickerBtn" &&
+    chromeDown.actionsOrder?.[2] === "notiBellBtn";
+  if (!orderOk) {
+    console.error("FAIL: header actions order should be currency → profile → bell", chromeDown.actionsOrder);
+    process.exitCode = 1;
+  }
+  await shot(page, "plan-mobile-dark-scrolled.png");
+
+  // Scroll up: chrome returns
+  await page.evaluate(async () => {
+    const step = 40;
+    for (let i = 0; i < 10; i++) {
+      window.scrollBy(0, -step);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    }
+  });
+  await page.waitForTimeout(450);
+  const chromeUp = await page.evaluate(() => {
+    const header = document.querySelector(".header");
+    const top = document.querySelector(".header-top");
+    const topBox = top?.getBoundingClientRect();
+    return {
+      headerTopHidden: header?.classList.contains("is-chrome-hidden"),
+      topHeight: topBox ? Math.round(topBox.height) : null,
+      scrollY: window.scrollY,
+    };
+  });
+  console.log("SCROLL_UP_CHROME", JSON.stringify(chromeUp));
+  if (chromeUp.headerTopHidden || (chromeUp.topHeight ?? 0) < 20) {
+    console.error("FAIL: top chrome should reappear after scroll up", chromeUp);
+    process.exitCode = 1;
+  }
+
   await page.locator('.bottom-nav [data-nav="tab"]').click({ force: true });
   await page.waitForSelector("#tabSummary .tab-net, #view-tab:not(.hidden)", { timeout: 8000 });
   await page.waitForTimeout(800);
