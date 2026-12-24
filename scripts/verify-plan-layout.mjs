@@ -177,6 +177,29 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
     if (m.scrollW > m.innerW + 0.5) {
       failures.push(`${step.label}: horizontal overflow scrollW=${m.scrollW} innerW=${m.innerW}`);
     }
+    // Option/filter bars should be single-row (no wrap stacking)
+    const wrapCheck = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll(".filter-row, .pill-group, .feed-filters, .map-areas, .home-counts")];
+      return rows
+        .filter((el) => el.offsetParent !== null && el.getBoundingClientRect().height > 0)
+        .slice(0, 12)
+        .map((el) => {
+          const cs = getComputedStyle(el);
+          return {
+            cls: el.className?.toString?.().split(" ").slice(0, 2).join(".") || el.tagName,
+            wrap: cs.flexWrap,
+            dir: cs.flexDirection,
+          };
+        });
+    });
+    for (const row of wrapCheck) {
+      if (row.wrap && row.wrap !== "nowrap") {
+        failures.push(`${step.label}: ${row.cls} should be flex-wrap:nowrap (got ${row.wrap})`);
+      }
+      if (row.dir === "column") {
+        failures.push(`${step.label}: ${row.cls} should be row, not column`);
+      }
+    }
     if (m.chromeHidden) {
       failures.push(`${step.label}: chrome should be visible after tab switch`);
     }
