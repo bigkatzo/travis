@@ -27,8 +27,16 @@ const pickName = it => it ? (it.name || it.title) : "";
 function selectedWindow() { return DATE_WINDOWS.find(w => w.key === state.dates) || DATE_WINDOWS[0]; }
 function tripRange() {
   const w = selectedWindow();
-  if (!w.arrive) return { arrive: "2027-05-24", depart: "2027-06-02", all: true };
+  if (!w.arrive) {
+    const dates = TRIP_DAYS.map(d => d.date);
+    return { arrive: dates[0], depart: dates[dates.length - 1], all: true };
+  }
   return { arrive: w.arrive, depart: w.depart, all: false };
+}
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function monthLabel(iso) {
+  const m = Number(String(iso).slice(5, 7));
+  return MONTH_SHORT[m - 1] || "";
 }
 
 /* ---------- Calendar ---------- */
@@ -40,32 +48,27 @@ function renderCalendar() {
   const html = days.map(day => {
     const d = fmtD(day.date);
     const dw = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()];
-    const [_, mm, dd] = day.date.split("-");
+    const dd = Number(String(day.date).slice(8, 10));
     const evs = WEDDING_EVENTS.filter(e => e.date === day.date);
+    const slots = ACTIVITY_SLOTS.filter(s => s.date === day.date && slotVisible(s));
     const isArrival = !all && day.date === arrive;
     const isDeparture = !all && day.date === depart;
     const items = [];
     if (isArrival) items.push('<div class="cal-note">Arrival day · flights land in Cali</div>');
-    if (day.date < "2027-05-27" && day.date !== depart) items.push(freeRow("arrival", "Free time", "after landing"));
-    if (day.date === "2027-05-27") {
-      items.push(evRow(evs[0]));
-      items.push(freeRow("thu-evening", "Free time", "17:00 – 21:00"));
-      items.push(evRow(evs[1]));
-    } else if (day.date === "2027-05-28") {
-      items.push(freeRow("fri-day", "Free daytime", "until late afternoon"));
-      items.push(freeRow("fri-late", "Free", "late afternoon · tardeo"));
-      items.push(evRow(evs[0]));
-    } else if (day.date === "2027-05-29") {
-      items.push(freeRow("sat", "Free day", "open evening"));
-    } else if (day.date === "2027-05-30") {
-      items.push(freeRow("sun-day", "Free daytime", "before 18:30"));
-      items.push(evRow(evs[0]));
-    } else if (day.date > "2027-05-30" && day.date !== arrive) {
-      if (!(isDeparture)) items.push('<div class="cal-note">Free day</div>');
+    for (const e of evs) items.push(evRow(e));
+    for (const s of slots) {
+      if (s.edge === "arrival") items.push(freeRow(s.id, s.label, s.when));
+      else if (s.edge === "departure") items.push(freeRow(s.id, s.label, s.when));
+      else items.push(freeRow(s.id, s.label, s.when));
     }
-    if (isDeparture) items.push(freeRow("departure", "Departure day", "before the flight home"));
+    if (!evs.length && !slots.length && !isArrival && !isDeparture) {
+      items.push('<div class="cal-note">Free day</div>');
+    }
+    if (isDeparture && !slots.some(s => s.edge === "departure")) {
+      items.push('<div class="cal-note">Departure day · flights home</div>');
+    }
     const tag = isArrival ? '<span class="tag">Arrive</span>' : isDeparture ? '<span class="tag">Depart</span>' : "";
-    return '<div class="cal-day"><div class="cal-date"><div class="dw">' + dw + '</div><div class="dn">' + Number(dd) + '</div><div class="dm">' + (mm === "06" ? "Jun" : "May") + "</div>" + tag + '</div><div class="cal-items">' + items.join("") + "</div></div>";
+    return '<div class="cal-day"><div class="cal-date"><div class="dw">' + dw + '</div><div class="dn">' + dd + '</div><div class="dm">' + monthLabel(day.date) + "</div>" + tag + '</div><div class="cal-items">' + items.join("") + "</div></div>";
   }).join("");
   const w = selectedWindow();
   el.innerHTML = '<div class="plan-head"><h2>Calendar</h2><p>Group events on this trip · ' + esc(all ? "all trip dates" : w.label) + "</p></div>" + html;
@@ -76,7 +79,7 @@ function renderCalendar() {
 }
 function evRow(e) {
   if (!e) return "";
-  const time = e.end ? e.start + "–" + e.end : e.start;
+  const time = e.end ? e.start + "–" + e.end : (e.start || e.time || "");
   const sub = [e.note, e.place].filter(Boolean).join(" · ");
   return '<div class="cal-ev"><div class="t">' + esc(time) + '</div><div><div class="n">' + esc(e.title) + "</div>" + (sub ? '<div class="p">' + esc(sub) + "</div>" : "") + "</div></div>";
 }
@@ -88,8 +91,6 @@ function freeRow(slot, title, sub) {
 function slotVisible(slot) {
   const { arrive, depart, all } = tripRange();
   if (all) return true;
-  if (slot.id === "arrival") return arrive < "2027-05-27";
-  if (slot.id === "departure") return true;
   return slot.date >= arrive && slot.date <= depart;
 }
 function actScore(t) {
@@ -323,7 +324,7 @@ function recCard(r) {
     '<div class="rec-name"><span>' + esc(r.name) + "</span></div>" +
     '<div class="rec-meta">' + esc([r.area, r.tag, official && r.linStars ? linLabel(r.linStars) : ""].filter(Boolean).join(" · ")) + "</div>" +
     (note ? '<div class="rec-note">' + esc(note) + "</div>" : "") +
-    (links ? '<div class="rec-src">' + links + "</div>" : (official ? '<div class="rec-src"><a href="https://maia-and-rafael.com" target="_blank" rel="noopener">maia-and-rafael.com ↗</a></div>' : "")) +
+    (links ? '<div class="rec-src">' + links + "</div>" : "") +
     "</article>";
 }
 function routeCard(rt, i) {
@@ -2571,17 +2572,19 @@ function renderFlights() {
     return;
   }
 
+  // Final destination is always CLO outbound / MEX return. Hub is a stop only — never the arrival airport.
+  const ORIGIN = "MEX", DEST = "CLO";
   const leg = (label, dir, from, dep, to, arr, dur, stops, hub) => `
     <div class="f-leg ${dir}">
       <div class="f-leg-label"><span class="f-leg-ico" aria-hidden="true">${dir === "back" ? "←" : "→"}</span>${label}</div>
       <div class="f-route">
-        <div class="f-end"><span class="f-time ${/\d/.test(dep) ? "" : "txt"}">${esc(dep)}</span><span class="f-ap">${from}</span></div>
+        <div class="f-end"><span class="f-time ${/\d/.test(dep) ? "" : "txt"}">${esc(dep)}</span><span class="f-ap">${esc(from)}</span></div>
         <div class="f-mid">
           <span class="f-dur">${esc(dur)}</span>
           <span class="f-line">${stops > 0 ? '<span class="dot"></span>' : ""}</span>
-          <span class="f-stop ${stops === 0 ? "direct" : "via"}">${stops === 0 ? "Nonstop" : "1 stop · " + esc(hub)}</span>
+          <span class="f-stop ${stops === 0 ? "direct" : "via"}">${stops === 0 ? "Nonstop" : "via " + esc(hub)}</span>
         </div>
-        <div class="f-end r"><span class="f-time ${/\d/.test(arr) ? "" : "txt"}">${esc(arr)}</span><span class="f-ap">${to}</span></div>
+        <div class="f-end r"><span class="f-time ${/\d/.test(arr) ? "" : "txt"}">${esc(arr)}</span><span class="f-ap">${esc(to)}</span></div>
       </div>
     </div>`;
 
@@ -2592,6 +2595,7 @@ function renderFlights() {
       : (f.statusLabel === "Est. May" ? '<span class="f-status">Estimate</span>' : "");
     const overnight = /^\d\d:\d\d$/.test(f.retDep) && Number(f.retDep.slice(0, 2)) < 5;
     const retDay = String(f.retDateNote || "").split(" ").slice(0, 3).join(" ");
+    const hub = f.stops > 0 ? (f.hub || "BOG") : null;
     return `
       <article class="fcard ${f.weddingClash ? "clash" : ""}" data-open-flight="${esc(f.id)}" role="button" tabindex="0" aria-label="Open ${esc(f.airline)} ${esc(f.dates)} details">
         <div class="fcard-top">
@@ -2609,8 +2613,8 @@ function renderFlights() {
         </div>
 
         <div>
-          ${leg("Outbound", "out", "MEX", f.outDep, "CLO", f.outArr, f.outDur, f.stops, f.hub)}
-          ${leg("Return", "back", "CLO", f.retDep, "MEX", f.retArr, f.retDur, f.stops, f.hub)}
+          ${leg("Outbound", "out", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub)}
+          ${leg("Return", "back", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub)}
         </div>
 
         ${(() => {
@@ -3295,12 +3299,14 @@ function renderFinalSchedule(r2Flight, r2Stay) {
     if (items.length) actsBySlot.set(slot.id, items.slice(0, 2));
   }
 
-  const schedDays = [
-    { label: "Thu", date: "2027-05-27", slots: ["thu-evening"] },
-    { label: "Fri", date: "2027-05-28", slots: ["fri-day", "fri-late"] },
-    { label: "Sat", date: "2027-05-29", slots: ["sat"] },
-    { label: "Sun · Group night", date: "2027-05-30", slots: ["sun-day"] }
-  ];
+  const { arrive: schedArrive, depart: schedDepart, all: schedAll } = tripRange();
+  const schedDays = TRIP_DAYS
+    .filter(d => schedAll || (d.date >= schedArrive && d.date <= schedDepart))
+    .map(d => ({
+      label: d.label,
+      date: d.date,
+      slots: ACTIVITY_SLOTS.filter(s => s.date === d.date).map(s => s.id),
+    }));
 
   const daysHtml = bothLocked ? `
     <div class="sched-days">
@@ -3344,7 +3350,7 @@ function renderFinalSchedule(r2Flight, r2Stay) {
           <div class="sched-card">
             <div class="sched-card-k">Locked flight · ${r2Flight.locked.ppl}/${groupSize()} agreed</div>
             <div class="sched-card-n">${esc(f.airline)} · ${esc(f.dates)}</div>
-            <div class="sched-card-s">${f.stops === 0 ? "Nonstop" : "1 stop via " + esc(f.hub)} · MEX ${esc(f.outDep)}→${esc(f.outArr)} / CLO ${esc(f.retDep)}→${esc(f.retArr)}</div>
+            <div class="sched-card-s">${f.stops === 0 ? "Nonstop" : "via " + esc(f.hub)} · MEX ${esc(f.outDep)} → CLO ${esc(f.outArr)} / CLO ${esc(f.retDep)} → MEX ${esc(f.retArr)}</div>
             <div class="sched-card-s"><strong>${fmt(f.ppUsd)} per person</strong></div>
           </div>
         ` : ""}
@@ -4471,13 +4477,15 @@ function openFlightSheet(flightId) {
   if (!f) return;
   const t = getTally(f.id);
   const content = document.getElementById("sheetContent");
-  const leg = (label, from, dep, to, arr, dur, stops, hub) => `
+  const ORIGIN = "MEX", DEST = "CLO";
+  const hub = f.stops > 0 ? (f.hub || "BOG") : null;
+  const leg = (label, from, dep, to, arr, dur, stops, stopHub) => `
     <div class="sheet-sec" style="margin-top:10px">
       <h4>${label}</h4>
       <div style="display:flex;justify-content:space-between;gap:10px;align-items:center">
-        <div><strong>${esc(dep)}</strong> ${from}</div>
-        <div class="muted" style="text-align:center;font-size:12.5px">${esc(dur)}<br>${stops === 0 ? '<span class="f-stop direct">Nonstop</span>' : "1 stop · " + esc(hub)}</div>
-        <div style="text-align:right"><strong>${esc(arr)}</strong> ${to}</div>
+        <div><strong>${esc(dep)}</strong> ${esc(from)}</div>
+        <div class="muted" style="text-align:center;font-size:12.5px">${esc(dur)}<br>${stops === 0 ? '<span class="f-stop direct">Nonstop</span>' : "via " + esc(stopHub)}</div>
+        <div style="text-align:right"><strong>${esc(arr)}</strong> ${esc(to)}</div>
       </div>
     </div>`;
   content.innerHTML = `
@@ -4497,8 +4505,8 @@ function openFlightSheet(flightId) {
       <div class="split-box"><div class="lbl">Per person</div><div class="val">${fmt(f.ppUsd)}</div></div>
       <div class="split-box"><div class="lbl">Stops</div><div class="val" style="font-size:15px">${f.stops === 0 ? "Nonstop" : "1 stop"}</div></div>
     </div>
-    ${leg("Outbound", "MEX", f.outDep, "CLO", f.outArr, f.outDur, f.stops, f.hub)}
-    ${leg("Return", "CLO", f.retDep, "MEX", f.retArr, f.retDur, f.stops, f.hub)}
+    ${leg("Outbound", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub)}
+    ${leg("Return", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub)}
     ${flightEngineLinks(f)}
     ${f.clashNote || f.clashReason ? `<div class="sheet-sec"><div class="muted">${esc(f.clashNote || f.clashReason)}</div></div>` : ""}
     ${flightFareSection(f)}

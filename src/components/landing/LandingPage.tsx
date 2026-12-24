@@ -488,7 +488,7 @@ export function LandingPage() {
             Round up the crew.
           </h2>
           <p className="mt-2 text-sm text-[var(--muted-foreground)] sm:text-base">
-            Demo mode works today. Supabase and live AI plug in when you&apos;re ready.
+            Invite the crew, vote on the plan, and book when everyone&apos;s in.
           </p>
           <div className="mt-6 flex justify-center">
             <CtaLink href="/app" variant="primary" className="min-w-[180px]">
