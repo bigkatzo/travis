@@ -246,6 +246,34 @@ const browser = await chromium.launch({ headless: true });
     console.error("FAIL: calendar icon must sit immediately left of currency pills", calPos);
     process.exitCode = 1;
   }
+  // Minimalist active style: same neutral shell as bell (no green ring/fill when open)
+  const calStyle = await page.evaluate(() => {
+    const cal = document.getElementById("datesToggleBtn");
+    const bell = document.getElementById("notiBellBtn");
+    if (!cal || !bell) return null;
+    const cs = getComputedStyle(cal);
+    const bs = getComputedStyle(bell);
+    return {
+      pressed: cal.getAttribute("aria-pressed"),
+      calBg: cs.backgroundColor,
+      bellBg: bs.backgroundColor,
+      calBorder: cs.borderTopColor,
+      bellBorder: bs.borderTopColor,
+      calColor: cs.color,
+      hasGreenClass: /19\s*,\s*199\s*,\s*107|34\s*,\s*197\s*,\s*94|travis-green/i.test(
+        `${cs.backgroundColor} ${cs.borderTopColor}`
+      ),
+    };
+  });
+  console.log("CALENDAR_STYLE", JSON.stringify(calStyle));
+  if (!calStyle || calStyle.pressed !== "true" || calStyle.hasGreenClass) {
+    console.error("FAIL: open calendar must keep neutral shell (no green ring/fill)", calStyle);
+    process.exitCode = 1;
+  }
+  if (calStyle.calBg !== calStyle.bellBg || calStyle.calBorder !== calStyle.bellBorder) {
+    console.error("FAIL: calendar shell should match bell shell", calStyle);
+    process.exitCode = 1;
+  }
   await shot(page, "plan-mobile-dark-top.png");
   await shot(page, "plan-mobile-dark-explore.png");
 
