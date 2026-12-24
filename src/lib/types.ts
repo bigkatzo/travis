@@ -131,6 +131,17 @@ export interface Preference {
   source: "quiz" | "assistant" | "manual";
 }
 
+export interface AssistantPreview {
+  optionId: string;
+  kind: OptionType;
+  title: string;
+  subtitle?: string;
+  tag?: string;
+  priceAmount?: number;
+  priceCurrency?: string;
+  imageUrl?: string;
+}
+
 export interface AssistantMessage {
   id: string;
   tripId: string;
@@ -138,6 +149,7 @@ export interface AssistantMessage {
   role: "user" | "assistant" | "system";
   content: string;
   createdAt: string;
+  previews?: AssistantPreview[];
 }
 
 export interface ExpensePayer {

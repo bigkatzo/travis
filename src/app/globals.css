@@ -210,6 +210,25 @@ html[data-theme="light"] {
   }
 }
 
+/* iOS Safari: no double-tap zoom; keep form fields ≥16px so focus never auto-zooms */
+button,
+[role="button"],
+a,
+summary,
+label,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+@media (max-width: 859px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
 /* Mascot orbital ring drift */
 @keyframes voyager-ring-drift {
   0%,
