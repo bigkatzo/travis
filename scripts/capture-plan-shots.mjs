@@ -78,7 +78,8 @@ const browser = await chromium.launch({ headless: true });
   await shot(page, "plan-mobile-04-stays.png");
 
   await page.locator("#tabTriggerBtn").click({ force: true });
-  await page.waitForTimeout(900);
+  await page.waitForSelector("#tabSummary .tab-net, #view-tab:not(.hidden)", { timeout: 8000 });
+  await page.waitForTimeout(700);
   await shot(page, "plan-mobile-05-tab.png");
   await ctx.close();
 }

@@ -333,33 +333,54 @@
       border: 1px solid var(--glass-border); box-shadow: none;
     }
 
-    /* ---------- Tab (Splitwise) ---------- */
-    .tab-balances, .tab-expense-form, .tab-expense-card {
-      background: rgba(255,255,255,0.78);
-      backdrop-filter: blur(14px);
-      border: 1px solid var(--glass-border);
-      border-radius: var(--r-lg);
-      box-shadow: var(--shadow-card);
-      padding: 16px;
-      margin-bottom: 12px;
+    /* ---------- Tab (Splitwise) — glanceable summary + flat list ---------- */
+    .tab-summary {
+      border: 1px solid var(--border); border-radius: var(--r-lg);
+      background: #fff; box-shadow: var(--shadow-card); overflow: hidden;
+      margin-bottom: 14px;
     }
-    .tab-balances h3, .tab-expense-form h3 { margin: 0 0 12px; font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
-    .tab-bal-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
-    .tab-bal-row:last-child { border-bottom: 0; }
-    .tab-bal-pos { color: var(--travis-green); font-weight: 700; }
-    .tab-bal-neg { color: var(--red); font-weight: 700; }
-    .tab-bal-zero { color: var(--muted); font-weight: 600; }
-    .tab-debts { margin-top: 14px; }
-    .tab-debts h4 { margin: 0 0 8px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-    .tab-debt { font-size: 13.5px; padding: 4px 0; }
-    .tab-expense-form input, .tab-expense-form select {
+    .tab-net {
+      padding: 18px 16px 14px; text-align: center;
+      background: linear-gradient(180deg, color-mix(in srgb, var(--travis-green) 8%, #fff), #fff);
+    }
+    .tab-net-label { font-size: 12.5px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+    .tab-net-amt { font-size: 32px; font-weight: 800; letter-spacing: -0.04em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .tab-net-amt.pos { color: var(--travis-green); }
+    .tab-net-amt.neg { color: var(--red); }
+    .tab-net-amt.zero { color: var(--text); }
+    .tab-net-hint { font-size: 13px; color: var(--muted); margin-top: 4px; font-weight: 500; }
+    .tab-settle { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+    .tab-settle li {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+      padding: 10px 14px; font-size: 13.5px; font-weight: 600; color: var(--text);
+    }
+    .tab-settle li + li { border-top: 1px solid var(--border); }
+    .tab-settle .ts-amt { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tab-settle .ts-muted { color: var(--muted); font-weight: 500; }
+    .tab-add-btn {
+      display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%;
+      border: none; background: var(--travis-green); color: #fff;
+      font-size: 15px; font-weight: 800; padding: 13px 16px; border-radius: 14px;
+      cursor: pointer; margin-bottom: 18px;
+      box-shadow: 0 10px 24px rgba(25, 199, 107, 0.28);
+    }
+    .tab-add-btn:active { filter: brightness(0.96); transform: scale(0.99); }
+    .tab-expense-list { display: flex; flex-direction: column; }
+    .tab-expense-row {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+      padding: 12px 2px;
+    }
+    .tab-expense-row + .tab-expense-row { border-top: 1px solid var(--border); }
+    .tab-expense-row .te-desc { font-weight: 700; font-size: 14.5px; letter-spacing: -0.01em; }
+    .tab-expense-row .te-meta { font-size: 12px; color: var(--muted); margin-top: 2px; font-weight: 500; }
+    .tab-expense-row .te-amt { font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .tab-expense-sheet .sheet-title { font-size: 20px; }
+    .tab-expense-sheet .tab-field {
       width: 100%; border: 1px solid var(--border); border-radius: 12px;
-      padding: 11px 12px; font-size: 15px; margin-bottom: 10px; background: rgba(255,255,255,0.9);
+      padding: 12px 14px; font-size: 15px; margin-bottom: 10px; background: #fff;
     }
-    .tab-expense-card .te-top { display: flex; justify-content: space-between; gap: 10px; }
-    .tab-expense-card .te-desc { font-weight: 700; font-size: 14.5px; }
-    .tab-expense-card .te-meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
-    .tab-expense-card .te-amt { font-weight: 800; white-space: nowrap; }
+    .tab-expense-sheet .tab-field:focus { outline: none; border-color: var(--travis-green); box-shadow: 0 0 0 3px rgba(25,199,107,0.18); }
+    .tab-expense-sheet .tab-sheet-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
 
     /* ---------- Travis Assistant drawer ---------- */
     .travis-backdrop {
@@ -441,16 +462,16 @@
     .trip-line { font-size: 12.5px; color: var(--muted); line-height: 1.45; margin: 0 0 16px; }
     .trip-line strong { color: var(--text); font-weight: 700; }
 
-    .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
     .section-title { font-size: 24px; font-weight: 800; letter-spacing: -0.03em; margin: 0; line-height: 1.15; }
     .page-sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
+    .page-sub.soft { font-weight: 500; }
     .refresh-btn {
-      display: inline-flex; align-items: center; gap: 6px;
-      border: 1px solid var(--glass-border);
-      background: color-mix(in srgb, white 82%, transparent);
-      backdrop-filter: blur(10px);
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      border: 1px solid var(--border);
+      background: #fff;
       color: var(--text);
-      font-size: 13px; font-weight: 700; padding: 8px 14px; border-radius: var(--pill); cursor: pointer;
+      font-size: 13px; font-weight: 700; padding: 8px 10px; border-radius: var(--pill); cursor: pointer;
       flex-shrink: 0;
     }
     .refresh-btn svg { width: 15px; height: 15px; }
@@ -458,27 +479,26 @@
     .refresh-btn:disabled { opacity: 0.6; }
     @keyframes spin { to { transform: rotate(360deg); } }
 
-    .filter-row { display: flex; flex-direction: column; gap: 10px; margin: 0 calc(-1 * var(--gutter)) 18px; }
+    .filter-row { display: flex; flex-direction: column; gap: 8px; margin: 0 calc(-1 * var(--gutter)) 14px; }
     .pill-group {
-      display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
+      display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none;
       padding: 0 var(--gutter); scroll-padding-inline: var(--gutter);
       scroll-snap-type: x proximity;
     }
     .cat-pill {
       scroll-snap-align: start;
-      border: 1px solid var(--glass-border);
-      background: color-mix(in srgb, white 82%, transparent);
-      backdrop-filter: blur(10px);
+      border: 1px solid transparent;
+      background: var(--surface-2);
       color: var(--text);
-      font-size: 13px; font-weight: 600; padding: 8px 14px; border-radius: var(--pill);
+      font-size: 13px; font-weight: 600; padding: 7px 12px; border-radius: var(--pill);
       white-space: nowrap; cursor: pointer;
       transition: background 0.2s, border-color 0.2s, transform 0.15s, color 0.2s;
     }
     .cat-pill:active { transform: scale(0.96); }
     .cat-pill.active { border-color: transparent; background: var(--deep-forest); color: #fff; }
-    .cat-pill.pill-accent.active { background: color-mix(in srgb, var(--travis-green) 18%, white); color: var(--deep-forest); border-color: color-mix(in srgb, var(--travis-green) 35%, transparent); }
-    .sort-wrap { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 var(--gutter); min-height: 20px; }
-    .count-label { font-size: 13px; color: var(--muted); font-weight: 500; }
+    .cat-pill.pill-accent.active { background: color-mix(in srgb, var(--travis-green) 16%, white); color: var(--deep-forest); border-color: color-mix(in srgb, var(--travis-green) 30%, transparent); }
+    .sort-wrap { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 0 var(--gutter); min-height: 18px; }
+    .count-label { display: none; }
     .sort-select {
       appearance: none; -webkit-appearance: none;
       border: 0; background: transparent; color: var(--text);
@@ -488,14 +508,13 @@
       background-repeat: no-repeat; background-position: right center;
     }
     @media (min-width: 860px) {
-      .filter-row { flex-direction: row; align-items: center; justify-content: space-between; margin: 0 0 20px; }
+      .filter-row { flex-direction: row; align-items: center; justify-content: space-between; margin: 0 0 16px; }
       .pill-group { padding: 0; }
       .sort-wrap { padding: 0; }
-      .count-label { display: none; }
     }
 
     /* ---------- Listing cards (packages / stays) ---------- */
-    .card-grid { display: grid; grid-template-columns: 1fr; gap: 30px; }
+    .card-grid { display: grid; grid-template-columns: 1fr; gap: 22px; }
     @media (min-width: 640px) { .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 20px; } }
     @media (min-width: 1024px) { .card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
     .card { cursor: pointer; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -554,15 +573,14 @@
     .burst { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; pointer-events: none; }
 
     /* ---------- Flights ---------- */
-    .flight-list { display: grid; grid-template-columns: 1fr; gap: 14px; }
+    .flight-list { display: grid; grid-template-columns: 1fr; gap: 12px; }
     @media (min-width: 860px) { .flight-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .fcard {
-      border: 1px solid var(--glass-border); border-radius: var(--r-lg);
-      padding: 16px 16px 14px;
-      background: color-mix(in srgb, white 82%, transparent);
-      backdrop-filter: blur(16px);
-      display: flex; flex-direction: column; gap: 12px;
-      box-shadow: var(--shadow-card);
+      border: 1px solid var(--border); border-radius: var(--r-lg);
+      padding: 14px 14px 12px;
+      background: #fff;
+      display: flex; flex-direction: column; gap: 10px;
+      box-shadow: none;
     }
     .fcard.clash { background: color-mix(in srgb, #fff8f5 90%, transparent); }
     .fcard[data-open-flight] { cursor: pointer; }
@@ -601,11 +619,12 @@
     .f-logo { width: 32px; height: 32px; border-radius: 9px; object-fit: contain; background: #fff; border: 1px solid #ececec; box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
     .f-logos .f-logo + .f-logo { margin-left: -8px; }
     .f-logo-fallback { display: inline-flex; align-items: center; justify-content: center; color: var(--muted); background: #f3f3f3; border: 1px solid #ececec; font-size: 16px; }
-    .f-leg { background: #f7f7f8; border-radius: 14px; padding: 8px 12px 10px; }
-    .f-leg + .f-leg { margin-top: 8px; }
-    .f-leg-label { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 4px; }
-    .f-leg-label { color: var(--muted); }
+    .f-leg { background: transparent; border-radius: 0; padding: 4px 0 2px; }
+    .f-leg + .f-leg { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+    .f-leg-label { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 4px; color: var(--muted); }
     .f-leg-ico { font-size: 13px; line-height: 1; }
+    .f-avs-row { margin-top: 2px; }
+    .fcard .vote-row { background: var(--surface-2); }
 
 
     .empty { padding: 40px 20px; text-align: center; background: var(--surface); border-radius: var(--r-lg); color: var(--muted); font-size: 14px; }
@@ -617,27 +636,30 @@
       cursor: pointer; flex-shrink: 0; box-shadow: 0 8px 20px rgba(25, 199, 107, 0.28);
     }
     .share-btn:active { filter: brightness(0.96); }
-    .part-strip { display: flex; gap: 14px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gutter)) 18px; padding: 2px var(--gutter) 4px; }
+    .part-strip { display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gutter)) 14px; padding: 2px var(--gutter) 2px; }
     .part-strip::-webkit-scrollbar { display: none; }
-    .part { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 62px; flex-shrink: 0; }
-    .part-av { position: relative; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 14px; opacity: 0.38; }
+    .part { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 56px; flex-shrink: 0; }
+    .part-av { position: relative; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 13px; opacity: 0.38; border: 0; padding: 0; cursor: pointer; }
     .part.done .part-av { opacity: 1; }
-    .part-check { position: absolute; right: -3px; bottom: -2px; width: 18px; height: 18px; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; border: 2px solid #fff; }
-    .part-check svg { width: 9px; height: 9px; stroke-width: 3.5; }
-    .part-name { font-size: 11.5px; font-weight: 600; color: var(--muted); text-align: center; line-height: 1.2; }
+    .part-check { position: absolute; right: -3px; bottom: -2px; width: 16px; height: 16px; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; border: 2px solid #fff; }
+    .part-check svg { width: 8px; height: 8px; stroke-width: 3.5; }
+    .part-name { font-size: 11px; font-weight: 600; color: var(--muted); text-align: center; line-height: 1.15; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .part.done .part-name { color: var(--text); }
+    .part-sub { display: none; }
 
-    .seg { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface-2); border-radius: 14px; padding: 4px; margin-bottom: 16px; }
+    .seg { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface-2); border-radius: 14px; padding: 4px; margin-bottom: 12px; }
     .seg-thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 3); border-radius: 11px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.12); pointer-events: none; }
     .seg .cat-pill { position: relative; z-index: 1; border: 0; background: transparent; color: var(--muted); padding: 9px 6px; border-radius: 11px; font-size: 13px; }
     .seg .cat-pill.active { color: var(--text); background: transparent; font-weight: 700; }
 
-    .rank-list { display: flex; flex-direction: column; gap: 12px; }
+    .rank-list { display: flex; flex-direction: column; gap: 10px; }
     .rank-card {
-      border: 1px solid var(--glass-border); border-radius: var(--r-lg); padding: 14px 16px;
-      background: color-mix(in srgb, white 82%, transparent); backdrop-filter: blur(14px);
-      display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow-card);
+      border: 1px solid var(--border); border-radius: var(--r-lg); padding: 12px 14px;
+      background: #fff;
+      display: flex; flex-direction: column; gap: 8px; box-shadow: none;
     }
+    .rank-card .voter-chips,
+    .rank-card .rank-comments { display: none; }
     .rank-row { display: flex; gap: 12px; align-items: flex-start; }
     .rank-pos { flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; font-size: 13px; font-weight: 800; color: var(--text); }
     .rank-card.leader .rank-pos { background: var(--text); color: #fff; }
@@ -853,9 +875,9 @@
     .plan-tab.active { background: var(--travis-green); color: #fff; box-shadow: 0 6px 16px rgba(25, 199, 107, 0.28); }
     .plan-panel { padding: 0 var(--gutter); }
     @media (min-width: 700px) { .plan-panel { padding: 0; } }
-    .plan-head { margin: 0 0 14px; }
+    .plan-head { margin: 0 0 12px; }
     .plan-head h2 { font-size: 22px; font-weight: 800; letter-spacing: -0.03em; margin: 0; }
-    .plan-head p { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
+    .plan-head p { margin: 3px 0 0; font-size: 13px; color: var(--muted); font-weight: 500; }
     .hood-row { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: -4px 0 14px; padding-left: var(--gutter); }
     @media (min-width: 700px) { .hood-row { padding-left: 0; } }
     .hood-row .pill-group { flex: 1; min-width: 0; }
@@ -945,13 +967,21 @@
     .mp-btn { margin-top: 7px; border: none; background: #222; color: #fff; border-radius: 999px; padding: 6px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
     .leaflet-container { font-family: inherit; }
 
-    /* ---------- Area pills (wrap, with counts) ---------- */
+    /* ---------- Area pills (scroll on mobile; counts on desktop) ---------- */
     .hood-row { flex-direction: row; align-items: flex-start; gap: 10px; }
-    .hood-row .area-pills { display: flex; flex-wrap: wrap; overflow: visible; gap: 8px; padding: 0; flex: 1; min-width: 0; }
+    .hood-row .area-pills {
+      display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 7px;
+      padding: 0 var(--gutter) 0 0; flex: 1; min-width: 0; scrollbar-width: none;
+    }
+    .hood-row .area-pills::-webkit-scrollbar { display: none; }
     .hood-row .map-link { margin-top: 0; margin-right: var(--gutter); }
-    @media (min-width: 700px) { .hood-row .map-link { margin-right: 0; } }
-    .area-pill .pill-count { font-weight: 600; opacity: 0.55; margin-left: 3px; font-variant-numeric: tabular-nums; }
-    .area-pill.active .pill-count { opacity: 0.75; }
+    .area-pill .pill-count { display: none; }
+    @media (min-width: 700px) {
+      .hood-row .map-link { margin-right: 0; }
+      .hood-row .area-pills { flex-wrap: wrap; overflow: visible; padding: 0; gap: 8px; }
+      .area-pill .pill-count { display: inline; font-weight: 600; opacity: 0.55; margin-left: 3px; font-variant-numeric: tabular-nums; }
+      .area-pill.active .pill-count { opacity: 0.75; }
+    }
     .map-areas { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
     .map-areas .cat-pill { padding: 6px 11px; font-size: 12.5px; }
 
@@ -1868,28 +1898,28 @@
       </div>
     </section>
 
-    <!-- OKTOBER AIRLINES VIEW -->
+    <!-- FLIGHTS VIEW -->
     <section id="view-flights" class="view">
       <div class="page-head">
         <div>
           <h2 class="section-title">Flights</h2>
-          <div class="page-sub" id="pricesAsOfText">Prices per person</div>
+          <div class="page-sub soft" id="pricesAsOfText">Prices per person</div>
         </div>
-        <button id="refreshPricesBtn" class="refresh-btn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9L3 10"/><path d="M3 4v6h6"/><path d="M4 13a8 8 0 0 0 14.9 3.9L21 14"/><path d="M21 20v-6h-6"/></svg>Refresh</button>
+        <button id="refreshPricesBtn" class="refresh-btn" type="button" aria-label="Refresh prices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9L3 10"/><path d="M3 4v6h6"/><path d="M4 13a8 8 0 0 0 14.9 3.9L21 14"/><path d="M21 20v-6h-6"/></svg></button>
       </div>
 
       <div class="filter-row">
         <div class="pill-group" id="stopPills">
-          <button class="cat-pill active" data-stops="all" type="button">All flights</button>
+          <button class="cat-pill active" data-stops="all" type="button">All</button>
           <button class="cat-pill pill-accent" id="fltMostVotedBtn" type="button" aria-pressed="false">Most voted</button>
-          <button class="cat-pill pill-accent" id="fltVotedOnlyBtn" type="button" aria-pressed="false">Voted only</button>
+          <button class="cat-pill pill-accent" id="fltVotedOnlyBtn" type="button" aria-pressed="false">Voted</button>
           <button class="cat-pill" data-stops="nonstop" type="button">Nonstop</button>
           <button class="cat-pill" data-stops="1stop" type="button">1 stop</button>
         </div>
         <div class="sort-wrap">
-          <span class="count-label" id="fltCount"></span>
+          <span class="count-label" id="fltCount" hidden></span>
           <select id="fltSort" class="sort-select" aria-label="Sort flights">
-            <option value="price-asc">Cheapest first</option>
+            <option value="price-asc">Cheapest</option>
             <option value="nonstop-first">Nonstop first</option>
             <option value="votes-desc">Most voted</option>
           </select>
@@ -1903,28 +1933,28 @@
       <div class="page-head">
         <div>
           <h2 class="section-title">Stays</h2>
-          <div class="page-sub" id="staysMeta">21 options · 4 rooms · 7 nights</div>
+          <div class="page-sub soft" id="staysMeta">4 rooms · 7 nights</div>
         </div>
       </div>
 
       <div class="filter-row">
         <div class="pill-group" id="stayCatPills">
-          <button class="cat-pill active" data-scat="all" type="button">All stays</button>
+          <button class="cat-pill active" data-scat="all" type="button">All</button>
           <button class="cat-pill pill-accent" id="stayMostVotedBtn" type="button" aria-pressed="false">Most voted</button>
-          <button class="cat-pill pill-accent" id="stayVotedOnlyBtn" type="button" aria-pressed="false">Voted only</button>
+          <button class="cat-pill pill-accent" id="stayVotedOnlyBtn" type="button" aria-pressed="false">Voted</button>
           <button class="cat-pill" data-scat="apartment" type="button">4BR flat</button>
-          <button class="cat-pill" data-scat="hostel" type="button">Hostel private</button>
-          <button class="cat-pill" data-scat="budget" type="button">Budget hotel</button>
+          <button class="cat-pill" data-scat="hostel" type="button">Hostel</button>
+          <button class="cat-pill" data-scat="budget" type="button">Budget</button>
           <button class="cat-pill" data-scat="aparthotel" type="button">Aparthotel</button>
-          <button class="cat-pill" data-scat="midrange" type="button">3★–4★ hotel</button>
-          <button class="cat-pill" data-scat="confirmed" type="button">Confirmed only</button>
+          <button class="cat-pill" data-scat="midrange" type="button">3★–4★</button>
+          <button class="cat-pill" data-scat="confirmed" type="button">Confirmed</button>
         </div>
         <div class="sort-wrap">
-          <span class="count-label" id="stayCount"></span>
+          <span class="count-label" id="stayCount" hidden></span>
           <select id="staySort" class="sort-select" aria-label="Sort stays">
             <option value="recommended" selected>Recommended</option>
-            <option value="price-asc">Price: low to high</option>
-            <option value="price-desc">Price: high to low</option>
+            <option value="price-asc">Price ↑</option>
+            <option value="price-desc">Price ↓</option>
             <option value="votes-desc">Most voted</option>
           </select>
         </div>
@@ -1958,10 +1988,10 @@
     <section id="view-results" class="view hidden">
       <div class="page-head">
         <div>
-          <h2 class="section-title">Group Votes</h2>
-          <div class="page-sub" id="votesSub">0 of 7 voted</div>
+          <h2 class="section-title">Votes</h2>
+          <div class="page-sub soft" id="votesSub">0 of 7 voted</div>
         </div>
-        <button id="shareSummaryBtn" class="share-btn" type="button">Copy summary</button>
+        <button id="shareSummaryBtn" class="share-btn" type="button">Copy</button>
       </div>
 
       <div id="partStrip" class="part-strip"></div>
@@ -1978,15 +2008,15 @@
       <div class="filter-row res-filter-row">
         <div class="pill-group" id="resFilterPills">
           <button class="cat-pill pill-accent active" id="resMostVotedBtn" type="button" aria-pressed="true">Most voted</button>
-          <button class="cat-pill pill-accent active" id="resVotedOnlyBtn" type="button" aria-pressed="true">Voted only</button>
+          <button class="cat-pill pill-accent active" id="resVotedOnlyBtn" type="button" aria-pressed="true">Voted</button>
           <button class="cat-pill" id="resNoVetoBtn" type="button" aria-pressed="false">No vetoes</button>
         </div>
         <div class="sort-wrap">
-          <span class="count-label" id="resCount"></span>
+          <span class="count-label" id="resCount" hidden></span>
           <select id="resSort" class="sort-select" aria-label="Sort rankings">
             <option value="votes-desc" selected>Most voted</option>
             <option value="yes-desc">Most Yes</option>
-            <option value="price-asc">Cheapest first</option>
+            <option value="price-asc">Cheapest</option>
           </select>
         </div>
       </div>
@@ -2001,12 +2031,12 @@
       <div class="page-head">
         <div>
           <h2 class="section-title">Tab</h2>
-          <div class="page-sub">Shared expenses · Madrid demo</div>
+          <div class="page-sub soft">Shared expenses</div>
         </div>
       </div>
-      <div id="tabBalances" class="tab-balances"></div>
-      <div id="tabExpenseForm" class="tab-expense-form"></div>
-      <div id="tabExpenseList"></div>
+      <div id="tabSummary"></div>
+      <button type="button" id="tabAddExpenseBtn" class="tab-add-btn">+ Add expense</button>
+      <div id="tabExpenseList" class="tab-expense-list"></div>
     </section>
 
     <footer class="fx-foot">

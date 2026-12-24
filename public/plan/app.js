@@ -76,7 +76,7 @@ function renderCalendar() {
     return '<div class="cal-day"><div class="cal-date"><div class="dw">' + dw + '</div><div class="dn">' + dd + '</div><div class="dm">' + monthLabel(day.date) + "</div>" + tag + '</div><div class="cal-items">' + items.join("") + "</div></div>";
   }).join("");
   const w = selectedWindow();
-  el.innerHTML = '<div class="plan-head"><h2>Calendar</h2><p>Group events on this trip · ' + esc(all ? "all trip dates" : w.label) + "</p></div>" + html;
+  el.innerHTML = '<div class="plan-head"><h2>Calendar</h2><p>' + esc(all ? "All trip dates" : w.label) + "</p></div>" + html;
   el.querySelectorAll("[data-goto-slot]").forEach(b => b.addEventListener("click", () => {
     setPlanTab("activities");
     requestAnimationFrame(() => document.getElementById("slot-" + b.dataset.gotoSlot)?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" }));
@@ -272,7 +272,7 @@ function renderActivities() {
       '<div class="act-list">' + cards + "</div></div>";
   }).join("") : '<div class="empty">No voted activities yet.<br><button type="button" class="empty-btn" data-act-reset>Show all activities</button></div>';
 
-  el.innerHTML = '<div class="plan-head"><h2>Activities</h2><p>Vote on free-time ideas or propose your own</p></div>' + filterBar + body;
+  el.innerHTML = '<div class="plan-head"><h2>Activities</h2><p>Vote or propose ideas</p></div>' + filterBar + body;
 
   el.querySelector("[data-act-most]")?.addEventListener("click", () => { state.actMostVoted = !state.actMostVoted; renderActivities(); });
   el.querySelector("[data-act-voted]")?.addEventListener("click", () => { state.actVotedOnly = !state.actVotedOnly; renderActivities(); });
@@ -357,7 +357,7 @@ function renderPicks() {
     if (others.length && f !== "couple") body += '<div class="rec-group">More picks</div><div class="rec-grid">' + others.map(recCard).join("") + "</div>";
   }
   const nCouple = RECOMMENDATIONS.filter(r => r.couple).length;
-  el.innerHTML = '<div class="plan-head"><h2>Picks</h2><p>' + nCouple + " from Hosts · " + COUPLE_ROUTES.length + " of their routes · " + RECOMMENDATIONS.filter(r => !r.couple).length + " more from curators</p></div>" + pills + body;
+  el.innerHTML = '<div class="plan-head"><h2>Picks</h2><p>' + nCouple + " host picks · " + RECOMMENDATIONS.filter(r => !r.couple).length + " more</p></div>" + pills + body;
   el.querySelectorAll("[data-recf]").forEach(b => b.addEventListener("click", () => { state.recFilter = b.dataset.recf; renderPicks(); }));
 }
 
@@ -1519,7 +1519,7 @@ async function fetchPrices(manual = false) {
         const t = Number.isNaN(d.getTime())
           ? "just now"
           : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        asOf.textContent = `Prices per person · updated ${t}`;
+        asOf.dataset.liveStamp = t;
       }
       if (manual) showToast("Rates & fares checked", "check");
       renderAll();
@@ -2578,7 +2578,7 @@ function syncFlightFilterButtons(votedCnt) {
   if (vo) {
     vo.classList.toggle("active", state.fltVotedOnly);
     vo.setAttribute("aria-pressed", String(state.fltVotedOnly));
-    vo.innerHTML = "Voted only" + (votedCnt ? `<span class="pill-cnt">· ${votedCnt}</span>` : "");
+    vo.innerHTML = "Voted" + (votedCnt ? `<span class="pill-cnt">· ${votedCnt}</span>` : "");
   }
   if (sel && sel.value !== state.fltSort) sel.value = state.fltSort;
 }
@@ -2600,6 +2600,12 @@ function renderFlights() {
 
   const cnt = document.getElementById("fltCount");
   if (cnt) cnt.textContent = `${list.length} flight${list.length === 1 ? "" : "s"}`;
+  const asOf = document.getElementById("pricesAsOfText");
+  if (asOf && !asOf.dataset.liveStamp) {
+    asOf.textContent = `${list.length} flight${list.length === 1 ? "" : "s"} · prices per person`;
+  } else if (asOf && asOf.dataset.liveStamp) {
+    asOf.textContent = `${list.length} flight${list.length === 1 ? "" : "s"} · updated ${asOf.dataset.liveStamp}`;
+  }
 
   const wrap = document.getElementById("flightsList");
   if (!list.length) {
@@ -2715,7 +2721,7 @@ function renderStaysInner() {
   if (voBtn) {
     voBtn.classList.toggle("active", state.stayVotedOnly);
     voBtn.setAttribute("aria-pressed", String(state.stayVotedOnly));
-    voBtn.innerHTML = "Voted only" + (votedInScope ? `<span class="pill-cnt">· ${votedInScope}</span>` : "");
+    voBtn.innerHTML = "Voted" + (votedInScope ? `<span class="pill-cnt">· ${votedInScope}</span>` : "");
   }
   if (sSel && sSel.value !== state.staySort) sSel.value = state.staySort;
 
@@ -2730,7 +2736,7 @@ function renderStaysInner() {
   const sCnt = document.getElementById("stayCount");
   renderAreaPills();
   renderMapAreaNote();
-  if (meta) meta.textContent = `${list.length} option${list.length === 1 ? "" : "s"} · ${roomCount()} rooms · ${nights} night${nights === 1 ? "" : "s"}`;
+  if (meta) meta.textContent = `${list.length} stay${list.length === 1 ? "" : "s"} · ${nights} night${nights === 1 ? "" : "s"}`;
   if (sCnt) sCnt.textContent = `${list.length} stay${list.length === 1 ? "" : "s"}`;
 
   const grid = document.getElementById("staysGrid");
@@ -3794,7 +3800,6 @@ function renderResults() {
     <div class="part ${p.done ? "done" : ""}" title="${esc(p.label)} · ${p.cnt} vote${p.cnt === 1 ? "" : "s"}">
       <button type="button" class="part-av${p.avatar ? " has-photo" : ""}" data-open-choices="${esc(p.id)}" style="background:${p.color}" aria-label="${esc("View " + p.label + "'s choices")}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : esc(p.initials)}${p.done ? `<span class="part-check">${ICON.check}</span>` : ""}</button>
       <div class="part-name">${esc(p.label)}</div>
-      <div class="part-sub">${p.cnt ? p.cnt + " vote" + (p.cnt === 1 ? "" : "s") : "Waiting"}</div>
     </div>
   `).join("");
 
@@ -3843,7 +3848,7 @@ function renderResults() {
   if (voBtn) {
     voBtn.classList.toggle("active", state.resVotedOnly);
     voBtn.setAttribute("aria-pressed", String(state.resVotedOnly));
-    voBtn.innerHTML = "Voted only" + (votedInTab ? `<span class="pill-cnt">· ${votedInTab}</span>` : "");
+    voBtn.innerHTML = "Voted" + (votedInTab ? `<span class="pill-cnt">· ${votedInTab}</span>` : "");
   }
   if (nvBtn) {
     nvBtn.classList.toggle("active", state.resNoVeto);
@@ -3866,7 +3871,6 @@ function renderResults() {
   const rCnt = document.getElementById("resCount");
   if (rCnt) rCnt.textContent = `${shown.length} option${shown.length === 1 ? "" : "s"}`;
 
-  const voteIcon = { yes: ICON.check, maybe: ICON.maybe, no: ICON.x };
   const listEl = document.getElementById("rankList");
 
   if (!shown.length) {
@@ -3908,17 +3912,7 @@ function renderResults() {
             <span class="m">${ICON.maybe}${item.t.maybePpl}</span>
             <span class="n">${ICON.x}${item.t.noPpl}</span>
           </div>
-          ${item.t.details.length ? `
-            <div class="voter-chips">
-              ${item.t.details.map(d => `<span class="vchip ${d.vote}">${voteIcon[d.vote]}${esc(d.p.label)}</span>`).join("")}
-            </div>
-          ` : '<div style="font-size:13px;color:var(--muted)">No votes yet</div>'}
           ${item.kind === "activity" ? renderTimeChips(item.t, item.id, false) : ""}
-          ${item.t.comments.length ? `
-            <div class="rank-comments">
-              ${item.t.comments.map(c => `<div class="rank-comment"><strong>${esc(c.p.label)}:</strong> ${esc(c.text)}</div>`).join("")}
-            </div>
-          ` : ""}
           ${voteButtons(item.id, myVote, "data-rvote")}
         </article>
       `;
@@ -4035,65 +4029,118 @@ function simplifyTabDebts(bal) {
 function profileLabel(id) {
   return getProfile(id)?.label || id;
 }
-function renderTab() {
-  const balEl = document.getElementById("tabBalances");
-  const formEl = document.getElementById("tabExpenseForm");
-  const listEl = document.getElementById("tabExpenseList");
-  if (!balEl || !formEl || !listEl) return;
-  const bal = tabBalances();
-  const debts = simplifyTabDebts(bal);
-  balEl.innerHTML =
-    "<h3>Balances</h3>" +
-    PROFILES.map(p => {
-      const v = bal[p.id] || 0;
-      const cls = v > 1 ? "tab-bal-pos" : v < -1 ? "tab-bal-neg" : "tab-bal-zero";
-      const sign = v > 1 ? "+" : "";
-      return `<div class="tab-bal-row"><span>${esc(p.label)}</span><span class="${cls}">${sign}${formatTabMoney(Math.abs(v))}${v < -1 ? " owes" : v > 1 ? " owed" : ""}</span></div>`;
-    }).join("") +
-    (debts.length
-      ? `<div class="tab-debts"><h4>Who owes whom</h4>${debts.map(d =>
-          `<div class="tab-debt">${esc(profileLabel(d.from))} owes ${esc(profileLabel(d.to))} <strong>${formatTabMoney(d.amountMinor)}</strong></div>`
-        ).join("")}</div>`
-      : "");
-
-  formEl.innerHTML = `
-    <h3>Add expense</h3>
-    <input id="tabDesc" type="text" placeholder="What was it?" maxlength="80" />
-    <input id="tabAmount" type="text" inputmode="decimal" placeholder="Amount (${state.currency === "EUR" ? "€" : state.currency === "ILS" ? "₪" : "$"})" />
-    <select id="tabPayer" aria-label="Paid by">${PROFILES.map(p => `<option value="${esc(p.id)}" ${p.id === state.profileId ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select>
-    <button type="button" class="travis-btn" id="tabAddBtn" style="width:100%">Split equally</button>
-    <p style="margin:10px 0 0;font-size:12px;color:var(--muted)">Demo tracking only — no real payments.</p>`;
-  formEl.querySelector("#tabAddBtn")?.addEventListener("click", () => {
-    const desc = (document.getElementById("tabDesc")?.value || "").trim();
-    const amtRaw = Number(String(document.getElementById("tabAmount")?.value || "").replace(/[^0-9.]/g, ""));
-    const payerId = document.getElementById("tabPayer")?.value || PROFILES[0]?.id;
-    if (!desc || !(amtRaw > 0)) { showToast("Add a description and amount"); return; }
-    const usd = state.currency === "USD" ? amtRaw : amtRaw / ((FX[state.currency] || FX.USD).rate || 1);
-    const eurMinor = Math.round(usd * (FX.EUR.rate || 0.9365) * 100);
-    tabExpenses = [{
-      id: "exp_local_" + Date.now(),
-      description: desc,
-      category: "general",
-      amountMinor: eurMinor,
-      currency: "EUR",
-      expenseDate: new Date().toISOString().slice(0, 10),
-      payerId,
-      splitIds: PROFILES.map(p => p.id),
-    }, ...tabExpenses];
-    saveTabExpenses(tabExpenses);
+function tabCurrencySym() {
+  return state.currency === "EUR" ? "€" : state.currency === "ILS" ? "₪" : "$";
+}
+function submitTabExpense() {
+  const desc = (document.getElementById("tabDesc")?.value || "").trim();
+  const amtRaw = Number(String(document.getElementById("tabAmount")?.value || "").replace(/[^0-9.]/g, ""));
+  const payerId = document.getElementById("tabPayer")?.value || PROFILES[0]?.id;
+  if (!desc || !(amtRaw > 0)) { showToast("Add a description and amount"); return false; }
+  const usd = state.currency === "USD" ? amtRaw : amtRaw / ((FX[state.currency] || FX.USD).rate || 1);
+  const eurMinor = Math.round(usd * (FX.EUR.rate || 0.9365) * 100);
+  tabExpenses = [{
+    id: "exp_local_" + Date.now(),
+    description: desc,
+    category: "general",
+    amountMinor: eurMinor,
+    currency: "EUR",
+    expenseDate: new Date().toISOString().slice(0, 10),
+    payerId,
+    splitIds: PROFILES.map(p => p.id),
+  }, ...tabExpenses];
+  saveTabExpenses(tabExpenses);
+  return true;
+}
+function openTabExpenseSheet() {
+  const content = document.getElementById("sheetContent");
+  if (!content) return;
+  content.innerHTML = `
+    ${SHEET_TOP}
+    <div class="sheet-head tab-expense-sheet">
+      <div>
+        <div class="sheet-title">Add expense</div>
+        <div class="sheet-sub">Split equally across the group</div>
+      </div>
+      ${CLOSE_BTN}
+    </div>
+    <div class="tab-expense-sheet">
+      <input id="tabDesc" class="tab-field" type="text" placeholder="What was it?" maxlength="80" autocomplete="off" />
+      <input id="tabAmount" class="tab-field" type="text" inputmode="decimal" placeholder="Amount (${tabCurrencySym()})" autocomplete="off" />
+      <select id="tabPayer" class="tab-field" aria-label="Paid by">${PROFILES.map(p => `<option value="${esc(p.id)}" ${p.id === state.profileId ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select>
+      <button type="button" class="travis-btn" id="tabAddBtn" style="width:100%;margin-top:4px">Split equally</button>
+      <p class="tab-sheet-note">Demo tracking only — no real payments.</p>
+    </div>
+  `;
+  showSheet();
+  document.getElementById("closeSheetBtn")?.addEventListener("click", closeSheet);
+  document.getElementById("tabAddBtn")?.addEventListener("click", () => {
+    if (!submitTabExpense()) return;
+    closeSheet();
     renderTab();
     showToast("Expense added", "check");
   });
+  requestAnimationFrame(() => document.getElementById("tabDesc")?.focus());
+}
+function renderTab() {
+  const sumEl = document.getElementById("tabSummary");
+  const listEl = document.getElementById("tabExpenseList");
+  const addBtn = document.getElementById("tabAddExpenseBtn");
+  if (!sumEl || !listEl) return;
+  const bal = tabBalances();
+  const debts = simplifyTabDebts(bal);
+  const me = state.profileId && bal[state.profileId] != null ? state.profileId : null;
+  const myBal = me ? (bal[me] || 0) : 0;
+  const netCls = myBal > 1 ? "pos" : myBal < -1 ? "neg" : "zero";
+  const netLabel = !me
+    ? "Pick a traveler to see your balance"
+    : myBal > 1 ? "You're owed" : myBal < -1 ? "You owe" : "You're settled up";
+  const netAmt = !me
+    ? "—"
+    : (myBal > 1 ? "+" : myBal < -1 ? "−" : "") + formatTabMoney(Math.abs(myBal));
+  const settleDebts = me
+    ? debts.filter(d => d.from === me || d.to === me)
+    : debts;
+  const settleRows = settleDebts.length
+    ? `<ul class="tab-settle">${settleDebts.map(d => {
+        const youPay = me && d.from === me;
+        const youGet = me && d.to === me;
+        const fromLbl = profileLabel(d.from);
+        const toLbl = profileLabel(d.to);
+        const plural = /&/.test(fromLbl);
+        const line = youPay
+          ? `You owe ${esc(toLbl)}`
+          : youGet
+            ? `${esc(fromLbl)} owe${plural ? "" : "s"} you`
+            : `${esc(fromLbl)} → ${esc(toLbl)}`;
+        return `<li><span class="ts-muted">${line}</span><span class="ts-amt">${formatTabMoney(d.amountMinor)}</span></li>`;
+      }).join("")}</ul>`
+    : (me && Math.abs(myBal) <= 1
+      ? ""
+      : `<ul class="tab-settle"><li><span class="ts-muted">${me ? "No open settlements with you" : "Everyone is settled"}</span><span class="ts-amt"></span></li></ul>`);
+
+  sumEl.innerHTML =
+    `<div class="tab-summary">
+      <div class="tab-net">
+        <div class="tab-net-label">${netLabel}</div>
+        <div class="tab-net-amt ${netCls}">${netAmt}</div>
+        ${me ? `<div class="tab-net-hint">${esc(profileLabel(me))}</div>` : ""}
+      </div>
+      ${settleRows}
+    </div>`;
+
+  if (addBtn && !addBtn.dataset.wired) {
+    addBtn.dataset.wired = "1";
+    addBtn.addEventListener("click", openTabExpenseSheet);
+  }
 
   listEl.innerHTML = tabExpenses.map(e => `
-    <div class="tab-expense-card">
-      <div class="te-top">
-        <div>
-          <div class="te-desc">${esc(e.description)}</div>
-          <div class="te-meta">Paid by ${esc(profileLabel(e.payerId))} · ${esc(e.expenseDate)} · split ${e.splitIds.length}</div>
-        </div>
-        <div class="te-amt">${formatTabMoney(e.amountMinor)}</div>
+    <div class="tab-expense-row">
+      <div>
+        <div class="te-desc">${esc(e.description)}</div>
+        <div class="te-meta">${esc(profileLabel(e.payerId))} · ${esc(e.expenseDate)}</div>
       </div>
+      <div class="te-amt">${formatTabMoney(e.amountMinor)}</div>
     </div>
   `).join("") || '<div class="empty">No expenses yet.</div>';
 }
