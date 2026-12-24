@@ -305,15 +305,15 @@ function HeroParallax() {
   const opacity = useTransform(scrollYProgress, [0, 0.85], [1, 0]);
 
   return (
-    <section ref={ref} className="relative min-h-[100dvh] overflow-hidden">
-      <div
-        className="absolute inset-0 -z-10"
-        style={{
-          background:
-            "radial-gradient(ellipse 90% 70% at 70% 20%, rgba(25,199,107,0.35), transparent 55%), radial-gradient(ellipse 60% 50% at 10% 80%, rgba(165,139,246,0.22), transparent 50%), linear-gradient(165deg, #041f19 0%, #073B30 42%, #0a5c42 78%, #19C76B 120%)",
-        }}
-      />
-      <div className="landing-noise absolute inset-0 -z-10 opacity-60" />
+    <section
+      ref={ref}
+      className="relative isolate min-h-[100dvh] overflow-hidden"
+      style={{
+        background:
+          "radial-gradient(ellipse 90% 70% at 70% 20%, rgba(25,199,107,0.35), transparent 55%), radial-gradient(ellipse 60% 50% at 10% 80%, rgba(165,139,246,0.22), transparent 50%), linear-gradient(165deg, #041f19 0%, #073B30 42%, #0a5c42 78%, #19C76B 120%)",
+      }}
+    >
+      <div className="landing-noise pointer-events-none absolute inset-0 opacity-40" aria-hidden />
 
       <header className="relative z-10 flex items-center justify-between px-5 pt-5 sm:px-8 sm:pt-7">
         <div className="flex items-center gap-2 text-white">
