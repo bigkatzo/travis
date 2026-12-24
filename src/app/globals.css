@@ -284,8 +284,22 @@
 .landing-float {
   animation: landing-float 4.5s ease-in-out infinite;
 }
+@keyframes landing-sway {
+  0%,
+  100% {
+    transform: rotate(-1.5deg);
+  }
+  50% {
+    transform: rotate(2deg);
+  }
+}
+.landing-sway {
+  transform-origin: 50% 100%;
+  animation: landing-sway 6s ease-in-out infinite;
+}
 @media (prefers-reduced-motion: reduce) {
-  .landing-float {
+  .landing-float,
+  .landing-sway {
     animation: none;
   }
 }

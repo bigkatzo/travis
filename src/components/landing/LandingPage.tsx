@@ -14,6 +14,7 @@ import { ScrollVoyager } from "@/components/landing/ScrollVoyager";
 import {
   Coconut,
   FlightTrail,
+  GroundBlob,
   Mountains,
   PalmTree,
   SkiMark,
@@ -22,7 +23,6 @@ import type { VoyagerExpression, VoyagerPose } from "@/lib/types";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 
-/** Marquee — plain traveler language only. */
 const VOICE = [
   "Start trip.",
   "Invite friends.",
@@ -33,10 +33,6 @@ const VOICE = [
   "Everyone on the same wavelength.",
 ];
 
-/**
- * Scroll benefits — one clear headline each.
- * Order is the story visitors read as they scroll.
- */
 const BENEFITS: Array<{
   id: string;
   title: string;
@@ -94,16 +90,16 @@ function Reveal({
   delay?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const inView = useInView(ref, { once: true, margin: "-12% 0px" });
+  const inView = useInView(ref, { once: true, margin: "-14% 0px" });
   const reduce = useReducedMotion();
 
   return (
     <motion.div
       ref={ref}
       className={className}
-      initial={reduce ? false : { opacity: 0, y: 40 }}
+      initial={reduce ? false : { opacity: 0, y: 48 }}
       animate={inView || reduce ? { opacity: 1, y: 0 } : undefined}
-      transition={{ duration: 0.8, ease: EASE, delay }}
+      transition={{ duration: 0.85, ease: EASE, delay }}
     >
       {children}
     </motion.div>
@@ -137,11 +133,124 @@ function CtaLink({
   );
 }
 
-function BenefitMotif({ kind, tone }: { kind: (typeof BENEFITS)[number]["motif"]; tone: "brand" | "light" }) {
-  if (kind === "palm") return <PalmTree className="h-36 w-28 sm:h-44 sm:w-36" tone={tone} />;
-  if (kind === "mountain") return <Mountains className="h-24 w-56 sm:h-28 sm:w-72" tone={tone} />;
-  if (kind === "ski") return <SkiMark className="h-28 w-28 sm:h-32 sm:w-32" tone={tone} />;
-  return <Coconut className="h-20 w-20 sm:h-24 sm:w-24" tone={tone} />;
+/** Motif stage — large, readable travel art with Voyager in the scene. */
+function MotifStage({
+  motif,
+  expression,
+  pose,
+  band,
+  flip,
+}: {
+  motif: (typeof BENEFITS)[number]["motif"];
+  expression: VoyagerExpression;
+  pose: VoyagerPose;
+  band: (typeof BENEFITS)[number]["band"];
+  flip: boolean;
+}) {
+  const reduce = useReducedMotion();
+  const light = band === "forest";
+  const voyagerColor = band === "forest" ? "#FFDA55" : "#19C76B";
+  const motifTone = light ? "light" : "brand";
+
+  return (
+    <div className={`relative mx-auto flex h-[280px] w-full max-w-[420px] items-end justify-center sm:h-[340px] ${flip ? "" : ""}`}>
+      <GroundBlob
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-24 w-full"
+        tone={light ? "light" : "brand"}
+      />
+
+      {motif === "palm" && (
+        <>
+          <motion.div
+            className="absolute bottom-2 left-[4%] z-[1]"
+            initial={reduce ? false : { opacity: 0, x: -24 }}
+            whileInView={reduce ? undefined : { opacity: 1, x: 0 }}
+            viewport={{ once: true, margin: "-10%" }}
+            transition={{ duration: 0.9, ease: EASE }}
+          >
+            <div className={reduce ? "" : "landing-sway"}>
+              <PalmTree className="h-[240px] w-[180px] sm:h-[300px] sm:w-[220px]" tone={motifTone} />
+            </div>
+          </motion.div>
+          <motion.div
+            className="absolute bottom-6 right-[8%] z-[1]"
+            initial={reduce ? false : { opacity: 0, x: 20 }}
+            whileInView={reduce ? undefined : { opacity: 0.9, x: 0 }}
+            viewport={{ once: true }}
+            transition={{ duration: 0.9, delay: 0.1, ease: EASE }}
+          >
+            <PalmTree className="h-[160px] w-[120px] sm:h-[200px] sm:w-[150px]" tone={motifTone} />
+          </motion.div>
+          <Coconut className="absolute bottom-[28%] left-[42%] z-[2] h-14 w-14 sm:h-16 sm:w-16" tone={motifTone} />
+        </>
+      )}
+
+      {motif === "coconut" && (
+        <>
+          <motion.div
+            className="absolute bottom-[22%] left-[12%] z-[1]"
+            initial={reduce ? false : { opacity: 0, y: 20, scale: 0.9 }}
+            whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
+            viewport={{ once: true }}
+            transition={{ duration: 0.8, ease: EASE }}
+          >
+            <Coconut className="h-28 w-28 sm:h-36 sm:w-36" tone="brand" />
+          </motion.div>
+          <motion.div
+            className="absolute bottom-[18%] right-[14%] z-[1]"
+            initial={reduce ? false : { opacity: 0, y: 24, scale: 0.9 }}
+            whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
+            viewport={{ once: true }}
+            transition={{ duration: 0.85, delay: 0.08, ease: EASE }}
+          >
+            <Coconut className="h-20 w-20 sm:h-24 sm:w-24" tone="brand" />
+          </motion.div>
+          <PalmTree className="absolute -right-2 bottom-0 z-0 h-44 w-32 opacity-70 sm:h-52 sm:w-40" tone="brand" />
+        </>
+      )}
+
+      {motif === "mountain" && (
+        <motion.div
+          className="absolute inset-x-0 bottom-2 z-[1] flex justify-center"
+          initial={reduce ? false : { opacity: 0, y: 30 }}
+          whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.95, ease: EASE }}
+        >
+          <Mountains className="h-[150px] w-[320px] sm:h-[190px] sm:w-[380px]" tone="brand" />
+        </motion.div>
+      )}
+
+      {motif === "ski" && (
+        <motion.div
+          className="absolute bottom-[6%] left-[12%] z-[1] sm:left-[16%]"
+          initial={reduce ? false : { opacity: 0, scale: 0.85, rotate: -6 }}
+          whileInView={reduce ? undefined : { opacity: 1, scale: 1, rotate: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.9, ease: EASE }}
+        >
+          <SkiMark className="h-52 w-52 sm:h-60 sm:w-60" tone={motifTone} />
+        </motion.div>
+      )}
+
+      {/* Voyager in front — offset so it never covers ski / mountain art */}
+      <motion.div
+        className={`absolute z-10 -translate-x-1/2 ${
+          motif === "ski"
+            ? "bottom-[10%] left-[78%]"
+            : motif === "mountain"
+              ? "bottom-[42%] left-[72%]"
+              : flip
+                ? "bottom-[8%] left-[62%]"
+                : "bottom-[8%] left-[38%]"
+        }`}
+        animate={reduce ? undefined : { y: [0, -14, 0] }}
+        transition={{ duration: 4.8, repeat: Infinity, ease: "easeInOut" }}
+      >
+        <Voyager size={108} expression={expression} pose={pose} color={voyagerColor} />
+      </motion.div>
+    </div>
+  );
 }
 
 function BenefitSection({
@@ -151,65 +260,78 @@ function BenefitSection({
   item: (typeof BENEFITS)[number];
   index: number;
 }) {
+  const ref = useRef<HTMLElement>(null);
   const reduce = useReducedMotion();
   const flip = index % 2 === 1;
-  const onDark = item.band === "forest" || item.band === "sky";
+  const { scrollYProgress } = useScroll({
+    target: ref,
+    offset: ["start end", "end start"],
+  });
+  const motifY = useTransform(scrollYProgress, [0, 1], [reduce ? 0 : 40, reduce ? 0 : -40]);
+  const textY = useTransform(scrollYProgress, [0, 1], [reduce ? 0 : 28, reduce ? 0 : -18]);
+
   const bg =
     item.band === "forest"
-      ? "linear-gradient(155deg, #041f19 0%, #073B30 55%, #0d6b4a 120%)"
+      ? "linear-gradient(155deg, #041f19 0%, #073B30 48%, #0d6b4a 115%)"
       : item.band === "sky"
-        ? "linear-gradient(160deg, #e8f4fc 0%, #d4ecfa 40%, #c5e4f7 100%)"
-        : undefined;
+        ? "linear-gradient(165deg, #eef7fc 0%, #d8eef8 45%, #c5e4f7 100%)"
+        : "linear-gradient(180deg, #F6F5EF 0%, #eef6f0 55%, #F6F5EF 100%)";
+
+  const titleColor = item.band === "forest" ? "text-white" : "text-[var(--deep-forest)]";
+  const bodyColor = item.band === "forest" ? "text-white/82" : "text-[var(--muted-foreground)]";
 
   return (
     <section
+      ref={ref}
       id={item.id}
       data-benefit={item.id}
-      className="relative flex min-h-[85dvh] items-center overflow-hidden px-5 py-20 sm:px-8 sm:py-24"
-      style={bg ? { background: bg } : undefined}
+      className="relative flex min-h-[92dvh] items-center overflow-hidden px-5 py-16 sm:px-8 sm:py-20"
+      style={{ background: bg }}
     >
+      {/* Soft glow */}
       <div
-        className={`pointer-events-none absolute ${flip ? "left-[-4%] sm:left-[4%]" : "right-[-4%] sm:right-[4%]"} top-[18%] opacity-40 sm:opacity-50`}
+        className="pointer-events-none absolute -top-24 left-1/2 h-64 w-[70%] -translate-x-1/2 rounded-full opacity-40 blur-3xl"
+        style={{
+          background:
+            item.band === "forest"
+              ? "radial-gradient(circle, rgba(25,199,107,0.35), transparent 70%)"
+              : item.band === "sky"
+                ? "radial-gradient(circle, rgba(101,184,245,0.45), transparent 70%)"
+                : "radial-gradient(circle, rgba(25,199,107,0.18), transparent 70%)",
+        }}
         aria-hidden
-      >
-        <BenefitMotif kind={item.motif} tone={onDark && item.band === "forest" ? "light" : "brand"} />
-      </div>
+      />
 
-      <div className="relative z-10 mx-auto grid w-full max-w-5xl items-center gap-10 lg:grid-cols-[1fr_1.1fr] lg:gap-16">
-        <Reveal className={flip ? "lg:order-2 lg:text-right" : undefined}>
-          <motion.div
-            animate={reduce ? undefined : { y: [0, -12, 0], rotate: flip ? [8, 14, 8] : [-8, -14, -8] }}
-            transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
-            className={`inline-block ${flip ? "lg:ml-auto" : ""}`}
-          >
-            <Voyager
-              size={120}
-              expression={item.expression}
-              pose={item.pose}
-              color={item.band === "forest" ? "#FFDA55" : "#19C76B"}
-            />
-          </motion.div>
-        </Reveal>
-        <Reveal delay={0.08} className={flip ? "lg:order-1" : undefined}>
-          <h2
-            className={`font-display text-[clamp(2.25rem,5.5vw,3.75rem)] font-bold leading-[1.05] tracking-tight ${
-              item.band === "forest"
-                ? "text-white"
-                : "text-[var(--deep-forest)]"
-            }`}
-          >
-            {item.title}
-          </h2>
-          <p
-            className={`mt-4 max-w-md text-lg leading-relaxed sm:text-xl ${
-              item.band === "forest"
-                ? "text-white/80"
-                : "text-[var(--muted-foreground)]"
-            } ${flip ? "lg:ml-auto" : ""}`}
-          >
-            {item.body}
-          </p>
-        </Reveal>
+      <div className="relative z-10 mx-auto grid w-full max-w-6xl items-center gap-8 lg:grid-cols-2 lg:gap-12">
+        <motion.div style={{ y: motifY }} className={flip ? "lg:order-2" : undefined}>
+          <MotifStage
+            motif={item.motif}
+            expression={item.expression}
+            pose={item.pose}
+            band={item.band}
+            flip={flip}
+          />
+        </motion.div>
+
+        <motion.div style={{ y: textY }} className={flip ? "lg:order-1" : undefined}>
+          <Reveal>
+            <p
+              className={`text-xs font-bold uppercase tracking-[0.22em] ${
+                item.band === "forest" ? "text-[#FFDA55]" : "text-[var(--travis-green)]"
+              }`}
+            >
+              {String(index + 1).padStart(2, "0")}
+            </p>
+            <h2
+              className={`mt-3 font-display text-[clamp(2.35rem,5.5vw,3.85rem)] font-bold leading-[1.04] tracking-tight ${titleColor}`}
+            >
+              {item.title}
+            </h2>
+            <p className={`mt-5 max-w-md text-lg leading-relaxed sm:text-xl ${bodyColor}`}>
+              {item.body}
+            </p>
+          </Reveal>
+        </motion.div>
       </div>
     </section>
   );
@@ -224,7 +346,7 @@ function Hero() {
   });
   const y = useTransform(scrollYProgress, [0, 1], [0, reduce ? 0 : 100]);
   const opacity = useTransform(scrollYProgress, [0, 0.7], [1, 0]);
-  const motifY = useTransform(scrollYProgress, [0, 1], [0, reduce ? 0 : 140]);
+  const motifY = useTransform(scrollYProgress, [0, 1], [0, reduce ? 0 : 150]);
 
   return (
     <section
@@ -238,12 +360,16 @@ function Hero() {
       <div className="landing-noise pointer-events-none absolute inset-0 opacity-45" aria-hidden />
 
       <motion.div style={{ y: motifY }} className="pointer-events-none absolute inset-0" aria-hidden>
-        <PalmTree className="absolute -left-6 bottom-[10%] h-52 w-40 opacity-45 sm:left-6 sm:h-72 sm:w-56" tone="light" />
-        <PalmTree className="absolute left-[22%] bottom-[6%] hidden h-40 w-32 opacity-25 lg:block" tone="light" />
-        <Mountains className="absolute -right-6 bottom-0 h-40 w-80 opacity-35 sm:h-52 sm:w-[30rem]" tone="light" />
-        <SkiMark className="absolute right-[14%] top-[20%] h-16 w-16 opacity-30 sm:h-20 sm:w-20" tone="light" />
-        <Coconut className="absolute left-[10%] top-[30%] h-11 w-11 opacity-35" tone="light" />
-        <FlightTrail className="absolute left-[18%] top-[16%] hidden w-[min(440px,48vw)] opacity-45 md:block" tone="light" />
+        <div className="absolute -left-4 bottom-[6%] sm:left-4">
+          <div className={reduce ? "" : "landing-sway"}>
+            <PalmTree className="h-64 w-48 opacity-80 sm:h-80 sm:w-60" tone="light" />
+          </div>
+        </div>
+        <PalmTree className="absolute left-[24%] bottom-[2%] hidden h-48 w-36 opacity-45 lg:block" tone="light" />
+        <Mountains className="absolute -right-4 bottom-0 h-44 w-[22rem] opacity-70 sm:h-56 sm:w-[32rem]" tone="light" />
+        <SkiMark className="absolute right-[8%] top-[16%] h-28 w-28 opacity-90 sm:h-32 sm:w-32" tone="light" />
+        <Coconut className="absolute left-[10%] top-[26%] h-[4.5rem] w-[4.5rem] opacity-95 sm:h-20 sm:w-20" tone="light" />
+        <FlightTrail className="absolute left-[20%] top-[14%] hidden w-[min(460px,50vw)] opacity-55 md:block" tone="light" />
       </motion.div>
 
       <header className="relative z-10 flex items-center justify-between px-5 pt-5 sm:px-8 sm:pt-6">
@@ -277,9 +403,6 @@ function Hero() {
           </h1>
           <p className="mt-4 max-w-lg font-display text-xl font-semibold tracking-tight text-[#FFDA55] sm:text-2xl">
             Travel, made multiplayer.
-          </p>
-          <p className="mt-3 max-w-md text-base text-white/85 sm:text-lg">
-            Everyone on the same wavelength.
           </p>
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
             <CtaLink href="/app" variant="on-dark" className="min-w-[168px]">
@@ -327,14 +450,23 @@ export function LandingPage() {
         <BenefitSection key={item.id} item={item} index={index} />
       ))}
 
-      {/* Closing — user language */}
       <section
         id="start"
         data-benefit="closing"
-        className="relative mx-auto flex min-h-[70dvh] max-w-3xl flex-col items-center justify-center px-5 py-20 text-center sm:px-8"
+        className="relative mx-auto flex min-h-[75dvh] max-w-3xl flex-col items-center justify-center px-5 py-20 text-center sm:px-8"
       >
-        <Coconut className="pointer-events-none absolute left-3 top-10 h-14 w-14 opacity-45 sm:left-10" tone="brand" />
-        <PalmTree className="pointer-events-none absolute -right-2 bottom-6 h-36 w-28 opacity-30 sm:right-6" tone="brand" />
+        <motion.div
+          className="pointer-events-none absolute left-2 top-12 sm:left-8"
+          animate={reduce ? undefined : { y: [0, -6, 0] }}
+          transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
+        >
+          <Coconut className="h-16 w-16 sm:h-20 sm:w-20" tone="brand" />
+        </motion.div>
+        <div className="pointer-events-none absolute -right-1 bottom-4 sm:right-4">
+          <div className={reduce ? "" : "landing-sway"}>
+            <PalmTree className="h-44 w-32 sm:h-52 sm:w-40" tone="brand" />
+          </div>
+        </div>
         <Reveal>
           <motion.div
             animate={reduce ? undefined : { y: [0, -8, 0] }}
@@ -347,7 +479,7 @@ export function LandingPage() {
             Start trip.
           </h2>
           <p className="mt-4 text-lg text-[var(--muted-foreground)] sm:text-xl">
-            Invite friends. The group votes. Book when everyone&apos;s in.
+            Invite friends. The group votes.
           </p>
           <div className="mt-9 flex justify-center">
             <CtaLink href="/app" variant="primary" className="min-w-[180px]">
@@ -358,7 +490,7 @@ export function LandingPage() {
       </section>
 
       <footer className="relative border-t border-[var(--border)] px-5 py-10 text-center text-sm text-[var(--muted-foreground)] sm:px-8">
-        <FlightTrail className="pointer-events-none mx-auto mb-4 h-10 w-48 opacity-35" tone="dark" />
+        <FlightTrail className="pointer-events-none mx-auto mb-4 h-10 w-48 opacity-45" tone="dark" />
         <p className="font-display text-base font-semibold text-[var(--deep-forest)]">Travis</p>
         <p className="mt-1">Travel, made multiplayer.</p>
         <p className="mt-3 text-xs">
