@@ -347,10 +347,9 @@
       padding: 10px var(--gutter) 8px;
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
     }
-    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; cursor: pointer; }
-    .brand-mark { width: 34px; height: 34px; flex-shrink: 0; display: block; }
-    .brand-name { font-size: 16px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; color: var(--deep-forest); }
-    .brand-edition { font-size: 11.5px; color: var(--muted); font-weight: 500; margin-top: 1px; }
+    .brand { display: flex; align-items: center; gap: 0; min-width: 0; cursor: pointer; flex-shrink: 0; }
+    .brand-mark { width: 36px; height: 36px; flex-shrink: 0; display: block; }
+    .brand-name, .brand-edition { display: none; }
     .desktop-nav { display: none; align-items: center; gap: 4px; }
     @media (min-width: 860px) { .desktop-nav { display: flex; } }
     .dnav-btn { border: none; background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; padding: 8px 14px; border-radius: var(--pill); cursor: pointer; }
@@ -415,7 +414,7 @@
 
     /* Primary Travis buttons */
     .travis-btn {
-      border: none; background: var(--travis-green); color: #fff;
+      border: none; background: var(--travis-green); color: #04140c;
       font-size: 14px; font-weight: 700; padding: 11px 18px; border-radius: var(--pill);
       cursor: pointer; box-shadow: none;
     }
@@ -451,7 +450,7 @@
     .tab-settle .ts-muted { color: var(--muted); font-weight: 500; }
     .tab-add-btn {
       display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%;
-      border: none; background: var(--travis-green); color: #fff;
+      border: none; background: var(--travis-green); color: #04140c;
       font-size: 15px; font-weight: 800; padding: 13px 16px; border-radius: 14px;
       cursor: pointer; margin-bottom: 18px;
       box-shadow: none;
@@ -547,7 +546,7 @@
     }
     .travis-compose input:focus { border-color: var(--travis-green); box-shadow: 0 0 0 3px rgba(25,199,107,0.18); }
     .travis-compose button {
-      border: none; background: var(--travis-green); color: #fff; font-weight: 800;
+      border: none; background: var(--travis-green); color: #04140c; font-weight: 800;
       padding: 0 16px; border-radius: 14px; cursor: pointer;
     }
     .view { padding: 0 var(--gutter); }
@@ -723,8 +722,8 @@
 
     /* ---------- Votes ---------- */
     .share-btn {
-      border: none; background: var(--travis-green); color: #fff;
-      font-size: 13px; font-weight: 700; padding: 8px 14px; border-radius: var(--pill);
+      border: none; background: var(--travis-green); color: #04140c;
+      font-size: 13px; font-weight: 800; padding: 8px 14px; border-radius: var(--pill);
       cursor: pointer; flex-shrink: 0; box-shadow: none;
     }
     .share-btn:active { filter: brightness(0.96); }
@@ -844,7 +843,7 @@
     .mention-opt:hover, .mention-opt:focus { background: var(--surface); }
     .feed-badge.tag { background: rgba(11, 87, 208, 0.12); color: #0b57d0; }
     .comment-box { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; font-size: 16px; resize: vertical; min-height: 64px; margin-top: 6px; }
-    .save-comment-btn { margin-top: 8px; border: none; background: var(--travis-green); color: #fff; font-size: 14px; font-weight: 700; padding: 11px 18px; border-radius: var(--pill); cursor: pointer; box-shadow: none; }
+    .save-comment-btn { margin-top: 8px; border: none; background: var(--travis-green); color: #04140c; font-size: 14px; font-weight: 800; padding: 11px 18px; border-radius: var(--pill); cursor: pointer; box-shadow: none; }
 
     /* ---------- Bottom nav (slim floating Liquid Glass dock) ---------- */
     .bottom-nav {
@@ -1385,10 +1384,10 @@
     .pill-cnt { opacity: 0.72; font-weight: 600; margin-left: 3px; font-variant-numeric: tabular-nums; }
     .empty-btn {
       margin-top: 12px; display: inline-flex; align-items: center; justify-content: center;
-      border: 1px solid var(--text); background: var(--card); color: var(--text);
+      border: none; background: var(--travis-green); color: #04140c;
       font-size: 13px; font-weight: 700; padding: 8px 16px; border-radius: var(--pill); cursor: pointer;
     }
-    .empty-btn:active { background: var(--surface-2); }
+    .empty-btn:active { filter: brightness(0.96); }
     .part-sub { font-size: 10.5px; font-weight: 600; color: var(--muted); text-align: center; margin-top: -3px; }
     .part.done .part-sub { color: var(--green); }
 
@@ -1513,9 +1512,10 @@
     .propose-input:focus { border-color: var(--text); }
     .propose-actions { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
     .propose-submit {
-      border: 0; background: var(--text); color: #fff; font: inherit; font-size: 13px; font-weight: 700;
+      border: 0; background: var(--travis-green); color: #04140c; font: inherit; font-size: 13px; font-weight: 800;
       padding: 8px 14px; border-radius: var(--pill); cursor: pointer;
     }
+    .propose-submit:disabled { opacity: 0.55; cursor: not-allowed; }
     .propose-cancel {
       border: 1px solid var(--line); background: var(--card); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600;
       padding: 8px 13px; border-radius: var(--pill); cursor: pointer;
@@ -1585,7 +1585,7 @@
     .picker-contact .propose-input { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.18); color: #fff; }
     .picker-contact .propose-input::placeholder { color: rgba(255,255,255,0.42); }
     .picker-contact .propose-input:focus { border-color: #fff; }
-    .picker-contact .propose-submit { background: var(--card); color: #111; }
+    .picker-contact .propose-submit { background: var(--travis-green); color: #04140c; }
     .picker-contact .propose-cancel { background: transparent; border-color: rgba(255,255,255,0.24); color: rgba(255,255,255,0.85); }
     .picker-contact-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; flex-wrap: wrap; }
     .picker-contact-note { font-size: 11px; color: rgba(255,255,255,0.55); }
@@ -1931,7 +1931,7 @@
         .date-chip { background: var(--card); color: var(--text); border-color: var(--border); }
         .date-chip.active { background: #F3F5FA; color: #171921; border-color: #F3F5FA; }
         .explore-tab.active, .plan-tab.active { background: var(--travis-green); color: #04140c; box-shadow: none; }
-        .refresh-btn, .bell-btn, .profile-btn, .map-link, .deck-arrow, .f-engine, .empty-btn {
+        .refresh-btn, .bell-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
           background: var(--card); color: var(--text); border-color: var(--border);
         }
         .vbtn { color: var(--text); }
@@ -1950,7 +1950,6 @@
         .choices-tab.active, .type-seg button.active, .round-step.active { background: var(--card-elevated); color: var(--text); }
         .pbubble, .mcluster.picks, .pin.sight { background: var(--card-elevated); color: var(--text); border-color: var(--border); }
         .gal-dots span.on { background: #fff; }
-        .picker-contact .propose-submit { background: #F3F5FA; color: #171921; }
         .home-link:active { background: color-mix(in srgb, var(--travis-green) 18%, var(--card)); }
         .toast { background: var(--card-elevated); color: var(--text); border: 1px solid var(--border); }
         .map-area-note { background: #252936; color: var(--text); }
@@ -1961,7 +1960,9 @@
         .stay-map-area span { background: rgba(34, 37, 49, 0.94); color: var(--text); border-color: var(--border); }
         .travis-btn.ghost { background: var(--card-elevated); color: var(--text); }
         .tab-trigger { background: var(--glass); color: var(--text); }
-        .travis-btn, .tab-add-btn, .share-btn, .save-comment-btn { box-shadow: none; }
+        .travis-btn, .tab-add-btn, .share-btn, .save-comment-btn, .propose-submit, .empty-btn {
+          background: var(--travis-green); color: #04140c; box-shadow: none; border-color: transparent;
+        }
         input, select, textarea { color-scheme: dark; }
       }
     }
@@ -1980,7 +1981,7 @@
       .date-chip { background: var(--card); color: var(--text); border-color: var(--border); }
       .date-chip.active { background: #F3F5FA; color: #171921; border-color: #F3F5FA; }
       .explore-tab.active, .plan-tab.active { background: var(--travis-green); color: #04140c; box-shadow: none; }
-      .refresh-btn, .bell-btn, .profile-btn, .map-link, .deck-arrow, .f-engine, .empty-btn {
+      .refresh-btn, .bell-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
         background: var(--card); color: var(--text); border-color: var(--border);
       }
       .vbtn { color: var(--text); }
@@ -1999,7 +2000,6 @@
       .choices-tab.active, .type-seg button.active, .round-step.active { background: var(--card-elevated); color: var(--text); }
       .pbubble, .mcluster.picks, .pin.sight { background: var(--card-elevated); color: var(--text); border-color: var(--border); }
       .gal-dots span.on { background: #fff; }
-      .picker-contact .propose-submit { background: #F3F5FA; color: #171921; }
       .home-link:active { background: color-mix(in srgb, var(--travis-green) 18%, var(--card)); }
       .toast { background: var(--card-elevated); color: var(--text); border: 1px solid var(--border); }
       .map-area-note { background: #252936; color: var(--text); }
@@ -2010,7 +2010,9 @@
       .stay-map-area span { background: rgba(34, 37, 49, 0.94); color: var(--text); border-color: var(--border); }
       .travis-btn.ghost { background: var(--card-elevated); color: var(--text); }
       .tab-trigger { background: var(--glass); color: var(--text); }
-      .travis-btn, .tab-add-btn, .share-btn, .save-comment-btn { box-shadow: none; }
+      .travis-btn, .tab-add-btn, .share-btn, .save-comment-btn, .propose-submit, .empty-btn, .picker-contact .propose-submit {
+        background: var(--travis-green); color: #04140c; box-shadow: none; border-color: transparent;
+      }
       input, select, textarea { color-scheme: dark; }
     }
 
@@ -2071,12 +2073,8 @@
   <!-- Sticky Header -->
   <header class="header">
     <div class="header-top">
-      <div class="brand" id="brandHome" role="button" tabindex="0" aria-label="Home: trip summary" title="Trip summary">
-        <img class="brand-mark" src="/brand/logos/travis-mark.svg" width="34" height="34" alt="" />
-        <div>
-          <div class="brand-name">Travis</div>
-          <div class="brand-edition">Travel, made multiplayer</div>
-        </div>
+      <div class="brand" id="brandHome" role="button" tabindex="0" aria-label="Travis" title="Travis">
+        <img class="brand-mark" src="/brand/mascot/expressions/idle.svg" width="36" height="36" alt="" />
       </div>
 
       <nav class="desktop-nav" aria-label="Main navigation">
