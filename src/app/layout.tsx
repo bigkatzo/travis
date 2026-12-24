@@ -21,7 +21,7 @@ const nunito = Nunito({
 const siteUrl = "https://travis.run";
 const title = "Travis — Travel, made multiplayer";
 const description =
-  "Everyone on the same wavelength. Start trip, invite friends, the group votes — Travis is travel, made multiplayer.";
+  "Start trip, invite friends, the group votes — Travis is travel, made multiplayer.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

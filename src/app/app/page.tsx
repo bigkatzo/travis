@@ -178,9 +178,6 @@ export default function AppHomePage() {
         </div>
       )}
 
-      <p className="mt-8 text-center text-xs text-[var(--muted-foreground)]">
-        Everyone on the same wavelength.
-      </p>
     </div>
   );
 }

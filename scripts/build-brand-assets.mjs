@@ -381,8 +381,7 @@ write(
   <g transform="translate(80 165)">
     ${lockupSvg({ mascotFill: COLORS.green, wordmarkFill: COLORS.forest }).replace(/^[\s\S]*?<title>[^<]*<\/title>/, "").replace(/<\/svg>$/, "")}
   </g>
-  <text x="80" y="340" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="42" font-weight="600" fill="${COLORS.forest}">Everyone on the same wavelength.</text>
-  <text x="80" y="395" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="28" font-weight="500" fill="#557066">Travel, made multiplayer.</text>
+  <text x="80" y="340" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="42" font-weight="600" fill="${COLORS.forest}">Travel, made multiplayer.</text>
   <g transform="translate(880 175) scale(2.2)">
     ${ogMascot.replace(/^[\s\S]*?<g id="voyager">/, '<g id="voyager">').replace(/<\/svg>\s*$/, "")}
   </g>
