@@ -1,5 +1,5 @@
 var FLIGHT_MONTHS = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
-import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS, PACKAGES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS } from "/plan/data.js";
+import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS } from "/plan/data.js";
 
 /* ------------------------------------------------------------------
    Motion libraries (vendored in /vendor so the static deploy is self-contained)
@@ -993,9 +993,15 @@ const state = {
   checkedAt: null
 };
 
-const NAVS = ["flights", "stays", "plan", "results"];
+const NAVS = ["flights", "stays", "plan", "results", "tab"];
 const VIEWS = ["home", ...NAVS];
 const PLAN_TABS = ["calendar", "activities", "picks"];
+const TRAVIS_CHIPS = [
+  "Cheapest nonstop flight",
+  "Best stay for 7 near Chueca",
+  "What's leading the vote?",
+  "Add a constraint",
+];
 const planParam = new URLSearchParams(location.search).get("plan");
 const getProfile = id => PROFILES.find(p => p.id === id) || null;
 
@@ -2498,7 +2504,7 @@ function renderDateStrip() {
 }
 
 function currentList() {
-  return document.getElementById({ packages: "staysGrid", flights: "flightsList", stays: "staysGrid", results: "rankList", plan: "plan-" + state.planTab }[state.nav]);
+  return document.getElementById({ packages: "staysGrid", flights: "flightsList", stays: "staysGrid", results: "rankList", plan: "plan-" + state.planTab, tab: "tabExpenseList" }[state.nav]);
 }
 
 function enterList(el, dy = 14, dx = 0) {
@@ -2513,7 +2519,8 @@ function setNav(nav, dir = 0) {
   const changed = nav !== state.nav;
   state.nav = nav;
   document.querySelectorAll("[data-nav]").forEach(b => b.classList.toggle("active", b.dataset.nav === nav));
-  [ ...VIEWS].forEach(v => { const el = document.getElementById("view-" + v); if (el) el.classList.toggle("hidden", v !== nav); });
+  document.getElementById("tabTriggerBtn")?.classList.toggle("active", nav === "tab");
+  [...VIEWS].forEach(v => { const el = document.getElementById("view-" + v); if (el) el.classList.toggle("hidden", v !== nav); });
   document.getElementById("brandHome")?.classList.toggle("is-home", nav === "home");
   window.scrollTo({ top: 0, behavior: "auto" });
   renderAll();
@@ -3970,6 +3977,290 @@ async function copyGroupSummary() {
   }
 }
 
+/* ---------------- Tab (Splitwise-style demo expenses) ---------------- */
+function loadTabExpenses() {
+  try {
+    const raw = JSON.parse(localStorage.getItem("travis_tab_expenses") || "null");
+    if (Array.isArray(raw) && raw.length) return raw;
+  } catch {}
+  return DEMO_EXPENSES.map(e => ({ ...e, splitIds: [...e.splitIds] }));
+}
+function saveTabExpenses(list) {
+  try { localStorage.setItem("travis_tab_expenses", JSON.stringify(list)); } catch {}
+}
+let tabExpenses = loadTabExpenses();
+
+function eurMinorToUsd(minor) {
+  const eur = (Number(minor) || 0) / 100;
+  return eur / (FX.EUR.rate || 0.9365);
+}
+function formatTabMoney(eurMinor) {
+  return money(eurMinorToUsd(eurMinor));
+}
+function tabBalances() {
+  const bal = {};
+  for (const p of PROFILES) bal[p.id] = 0;
+  for (const e of tabExpenses) {
+    const payer = e.payerId;
+    const splits = (e.splitIds || []).filter(id => bal[id] != null);
+    if (!splits.length) continue;
+    const each = Math.round(e.amountMinor / splits.length);
+    if (bal[payer] != null) bal[payer] += e.amountMinor;
+    for (const id of splits) bal[id] -= each;
+  }
+  return bal;
+}
+function simplifyTabDebts(bal) {
+  const creditors = [];
+  const debtors = [];
+  for (const [id, v] of Object.entries(bal)) {
+    if (v > 1) creditors.push({ id, amt: v });
+    else if (v < -1) debtors.push({ id, amt: -v });
+  }
+  creditors.sort((a, b) => b.amt - a.amt);
+  debtors.sort((a, b) => b.amt - a.amt);
+  const out = [];
+  let i = 0, j = 0;
+  while (i < debtors.length && j < creditors.length) {
+    const pay = Math.min(debtors[i].amt, creditors[j].amt);
+    out.push({ from: debtors[i].id, to: creditors[j].id, amountMinor: pay });
+    debtors[i].amt -= pay;
+    creditors[j].amt -= pay;
+    if (debtors[i].amt <= 1) i++;
+    if (creditors[j].amt <= 1) j++;
+  }
+  return out;
+}
+function profileLabel(id) {
+  return getProfile(id)?.label || id;
+}
+function renderTab() {
+  const balEl = document.getElementById("tabBalances");
+  const formEl = document.getElementById("tabExpenseForm");
+  const listEl = document.getElementById("tabExpenseList");
+  if (!balEl || !formEl || !listEl) return;
+  const bal = tabBalances();
+  const debts = simplifyTabDebts(bal);
+  balEl.innerHTML =
+    "<h3>Balances</h3>" +
+    PROFILES.map(p => {
+      const v = bal[p.id] || 0;
+      const cls = v > 1 ? "tab-bal-pos" : v < -1 ? "tab-bal-neg" : "tab-bal-zero";
+      const sign = v > 1 ? "+" : "";
+      return `<div class="tab-bal-row"><span>${esc(p.label)}</span><span class="${cls}">${sign}${formatTabMoney(Math.abs(v))}${v < -1 ? " owes" : v > 1 ? " owed" : ""}</span></div>`;
+    }).join("") +
+    (debts.length
+      ? `<div class="tab-debts"><h4>Who owes whom</h4>${debts.map(d =>
+          `<div class="tab-debt">${esc(profileLabel(d.from))} owes ${esc(profileLabel(d.to))} <strong>${formatTabMoney(d.amountMinor)}</strong></div>`
+        ).join("")}</div>`
+      : "");
+
+  formEl.innerHTML = `
+    <h3>Add expense</h3>
+    <input id="tabDesc" type="text" placeholder="What was it?" maxlength="80" />
+    <input id="tabAmount" type="text" inputmode="decimal" placeholder="Amount (${state.currency === "EUR" ? "€" : state.currency === "ILS" ? "₪" : "$"})" />
+    <select id="tabPayer" aria-label="Paid by">${PROFILES.map(p => `<option value="${esc(p.id)}" ${p.id === state.profileId ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select>
+    <button type="button" class="travis-btn" id="tabAddBtn" style="width:100%">Split equally</button>
+    <p style="margin:10px 0 0;font-size:12px;color:var(--muted)">Demo tracking only — no real payments.</p>`;
+  formEl.querySelector("#tabAddBtn")?.addEventListener("click", () => {
+    const desc = (document.getElementById("tabDesc")?.value || "").trim();
+    const amtRaw = Number(String(document.getElementById("tabAmount")?.value || "").replace(/[^0-9.]/g, ""));
+    const payerId = document.getElementById("tabPayer")?.value || PROFILES[0]?.id;
+    if (!desc || !(amtRaw > 0)) { showToast("Add a description and amount"); return; }
+    const usd = state.currency === "USD" ? amtRaw : amtRaw / ((FX[state.currency] || FX.USD).rate || 1);
+    const eurMinor = Math.round(usd * (FX.EUR.rate || 0.9365) * 100);
+    tabExpenses = [{
+      id: "exp_local_" + Date.now(),
+      description: desc,
+      category: "general",
+      amountMinor: eurMinor,
+      currency: "EUR",
+      expenseDate: new Date().toISOString().slice(0, 10),
+      payerId,
+      splitIds: PROFILES.map(p => p.id),
+    }, ...tabExpenses];
+    saveTabExpenses(tabExpenses);
+    renderTab();
+    showToast("Expense added", "check");
+  });
+
+  listEl.innerHTML = tabExpenses.map(e => `
+    <div class="tab-expense-card">
+      <div class="te-top">
+        <div>
+          <div class="te-desc">${esc(e.description)}</div>
+          <div class="te-meta">Paid by ${esc(profileLabel(e.payerId))} · ${esc(e.expenseDate)} · split ${e.splitIds.length}</div>
+        </div>
+        <div class="te-amt">${formatTabMoney(e.amountMinor)}</div>
+      </div>
+    </div>
+  `).join("") || '<div class="empty">No expenses yet.</div>';
+}
+
+/* ---------------- Travis Assistant (demo, in-planner) ---------------- */
+let travisOpen = false;
+let travisThread = [];
+let travisConstraints = [];
+
+function travelerName() {
+  return getProfile(state.profileId)?.label || "traveler";
+}
+function openTravisAssistant() {
+  travisOpen = true;
+  const sheet = document.getElementById("travisSheet");
+  const bd = document.getElementById("travisBackdrop");
+  if (!sheet || !bd) return;
+  bd.classList.remove("hidden");
+  sheet.classList.remove("hidden");
+  bd.setAttribute("aria-hidden", "false");
+  document.querySelectorAll("[data-open-travis]").forEach(b => b.setAttribute("aria-pressed", "true"));
+  const sub = document.getElementById("travisAssistSub");
+  if (sub) sub.textContent = state.profileId ? `Helping ${travelerName()} · Madrid May 2027` : "Madrid wedding · May 2027";
+  renderTravisChips();
+  if (!travisThread.length) {
+    travisThread.push({
+      role: "bot",
+      html: greetTravisHtml(),
+    });
+  }
+  renderTravisMsgs();
+  document.getElementById("travisInput")?.focus();
+}
+function closeTravisAssistant() {
+  travisOpen = false;
+  document.getElementById("travisSheet")?.classList.add("hidden");
+  document.getElementById("travisBackdrop")?.classList.add("hidden");
+  document.getElementById("travisBackdrop")?.setAttribute("aria-hidden", "true");
+  document.querySelectorAll("[data-open-travis]").forEach(b => b.setAttribute("aria-pressed", "false"));
+}
+function greetTravisHtml() {
+  const name = travelerName();
+  const nFlt = FLIGHTS.length;
+  const nStay = STAYS.length;
+  const nRec = RECOMMENDATIONS.length;
+  const wed = (WEDDING_EVENTS || []).length;
+  return `Hey ${esc(name)} — I'm your Travis for the Rafa &amp; Maia Madrid wedding. I've got <strong>${nFlt} flights</strong>, <strong>${nStay} stays</strong>, <strong>${nRec} recs</strong>, and <strong>${wed} wedding events</strong> loaded · currency ${esc(state.currency)}. Ask me anything, or tap a chip.`;
+}
+function renderTravisChips() {
+  const el = document.getElementById("travisChips");
+  if (!el) return;
+  el.innerHTML = TRAVIS_CHIPS.map(c => `<button type="button" class="travis-chip" data-chip="${esc(c)}">${esc(c)}</button>`).join("");
+  el.querySelectorAll("[data-chip]").forEach(b => b.addEventListener("click", () => sendTravisMessage(b.dataset.chip)));
+}
+function renderTravisMsgs() {
+  const el = document.getElementById("travisMsgs");
+  if (!el) return;
+  el.innerHTML = travisThread.map(m => {
+    if (m.role === "user") return `<div class="travis-msg user">${esc(m.text)}</div>`;
+    return `<div class="travis-msg bot">${m.html}</div>`;
+  }).join("");
+  el.querySelectorAll("[data-jump-flight]").forEach(b => b.addEventListener("click", () => {
+    closeTravisAssistant();
+    setNav("flights");
+    openFlightSheet(b.dataset.jumpFlight);
+  }));
+  el.querySelectorAll("[data-jump-stay]").forEach(b => b.addEventListener("click", () => {
+    closeTravisAssistant();
+    setNav("stays");
+    openStaySheet(b.dataset.jumpStay);
+  }));
+  el.querySelectorAll("[data-jump-votes]").forEach(b => b.addEventListener("click", () => {
+    closeTravisAssistant();
+    setNav("results");
+  }));
+  el.querySelectorAll("[data-assist-vote]").forEach(b => b.addEventListener("click", () => {
+    const [id, v] = b.dataset.assistVote.split(":");
+    castVote(id, v);
+    showToast("Voted " + v, "check");
+  }));
+  el.scrollTop = el.scrollHeight;
+}
+function optionCardHtml(kind, id, title, sub) {
+  const jump = kind === "flight"
+    ? `data-jump-flight="${esc(id)}"`
+    : `data-jump-stay="${esc(id)}"`;
+  return `<div class="opt"><div class="opt-title">${esc(title)}</div><div class="opt-sub">${esc(sub)}</div><div class="opt-actions"><button type="button" ${jump}>Jump</button><button type="button" class="ghost" data-assist-vote="${esc(id)}:yes">Vote Yes</button><button type="button" class="ghost" data-assist-vote="${esc(id)}:maybe">Maybe</button></div></div>`;
+}
+function replyCheapestNonstop() {
+  const list = FLIGHTS.filter(f => f.stops === 0).slice().sort((a, b) => a.ppUsd - b.ppUsd).slice(0, 3);
+  if (!list.length) return "I couldn't find nonstop options in the Madrid set.";
+  return `Here are the cheapest <strong>nonstop</strong> flights (per person, ${esc(state.currency)}):` +
+    list.map(f => optionCardHtml("flight", f.id, `${f.airline} · ${f.dates}`, `${moneyText(f.ppUsd)} pp · ${f.outDep}→${f.outArr} · ${getTally(f.id).yesPpl}/${groupSize()} yes`)).join("");
+}
+function replyChuecaStay() {
+  const nights = getSelectedNights() || 7;
+  const list = STAYS
+    .filter(s => /chueca/i.test(s.area || "") || /chueca/i.test(s.hood || "") || /chueca/i.test(s.name || ""))
+    .map(s => ({ s, tot: getStayCostForNights(s, nights), t: getTally(s.id) }))
+    .sort((a, b) => (b.t.score - a.t.score) || ((a.tot ?? Infinity) - (b.tot ?? Infinity)))
+    .slice(0, 3);
+  if (!list.length) return "No Chueca stays matched — try Malasaña or Chamberí from Stays.";
+  return `Best stays near <strong>Chueca</strong> for the group of 7 (${nights} nights):` +
+    list.map(({ s, tot, t }) => optionCardHtml(
+      "stay",
+      s.id,
+      s.name,
+      `${s.area} · ${tot != null ? moneyText(tot / groupSize()) + " pp" : "group rate"} · ${t.yesPpl}/${groupSize()} yes`
+    )).join("");
+}
+function replyLeadingVote() {
+  const topF = FLIGHTS.map(f => ({ f, t: getTally(f.id) })).sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.f.ppUsd - b.f.ppUsd)[0];
+  const nights = getSelectedNights() || 7;
+  const topS = STAYS.map(s => ({ s, tot: getStayCostForNights(s, nights), t: getTally(s.id) }))
+    .sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || ((a.tot ?? Infinity) - (b.tot ?? Infinity)))[0];
+  let html = `Here's what's leading the ballot right now (${esc(state.currency)}):`;
+  if (topF && topF.t.yesPpl > 0) {
+    html += optionCardHtml("flight", topF.f.id, `Flight · ${topF.f.airline}`, `${topF.f.dates} · ${moneyText(topF.f.ppUsd)} pp · ${topF.t.yesPpl}/${groupSize()} yes`);
+  } else html += `<div class="opt"><div class="opt-sub">No flight has a Yes yet — cast the first vote.</div></div>`;
+  if (topS && topS.t.yesPpl > 0) {
+    html += optionCardHtml("stay", topS.s.id, `Stay · ${topS.s.name}`, `${topS.s.area} · ${topS.t.yesPpl}/${groupSize()} yes`);
+  } else html += `<div class="opt"><div class="opt-sub">No stay has a Yes yet.</div></div>`;
+  html += `<div class="opt-actions" style="margin-top:8px"><button type="button" data-jump-votes>Open Votes</button></div>`;
+  return html;
+}
+function replyConstraint(text) {
+  const note = text.replace(/add a constraint[:\s]*/i, "").trim() || text.trim();
+  if (!note || /^add a constraint$/i.test(note)) {
+    return `Tell me a hard no or must-do (e.g. “no overnight returns” or “must be near Chamberí”) and I'll keep it for ${esc(travelerName())} on this device.`;
+  }
+  travisConstraints.push({ at: Date.now(), text: note, who: state.profileId || "anon" });
+  try { localStorage.setItem("travis_constraints_local", JSON.stringify(travisConstraints)); } catch {}
+  return `Got it — saved constraint for ${esc(travelerName())}: <strong>${esc(note)}</strong>. Demo-only on this device; I'll bias suggestions around it next.`;
+}
+function replyWedding() {
+  const events = (WEDDING_EVENTS || []).slice(0, 4);
+  if (!events.length) return "Wedding schedule is in Plan → Calendar.";
+  return `Wedding anchors:` + events.map(ev => {
+    const when = [ev.date, ev.start].filter(Boolean).join(" · ");
+    return `<div class="opt"><div class="opt-title">${esc(ev.title || "Event")}</div><div class="opt-sub">${esc(when)}${ev.place ? " · " + esc(ev.place) : ""}${ev.note ? " · " + esc(ev.note) : ""}</div></div>`;
+  }).join("");
+}
+function travisReply(text) {
+  const q = String(text || "").toLowerCase();
+  if (/cheap|nonstop|flight/.test(q) && !/stay|hotel|apartment/.test(q)) return replyCheapestNonstop();
+  if (/chueca|stay|hotel|apartment|best stay/.test(q)) return replyChuecaStay();
+  if (/lead|vote|ballot|winning|winning/.test(q) || /what'?s leading/.test(q)) return replyLeadingVote();
+  if (/constraint|hard no|must-do|must do/.test(q)) return replyConstraint(text);
+  if (/wedding|schedule|viñuelas|vinuelas|ceremony/.test(q)) return replyWedding();
+  if (/currency|shekel|euro|dollar|₪|€|\$/.test(q)) {
+    return `Prices show in <strong>${esc(state.currency)}</strong> right now. Use the ₪ / € / $ switcher in the header — everything converts live.`;
+  }
+  // Default: mix of cheap nonstop + top stay
+  return `I can dig into flights, stays, votes, the wedding schedule, or save a constraint. Try a chip — or ask “cheapest nonstop” / “Chueca stay” / “what's leading?”.`;
+}
+function sendTravisMessage(text) {
+  const msg = String(text || "").trim();
+  if (!msg) return;
+  travisThread.push({ role: "user", text: msg });
+  travisThread.push({ role: "bot", html: travisReply(msg) });
+  renderTravisMsgs();
+}
+
+try {
+  const c = JSON.parse(localStorage.getItem("travis_constraints_local") || "[]");
+  if (Array.isArray(c)) travisConstraints = c;
+} catch {}
+
 function renderAll() {
   if (state.nav === "home") renderHome();
   renderSummaries();
@@ -3978,6 +4269,7 @@ function renderAll() {
   if (state.nav === "stays") { renderStays(); if (state.staysView === "map") renderMap(); }
   if (state.nav === "results") renderResults();
   if (state.nav === "plan") renderPlan();
+  if (state.nav === "tab") renderTab();
   if (pendingConfirm) requestAnimationFrame(confirmVote);
   refreshSheetVotes();
   if (settingsOpen && !travelerDraft) renderSettings();
@@ -4099,16 +4391,27 @@ document.getElementById("openPickerBtn").addEventListener("click", () => { if (s
 document.getElementById("notiBellBtn")?.addEventListener("click", openNotiPanel);
 document.getElementById("notiCloseBtn")?.addEventListener("click", closeNotiPanel);
 document.getElementById("notiBackdrop")?.addEventListener("click", closeNotiPanel);
-document.addEventListener("keydown", e => { if (e.key === "Escape") closeNotiPanel(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { closeTravisAssistant(); closeNotiPanel(); } });
 document.getElementById("brandHome").addEventListener("click", () => setNav("home"));
 document.getElementById("brandHome").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setNav("home"); } });
 document.querySelectorAll("[data-home-go]").forEach(b => b.addEventListener("click", () => setNav(b.dataset.homeGo)));
+document.querySelectorAll("[data-open-travis]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); openTravisAssistant(); }));
+document.getElementById("travisCloseBtn")?.addEventListener("click", closeTravisAssistant);
+document.getElementById("travisBackdrop")?.addEventListener("click", closeTravisAssistant);
+document.getElementById("travisCompose")?.addEventListener("submit", e => {
+  e.preventDefault();
+  const input = document.getElementById("travisInput");
+  const text = input?.value || "";
+  if (input) input.value = "";
+  sendTravisMessage(text);
+});
 document.getElementById("sheetBackdrop").addEventListener("click", e => {
   if (e.target.id === "sheetBackdrop") { settingsOpen = false; closeSheet(); }
 });
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  if (!document.getElementById("choicesBackdrop")?.classList.contains("hidden")) closeChoicesView();
+  if (!document.getElementById("travisSheet")?.classList.contains("hidden")) closeTravisAssistant();
+  else if (!document.getElementById("choicesBackdrop")?.classList.contains("hidden")) closeChoicesView();
   else closeSheet();
 });
 document.getElementById("choicesBackdrop")?.addEventListener("click", e => {

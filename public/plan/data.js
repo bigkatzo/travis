@@ -2734,6 +2734,40 @@ export const STAYS = [
 /** Packages removed — keep empty export for app.js import compatibility. */
 export const PACKAGES = [];
 
+/** Splitwise-style demo Tab expenses for the Madrid wedding trip (amounts in EUR minor units). */
+export const DEMO_EXPENSES = [
+  {
+    id: "exp_madrid_1",
+    description: "Stay deposit · Chamberí apartment",
+    category: "stay",
+    amountMinor: 42000,
+    currency: "EUR",
+    expenseDate: "2026-12-20",
+    payerId: "Arik",
+    splitIds: ["Arik", "Batya", "Adina", "Eitan & Gabi", "Noy & Sebas"],
+  },
+  {
+    id: "exp_madrid_2",
+    description: "Welcome dinner · Malasaña",
+    category: "food",
+    amountMinor: 21000,
+    currency: "EUR",
+    expenseDate: "2026-12-22",
+    payerId: "Batya",
+    splitIds: ["Arik", "Batya", "Adina", "Eitan & Gabi", "Noy & Sebas"],
+  },
+  {
+    id: "exp_madrid_3",
+    description: "Toledo day-trip tickets",
+    category: "activity",
+    amountMinor: 9800,
+    currency: "EUR",
+    expenseDate: "2026-12-23",
+    payerId: "Arik",
+    splitIds: ["Arik", "Batya", "Adina", "Eitan & Gabi"],
+  },
+];
+
 export const VENUE = { "id": "venue", "name": "Castillo de Viñuelas", "lat": 40.60769, "lng": -3.64669 };
 
 export const ATTRACTIONS = [
