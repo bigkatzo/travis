@@ -1,7 +1,6 @@
 # Travis
 
-**Travel, made multiplayer.**  
-Everyone on the same wavelength.
+**Travel, made multiplayer.**
 
 Group travel planning: plain-language trip intake, travelers with lore, private invite links (owner-only, optional PIN), Yes/Maybe/No votes, a personal Travis assistant per traveler, and a Splitwise-style finance tab.
 

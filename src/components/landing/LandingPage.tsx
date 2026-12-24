@@ -29,7 +29,6 @@ const VOICE = [
   "Explore together.",
   "Let Travis organize.",
   "Find. Agree. Book. Go.",
-  "Everyone on the same wavelength.",
 ];
 
 const BENEFITS = [
