@@ -29,14 +29,15 @@ export function ScrollVoyager() {
   useEffect(() => {
     if (reduce) return;
     return smooth.on("change", (v) => {
-      const i = Math.min(STAGES.length - 1, Math.floor(v * STAGES.length));
+      const clamped = Math.max(0, Math.min(1, v));
+      const i = Math.min(STAGES.length - 1, Math.floor(clamped * STAGES.length));
       setStage(i);
     });
   }, [smooth, reduce]);
 
   if (reduce) return null;
 
-  const current = STAGES[stage];
+  const current = STAGES[stage] ?? STAGES[0];
 
   return (
     <motion.div
