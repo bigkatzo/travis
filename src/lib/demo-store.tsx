@@ -588,10 +588,15 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         if (!store.currentUserId) return;
         const owner = store.profiles.find((p) => p.id === store.currentUserId);
         if (!owner) return;
+        // Already seeded — do not call update. Returning a new object from
+        // sanitizeStore(prev) would re-render forever: this method lives in a
+        // store-dependent memo, and AppHome's useEffect depends on it, which
+        // starves Next.js soft navigation (Link / router.push never commit).
+        if (store.trips.some((t) => t.id === "trip_demo_cali")) return;
         // Functional update so Strict Mode double-invoke cannot double-seed.
         update((prev) => {
           if (prev.trips.some((t) => t.id === "trip_demo_cali")) {
-            return sanitizeStore(prev);
+            return prev;
           }
           const seed = seedDemoTrip(owner);
           return sanitizeStore({

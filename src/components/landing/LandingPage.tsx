@@ -494,9 +494,9 @@ export function LandingPage() {
         <p className="font-display text-base font-semibold text-[var(--deep-forest)]">Travis</p>
         <p className="mt-1">Travel, made multiplayer.</p>
         <p className="mt-3 text-xs">
-          <Link href="/brand/preview/index.html" className="underline-offset-2 hover:underline">
+          <a href="/brand/preview/index.html" className="underline-offset-2 hover:underline">
             Brand assets
-          </Link>
+          </a>
           {" · "}
           <Link href="/app" className="underline-offset-2 hover:underline">
             Open app

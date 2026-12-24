@@ -106,12 +106,13 @@ export default function AppHomePage() {
           className="w-full font-bold"
           material="tinted"
         >
-          <Link
+          {/* Static public/ HTML — plain <a>, not next/link (avoids RSC prefetch). */}
+          <a
             href="/plan/index.html"
             className="bg-[var(--travis-green)] text-white"
           >
             Open trip planner
-          </Link>
+          </a>
         </GlassButton>
         <GlassButton asChild size="lg" surface="frosted" className="w-full">
           <Link href="/app/create">Start a new trip</Link>
@@ -131,7 +132,7 @@ export default function AppHomePage() {
         <div className="flex flex-col gap-3">
           {trips.map((t) => (
             <div key={t.id} className="flex flex-col gap-2">
-              <Link href="/plan/index.html">
+              <a href="/plan/index.html">
                 <GlassCard className="p-4 transition hover:scale-[1.01]" surface="frosted">
                   <div className="flex items-center gap-3">
                     <div
@@ -151,7 +152,7 @@ export default function AppHomePage() {
                     </div>
                   </div>
                 </GlassCard>
-              </Link>
+              </a>
               <Link
                 href={`/app/trips/${t.id}`}
                 className="px-1 text-xs font-semibold text-[var(--muted-foreground)] underline-offset-2 hover:underline"
