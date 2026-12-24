@@ -4649,19 +4649,183 @@ function renderTab() {
   `).join("") || '<div class="empty">No expenses yet.</div>';
 }
 
+/* ---------------- Body scroll lock (iOS Safari-safe) ---------------- */
+let bodyScrollLockCount = 0;
+let bodyScrollLockY = 0;
+let bodyScrollLockStyles = null;
+/** True while restoring scroll after unlock — header chrome must ignore the jump. */
+let scrollLockRestoring = false;
+
+function lockBodyScroll() {
+  if (bodyScrollLockCount === 0) {
+    bodyScrollLockY = window.scrollY || document.documentElement.scrollTop || 0;
+    const html = document.documentElement;
+    const body = document.body;
+    bodyScrollLockStyles = {
+      htmlOverscroll: html.style.overscrollBehavior,
+      bodyOverscroll: body.style.overscrollBehavior,
+      bodyPosition: body.style.position,
+      bodyTop: body.style.top,
+      bodyLeft: body.style.left,
+      bodyRight: body.style.right,
+      bodyWidth: body.style.width,
+      bodyOverflow: body.style.overflow,
+    };
+    html.style.overscrollBehavior = "none";
+    body.style.overscrollBehavior = "none";
+    body.style.position = "fixed";
+    body.style.top = `-${bodyScrollLockY}px`;
+    body.style.left = "0";
+    body.style.right = "0";
+    body.style.width = "100%";
+    body.style.overflow = "hidden";
+  }
+  bodyScrollLockCount += 1;
+}
+
+function unlockBodyScroll() {
+  if (bodyScrollLockCount === 0) return;
+  bodyScrollLockCount -= 1;
+  if (bodyScrollLockCount > 0) return;
+  const y = bodyScrollLockY || 0;
+  const html = document.documentElement;
+  const body = document.body;
+  const saved = bodyScrollLockStyles;
+  if (saved) {
+    html.style.overscrollBehavior = saved.htmlOverscroll;
+    body.style.overscrollBehavior = saved.bodyOverscroll;
+    body.style.position = saved.bodyPosition;
+    body.style.top = saved.bodyTop;
+    body.style.left = saved.bodyLeft;
+    body.style.right = saved.bodyRight;
+    body.style.width = saved.bodyWidth;
+    body.style.overflow = saved.bodyOverflow;
+  }
+  bodyScrollLockStyles = null;
+  bodyScrollLockY = 0;
+  scrollLockRestoring = true;
+  window.scrollTo(0, y);
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      scrollLockRestoring = false;
+    });
+  });
+}
+
 /* ---------------- Travis Assistant (demo, in-planner) ---------------- */
 let travisOpen = false;
 let travisThread = [];
 let travisConstraints = [];
+let travisVvCleanup = null;
+let travisTouchGuardCleanup = null;
+
+function isCoarsePointer() {
+  try {
+    if (window.matchMedia("(pointer: coarse)").matches) return true;
+  } catch { /* ignore */ }
+  return "ontouchstart" in window || (navigator.maxTouchPoints || 0) > 0;
+}
+
+function syncTravisSheetToVisualViewport() {
+  const sheet = document.getElementById("travisSheet");
+  if (!sheet || !travisOpen) return;
+  if (window.matchMedia("(min-width: 860px)").matches) {
+    sheet.style.top = "";
+    sheet.style.height = "";
+    sheet.style.left = "";
+    sheet.style.right = "";
+    sheet.style.width = "";
+    sheet.style.bottom = "";
+    sheet.style.maxHeight = "";
+    sheet.style.transform = "";
+    return;
+  }
+  const vv = window.visualViewport;
+  const top = vv ? vv.offsetTop : 0;
+  const height = vv && vv.height > 0 ? vv.height : null;
+  sheet.style.position = "fixed";
+  sheet.style.left = "0";
+  sheet.style.right = "0";
+  sheet.style.width = "100%";
+  sheet.style.bottom = "auto";
+  sheet.style.transform = "none";
+  sheet.style.maxHeight = "none";
+  sheet.style.top = `${top}px`;
+  sheet.style.height = height != null ? `${height}px` : "100dvh";
+}
+
+function startTravisViewportPin() {
+  stopTravisViewportPin();
+  const sync = () => syncTravisSheetToVisualViewport();
+  sync();
+  const vv = window.visualViewport;
+  window.addEventListener("resize", sync);
+  vv?.addEventListener("resize", sync);
+  vv?.addEventListener("scroll", sync);
+  travisVvCleanup = () => {
+    window.removeEventListener("resize", sync);
+    vv?.removeEventListener("resize", sync);
+    vv?.removeEventListener("scroll", sync);
+    const sheet = document.getElementById("travisSheet");
+    if (sheet) {
+      sheet.style.top = "";
+      sheet.style.height = "";
+      sheet.style.left = "";
+      sheet.style.right = "";
+      sheet.style.width = "";
+      sheet.style.bottom = "";
+      sheet.style.maxHeight = "";
+      sheet.style.transform = "";
+    }
+    travisVvCleanup = null;
+  };
+}
+
+function stopTravisViewportPin() {
+  if (travisVvCleanup) travisVvCleanup();
+}
+
+function travisAllowsTouchScroll(target) {
+  const node = target instanceof Element ? target : target?.parentElement;
+  if (!node) return false;
+  const msgs = document.getElementById("travisMsgs");
+  const chips = document.getElementById("travisChips");
+  if (msgs && (node === msgs || msgs.contains(node))) return true;
+  if (chips && (node === chips || chips.contains(node))) return true;
+  return false;
+}
+
+function startTravisTouchGuard() {
+  stopTravisTouchGuard();
+  const onTouchMove = (e) => {
+    if (!travisOpen) return;
+    if (travisAllowsTouchScroll(e.target)) return;
+    e.preventDefault();
+  };
+  document.addEventListener("touchmove", onTouchMove, { passive: false });
+  travisTouchGuardCleanup = () => {
+    document.removeEventListener("touchmove", onTouchMove);
+    travisTouchGuardCleanup = null;
+  };
+}
+
+function stopTravisTouchGuard() {
+  if (travisTouchGuardCleanup) travisTouchGuardCleanup();
+}
 
 function travelerName() {
   return getProfile(state.profileId)?.label || "traveler";
 }
 function openTravisAssistant() {
+  if (travisOpen) return;
   travisOpen = true;
   const sheet = document.getElementById("travisSheet");
   const bd = document.getElementById("travisBackdrop");
-  if (!sheet || !bd) return;
+  if (!sheet || !bd) {
+    travisOpen = false;
+    return;
+  }
+  lockBodyScroll();
   bd.classList.remove("hidden");
   sheet.classList.remove("hidden");
   bd.setAttribute("aria-hidden", "false");
@@ -4676,14 +4840,23 @@ function openTravisAssistant() {
     });
   }
   renderTravisMsgs();
-  document.getElementById("travisInput")?.focus();
+  startTravisViewportPin();
+  startTravisTouchGuard();
+  // Don't auto-focus on touch/mobile — avoids iOS keyboard jump + zoom on open
+  if (!isCoarsePointer()) {
+    document.getElementById("travisInput")?.focus();
+  }
 }
 function closeTravisAssistant() {
+  if (!travisOpen) return;
   travisOpen = false;
+  stopTravisViewportPin();
+  stopTravisTouchGuard();
   document.getElementById("travisSheet")?.classList.add("hidden");
   document.getElementById("travisBackdrop")?.classList.add("hidden");
   document.getElementById("travisBackdrop")?.setAttribute("aria-hidden", "true");
   document.querySelectorAll("[data-open-travis]").forEach(b => b.setAttribute("aria-pressed", "false"));
+  unlockBodyScroll();
 }
 function greetTravisHtml() {
   const name = travelerName();
@@ -6010,6 +6183,14 @@ function flightEngineLinks(f) {
     requestAnimationFrame(() => {
       ticking = false;
       const y = window.scrollY || document.documentElement.scrollTop || 0;
+      // Ignore scroll while Travis (or other) body lock is active / restoring —
+      // otherwise unlocking position:fixed → scrollTo jumps hide the header.
+      if (scrollLockRestoring || bodyScrollLockCount > 0) {
+        lastY = y;
+        accDown = 0;
+        accUp = 0;
+        return;
+      }
       const dy = y - lastY;
       const docH = document.documentElement.scrollHeight || 0;
       const viewH = window.innerHeight || 0;
