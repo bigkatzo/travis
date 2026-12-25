@@ -51,14 +51,15 @@ const VOICE = [
 ];
 
 /**
- * Visual product bands (no numbered eyebrows). Craft sections
- * (GroupChat / TellTravis / EveryoneHappy) interleave in LandingPage.
+ * Visual product bands. Workflow steps 03–06 get numbered eyebrows;
+ * Meet Travis + Make it happen stay unnumbered. Craft sections own 01–02.
  */
 const BENEFITS = [
   {
     id: "meet-travis",
     title: "Meet Travis, your group's travel agent.",
     body: "",
+    step: undefined as string | undefined,
     band: "purple" as const,
     destination: undefined,
     Mock: MeetTravisCard,
@@ -67,6 +68,7 @@ const BENEFITS = [
     id: "happen",
     title: "Make the trip actually happen.",
     body: 'Turn "we should go" texts into real dates and picks.',
+    step: undefined as string | undefined,
     band: "canvas" as const,
     destination: undefined as DestinationVariant | undefined,
     Mock: MockGroupChat,
@@ -75,6 +77,7 @@ const BENEFITS = [
     id: "explore",
     title: "Explore & vote together.",
     body: "Shared shortlists for flights, stays, and activities — decide in seconds.",
+    step: "03",
     band: "sky" as const,
     destination: undefined as DestinationVariant | undefined,
     Mock: MockExplore,
@@ -83,6 +86,7 @@ const BENEFITS = [
     id: "organize",
     title: "Everything in one live plan.",
     body: "Flights, stays, daily schedule, and updates — zero spreadsheets.",
+    step: "04",
     band: "canvas" as const,
     destination: undefined as DestinationVariant | undefined,
     Mock: MockOrganize,
@@ -91,6 +95,7 @@ const BENEFITS = [
     id: "tabs",
     title: "Clear tabs, long friendships.",
     body: "Track every expense, split costs, and settle up in one tap.",
+    step: "05",
     band: "canvas" as const,
     destination: undefined as DestinationVariant | undefined,
     Mock: MockTabs,
@@ -99,6 +104,7 @@ const BENEFITS = [
     id: "lock-in",
     title: "Lock it in. Go.",
     body: "Once the group agrees, everyone's ready to book and fly.",
+    step: "06",
     band: "forest" as const,
     destination: undefined as DestinationVariant | undefined,
     Mock: MockVote,
@@ -298,6 +304,15 @@ function BenefitSection({
 
         <motion.div style={{ y: textY }} className={flip ? "lg:order-1" : undefined}>
           <Reveal>
+            {item.step ? (
+              <p
+                className={`mb-3 font-mono text-[11px] font-bold uppercase tracking-[0.22em] ${
+                  isForest ? "text-white/55" : "text-[var(--travis-green)]"
+                }`}
+              >
+                {item.step}
+              </p>
+            ) : null}
             <h2
               className={`font-display font-bold leading-[1.05] tracking-tight ${titleColor} ${
                 isPurple
@@ -553,7 +568,7 @@ export function LandingPage() {
         </div>
       </div>
 
-      {/* Full story arc — each band one job, no numbered eyebrows. */}
+      {/* Full story arc — workflow steps 01–06 start at Drop Travis into the chat. */}
       <BenefitSection item={BENEFITS[0]} index={0} />
       <BenefitSection item={BENEFITS[1]} index={1} />
       <GroupChatSection />

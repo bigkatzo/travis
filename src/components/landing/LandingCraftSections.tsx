@@ -123,9 +123,9 @@ export function TellTravisSection() {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, margin: "-10%" }}
             transition={{ duration: 0.55, ease: EASE }}
-            className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--travis-green)]"
+            className="font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--travis-green)]"
           >
-            Direct to Travis
+            02 · Direct to Travis
           </motion.p>
           <motion.h2
             initial={reduce ? false : { opacity: 0, y: 16 }}
@@ -364,6 +364,9 @@ export function GroupChatSection() {
           transition={{ duration: 0.6, ease: EASE }}
           className="max-w-xl text-center"
         >
+          <p className="mb-3 font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--travis-green)]">
+            01
+          </p>
           <h2 className="font-display text-[clamp(2.2rem,5vw,3.5rem)] font-bold leading-[1.05] tracking-tight text-[#0B1215]">
             Drop Travis into the chat.
           </h2>
