@@ -125,7 +125,7 @@ export function TellTravisSection() {
             transition={{ duration: 0.55, ease: EASE }}
             className="font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--travis-green)]"
           >
-            02 · Direct to Travis
+            02
           </motion.p>
           <motion.h2
             initial={reduce ? false : { opacity: 0, y: 16 }}
