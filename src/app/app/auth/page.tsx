@@ -196,9 +196,9 @@ function AuthInner() {
         >
           <div className="ios-group">
             <label className="ios-row">
-              <span className="ios-label shrink-0">Name</span>
+              <span className="ios-label">Name</span>
               <input
-                className="ios-control min-w-0 flex-1 text-right"
+                className="ios-control min-w-0 flex-1"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Required"
@@ -207,9 +207,9 @@ function AuthInner() {
               />
             </label>
             <label className="ios-row">
-              <span className="ios-label shrink-0">Email</span>
+              <span className="ios-label">Email</span>
               <input
-                className="ios-control min-w-0 flex-1 text-right"
+                className="ios-control min-w-0 flex-1"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Optional"

@@ -811,6 +811,8 @@ html[data-theme="dark"] {
   gap: 6px;
 }
 .ios-label {
+  width: 4.75rem;
+  flex-shrink: 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--muted-foreground);
@@ -822,12 +824,25 @@ html[data-theme="dark"] {
   font-size: 16px;
   outline: none;
   padding: 0;
+  text-align: left;
+}
+/* Currency / amount fields only — never name, email, search, or free text */
+.ios-control-amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .ios-control::placeholder {
   color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
 }
 .ios-control:focus {
   outline: none;
+}
+.ios-value {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 /*
