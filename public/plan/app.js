@@ -2347,6 +2347,8 @@ const CURR_ACTIVE_KEY = pid => (pid ? "travis_curr_" + pid : "travis_curr_defaul
 let currencyEditOpen = false;
 let currencyEditQuery = "";
 let currencyPickerOpen = false;
+/** @deprecated long-hold replace flow; kept null so settings render never throws */
+let replaceTarget = null;
 let replaceQuery = "";
 const LONG_PRESS_MS = 420;
 const LONG_PRESS_SLOP = 14;
@@ -2610,6 +2612,8 @@ function renderSettingsCurrencySection() {
   const opts = state.currencyOptions || defaultCurrencyOptions();
   const edited = currencyOptionsEdited();
   const filtered = filterCurrencyCatalog(currencyEditQuery);
+  const local = detectLocalCurrency();
+  const dest = tripDestinationCurrency();
   return `
     <div class="set-sec" id="setCurrencySec">
       <div class="set-sec-head">

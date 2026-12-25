@@ -236,7 +236,7 @@ function AppHomePage() {
             <div className="mt-8 flex w-full flex-col gap-3">
               <button
                 type="button"
-                className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
+                className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
                 onClick={() => router.push("/app/auth")}
               >
                 Sign in
@@ -295,7 +295,7 @@ function AppHomePage() {
                 </button>
                 <button
                   type="button"
-                  className="inline-flex h-11 flex-1 items-center justify-center rounded-2xl bg-[#19C76B] text-sm font-bold text-white"
+                  className="inline-flex h-11 flex-1 items-center justify-center rounded-2xl bg-[#19C76B] text-sm font-bold text-[#071A12]"
                   onClick={submitJoinCode}
                 >
                   Join
@@ -326,7 +326,7 @@ function AppHomePage() {
             {trips.length > 0 ? <JoinWithCode /> : null}
             <button
               type="button"
-              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-5 py-2.5 text-sm font-bold leading-none text-white shadow-[0_8px_20px_rgba(25,199,107,0.25)] transition hover:brightness-105 active:scale-[0.985]"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-5 py-2.5 text-sm font-bold leading-none text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.25)] transition hover:brightness-105 active:scale-[0.985]"
               onClick={() => router.push("/app/create")}
             >
               + New trip
@@ -352,7 +352,7 @@ function AppHomePage() {
             <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
               <button
                 type="button"
-                className="inline-flex min-h-12 w-full shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-6 py-3.5 text-[15px] font-bold leading-none text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
+                className="inline-flex min-h-12 w-full shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-6 py-3.5 text-[15px] font-bold leading-none text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
                 onClick={() => router.push("/app/create")}
               >
                 New trip
@@ -375,7 +375,7 @@ function AppHomePage() {
                 className="w-full max-w-sm font-bold"
                 material="tinted"
               >
-                <Link href="/app/create" className="bg-[var(--travis-green)] text-white">
+                <Link href="/app/create" className="bg-[var(--travis-green)] text-[#071A12]">
                   + New trip
                 </Link>
               </GlassButton>

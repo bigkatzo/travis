@@ -96,7 +96,7 @@ export function JoinWithCode({ className = "", compact = false }: Props) {
           {error && <p className="mt-1.5 text-xs text-red-600">{error}</p>}
           <button
             type="button"
-            className="mt-2 flex h-11 w-full items-center justify-center rounded-xl bg-[#19C76B] text-sm font-bold text-white transition hover:brightness-105 active:scale-[0.985]"
+            className="mt-2 flex h-11 w-full items-center justify-center rounded-xl bg-[#19C76B] text-sm font-bold text-[#071A12] transition hover:brightness-105 active:scale-[0.985]"
             onClick={submit}
           >
             Join trip
