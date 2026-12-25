@@ -2810,7 +2810,7 @@ export const ATTRACTIONS = [
   { "id": "att-olavide", "name": "Plaza de Olavide", "lat": 40.43277, "lng": -3.70103, "couple": true }
 ];
 
-/** Voteable Explore → Activities catalog (non-food experiences). */
+/** Voteable Explore → Activities catalog (experiences; Food is a sibling subsection under Activities). */
 export const EXPLORE_ACTIVITIES = [
   { id: "xp-toledo", name: "Day trip to Toledo", area: "Toledo", tag: "Day trip", note: "Wedding group outing · Thu 27 May", couple: true },
   { id: "xp-prado", name: "Museo del Prado", area: "Retiro", tag: "Museum", note: "Spain's landmark art museum — go early", couple: false, lat: 40.41379, lng: -3.69204 },

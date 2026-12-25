@@ -160,7 +160,8 @@ export default function TripPage() {
   const invite = api.getInvite(id);
   const [tab, setTab] = useState<Tab>("discover");
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const [filter, setFilter] = useState<"all" | TripOption["type"]>("all");
+  const [filter, setFilter] = useState<"all" | "flight" | "stay" | "activity">("all");
+  const [actSub, setActSub] = useState<"all" | "food" | "do">("all");
   const [copied, setCopied] = useState(false);
   const [expDesc, setExpDesc] = useState("");
   const [expAmount, setExpAmount] = useState("");
@@ -181,7 +182,15 @@ export default function TripPage() {
   );
   const debts = useMemo(() => simplifyDebts(balances), [balances]);
 
-  const filtered = options.filter((o) => filter === "all" || o.type === filter);
+  const filtered = options.filter((o) => {
+    if (filter === "all") return true;
+    if (filter === "activity") {
+      if (actSub === "food") return o.type === "restaurant";
+      if (actSub === "do") return o.type === "activity";
+      return o.type === "restaurant" || o.type === "activity";
+    }
+    return o.type === filter;
+  });
 
   if (!api.ready) {
     return <TravisBrandSplash className="min-h-dvh w-full" />;
@@ -422,14 +431,16 @@ export default function TripPage() {
                   ["all", "All"],
                   ["flight", "Flights"],
                   ["stay", "Stays"],
-                  ["restaurant", "Food"],
-                  ["activity", "Do"],
+                  ["activity", "Activities"],
                 ] as const
               ).map(([k, label]) => (
                 <button
                   key={k}
                   type="button"
-                  onClick={() => setFilter(k)}
+                  onClick={() => {
+                    setFilter(k);
+                    if (k === "activity") setActSub("all");
+                  }}
                   className={`rounded-full px-3 py-1.5 text-xs font-bold ${
                     filter === k
                       ? "bg-[var(--deep-forest)] text-white"
@@ -440,6 +451,30 @@ export default function TripPage() {
                 </button>
               ))}
             </div>
+            {filter === "activity" ? (
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    ["all", "All"],
+                    ["food", "Food"],
+                    ["do", "Experiences"],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setActSub(k)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-bold ${
+                      actSub === k
+                        ? "bg-[var(--travis-green)] text-white"
+                        : "bg-[var(--card)]/80 text-[var(--deep-forest)]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6 xl:grid-cols-3">
             {filtered.map((opt) => {
@@ -896,14 +931,17 @@ export default function TripPage() {
                           onClick={() => {
                             setAssistantOpen(false);
                             setTab("discover");
-                            setFilter(
-                              p.kind === "flight" ||
-                                p.kind === "stay" ||
-                                p.kind === "restaurant" ||
-                                p.kind === "activity"
-                                ? p.kind
-                                : "all",
-                            );
+                            if (p.kind === "flight" || p.kind === "stay") {
+                              setFilter(p.kind);
+                            } else if (p.kind === "restaurant") {
+                              setFilter("activity");
+                              setActSub("food");
+                            } else if (p.kind === "activity") {
+                              setFilter("activity");
+                              setActSub("do");
+                            } else {
+                              setFilter("all");
+                            }
                             setHighlightOptionId(p.optionId);
                             window.setTimeout(() => {
                               document

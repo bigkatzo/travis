@@ -1242,7 +1242,7 @@
       box-shadow: none;
     }
     @media (min-width: 700px) {
-      .explore-tabs { max-width: 520px; }
+      .explore-tabs { max-width: 420px; }
       .plan-tabs { max-width: 460px; }
     }
     .explore-tab, .plan-tab {
@@ -3439,7 +3439,8 @@
       .brand-mark { width: 38px; height: 38px; }
       .header-actions { gap: 10px; }
       .pin-tabs-row { padding: 8px var(--gutter) 10px; }
-      .explore-tabs, .plan-tabs { max-width: 560px; }
+      .explore-tabs { max-width: 460px; }
+      .plan-tabs { max-width: 560px; }
 
       /* Flights: full-width horizontal scannable rows */
       .flight-list {
@@ -3529,7 +3530,7 @@
         gap: 28px 20px;
       }
 
-      /* Food & Activities: visual multi-column cards */
+      /* Activities (incl. Food subsection): visual multi-column cards */
       .pick-list {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -3910,7 +3911,6 @@
             <div class="explore-tabs" id="exploreTabs" role="tablist" aria-label="Explore">
               <button class="explore-tab active" data-explore="flights" type="button" role="tab" aria-selected="true">Flights</button>
               <button class="explore-tab" data-explore="stays" type="button" role="tab" aria-selected="false">Stays</button>
-              <button class="explore-tab" data-explore="food" type="button" role="tab" aria-selected="false">Food</button>
               <button class="explore-tab" data-explore="activities" type="button" role="tab" aria-selected="false">Activities</button>
             </div>
           </div>
@@ -3969,9 +3969,19 @@
         </div>
       </div>
 
-      <div class="pin-band hidden" id="pinFiltersFood">
+      <div class="pin-band hidden" id="pinFiltersActivities">
         <div class="filter-row">
-          <div class="pill-group" id="foodFilterPills">
+          <div class="pill-group" id="actSectionPills" role="group" aria-label="Activity categories">
+            <button class="cat-pill active" data-actsec="all" type="button">All</button>
+            <button class="cat-pill" data-actsec="food" type="button">Food</button>
+            <button class="cat-pill" data-actsec="culture" type="button">Culture</button>
+            <button class="cat-pill" data-actsec="entertainment" type="button">Entertainment</button>
+            <button class="cat-pill" data-actsec="outdoors" type="button">Outdoors</button>
+            <button class="cat-pill" data-actsec="business" type="button">Business</button>
+          </div>
+        </div>
+        <div class="filter-row hidden" id="actFoodSubFilters">
+          <div class="pill-group" id="foodFilterPills" role="group" aria-label="Food filters">
             <button class="cat-pill active" data-foodf="all" type="button">All</button>
             <button class="cat-pill" data-foodf="hosts" type="button">Hosts</button>
             <button class="cat-pill" data-foodf="eat" type="button">Eat</button>
@@ -4006,7 +4016,7 @@
       <div id="homeSummary" class="home-shell"></div>
     </section>
 
-    <!-- EXPLORE: Flights · Stays · Food · Activities (tabs/filters live in fixed chrome) -->
+    <!-- EXPLORE: Flights · Stays · Activities (tabs/filters live in fixed chrome; Food lives under Activities) -->
     <section id="view-explore" class="view">
       <div id="explore-flights" class="explore-panel">
         <div class="pick-toolbar">
@@ -4033,13 +4043,6 @@
           <div class="deck-right"><span class="deck-pos" id="stayPos"></span><div class="deck-arrows"><button class="deck-arrow" data-deck="staysGrid:-1" type="button" aria-label="Previous stay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button><button class="deck-arrow" data-deck="staysGrid:1" type="button" aria-label="Next stay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button></div></div>
         </div>
         <button class="view-fab" id="staysViewFab" type="button"></button>
-      </div>
-
-      <div id="explore-food" class="explore-panel hidden">
-        <div class="pick-toolbar">
-          <div class="page-sub soft" id="foodMeta">Restaurants, tapas &amp; bars</div>
-        </div>
-        <div id="foodList" class="pick-list"></div>
       </div>
 
       <div id="explore-activities" class="explore-panel hidden">

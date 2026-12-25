@@ -119,8 +119,10 @@ const browser = await chromium.launch({ headless: true });
   await shot(page, "plan-mobile-02-explore-flights.png");
   await shot(page, "plan-mobile-02-flights-dock.png");
 
-  await page.locator('#exploreTabs [data-explore="food"]').click({ force: true });
-  await page.waitForSelector("#foodList .pick-card, #explore-food:not(.hidden)", { timeout: 8000 });
+  await page.locator('#exploreTabs [data-explore="activities"]').click({ force: true });
+  await page.waitForSelector("#exploreActList .pick-card, #explore-activities:not(.hidden)", { timeout: 8000 });
+  await page.locator('#actSectionPills [data-actsec="food"]').click({ force: true });
+  await page.waitForSelector("#exploreActList .pick-card", { timeout: 8000 });
   await page.waitForTimeout(700);
   await shot(page, "plan-mobile-06-explore-food.png");
 
@@ -499,10 +501,12 @@ const browser = await chromium.launch({ headless: true });
   }
 
   // Explore sub-tabs
-  for (const tab of ["stays", "food", "activities", "flights"]) {
+  for (const tab of ["stays", "activities", "flights"]) {
     await page.locator(`#exploreTabs [data-explore="${tab}"]`).click({ force: true });
     await page.waitForTimeout(200);
   }
+  await page.locator('#actSectionPills [data-actsec="food"]').click({ force: true });
+  await page.waitForTimeout(200);
 
   await page.locator('.bottom-nav [data-nav="tab"]').click({ force: true });
   await page.waitForSelector("#tabSummary .tab-net, #view-tab:not(.hidden)", { timeout: 8000 });
