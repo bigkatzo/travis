@@ -111,19 +111,20 @@ async function runViewport(browser, { width, height, isMobile, label: vpLabel })
     contentSel: "#flightsList .fcard, #pinFiltersFlights .filter-row",
   });
 
-  // Filter collision: Voted vs refresh
+  // Filter row: sort-wrap should shield pills; no manual refresh chrome
   const filt = await page.evaluate(() => {
+    const refreshGone = !document.getElementById("refreshPricesBtn");
     const voted = document.getElementById("fltVotedOnlyBtn")?.getBoundingClientRect();
-    const refresh = document.getElementById("refreshPricesBtn")?.getBoundingClientRect();
-    if (!voted || !refresh) return { ok: true, missing: true };
-    const overlap = !(voted.right <= refresh.left + 0.5 || refresh.right <= voted.left + 0.5);
-    // Visual collision: refresh should sit above pills via z-index; check sort-wrap covers
+    const sort = document.getElementById("fltSort")?.getBoundingClientRect();
     const wrap = document.querySelector("#pinFiltersFlights .sort-wrap");
     const z = wrap ? getComputedStyle(wrap).zIndex : "0";
-    return { overlap, z, votedR: Math.round(voted.right), refreshL: Math.round(refresh.left) };
+    if (!voted || !sort) return { refreshGone, ok: true, missing: true, z };
+    const overlap = !(voted.right <= sort.left + 0.5 || sort.right <= voted.left + 0.5);
+    return { refreshGone, overlap, z, votedR: Math.round(voted.right), sortL: Math.round(sort.left) };
   });
-  if (filt.overlap && Number(filt.z) < 1) fail(`${vpLabel}: Voted/refresh collide without sort-wrap shield`);
-  else ok(`${vpLabel}: filter row ok (overlap=${!!filt.overlap}, z=${filt.z})`);
+  if (!filt.refreshGone) fail(`${vpLabel}: refreshPricesBtn should be removed`);
+  else if (filt.overlap && Number(filt.z) < 1) fail(`${vpLabel}: Voted/sort collide without sort-wrap shield`);
+  else ok(`${vpLabel}: filter row ok (refreshGone, overlap=${!!filt.overlap}, z=${filt.z})`);
 
   if (isMobile) await page.screenshot({ path: path.join(ARTIFACTS, "fix-flights-mobile.png"), fullPage: false });
 

@@ -178,6 +178,7 @@
       width: 100%;
       overflow-x: clip;
       overscroll-behavior-x: none;
+      overscroll-behavior-y: contain;
       letter-spacing: -0.005em;
       min-height: 100dvh;
       background-color: var(--bg);
@@ -1123,20 +1124,44 @@
     .section-title { font-size: 24px; font-weight: 800; letter-spacing: -0.03em; margin: 0; line-height: 1.15; }
     .page-sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
     .page-sub.soft { font-weight: 500; }
-    .refresh-btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-      border: 1px solid var(--border);
-      background: var(--card);
-      color: var(--text);
-      font-size: 13px; font-weight: 700; padding: 6px; border-radius: var(--pill); cursor: pointer;
-      flex-shrink: 0;
-      width: 32px; height: 32px;
-    }
-    .refresh-btn svg { width: 15px; height: 15px; }
-    .refresh-btn.busy svg { animation: spin 0.8s linear infinite; }
-    .refresh-btn:disabled { opacity: 0.6; }
-    .sort-wrap .refresh-btn { margin-right: 2px; }
     @keyframes spin { to { transform: rotate(360deg); } }
+    /* Pull-to-refresh: fixed indicator under chrome, no layout shift */
+    .ptr-indicator {
+      position: fixed;
+      left: 50%;
+      top: 0;
+      z-index: 95;
+      width: 28px;
+      height: 28px;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      pointer-events: none;
+      opacity: 0;
+      transform: translate3d(-50%, calc(var(--ptr-y, 0px) - 100%), 0) scale(0.85);
+      transition: opacity 0.15s ease;
+      will-change: transform, opacity;
+    }
+    .ptr-indicator.ptr-visible {
+      opacity: calc(0.35 + (var(--ptr-progress, 0) * 0.65));
+      transform: translate3d(-50%, calc(var(--ptr-y, 0px) - 100%), 0) scale(calc(0.85 + (var(--ptr-progress, 0) * 0.15)));
+    }
+    .ptr-indicator.ptr-busy {
+      opacity: 1;
+      transform: translate3d(-50%, calc(var(--ptr-y, 0px) - 100%), 0) scale(1);
+    }
+    .ptr-spinner {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 2.5px solid color-mix(in srgb, var(--travis-green) 28%, transparent);
+      border-top-color: var(--travis-green);
+      box-sizing: border-box;
+    }
+    .ptr-indicator.ptr-busy .ptr-spinner,
+    .ptr-indicator.ptr-ready .ptr-spinner {
+      animation: spin 0.75s linear infinite;
+    }
 
     /* Filter / option bars: always one horizontal row (never stacked wrap) */
     .filter-row,
@@ -1184,7 +1209,7 @@
       display: flex; align-items: center; justify-content: flex-end; gap: 8px;
       flex-shrink: 0; padding: 0 0 0 8px; min-height: 18px;
       position: relative; z-index: 2;
-      /* Opaque so scrolling pills never paint under refresh / sort */
+      /* Opaque so scrolling pills never paint under sort */
       background: var(--bg);
       box-shadow: -12px 0 10px -4px var(--bg);
     }
@@ -3683,7 +3708,7 @@
         .date-chip { background: var(--card); color: var(--text); border-color: var(--border); }
         .date-chip.active { background: #F3F5FA; color: #171921; border-color: #F3F5FA; }
         .explore-tab.active, .plan-tab.active { background: var(--travis-green); color: #04140c; box-shadow: none; }
-        .refresh-btn, .bell-btn, .dates-toggle-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
+        .bell-btn, .dates-toggle-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
           background: var(--card); color: var(--text); border-color: var(--border);
         }
         .vbtn { color: var(--text); }
@@ -3691,7 +3716,7 @@
         .vbtn.yes.active, .vbtn.yes.on { background: var(--travis-green); color: #04140c; box-shadow: none; }
         .vbtn.maybe.active { background: #FBBF24; color: #1a1400; box-shadow: none; }
         .vbtn.no.active { background: #F87171; color: #1a0505; box-shadow: none; }
-        .date-chip, .refresh-btn, .profile-btn { backdrop-filter: none; }
+        .date-chip, .profile-btn { backdrop-filter: none; }
         .header, .header-pin, .pin-band { background: var(--bg); }
         .dates-toggle-btn {
           background: var(--card); color: var(--muted); border-color: var(--border);
@@ -3745,7 +3770,7 @@
       .date-chip { background: var(--card); color: var(--text); border-color: var(--border); }
       .date-chip.active { background: #F3F5FA; color: #171921; border-color: #F3F5FA; }
       .explore-tab.active, .plan-tab.active { background: var(--travis-green); color: #04140c; box-shadow: none; }
-      .refresh-btn, .bell-btn, .dates-toggle-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
+      .bell-btn, .dates-toggle-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
         background: var(--card); color: var(--text); border-color: var(--border);
       }
       .vbtn { color: var(--text); }
@@ -3753,7 +3778,7 @@
       .vbtn.yes.active, .vbtn.yes.on { background: var(--travis-green); color: #04140c; box-shadow: none; }
       .vbtn.maybe.active { background: #FBBF24; color: #1a1400; box-shadow: none; }
       .vbtn.no.active { background: #F87171; color: #1a0505; box-shadow: none; }
-      .date-chip, .refresh-btn, .profile-btn { backdrop-filter: none; }
+      .date-chip, .profile-btn { backdrop-filter: none; }
       .header, .header-pin, .pin-band { background: var(--bg); }
       .dates-toggle-btn {
         background: var(--card); color: var(--muted); border-color: var(--border);
@@ -4858,7 +4883,6 @@
           </div>
           <div class="sort-wrap">
             <span class="count-label" id="fltCount" hidden></span>
-            <button id="refreshPricesBtn" class="refresh-btn" type="button" aria-label="Refresh prices" title="Refresh prices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9L3 10"/><path d="M3 4v6h6"/><path d="M4 13a8 8 0 0 0 14.9 3.9L21 14"/><path d="M21 20v-6h-6"/></svg></button>
             <select id="fltSort" class="sort-select" aria-label="Sort flights">
               <option value="price-asc">Cheapest</option>
               <option value="nonstop-first">Nonstop first</option>
