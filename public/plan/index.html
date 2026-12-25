@@ -46,7 +46,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://thumb.wikimedia.org" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Sora:wght@700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
       color-scheme: light dark;
@@ -489,9 +489,20 @@
       width: 100%;
       max-width: none;
     }
-    .brand { display: flex; align-items: center; gap: 0; min-width: 0; cursor: pointer; flex-shrink: 0; }
+    .brand { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; flex-shrink: 0; }
     .brand-mark { width: 36px; height: 36px; flex-shrink: 0; display: block; }
-    .brand-name, .brand-edition { display: none; }
+    .brand-name {
+      display: block;
+      font-family: "Sora", var(--font-display);
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1;
+      color: #19C76B;
+      white-space: nowrap;
+      user-select: none;
+    }
+    .brand-edition { display: none; }
     .desktop-nav { display: none; align-items: center; gap: 4px; }
     @media (min-width: 860px) { .desktop-nav { display: flex; } }
     .dnav-btn { border: none; background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; padding: 8px 14px; border-radius: var(--pill); cursor: pointer; }
@@ -3158,6 +3169,7 @@
       <div class="header-top">
         <div class="brand" id="brandHome" role="button" tabindex="0" aria-label="Travis" title="Travis">
           <img class="brand-mark" src="/brand/mascot/expressions/idle.svg" width="36" height="36" alt="" />
+          <span class="brand-name">Travis</span>
         </div>
 
         <nav class="desktop-nav" aria-label="Main navigation">
