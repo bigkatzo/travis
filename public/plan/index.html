@@ -252,11 +252,25 @@
       color: #ffffff;
     }
     .picker-edition { display: none; }
+    .picker-choose-row {
+      display: flex; align-items: center; justify-content: center; gap: 12px;
+      margin: 0 0 28px; flex-wrap: wrap;
+    }
     .picker-choose {
       font-size: 15px; font-weight: 500; color: rgba(255,255,255,0.58);
-      margin: 0 0 28px; letter-spacing: -0.01em;
+      margin: 0; letter-spacing: -0.01em;
     }
-    .profile-grid.hidden, .picker-skip.hidden, .picker-choose.hidden, #pickerTravelerForm.hidden, #settingsTravelerForm.hidden, .r2-body.hidden { display: none; }
+    .picker-share-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(255,255,255,0.08);
+      color: #fff; font: inherit; font-size: 12.5px; font-weight: 700;
+      padding: 6px 12px 6px 10px; border-radius: var(--pill); cursor: pointer;
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    }
+    .picker-share-btn svg { width: 14px; height: 14px; }
+    .picker-share-btn:active { background: rgba(255,255,255,0.16); }
+    .profile-grid.hidden, .picker-skip.hidden, .picker-choose.hidden, .picker-choose-row.hidden, #pickerTravelerForm.hidden, #settingsTravelerForm.hidden, .r2-body.hidden { display: none; }
     .picker-glass {
       margin: 0 auto 22px;
       padding: 22px 16px 18px;
@@ -2385,6 +2399,18 @@
     }
     .home-countdown.is-past::before { background: #9BA3B8; box-shadow: none; }
     .home-countdown.is-active::before { background: #FFDA55; box-shadow: 0 0 0 3px rgba(255,218,85,0.28); }
+    .home-share-pill {
+      position: absolute; top: 14px; right: 14px; z-index: 3;
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 12px; font-weight: 700; letter-spacing: 0.01em;
+      padding: 6px 11px 6px 9px; border-radius: var(--pill);
+      background: rgba(255,255,255,0.16); backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.22); color: #fff;
+      cursor: pointer; font: inherit;
+    }
+    .home-share-pill svg { width: 14px; height: 14px; flex-shrink: 0; }
+    .home-share-pill:active { background: rgba(255,255,255,0.24); }
     .home-hero-title {
       margin: 2px 0 0; font-family: var(--font-display);
       font-size: clamp(26px, 6.2vw, 40px); font-weight: 800;
@@ -2554,6 +2580,147 @@
     .tsum-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .brand { user-select: none; }
 
+    /* ---------- Share Trip sheet ---------- */
+    .share-backdrop { z-index: 950; }
+    .share-sheet { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
+    .share-sheet-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      margin-bottom: 14px;
+    }
+    .share-sheet-title {
+      margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.03em;
+      font-family: var(--font-display);
+    }
+    .share-invite-card {
+      position: relative; overflow: hidden;
+      border-radius: 22px; min-height: 220px;
+      background:
+        linear-gradient(180deg, rgba(8,12,20,0.12) 0%, rgba(8,12,20,0.78) 100%),
+        var(--share-cover) center / cover no-repeat;
+      color: #fff;
+      box-shadow: var(--shadow-card);
+      margin-bottom: 14px;
+    }
+    .share-invite-scrim {
+      position: absolute; inset: 0; pointer-events: none;
+      background: linear-gradient(180deg, transparent 28%, rgba(8,12,20,0.72) 100%);
+    }
+    .share-invite-top {
+      position: relative; z-index: 1;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 14px 0;
+    }
+    .share-brand {
+      display: inline-flex; align-items: center; gap: 7px;
+      font-size: 13px; font-weight: 800; letter-spacing: -0.02em;
+      padding: 5px 10px 5px 6px; border-radius: var(--pill);
+      background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.18);
+      backdrop-filter: blur(10px);
+    }
+    .share-brand img { width: 22px; height: 22px; display: block; }
+    .share-invite-body {
+      position: relative; z-index: 1;
+      padding: 28px 16px 16px;
+      display: flex; flex-direction: column; justify-content: flex-end; min-height: 170px;
+    }
+    .share-invite-title {
+      font-size: 24px; font-weight: 800; letter-spacing: -0.035em; line-height: 1.15;
+      font-family: var(--font-display);
+      text-shadow: 0 2px 16px rgba(0,0,0,0.35);
+    }
+    .share-invite-meta {
+      margin-top: 6px; font-size: 13.5px; font-weight: 650; color: rgba(255,255,255,0.86);
+    }
+    .share-avs { display: flex; align-items: center; margin-top: 14px; }
+    .share-av {
+      width: 34px; height: 34px; border-radius: 12px;
+      display: grid; place-items: center;
+      color: #fff; font-size: 11px; font-weight: 800;
+      border: 2px solid rgba(255,255,255,0.92);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.22);
+      overflow: hidden; margin-left: -8px;
+    }
+    .share-av:first-child { margin-left: 0; }
+    .share-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .share-av-invite, .share-av-more {
+      background: rgba(255,255,255,0.18) !important;
+      backdrop-filter: blur(8px);
+      font-size: 15px; font-weight: 700;
+    }
+    .share-av-more { font-size: 11px; }
+    .share-invite-card.show-qr .share-invite-body { min-height: 120px; padding-bottom: 10px; }
+    .share-qr-wrap {
+      position: relative; z-index: 2;
+      margin: 0 16px 16px; padding: 12px;
+      border-radius: 18px; background: #fff;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.28);
+      width: min(168px, 46%);
+    }
+    .share-qr-svg { display: block; border-radius: 8px; color: #04140c; }
+    .share-copy-btn {
+      width: 100%; border: 0; cursor: pointer;
+      background: #22C55E; color: #04140c;
+      font: inherit; font-size: 15.5px; font-weight: 800;
+      padding: 14px 18px; border-radius: 16px;
+      box-shadow: 0 8px 20px rgba(34,197,94,0.28);
+      transition: filter 0.15s ease, transform 0.15s ease;
+    }
+    .share-copy-btn:active { filter: brightness(0.96); transform: scale(0.99); }
+    .share-copy-btn.copied { background: var(--text); color: var(--bg); }
+    .share-quick {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+      margin: 14px 0 4px;
+    }
+    .share-quick-btn {
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+      border: 1px solid var(--glass-border);
+      background: color-mix(in srgb, var(--card) 88%, transparent);
+      color: var(--text); cursor: pointer; font: inherit;
+      padding: 12px 6px 10px; border-radius: 16px;
+    }
+    .share-quick-btn svg { width: 20px; height: 20px; }
+    .share-quick-btn span { font-size: 11.5px; font-weight: 700; letter-spacing: -0.01em; }
+    .share-quick-btn:active { background: var(--surface-2); }
+    .share-quick-btn.active {
+      border-color: color-mix(in srgb, var(--travis-green) 45%, transparent);
+      background: var(--green-bg); color: var(--text);
+    }
+    .share-pin-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      margin-top: 16px; padding: 12px 4px 2px;
+      border-top: 1px solid var(--border);
+    }
+    .share-pin-label { font-size: 14px; font-weight: 750; letter-spacing: -0.01em; }
+    .share-switch {
+      width: 48px; height: 30px; border-radius: var(--pill); border: 0; cursor: pointer;
+      background: var(--surface-2); position: relative; padding: 0; flex-shrink: 0;
+      transition: background 0.18s ease;
+    }
+    .share-switch-knob {
+      position: absolute; top: 3px; left: 3px;
+      width: 24px; height: 24px; border-radius: 50%;
+      background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.18);
+      transition: transform 0.18s var(--ease-out);
+    }
+    .share-switch.on { background: #22C55E; }
+    .share-switch.on .share-switch-knob { transform: translateX(18px); }
+    .share-pin-reveal {
+      display: flex; align-items: center; gap: 8px;
+      margin-top: 10px; padding: 4px 0 2px;
+    }
+    .share-pin-code {
+      font-size: 22px; font-weight: 800; letter-spacing: 0.28em;
+      font-variant-numeric: tabular-nums;
+      padding: 8px 14px 8px 18px; border-radius: var(--pill);
+      background: var(--surface); border: 1px solid var(--border);
+    }
+    .share-pin-ico {
+      width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer;
+      display: grid; place-items: center;
+      background: var(--surface-2); color: var(--text);
+    }
+    .share-pin-ico svg { width: 16px; height: 16px; }
+    .share-pin-ico:active { filter: brightness(0.96); }
 
     /* ---------- Splash (per-trip; TRIP.splash in data.js) ---------- */
     .splash {
@@ -2970,7 +3137,13 @@
       <div class="picker-eyebrow" id="pickerEyebrow">Madrid · May 2027</div>
       <h1 class="picker-brand" id="pickerBrand">Rafa &amp; Maia · Madrid</h1>
       <div class="picker-edition" aria-hidden="true">Travel, made multiplayer</div>
-      <div class="picker-choose" id="pickerChoose">Who&rsquo;s joining?</div>
+      <div class="picker-choose-row" id="pickerChooseRow">
+        <div class="picker-choose" id="pickerChoose">Who&rsquo;s joining?</div>
+        <button type="button" id="pickerShareBtn" class="picker-share-btn" aria-label="Invite co-travelers">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v14"/></svg>
+          <span>Invite</span>
+        </button>
+      </div>
       <div class="picker-glass">
         <div id="profileGrid" class="profile-grid"></div>
         <div id="pickerTravelerForm" class="hidden"></div>
@@ -3225,6 +3398,11 @@
   <!-- Detail sheet -->
   <div id="sheetBackdrop" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet" id="sheetContent"></div>
+  </div>
+
+  <!-- Share Trip sheet -->
+  <div id="shareBackdrop" class="sheet-backdrop share-backdrop hidden" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Share trip">
+    <div class="sheet share-sheet" id="shareSheet" data-scroll-lock-scroll></div>
   </div>
 
   <!-- Long-press replace currency -->

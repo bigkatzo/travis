@@ -37,6 +37,7 @@ import {
   installOverlayScrollLockObserver,
   isScrollLockRestoring,
 } from "/plan/scroll-lock.js";
+import { createShareTripController } from "/plan/share.js";
 
 /* ------------------------------------------------------------------
    Motion libraries (vendored in /vendor so the static deploy is self-contained)
@@ -2531,6 +2532,11 @@ function homeNextHtml(events, actions, personal) {
 }
 function wireHomeSummary(root) {
   if (!root) return;
+  root.querySelector("#homeShareBtn")?.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    shareTrip?.open();
+  });
   root.querySelectorAll("[data-trip-status]").forEach(b => b.addEventListener("click", e => {
     e.stopPropagation();
     setMyTripStatus(b.dataset.tripStatus || null);
@@ -2579,6 +2585,10 @@ function renderSummaries() {
     '<article class="home-hero" aria-label="Trip hero">' +
       '<img class="home-hero-img" src="' + esc(heroPhoto) + '" alt="Madrid" loading="eager">' +
       '<div class="home-hero-scrim" aria-hidden="true"></div>' +
+      '<button type="button" class="home-share-pill" id="homeShareBtn" aria-label="Share trip">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v14"/></svg>' +
+        "<span>Share</span>" +
+      "</button>" +
       '<div class="home-hero-body">' +
         '<span class="home-countdown ' + cdCls + '" id="homeStatusPill">' + esc(status.label) + "</span>" +
         '<h1 class="home-hero-title">' + esc(tripName) + "</h1>" +
@@ -2689,7 +2699,7 @@ function showPicker() {
   });
   if (!M) return;
   anim(ov, { opacity: [0, 1] }, { duration: 0.22 });
-  anim(".picker-voyager-wrap, .picker-eyebrow, .picker-brand, .picker-choose", { opacity: [0, 1], y: [-10, 0] }, { duration: 0.38, ease: "easeOut" });
+  anim(".picker-voyager-wrap, .picker-eyebrow, .picker-brand, .picker-choose-row, .picker-choose", { opacity: [0, 1], y: [-10, 0] }, { duration: 0.38, ease: "easeOut" });
   anim(".picker-glass", { opacity: [0, 1], y: [16, 0] }, { duration: 0.4, delay: 0.08, ease: [0.22, 1, 0.36, 1] });
   const tiles = document.querySelectorAll(".profile-tile");
   anim(tiles, { opacity: [0, 1], scale: [0.78, 1], y: [14, 0] }, { ...SPRING_SOFT, delay: M.stagger ? M.stagger(0.04, { startDelay: 0.12 }) : 0 });
@@ -6301,6 +6311,20 @@ function playSplash() {
   setTimeout(close, wait);
 }
 
+/* ---------------- Share Trip ---------------- */
+const shareTrip = createShareTripController({
+  getProfiles: () => PROFILES,
+  getTripMeta: () => ({
+    title: (TRIP && TRIP.name) || "Rafa & Maia · Madrid",
+    meta: ((TRIP && TRIP.dateLabel) || "May 2027") + " · " + ((TRIP && TRIP.location) || "Madrid"),
+    coverUrl: PHOTOS.granVia || PHOTOS.plazaMayor || PHOTOS.centro,
+  }),
+  showToast,
+  anim,
+  M,
+  SPRING,
+});
+
 /* ---------------- boot ---------------- */
 applyTripChrome();
 renderPicker();
@@ -6314,6 +6338,11 @@ playSplash();
 document.getElementById("pickerSkip").addEventListener("click", () => {
   if (!state.profileId) selectProfile(null);
   else hidePicker();
+});
+document.getElementById("pickerShareBtn")?.addEventListener("click", e => {
+  e.preventDefault();
+  e.stopPropagation();
+  shareTrip.open();
 });
 document.getElementById("openPickerBtn").addEventListener("click", () => { if (state.profileId && getProfile(state.profileId)) openSettings(); else showPicker(); });
 document.getElementById("notiBellBtn")?.addEventListener("click", openNotiPanel);
@@ -6336,6 +6365,9 @@ document.getElementById("travisCompose")?.addEventListener("submit", e => {
 document.getElementById("sheetBackdrop").addEventListener("click", e => {
   if (e.target.id === "sheetBackdrop") { settingsOpen = false; closeSheet(); }
 });
+document.getElementById("shareBackdrop")?.addEventListener("click", e => {
+  if (e.target.id === "shareBackdrop") shareTrip.close();
+});
 document.getElementById("currReplaceBackdrop")?.addEventListener("click", e => {
   if (e.target.id === "currReplaceBackdrop") closeCurrencyReplace();
 });
@@ -6343,6 +6375,7 @@ document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   const replaceBd = document.getElementById("currReplaceBackdrop");
   if (replaceBd && !replaceBd.classList.contains("hidden")) { closeCurrencyReplace(); return; }
+  if (shareTrip.isOpen()) { shareTrip.close(); return; }
   if (!document.getElementById("travisSheet")?.classList.contains("hidden")) closeTravisAssistant();
   else if (!document.getElementById("choicesBackdrop")?.classList.contains("hidden")) closeChoicesView();
   else closeSheet();
@@ -6360,6 +6393,7 @@ document.addEventListener("click", e => {
   openChoicesView(hit.getAttribute("data-open-choices"));
 }, true);
 enableSheetDrag();
+shareTrip.enableDrag();
 installOverlayScrollLockObserver();
 setupDecks();
 
@@ -7060,6 +7094,7 @@ function openTravelerForm(mode, id, host) {
   if (travelerDraft.host === "picker") {
     document.getElementById("profileGrid")?.classList.add("hidden");
     document.getElementById("pickerSkip")?.classList.add("hidden");
+    document.querySelector("#pickerOverlay .picker-choose-row")?.classList.add("hidden");
     document.querySelector("#pickerOverlay .picker-choose")?.classList.add("hidden");
   } else {
     renderSettings();
@@ -7074,6 +7109,7 @@ function closeTravelerForm() {
   travelerDraft = null;
   document.getElementById("profileGrid")?.classList.remove("hidden");
   document.getElementById("pickerSkip")?.classList.remove("hidden");
+  document.querySelector("#pickerOverlay .picker-choose-row")?.classList.remove("hidden");
   document.querySelector("#pickerOverlay .picker-choose")?.classList.remove("hidden");
   if (wasSettings) renderSettings();
 }
