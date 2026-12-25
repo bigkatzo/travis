@@ -247,13 +247,27 @@ export function DeskRail({
                 item.href.includes(".html") || item.href.startsWith("/plan");
               if (staticHtml) {
                 return (
-                  <a key={item.id} href={item.href} className={className} data-active={active}>
+                  <a
+                    key={item.id}
+                    href={item.href}
+                    className={className}
+                    data-active={active}
+                    aria-label={label}
+                    aria-current={active ? "page" : undefined}
+                  >
                     {content}
                   </a>
                 );
               }
               return (
-                <Link key={item.id} href={item.href} className={className} data-active={active}>
+                <Link
+                  key={item.id}
+                  href={item.href}
+                  className={className}
+                  data-active={active}
+                  aria-label={label}
+                  aria-current={active ? "page" : undefined}
+                >
                   {content}
                 </Link>
               );
@@ -264,6 +278,8 @@ export function DeskRail({
                 type="button"
                 className={className}
                 onClick={item.onClick}
+                aria-label={label}
+                aria-current={active ? "page" : undefined}
               >
                 {content}
               </button>

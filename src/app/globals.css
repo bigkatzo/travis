@@ -425,6 +425,9 @@ html[data-theme="dark"] {
   body:not([data-rail="expanded"]) .desk-rail-nav {
     overflow: visible;
   }
+  body:not([data-rail="expanded"]) .desk-rail {
+    overflow: visible;
+  }
   .desk-rail-head {
     display: flex;
     align-items: center;
@@ -522,30 +525,52 @@ html[data-theme="dark"] {
   .desk-rail-item.active svg {
     color: var(--travis-green);
   }
+  /* Collapsed: icon-only inside the rail; label appears on hover/focus as a flyout */
   body:not([data-rail="expanded"]) .desk-rail-item {
     justify-content: center;
-    padding: 11px 0;
-    width: 52px;
+    width: 48px;
+    height: 48px;
     margin: 0 auto;
+    padding: 0;
+    border-radius: 14px;
+    gap: 0;
   }
   body:not([data-rail="expanded"]) .desk-rail-item .desk-rail-label {
-    display: none;
+    position: absolute;
+    left: calc(100% + 14px);
+    top: 50%;
+    transform: translateY(-50%) translateX(-4px);
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 12px;
+    border-radius: 999px;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--foreground);
+    background: var(--card);
+    border: 1px solid var(--border);
+    box-shadow: 0 4px 16px rgba(7, 59, 48, 0.12);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+    z-index: 5;
+  }
+  body:not([data-rail="expanded"]) .desk-rail-item:hover .desk-rail-label,
+  body:not([data-rail="expanded"]) .desk-rail-item:focus-visible .desk-rail-label {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0);
   }
   body:not([data-rail="expanded"]) .desk-rail-item.active {
-    width: max-content;
-    min-width: 52px;
-    margin: 0;
-    justify-content: flex-start;
-    gap: 10px;
-    padding: 11px 14px 11px 15px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--card) 90%, transparent);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 8px 20px rgba(7, 59, 48, 0.08);
-    z-index: 2;
-  }
-  body:not([data-rail="expanded"]) .desk-rail-item.active .desk-rail-label {
-    display: inline;
-    white-space: nowrap;
+    width: 48px;
+    min-width: 48px;
+    height: 48px;
+    margin: 0 auto;
+    justify-content: center;
+    padding: 0;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--travis-green) 16%, var(--card));
+    box-shadow: none;
   }
   .desk-rail-more {
     display: none;

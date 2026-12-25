@@ -76,34 +76,27 @@ export default function AppHomePage() {
           style={{ background: "rgba(101,184,245,0.3)" }}
           aria-hidden
         />
-        <div className="app-signin-card relative z-10 w-full max-w-md overflow-hidden rounded-[2rem] border border-[var(--glass-border)] bg-[var(--glass)] p-8 shadow-[var(--shadow-float)] backdrop-blur-xl sm:p-10">
+        <div className="app-signin-card relative z-10 w-full max-w-[380px] overflow-hidden rounded-[2rem] border border-[var(--glass-border)] bg-[var(--glass)] p-8 shadow-[var(--shadow-float)] backdrop-blur-xl">
           <div className="flex flex-col items-center">
-            <Voyager size={104} expression="idle" pose="hover" />
-            <p className="mt-3 font-display text-sm font-bold tracking-tight text-[var(--travis-green)]">
-              Travis
-            </p>
-            <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-[var(--deep-forest)] sm:text-4xl">
+            <Voyager size={88} expression="idle" pose="hover" />
+            <h1 className="mt-4 font-display text-3xl font-bold tracking-tight text-[var(--foreground)]">
               Start trip
             </h1>
             <p className="mt-2 max-w-xs text-center text-[15px] leading-relaxed text-[var(--muted-foreground)]">
               Invite friends, or open a trip you&apos;ve been invited to.
             </p>
             <div className="mt-8 flex w-full flex-col gap-3">
-              <GlassButton
-                size="lg"
-                material="tinted"
-                className="w-full bg-[var(--travis-green)] font-bold text-white"
+              <button
+                type="button"
+                className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
                 onClick={() => router.push("/app/auth")}
               >
                 Sign in
-              </GlassButton>
-              <GlassButton asChild size="lg" surface="frosted" className="w-full">
+              </button>
+              <GlassButton asChild size="lg" surface="frosted" className="w-full rounded-2xl">
                 <Link href="/">Back to Travis</Link>
               </GlassButton>
             </div>
-            <p className="mt-7 text-center text-xs text-[var(--muted-foreground)]">
-              Demo mode — no email is sent. Supabase auth plugs in later.
-            </p>
           </div>
         </div>
       </div>
