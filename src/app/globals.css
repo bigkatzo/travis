@@ -466,21 +466,6 @@ html[data-theme="dark"] {
   }
 }
 
-@keyframes voyager-ovni-glow {
-  0% {
-    opacity: 0.4;
-    transform: translate3d(-50%, 0, 0) scale(0.88);
-  }
-  50% {
-    opacity: 0.9;
-    transform: translate3d(-50%, 0, 0) scale(1.14);
-  }
-  100% {
-    opacity: 0.4;
-    transform: translate3d(-50%, 0, 0) scale(0.88);
-  }
-}
-
 .voyager-ovni-hover {
   transform: translate3d(0, 0, 0) rotate(0deg);
   transform-origin: 50% 55%;
@@ -491,19 +476,8 @@ html[data-theme="dark"] {
   backface-visibility: hidden;
 }
 
-.voyager-ovni-glow {
-  opacity: 0.55;
-  transform: translate3d(-50%, 0, 0) scale(1);
-  will-change: transform, opacity;
-  animation: voyager-ovni-glow 5.1s cubic-bezier(0.37, 0, 0.63, 1) infinite;
-  animation-delay: var(--voyager-intro-delay, 1.25s);
-  animation-fill-mode: both;
-  backface-visibility: hidden;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .voyager-ovni-hover,
-  .voyager-ovni-glow {
+  .voyager-ovni-hover {
     animation: none !important;
   }
 }
