@@ -74,7 +74,7 @@ const BENEFITS = [
   {
     id: "explore",
     title: "Explore & vote together.",
-    body: "Shared shortlists for flights, stays, and food — decide in seconds.",
+    body: "Shared shortlists for flights, stays, and activities — decide in seconds.",
     band: "sky" as const,
     destination: undefined as DestinationVariant | undefined,
     Mock: MockExplore,
