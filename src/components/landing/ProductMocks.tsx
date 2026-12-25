@@ -151,7 +151,74 @@ export function MockGroupChat({ className }: { className?: string }) {
   );
 }
 
-/** Section 02 — shared flight / stay options. */
+/** Section 02 — Meet Travis, smiling agent with speech bubble (on purple band). */
+export function MeetTravisCard({ className }: { className?: string }) {
+  const reduce = useReducedMotion();
+
+  return (
+    <div
+      className={cn(
+        "relative mx-auto flex min-h-[320px] w-full max-w-[460px] items-center justify-center overflow-visible pt-8 sm:min-h-[360px]",
+        className,
+      )}
+    >
+      <motion.div
+        className="relative z-10 -translate-x-2 sm:-translate-x-4"
+        animate={reduce ? undefined : { y: [0, -12, 0], rotate: [-4, -7.5, -4] }}
+        transition={
+          reduce
+            ? undefined
+            : { duration: 3.4, repeat: Infinity, ease: "easeInOut" }
+        }
+      >
+        {/* Soft green ambient glow — pops against purple */}
+        <div
+          className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-64 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(25,199,107,0.55) 0%, rgba(25,199,107,0.16) 48%, transparent 70%)",
+          }}
+          aria-hidden
+        />
+        <Voyager size={196} expression="celebrating" pose="hover" color="#19C76B" />
+      </motion.div>
+
+      <motion.div
+        className="absolute right-0 top-0 z-20 w-[min(100%,236px)] sm:right-0 sm:top-2 sm:w-[248px]"
+        initial={reduce ? false : { opacity: 0, y: 14, scale: 0.94 }}
+        whileInView={{ opacity: 1, y: 0, scale: 1 }}
+        viewport={{ once: true }}
+        animate={reduce ? undefined : { y: [0, -6, 0] }}
+        transition={
+          reduce
+            ? { duration: 0.5, ease: EASE }
+            : {
+                opacity: { duration: 0.55, ease: EASE },
+                scale: { duration: 0.55, ease: EASE },
+                y: {
+                  duration: 3.8,
+                  repeat: Infinity,
+                  ease: "easeInOut",
+                  delay: 0.45,
+                },
+              }
+        }
+      >
+        <div className="relative rounded-[22px] border border-white/90 bg-white px-4 py-3.5 shadow-[0_18px_44px_rgba(45,20,120,0.28)]">
+          <span
+            className="absolute -bottom-1.5 left-8 h-3 w-3 rotate-45 border-b border-r border-white/90 bg-white sm:bottom-auto sm:-left-1.5 sm:top-7 sm:border-b sm:border-l sm:border-r-0"
+            aria-hidden
+          />
+          <p className="font-display text-[15px] font-bold leading-snug tracking-tight text-[#0B1215] sm:text-base">
+            Hello! Ready to take off?
+          </p>
+        </div>
+      </motion.div>
+    </div>
+  );
+}
+
+/** Section 03 — shared flight / stay options. */
 export function MockExplore({ className }: { className?: string }) {
   const reduce = useReducedMotion();
   const flights = [

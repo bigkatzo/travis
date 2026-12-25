@@ -554,6 +554,10 @@ html[data-theme="dark"] {
 .landing-band-forest {
   background: #073b30;
 }
+/* Meet Travis showcase — matches angled marquee purple */
+.landing-band-purple {
+  background: #6d4aff;
+}
 .landing-band-soft {
   background: #f6f5ef;
 }

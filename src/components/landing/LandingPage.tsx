@@ -17,6 +17,7 @@ import { ScrollVoyager } from "@/components/landing/ScrollVoyager";
 import { FlightTrail, HorizonGlow } from "@/components/landing/TravelMotifs";
 import {
   HeroProductPreview,
+  MeetTravisCard,
   MockExplore,
   MockGroupChat,
   MockOrganize,
@@ -29,6 +30,10 @@ import {
   GroupChatSection,
   TellTravisSection,
 } from "@/components/landing/LandingCraftSections";
+import {
+  DestinationWash,
+  type DestinationVariant,
+} from "@/components/landing/DestinationSilhouettes";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 const GET_BANNER_KEY = "travis_landing_get_banner_dismissed";
@@ -44,8 +49,8 @@ const VOICE = [
 ];
 
 /**
- * Numbered product bands — one selling point each.
- * Story: 01 outcome → craft demos → pillars 02–05 → close.
+ * Numbered product bands — one selling point each (01–06).
+ * Destination washes: ski@01, forest@05 (Clear tabs). Beach/city live on craft sections.
  */
 const BENEFITS = [
   {
@@ -53,13 +58,23 @@ const BENEFITS = [
     title: "Make the trip actually happen.",
     body: "One agent builds the plan — not fifty unread messages.",
     band: "canvas" as const,
+    destination: "ski" as DestinationVariant,
     Mock: MockGroupChat,
+  },
+  {
+    id: "meet",
+    title: "Meet Travis, your group's travel agent.",
+    body: "Always in the chat — tastes synced into one plan.",
+    band: "purple" as const,
+    destination: undefined,
+    Mock: MeetTravisCard,
   },
   {
     id: "explore",
     title: "Explore & vote together.",
     body: "Shared shortlists. Fast group votes.",
     band: "sky" as const,
+    destination: undefined,
     Mock: MockExplore,
   },
   {
@@ -67,13 +82,15 @@ const BENEFITS = [
     title: "Travis organizes everything.",
     body: "Itinerary, bookings, updates — no spreadsheets.",
     band: "canvas" as const,
+    destination: undefined,
     Mock: MockOrganize,
   },
   {
     id: "tabs",
     title: "Clear tabs, long friendships.",
     body: "Track, split, and settle in one tap.",
-    band: "sky" as const,
+    band: "canvas" as const,
+    destination: "forest" as DestinationVariant,
     Mock: MockTabs,
   },
   {
@@ -81,6 +98,7 @@ const BENEFITS = [
     title: "Find. Agree. Book. Go.",
     body: "From first idea to boarding pass.",
     band: "forest" as const,
+    destination: undefined,
     Mock: MockVote,
   },
 ];
@@ -217,15 +235,29 @@ function BenefitSection({
   const visualY = useTransform(scrollYProgress, [0, 1], [reduce ? 0 : 48, reduce ? 0 : -32]);
   const textY = useTransform(scrollYProgress, [0, 1], [reduce ? 0 : 24, reduce ? 0 : -12]);
 
-  const bandClass =
-    item.band === "forest"
+  const bandClass = item.destination
+    ? "bg-transparent"
+    : item.band === "forest"
       ? "landing-band-forest"
-      : item.band === "sky"
-        ? "landing-band-sky"
-        : "landing-band-canvas";
+      : item.band === "purple"
+        ? "landing-band-purple"
+        : item.band === "sky"
+          ? "landing-band-sky"
+          : "landing-band-canvas";
 
-  const titleColor = item.band === "forest" ? "text-white" : "text-[var(--deep-forest)]";
-  const bodyColor = item.band === "forest" ? "text-white/80" : "text-[var(--muted-foreground)]";
+  const isPurple = item.band === "purple";
+  const isForest = item.band === "forest";
+  const titleColor = isForest || isPurple ? "text-white" : "text-[var(--deep-forest)]";
+  const bodyColor = isPurple
+    ? "text-[#E8E0FF]"
+    : isForest
+      ? "text-white/80"
+      : "text-[var(--muted-foreground)]";
+  const numberColor = isPurple
+    ? "text-[#CDBFFF]"
+    : isForest
+      ? "text-[#FFDA55]"
+      : "text-[var(--travis-green)]";
   const Mock = item.Mock;
 
   return (
@@ -237,11 +269,21 @@ function BenefitSection({
         index === 0 ? "-mt-8 pt-24 sm:-mt-10 sm:pt-32" : ""
       } ${bandClass}`}
     >
-      <HorizonGlow
-        variant={
-          item.band === "forest" ? "forest" : item.band === "sky" ? "sky" : "green"
-        }
-      />
+      {item.destination ? (
+        <DestinationWash variant={item.destination} />
+      ) : isPurple ? (
+        /* Flat tonal depth — same family as marquee, no soft rainbow washes */
+        <div className="pointer-events-none absolute inset-0 z-0" aria-hidden>
+          <div className="absolute -right-[12%] top-[-18%] h-[58%] w-[58%] rounded-full bg-[#7B5CFF]" />
+          <div className="absolute -left-[18%] bottom-[-22%] h-[48%] w-[48%] rounded-full bg-[#5B3CE8]" />
+        </div>
+      ) : (
+        <HorizonGlow
+          variant={
+            item.band === "forest" ? "forest" : item.band === "sky" ? "sky" : "green"
+          }
+        />
+      )}
 
       <div className="relative z-10 mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
         <motion.div
@@ -255,19 +297,23 @@ function BenefitSection({
 
         <motion.div style={{ y: textY }} className={flip ? "lg:order-1" : undefined}>
           <Reveal>
-            <p
-              className={`text-xs font-bold uppercase tracking-[0.22em] ${
-                item.band === "forest" ? "text-[#FFDA55]" : "text-[var(--travis-green)]"
-              }`}
-            >
+            <p className={`text-xs font-bold uppercase tracking-[0.22em] ${numberColor}`}>
               {String(index + 1).padStart(2, "0")}
             </p>
             <h2
-              className={`mt-3 font-display text-[clamp(2.35rem,5.2vw,3.75rem)] font-bold leading-[1.05] tracking-tight ${titleColor}`}
+              className={`mt-3 font-display font-bold leading-[1.05] tracking-tight ${titleColor} ${
+                isPurple
+                  ? "text-[clamp(2.6rem,5.8vw,4.1rem)]"
+                  : "text-[clamp(2.35rem,5.2vw,3.75rem)]"
+              }`}
             >
               {item.title}
             </h2>
-            <p className={`mt-5 max-w-md text-lg leading-relaxed sm:text-xl ${bodyColor}`}>
+            <p
+              className={`mt-5 max-w-md text-lg leading-relaxed sm:text-xl ${bodyColor} ${
+                isPurple ? "font-medium tracking-tight" : ""
+              }`}
+            >
               {item.body}
             </p>
           </Reveal>
@@ -420,16 +466,15 @@ export function LandingPage() {
         </div>
       </div>
 
-      {/* 01 — thesis / outcome, then live chat demo (complement, don't repeat). */}
+      {/* 01 outcome → 02 Meet Travis → chat demo → personal asks → editorial → pillars 03–06. */}
       <BenefitSection item={BENEFITS[0]} index={0} />
+      <BenefitSection item={BENEFITS[1]} index={1} />
       <GroupChatSection />
-
-      {/* Personal asks → editorial proof → product pillars. */}
       <TellTravisSection />
       <EveryoneHappySection />
 
-      {BENEFITS.slice(1).map((item, index) => (
-        <BenefitSection key={item.id} item={item} index={index + 1} />
+      {BENEFITS.slice(2).map((item, index) => (
+        <BenefitSection key={item.id} item={item} index={index + 2} />
       ))}
 
       <section
