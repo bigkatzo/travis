@@ -1317,8 +1317,8 @@
     .pick-card { cursor: pointer; }
     .pick-card:focus-visible { outline: 2px solid var(--travis-green); outline-offset: 2px; }
 
-    /* ---------- Explore pick detail modal (food / activities) — matches Stay/Flight sheet chrome ---------- */
-    .sheet.pick-sheet {
+    /* ---------- Detail sheets with sticky vote footer (Stay / Flight / Activity / Pick) ---------- */
+    .sheet:has(> .sheet-foot) {
       padding: 8px 20px 0;
       display: flex;
       flex-direction: column;
@@ -1326,15 +1326,68 @@
       max-height: 92vh;
       max-height: 92dvh;
     }
-    .pick-sheet-scroll {
+    .sheet-body {
       flex: 1 1 auto;
       min-height: 0;
       overflow-y: auto;
       overscroll-behavior: contain;
       -webkit-overflow-scrolling: touch;
-      padding-bottom: 96px;
+      padding-bottom: 12px;
     }
-    .pick-sheet .gal-sheet { margin-bottom: 10px; }
+    .sheet:has(> .sheet-foot) .gal-sheet { margin-bottom: 10px; }
+    .sheet-avs-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin: 0 0 10px;
+      min-height: 0;
+    }
+    .sheet-avs-row:empty { display: none; }
+    .sheet-foot {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0 -20px;
+      padding: 12px 20px calc(16px + env(safe-area-inset-bottom, 0px));
+      border-top: 1px solid var(--border);
+      background: var(--sheet-bg);
+      z-index: 4;
+    }
+    .sheet-foot .vote-row {
+      margin: 0;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .sheet-foot .vbtn {
+      padding-left: 8px;
+      padding-right: 8px;
+      font-size: 12.5px;
+    }
+    .sheet-foot-cta {
+      flex: 0 0 auto;
+      max-width: 48%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      margin: 0;
+      border: 0;
+      background: var(--travis-green);
+      color: #04140c !important;
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 800;
+      padding: 11px 14px;
+      border-radius: 14px;
+      cursor: pointer;
+      text-decoration: none !important;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+    .sheet-foot-cta:active { transform: scale(0.98); }
     .pick-review-line {
       font-size: 14.5px;
       font-weight: 800;
@@ -1365,37 +1418,8 @@
       text-underline-offset: 2px;
     }
     .pick-reviews-link:hover { color: var(--deep-forest); }
-    .pick-sheet-foot {
-      flex-shrink: 0;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin: 0 -20px;
-      padding: 12px 20px calc(16px + env(safe-area-inset-bottom, 0px));
-      border-top: 1px solid var(--border);
-      background: var(--sheet-bg);
-    }
-    .pick-sheet-foot .vote-row {
-      margin: 0;
-      flex: 1 1 auto;
-      min-width: 0;
-    }
-    .pick-sheet-foot .vbtn {
-      padding-left: 8px;
-      padding-right: 8px;
-      font-size: 12.5px;
-    }
-    .pick-sheet-cta {
-      flex: 0 0 auto;
-      max-width: 48%;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      margin: 0;
-    }
-    .pick-sheet-cta:active { transform: scale(0.98); }
     @media (min-width: 640px) {
-      .sheet.pick-sheet {
+      .sheet:has(> .sheet-foot) {
         max-width: 560px;
         max-height: 88vh;
         padding-top: 20px;
@@ -1919,13 +1943,9 @@
     .voter-av.maybe { border-color: #fff4dc; }
     .voter-av-q { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; border-radius: 50%; background: #f0a500; color: #fff; font-size: 8.5px; font-weight: 800; font-style: normal; display: grid; place-items: center; line-height: 1; border: 1.5px solid #fff; }
     .voter-avs.on-photo { position: absolute; right: 12px; bottom: 10px; z-index: 3; }
-    .f-avs-row, .act-avs-row, .mpc-avs-row, .sheet-avs-row { display: flex; margin-top: 8px; }
-    .sheet-avs-row { margin: 6px 0 0; }
+    .f-avs-row, .act-avs-row, .mpc-avs-row { display: flex; margin-top: 8px; }
     .mpc-avs-row { margin-top: 4px; }
     .mpc-avs-row .voter-av, .act-avs-row .voter-av { width: 22px; height: 22px; }
-    .sheet-vote { margin: 2px 0 12px; }
-    .sheet-vote .vote-row { margin-top: 0; }
-    .sheet-vote .sheet-avs-row { align-items: center; gap: 10px; }
     .voter-av.no img { opacity: 0.55; filter: grayscale(0.7); }
     .voter-av-x { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; border-radius: 50%; background: #e23b3b; color: #fff; font-size: 10px; font-weight: 800; font-style: normal; display: grid; place-items: center; line-height: 1; border: 1.5px solid #fff; }
     .voter-av-y { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; border-radius: 50%; background: #1f9d4a; color: #fff; font-size: 8px; font-weight: 800; font-style: normal; display: grid; place-items: center; line-height: 1; border: 1.5px solid #fff; }

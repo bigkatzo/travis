@@ -2042,7 +2042,7 @@ function renderSettingsCurrencySection() {
           `<button type="button" class="set-curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" aria-pressed="${code === state.currency ? "true" : "false"}" aria-label="${esc((FX[code]?.name || code) + ". Hold to replace")}">${currencyButtonHtml(code)}<span class="set-curr-code">${esc(code)}</span></button>`
         ).join("")}
       </div>
-      <p class="set-note curr-hold-hint">Hold any currency to replace it.</p>
+      <p class="set-note curr-hold-hint">Hold a currency to replace it.</p>
       ${edited ? `<button type="button" class="set-reset-link" id="setCurrReset">Reset to defaults</button>` : ""}
       ${currencyEditOpen ? `
         <div class="curr-edit" id="currEditPanel">
@@ -3888,25 +3888,54 @@ function noVoterAvatars(itemId) {
       '<i class="voter-av-x" aria-hidden="true">×</i></button>').join("") +
     '</span>';
 }
-function sheetVoteBlock(id) {
-  const myVote = state.profileId ? state.votes[state.profileId]?.[id]?.vote : null;
+function sheetAvsRow(id) {
   const liked = voterAvatars(id, "sheet-avs");
   const nos = noVoterAvatars(id);
-  return '<div class="sheet-vote" data-sheet-vote="' + esc(id) + '">' +
+  return '<div class="sheet-avs-row" data-sheet-avs="' + esc(id) + '">' + liked + nos + "</div>";
+}
+function sheetFootHtml(id, ctaHtml) {
+  const myVote = state.profileId ? state.votes[state.profileId]?.[id]?.vote : null;
+  return '<div class="sheet-foot" data-stop-prop data-sheet-vote="' + esc(id) + '">' +
     voteButtons(id, myVote, "data-sheetvote") +
-    ((liked || nos) ? '<div class="sheet-avs-row">' + liked + nos + '</div>' : "") +
-    '</div>';
+    (ctaHtml || "") +
+    "</div>";
+}
+function sheetFootCtaListing(stay) {
+  const url = listingUrl(stay);
+  if (!url) return "";
+  return '<a class="sheet-foot-cta" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" data-listing-link aria-label="Open listing on ' + esc(listingSiteName(url)) + ' (opens in a new tab)">Open listing <span aria-hidden="true">↗</span></a>';
+}
+function sheetFootCtaFlight(f) {
+  const d = flightDatesIso(f);
+  if (!d) return "";
+  const gq = `Flights from TLV to MAD on ${d.out} through ${d.ret}`;
+  const google = `https://www.google.com/travel/flights?q=${encodeURIComponent(gq)}&hl=en&curr=USD`;
+  return '<a class="sheet-foot-cta" href="' + esc(google) + '" target="_blank" rel="noopener noreferrer" data-engine-link>Google Flights <span aria-hidden="true">↗</span></a>';
+}
+/** @deprecated Prefer sheetAvsRow + sheetFootHtml */
+function sheetVoteBlock(id) {
+  return sheetFootHtml(id, "");
 }
 let openSheetStayId = null;
 function refreshSheetVotes() {
   if (!openSheetStayId) return;
   const bd = document.getElementById("sheetBackdrop");
   if (!bd || bd.classList.contains("hidden")) return;
-  const box = document.querySelector("#sheetContent [data-sheet-vote]");
-  if (!box) return;
-  const wrap = document.createElement("div");
-  wrap.innerHTML = sheetVoteBlock(openSheetStayId);
-  box.replaceWith(wrap.firstElementChild);
+  const id = openSheetStayId;
+  const myVote = state.profileId ? state.votes[state.profileId]?.[id]?.vote : null;
+  const foot = document.querySelector("#sheetContent .sheet-foot[data-sheet-vote], #sheetContent [data-sheet-vote]");
+  if (foot) {
+    const row = foot.querySelector(".vote-row");
+    if (row) {
+      const tmp = document.createElement("div");
+      tmp.innerHTML = voteButtons(id, myVote, "data-sheetvote");
+      row.replaceWith(tmp.firstElementChild);
+    }
+  }
+  const avs = document.querySelector("#sheetContent [data-sheet-avs]");
+  if (avs) {
+    avs.innerHTML = voterAvatars(id, "sheet-avs") + noVoterAvatars(id);
+  }
   wireVotes(document.getElementById("sheetContent"), "data-sheetvote");
 }
 
@@ -4467,7 +4496,7 @@ function showSheet() {
   const sheet = document.getElementById("sheetContent");
   bd.classList.remove("hidden");
   sheet.scrollTop = 0;
-  const scroll = sheet.querySelector(".pick-sheet-scroll");
+  const scroll = sheet.querySelector(".sheet-body, .pick-sheet-scroll");
   if (scroll) scroll.scrollTop = 0;
   if (M) {
     anim(bd, { backgroundColor: ["rgba(0,0,0,0)", "rgba(0,0,0,0.45)"] }, { duration: 0.25 });
@@ -4484,8 +4513,19 @@ function resetSheetChrome() {
   openSheetStayId = null;
   const sheet = document.getElementById("sheetContent");
   const bd = document.getElementById("sheetBackdrop");
-  sheet?.classList.remove("pick-sheet");
+  sheet?.classList.remove("pick-sheet", "sheet-with-foot");
   bd?.classList.remove("pick-open");
+}
+
+function prepDetailSheet(extraClass) {
+  const content = document.getElementById("sheetContent");
+  content.classList.remove("pick-sheet", "sheet-with-foot");
+  document.getElementById("sheetBackdrop")?.classList.remove("pick-open");
+  destroyPickModalMap();
+  pickSheetState = null;
+  if (extraClass) content.classList.add(extraClass);
+  content.classList.add("sheet-with-foot");
+  return content;
 }
 function closeSheet() {
   const bd = document.getElementById("sheetBackdrop");
@@ -4519,7 +4559,7 @@ function enableSheetDrag() {
     bd.style.backgroundColor = `rgba(0,0,0,${(0.45 * (1 - p)).toFixed(3)})`;
   };
   const sheetScrollTop = () => {
-    const inner = sheet.querySelector(".pick-sheet-scroll");
+    const inner = sheet.querySelector(".sheet-body, .pick-sheet-scroll");
     return inner ? inner.scrollTop : sheet.scrollTop;
   };
   sheet.addEventListener("touchstart", e => {
@@ -4656,11 +4696,11 @@ function notesInner(id) {
           const p = getProfile(n.by);
           const av = p ? `<div class="note-av" style="background:${p.color}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" loading="lazy" />` : esc(p.initials)}</div>` : `<div class="note-av" style="background:#6a6a6a">${esc(String(n.by).slice(0, 2).toUpperCase())}</div>`;
           return `<div class="note-row${n.pending ? " pending" : ""}" data-note-id="${esc(n.id)}">${av}<div class="note-body"><div class="note-meta"><strong>${esc(p ? p.label : n.by)}</strong>${n.at ? ` <span class="note-time">· ${esc(noteTime(n.at))}</span>` : ""}</div><div class="note-text">${noteHtml(n.text)}</div></div></div>`;
-        }).join("") : '<div class="muted notes-empty">No notes yet. Be the first, and type @ to tag someone.</div>'}
+        }).join("") : '<div class="muted notes-empty">No notes yet.</div>'}
       </div>
       <div class="note-compose">
         <div class="mention-menu hidden" data-mention-menu role="listbox"></div>
-        <textarea id="sheetComment" class="comment-box" maxlength="500" rows="2" placeholder="Add a note… type @ to tag someone"></textarea>
+        <textarea id="sheetComment" class="comment-box" maxlength="500" rows="2" placeholder="Add a note… @ to tag"></textarea>
         <div class="note-compose-row">
           <span class="note-status" data-note-status></span>
           <button id="saveCommentBtn" class="save-comment-btn" type="button">Save note</button>
@@ -4838,47 +4878,43 @@ function openStaySheet(stayId) {
   if (!stay) return;
   const nights = getSelectedNights();
   const totalUsd = getStayCostForNights(stay, nights);
-  const roomUsd = totalUsd / roomCount();
   const t = getTally(stay.id);
 
-  const content = document.getElementById("sheetContent");
-  content.classList.remove("pick-sheet");
-  document.getElementById("sheetBackdrop")?.classList.remove("pick-open");
-  destroyPickModalMap();
-  pickSheetState = null;
+  const content = prepDetailSheet();
   content.innerHTML = `
-    ${SHEET_TOP}
-    ${galleryHtml(stay, "sheet")}
-    ${sheetVoteBlock(stay.id)}
-    <div class="sheet-listing-row">${listingBtn(stay, "listing-btn-sheet")}<span class="muted listing-site">Opens on ${esc(listingSiteName(listingUrl(stay)))}</span></div>
-    <div class="sheet-head">
-      <div>
-        <div class="sheet-title">${esc(stay.name)}</div>
-        ${stay.weddingHotel ? `<div style="margin:4px 0">${WEDDING_BADGE_INLINE}</div>` : ""}
-        <div class="sheet-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ★ ${esc(stay.rating)} (${esc(stay.reviews)})</div>
+    <div class="sheet-body">
+      ${SHEET_TOP}
+      ${galleryHtml(stay, "sheet")}
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-title">${esc(stay.name)}</div>
+          ${stay.weddingHotel ? `<div style="margin:4px 0">${WEDDING_BADGE_INLINE}</div>` : ""}
+          <div class="sheet-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ★ ${esc(stay.rating)} (${esc(stay.reviews)})</div>
+        </div>
+        ${CLOSE_BTN}
       </div>
-      ${CLOSE_BTN}
-    </div>
+      ${sheetAvsRow(stay.id)}
 
-    <div class="split-grid">
-      ${totalUsd != null ? `<div class="split-box"><div class="lbl">Per person (${nights} nights)</div><div class="val">${fmt(totalUsd / groupSize())}</div></div>
-      <div class="split-box"><div class="lbl">Per person per night</div><div class="val">${fmt(totalUsd / groupSize() / nights)}</div></div>` : `<div class="split-box"><div class="lbl">Price</div><div class="val" style="font-size:15px">${GROUP_RATE}</div></div>`}
-    </div>
+      <div class="split-grid">
+        ${totalUsd != null ? `<div class="split-box"><div class="lbl">Per person (${nights} nights)</div><div class="val">${fmt(totalUsd / groupSize())}</div></div>
+        <div class="split-box"><div class="lbl">Per person per night</div><div class="val">${fmt(totalUsd / groupSize() / nights)}</div></div>` : `<div class="split-box"><div class="lbl">Price</div><div class="val" style="font-size:15px">${GROUP_RATE}</div></div>`}
+      </div>
 
-    <div class="sheet-sec">
-      <h4>Setup &amp; location</h4>
-      <div>${esc(stay.setup)}</div>
-      <div class="muted" style="margin-top:4px">${esc(stay.vinuelas)} to the meetup spot</div>
-      ${stay.source ? `<div style="margin-top:4px"><a href="${stay.source}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600">${esc(stay.sourceLabel)} ↗</a></div>` : `<div class="muted" style="margin-top:4px">${esc(stay.sourceLabel)}</div>`}
-      ${stay.lat != null && stay.lng != null ? `<div class="stay-modal-map" id="stayModalMap" aria-label="Map showing ${esc(stay.name)} and key areas"></div>` : ""}
-    </div>
+      <div class="sheet-sec">
+        <h4>Setup &amp; location</h4>
+        <div>${esc(stay.setup)}</div>
+        <div class="muted" style="margin-top:4px">${esc(stay.vinuelas)} to the meetup spot</div>
+        ${stay.lat != null && stay.lng != null ? `<div class="stay-modal-map" id="stayModalMap" aria-label="Map showing ${esc(stay.name)} and key areas"></div>` : ""}
+      </div>
 
-    <div class="sheet-sec">
-      <h4>Pros &amp; trade-offs</h4>
-      <ul>${stay.pros.map(x => `<li>${esc(x)}</li>`).join("")}${stay.cons.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
-    </div>
+      <div class="sheet-sec">
+        <h4>Pros &amp; trade-offs</h4>
+        <ul>${stay.pros.map(x => `<li>${esc(x)}</li>`).join("")}${stay.cons.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+      </div>
 
-    ${commentsBlock(stay.id, t)}
+      ${commentsBlock(stay.id, t)}
+    </div>
+    ${sheetFootHtml(stay.id, sheetFootCtaListing(stay))}
   `;
   openSheetStayId = stay.id;
   showSheet();
@@ -5799,7 +5835,7 @@ function openTabExpenseSheet() {
       <input id="tabAmount" class="tab-field" type="text" inputmode="decimal" placeholder="Amount (${tabCurrencySym()})" autocomplete="off" />
       <select id="tabPayer" class="tab-field" aria-label="Paid by">${PROFILES.map(p => `<option value="${esc(p.id)}" ${p.id === state.profileId ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select>
       <button type="button" class="travis-btn" id="tabAddBtn" style="width:100%;margin-top:4px">Split equally</button>
-      <p class="tab-sheet-note">Demo tracking only — no real payments.</p>
+      <p class="tab-sheet-note">Demo only. No real payments.</p>
     </div>
   `;
   showSheet();
@@ -6184,7 +6220,7 @@ function travisReply(text) {
   if (/constraint|hard no|must-do|must do/.test(q)) return replyConstraint(text);
   if (/wedding|schedule|viñuelas|vinuelas|ceremony/.test(q)) return replyWedding();
   if (/currency|shekel|euro|dollar|₪|€|\$/.test(q)) {
-    return `Prices show in <strong>${esc(state.currency)}</strong> right now. Use the header currency switcher, or Profile → Currency to edit options — everything converts live.`;
+    return `Showing <strong>${esc(state.currency)}</strong>. Switch in the header, or Profile → Currency.`;
   }
   // Default: mix of cheap nonstop + top stay
   return `I can dig into flights, stays, votes, the wedding schedule, or save a constraint. Try a chip — or ask “cheapest nonstop” / “Chueca stay” / “what's leading?”.`;
@@ -7097,7 +7133,6 @@ function openExplorePickSheet(item) {
   if (!item?.id) return;
   const meta = pickDetailMeta(item);
   const photos = explorePickPhotos(item);
-  const myVote = state.profileId ? state.votes[state.profileId]?.[item.id]?.vote : null;
   const t = getTally(item.id);
   const existing = findEntryBySource(state.calEntries, item.id);
   const slots = meta.food ? FOOD_SLOTS : ACTIVITY_SLOTS_UI;
@@ -7105,17 +7140,17 @@ function openExplorePickSheet(item) {
     ? existing.date
     : PICK_CORE_DAYS[0].date;
   const defTime = existing?.start && slots.includes(existing.start) ? existing.start : "";
+  const content = prepDetailSheet("pick-sheet");
+  // pickSheetState set after prepDetailSheet (prep clears it)
   pickSheetState = { id: item.id, food: meta.food, day: defDay, time: defTime, item, meta };
-  const content = document.getElementById("sheetContent");
-  const bd = document.getElementById("sheetBackdrop");
-  content.classList.add("pick-sheet");
   const subBits = [
     meta.category,
     meta.neighborhood,
     `★ ${meta.rating} (${meta.reviews.toLocaleString("en-US")})`,
   ].filter(Boolean);
+  const ctaLabel = defTime ? `Add ${defTime} to Plan` : (meta.food ? "Request slot" : "Add to Plan");
   content.innerHTML = `
-    <div class="pick-sheet-scroll">
+    <div class="sheet-body">
       ${SHEET_TOP}
       ${pickGalleryHtml(item, photos)}
       <div class="sheet-head">
@@ -7125,6 +7160,7 @@ function openExplorePickSheet(item) {
         </div>
         ${CLOSE_BTN}
       </div>
+      ${sheetAvsRow(item.id)}
 
       <div class="split-grid">
         <div class="split-box">
@@ -7158,7 +7194,7 @@ function openExplorePickSheet(item) {
       </div>
 
       <div class="sheet-sec">
-        <h4>Booking slots · party of 7</h4>
+        <h4>Booking slots</h4>
         <div class="cal-sheet-section" style="margin:0">
           <div class="cal-sheet-label">Day</div>
           <div class="cal-chip-row" data-pick-days>
@@ -7171,15 +7207,11 @@ function openExplorePickSheet(item) {
             ${slots.map(s => `<button type="button" class="cal-chip${s === defTime ? " active" : ""}" data-pick-slot="${esc(s)}">${esc(s)}</button>`).join("")}
           </div>
         </div>
-        <div class="muted" style="margin-top:8px">${meta.food ? "Dinner slots for the Madrid core days." : "Daytime slots for the Madrid core days."}</div>
       </div>
 
       ${commentsBlock(item.id, t)}
     </div>
-    <div class="pick-sheet-foot" data-stop-prop>
-      ${voteButtons(item.id, myVote, "data-sheetvote")}
-      <button type="button" class="pick-sheet-cta propose-submit" id="pickSheetCta">${defTime ? `Add ${esc(defTime)} to Plan` : (meta.food ? "Request slot" : "Add to Plan")}</button>
-    </div>
+    ${sheetFootHtml(item.id, `<button type="button" class="sheet-foot-cta" id="pickSheetCta">${esc(ctaLabel)}</button>`)}
   `;
   openSheetStayId = item.id;
   showSheet();
@@ -7491,11 +7523,7 @@ function openFlightSheet(flightId) {
   const f = getFlight(flightId);
   if (!f) return;
   const t = getTally(f.id);
-  const content = document.getElementById("sheetContent");
-  content.classList.remove("pick-sheet");
-  document.getElementById("sheetBackdrop")?.classList.remove("pick-open");
-  destroyPickModalMap();
-  pickSheetState = null;
+  const content = prepDetailSheet();
   const ORIGIN = "TLV", DEST = "MAD";
   const hub = f.stops > 0 ? (f.hub || "FCO") : null;
   const leg = (label, from, dep, to, arr, dur, stops, stopHub) => `
@@ -7508,28 +7536,30 @@ function openFlightSheet(flightId) {
       </div>
     </div>`;
   content.innerHTML = `
-    ${SHEET_TOP}
-    ${sheetVoteBlock(f.id)}
-    <div class="sheet-head">
-      <div class="flt-sheet-hero">
-        ${airlineLogos(f.airline)}
-        <div>
-          <div class="sheet-title">${esc(f.airline)}</div>
-          <div class="sheet-sub">${esc(f.dates)}${f.weddingClash ? ' · <span class="f-status clash">Timing conflict</span>' : ""}</div>
+    <div class="sheet-body">
+      ${SHEET_TOP}
+      <div class="sheet-head">
+        <div class="flt-sheet-hero">
+          ${airlineLogos(f.airline)}
+          <div>
+            <div class="sheet-title">${esc(f.airline)}</div>
+            <div class="sheet-sub">${esc(f.dates)}${f.weddingClash ? ' · <span class="f-status clash">Timing conflict</span>' : ""}</div>
+          </div>
         </div>
+        ${CLOSE_BTN}
       </div>
-      ${CLOSE_BTN}
+      ${sheetAvsRow(f.id)}
+      <div class="split-grid">
+        <div class="split-box"><div class="lbl">Per person</div><div class="val">${fmt(f.ppUsd)}</div></div>
+        <div class="split-box"><div class="lbl">Stops</div><div class="val" style="font-size:15px">${f.stops === 0 ? "Nonstop" : "1 stop"}</div></div>
+      </div>
+      ${leg("Outbound", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub)}
+      ${leg("Return", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub)}
+      ${f.clashNote || f.clashReason ? `<div class="sheet-sec"><div class="muted">${esc(f.clashNote || f.clashReason)}</div></div>` : ""}
+      ${flightFareSection(f)}
+      ${commentsBlock(f.id, t)}
     </div>
-    <div class="split-grid">
-      <div class="split-box"><div class="lbl">Per person</div><div class="val">${fmt(f.ppUsd)}</div></div>
-      <div class="split-box"><div class="lbl">Stops</div><div class="val" style="font-size:15px">${f.stops === 0 ? "Nonstop" : "1 stop"}</div></div>
-    </div>
-    ${leg("Outbound", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub)}
-    ${leg("Return", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub)}
-    ${flightEngineLinks(f)}
-    ${f.clashNote || f.clashReason ? `<div class="sheet-sec"><div class="muted">${esc(f.clashNote || f.clashReason)}</div></div>` : ""}
-    ${flightFareSection(f)}
-    ${commentsBlock(f.id, t)}
+    ${sheetFootHtml(f.id, sheetFootCtaFlight(f))}
   `;
   openSheetStayId = f.id;
   showSheet();
@@ -7551,25 +7581,25 @@ function openActivitySheet(itemId) {
   const { item, slot } = found;
   const t = getTally(item.id);
   const proposer = item.proposedBy ? getProfile(item.proposedBy) : null;
-  const content = document.getElementById("sheetContent");
+  const content = prepDetailSheet();
   content.innerHTML = `
-    ${SHEET_TOP}
-    ${sheetVoteBlock(item.id)}
-    <div class="sheet-head">
-      <div>
-        <div class="act-sheet-hero" aria-hidden="true">${item.official ? "💍" : "📍"}</div>
-        <div class="sheet-title">${esc(item.name)}</div>
-        <div class="sheet-sub">${esc(slot.label)} · ${esc(slot.when || "")}</div>
+    <div class="sheet-body">
+      ${SHEET_TOP}
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-title">${esc(item.name)}</div>
+          <div class="sheet-sub">${esc(slot.label)}${slot.when ? " · " + esc(slot.when) : ""}</div>
+        </div>
+        ${CLOSE_BTN}
       </div>
-      ${CLOSE_BTN}
+      ${sheetAvsRow(item.id)}
+      ${proposer ? `<div class="act-by">${smallAvHtml(proposer, "act-by-av")}Proposed by ${esc(proposer.label)}</div>` : ""}
+      ${item.meta ? `<div class="sheet-sec"><div>${esc(item.meta)}</div></div>` : ""}
+      ${item.note ? `<div class="sheet-sec"><div class="muted">${esc(item.note)}</div></div>` : ""}
+      <div class="sheet-sec">${renderTimeChips(t, item.id, false) || '<div class="muted">No times proposed yet.</div>'}</div>
+      ${commentsBlock(item.id, t)}
     </div>
-    ${item.official ? `<div style="margin:6px 0">${COUPLE_BADGE}</div>` : ""}
-    ${proposer ? `<div class="act-by">${smallAvHtml(proposer, "act-by-av")}Proposed by ${esc(proposer.label)}</div>` : ""}
-    ${item.meta ? `<div class="sheet-sec"><div>${esc(item.meta)}</div></div>` : ""}
-    ${item.note ? `<div class="sheet-sec"><div class="muted">${esc(item.note)}</div></div>` : ""}
-    <div class="sheet-sec">${renderTimeChips(t, item.id, false) || '<div class="muted">No times proposed yet.</div>'}</div>
-    <div class="sheet-sec"><button type="button" class="fp-cta" id="actGoPlan">Open in Plan → Activities</button></div>
-    ${commentsBlock(item.id, t)}
+    ${sheetFootHtml(item.id, `<button type="button" class="sheet-foot-cta" id="actGoPlan">Open in Plan</button>`)}
   `;
   openSheetStayId = item.id;
   showSheet();
@@ -7900,7 +7930,7 @@ function renderSettings() {
 
     <div class="set-sec">
       <h4>Appearance</h4>
-      <p class="set-note">Matches your device by default. Choose Light or Dark to lock it in.</p>
+      <p class="set-note">Defaults to your device. Lock Light or Dark anytime.</p>
       <div class="appear-seg" id="appearSeg" role="group" aria-label="Appearance">
         <button type="button" data-theme-pref="system" aria-pressed="false">System</button>
         <button type="button" data-theme-pref="light" aria-pressed="false">Light</button>
