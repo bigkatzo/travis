@@ -143,7 +143,7 @@ export function TellTravisSection() {
             transition={{ duration: 0.55, delay: reduce ? 0 : 0.1, ease: EASE }}
             className="mt-4 max-w-sm text-base text-[#4B5563] sm:text-lg"
           >
-            DM your dates, budget, or must-haves privately — Travis balances the group.
+            DM your dates, budget, or vibe privately — Travis balances the group.
           </motion.p>
 
           <div className="mt-8 flex flex-col gap-2.5">
@@ -368,7 +368,7 @@ export function GroupChatSection() {
             Drop Travis into the chat.
           </h2>
           <p className="mt-4 text-base text-[#4B5563] sm:text-lg">
-            Make the trip actually happen — not fifty unread messages.
+            Works right where your friends already talk.
           </p>
           <ul
             className="mt-5 flex flex-wrap items-center justify-center gap-2"
@@ -536,7 +536,7 @@ export function EveryoneHappySection() {
         className="relative z-10 mx-auto max-w-3xl text-center"
       >
         <div className="font-display text-[clamp(1.65rem,4.2vw,2.65rem)] font-bold leading-[1.35] tracking-tight text-[#0B1215]">
-          Everyone tells their own
+          Everyone DMs
           <InlineChip rotate={-4} className="!gap-1.5">
             <Voyager size={22} expression="idle" pose="hover" color="#19C76B" animate={false} />
             <span className="font-display text-sm font-bold tracking-tight text-[#0B1215] sm:text-[15px]">
@@ -615,7 +615,7 @@ const FOOTER_COLS = [
   {
     title: "Company",
     links: [
-      { label: "About", href: "#meet-travis" },
+      { label: "About", href: "#everyone-happy" },
       { label: "Privacy", href: "/privacy" },
       { label: "Terms", href: "/terms" },
     ],

@@ -20,10 +20,14 @@ import {
   HeroProductPreview,
   MeetTravisCard,
   MockExplore,
+  MockGroupChat,
+  MockOrganize,
   MockTabs,
+  MockVote,
 } from "@/components/landing/ProductMocks";
 import {
   DarkFooter,
+  EveryoneHappySection,
   GroupChatSection,
   TellTravisSection,
 } from "@/components/landing/LandingCraftSections";
@@ -47,33 +51,57 @@ const VOICE = [
 ];
 
 /**
- * Story beats (no numbered eyebrows) — Meet Travis → Explore → Clear tabs.
- * GroupChat + TellTravis craft sections sit between them in LandingPage.
+ * Visual product bands (no numbered eyebrows). Craft sections
+ * (GroupChat / TellTravis / EveryoneHappy) interleave in LandingPage.
  */
 const BENEFITS = [
   {
     id: "meet-travis",
     title: "Meet Travis, your group's travel agent.",
-    body: "One agent in your chat that turns group ideas into a booked trip.",
+    body: "One agent in your chat — ready to take off.",
     band: "purple" as const,
     destination: undefined,
     Mock: MeetTravisCard,
   },
   {
+    id: "happen",
+    title: "Make the trip actually happen.",
+    body: 'Turn "we should go" texts into real dates and picks.',
+    band: "canvas" as const,
+    destination: undefined as DestinationVariant | undefined,
+    Mock: MockGroupChat,
+  },
+  {
     id: "explore",
     title: "Explore & vote together.",
-    body: "Shared shortlists, fast group votes, one live plan — no spreadsheets.",
+    body: "Shared shortlists for flights, stays, and food — decide in seconds.",
     band: "sky" as const,
-    destination: undefined,
+    destination: undefined as DestinationVariant | undefined,
     Mock: MockExplore,
+  },
+  {
+    id: "organize",
+    title: "Everything in one live plan.",
+    body: "Flights, stays, daily schedule, and updates — zero spreadsheets.",
+    band: "canvas" as const,
+    destination: undefined as DestinationVariant | undefined,
+    Mock: MockOrganize,
   },
   {
     id: "tabs",
     title: "Clear tabs, long friendships.",
     body: "Track every expense, split costs, and settle up in one tap.",
     band: "canvas" as const,
-    destination: "forest" as DestinationVariant,
+    destination: undefined as DestinationVariant | undefined,
     Mock: MockTabs,
+  },
+  {
+    id: "lock-in",
+    title: "Lock it in. Go.",
+    body: "Once the group agrees, everyone's ready to book and fly.",
+    band: "forest" as const,
+    destination: undefined as DestinationVariant | undefined,
+    Mock: MockVote,
   },
 ];
 
@@ -214,18 +242,25 @@ function BenefitSection({
 
   const bandClass = showDestination
     ? "bg-transparent"
-    : item.band === "purple"
-      ? "landing-band-purple"
-      : item.band === "sky"
-        ? "landing-band-sky"
-        : "landing-band-canvas";
+    : item.band === "forest"
+      ? "landing-band-forest"
+      : item.band === "purple"
+        ? "landing-band-purple"
+        : item.band === "sky"
+          ? "landing-band-sky"
+          : "landing-band-canvas";
 
   const isPurple = item.band === "purple";
-  const titleColor = isPurple ? "text-white" : "text-[var(--deep-forest)]";
-  const bodyColor = isPurple ? "text-[#E8E0FF]" : "text-[var(--muted-foreground)]";
+  const isForest = item.band === "forest";
+  const titleColor = isForest || isPurple ? "text-white" : "text-[var(--deep-forest)]";
+  const bodyColor = isPurple
+    ? "text-[#E8E0FF]"
+    : isForest
+      ? "text-white/80"
+      : "text-[var(--muted-foreground)]";
   const Mock = item.Mock;
 
-  const headerTheme: HeaderTheme = isPurple ? "dark" : "light";
+  const headerTheme: HeaderTheme = isPurple || isForest ? "dark" : "light";
 
   return (
     <section
@@ -246,7 +281,11 @@ function BenefitSection({
           <div className="absolute -left-[18%] bottom-[-22%] h-[48%] w-[48%] rounded-full bg-[#5B3CE8]" />
         </div>
       ) : (
-        <HorizonGlow variant={item.band === "sky" ? "sky" : "green"} />
+        <HorizonGlow
+          variant={
+            item.band === "forest" ? "forest" : item.band === "sky" ? "sky" : "green"
+          }
+        />
       )}
 
       <div className="relative z-10 mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
@@ -512,12 +551,16 @@ export function LandingPage() {
         </div>
       </div>
 
-      {/* 6-beat arc: Meet Travis → Drop into chat → Explore → Clear tabs → Tell Travis → close. */}
+      {/* Full story arc — each band one job, no numbered eyebrows. */}
       <BenefitSection item={BENEFITS[0]} index={0} />
-      <GroupChatSection />
       <BenefitSection item={BENEFITS[1]} index={1} />
-      <BenefitSection item={BENEFITS[2]} index={2} />
+      <GroupChatSection />
       <TellTravisSection />
+      <EveryoneHappySection />
+      <BenefitSection item={BENEFITS[2]} index={2} />
+      <BenefitSection item={BENEFITS[3]} index={3} />
+      <BenefitSection item={BENEFITS[4]} index={4} />
+      <BenefitSection item={BENEFITS[5]} index={5} />
 
       <section
         id="start"
