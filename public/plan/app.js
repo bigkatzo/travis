@@ -1472,6 +1472,14 @@ function migrateLegacyVotes(votes) {
 const UI_KEY = "travis_ui_state";
 const UI_FIELDS = ["nav", "dates", "datesOpen", "tier", "pkgSort", "fltStops", "fltSort", "fltVotedOnly", "stayCat", "staySort", "stayVotedOnly", "actMostVoted", "actVotedOnly", "areas", "planTab", "recFilter", "staysView", "resTab", "resSort", "resVotedOnly", "resNoVeto", "feedFilter", "exploreTab", "actSection", "foodFilter", "calDay"];
 const ACTIVITY_SECTIONS = ["all", "food", "culture", "entertainment", "outdoors", "business"];
+const ACTIVITY_SECTION_META = {
+  all: { label: "All", plural: "experiences", icon: "grid" },
+  food: { label: "Food", plural: "Food & drink", icon: "food" },
+  culture: { label: "Culture", plural: "Culture", icon: "culture" },
+  entertainment: { label: "Entertainment", plural: "Entertainment", icon: "entertainment" },
+  outdoors: { label: "Outdoors", plural: "Outdoors", icon: "outdoors" },
+  business: { label: "Business", plural: "Business", icon: "business" },
+};
 const ACTIVITY_SECTION_BY_TAG = {
   Museum: "culture",
   Landmark: "culture",
@@ -1492,6 +1500,16 @@ function activitySectionOf(item) {
   if (item.section && ACTIVITY_SECTIONS.includes(item.section)) return item.section;
   if (isFoodKind(item.kind)) return "food";
   return ACTIVITY_SECTION_BY_TAG[item.tag] || "entertainment";
+}
+function activitySectionCount(section) {
+  if (section === "all") return allExploreActivities().length + allFoodItems().length;
+  if (section === "food") return allFoodItems().length;
+  return allExploreActivities().filter(a => activitySectionOf(a) === section).length;
+}
+function itemsForActivitySection(section) {
+  if (section === "food") return exploreFoodItems();
+  if (section === "all") return [...allExploreActivities(), ...allFoodItems()];
+  return allExploreActivities().filter(a => activitySectionOf(a) === section);
 }
 function readUiState() {
   try {
@@ -1656,7 +1674,14 @@ const ICON = {
   maybe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.2 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.6 2.4-2.6 3.8"/><path d="M12 17.5h.01"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
   star: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 2.6 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9L12 2.6Z"/></svg>',
-  thumb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v11"/><path d="M15 5.9 14 10h5.8a2 2 0 0 1 2 2.3l-1.4 7a2 2 0 0 1-2 1.7H7V10l4-8a2.5 2.5 0 0 1 2.5 2.5Z"/></svg>'
+  thumb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v11"/><path d="M15 5.9 14 10h5.8a2 2 0 0 1 2 2.3l-1.4 7a2 2 0 0 1-2 1.7H7V10l4-8a2.5 2.5 0 0 1 2.5 2.5Z"/></svg>',
+  calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg>',
+  food: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11h16v2a8 8 0 0 1-16 0v-2Z"/><path d="M12 4v7"/><path d="M8 4v3M16 4v3"/></svg>',
+  culture: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><path d="M6 20V10l6-4 6 4v10"/><path d="M10 20v-5h4v5"/></svg>',
+  entertainment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7-5 7 5v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V9Z"/><path d="M9 21v-6h6v6"/></svg>',
+  outdoors: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 17 6-8 4 5 3-4 5 7"/><path d="M3 21h18"/></svg>',
+  business: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h16v12H4z"/><path d="M8 8V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M4 13h16"/></svg>',
+  grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
 };
 
 /* ---------------- price formatting + Ola interpolation ---------------- */
@@ -6170,6 +6195,7 @@ function exploreFoodItems() {
   return allFoodItems().filter(r => foodMatches(r, state.foodFilter));
 }
 function pickPhotoForItem(item) {
+  if (item?.photo) return item.photo;
   const area = String(item.area || item.tag || item.name || "").toLowerCase();
   if (/malasa|chueca|justicia|chamber|fuencarral|olavide/.test(area)) return PHOTOS.malasana;
   if (/retiro|prado|thyssen|alcalá|alcala|salamanca|serrano|col[oó]n/.test(area)) return PHOTOS.retiro;
@@ -6177,37 +6203,48 @@ function pickPhotoForItem(item) {
   if (/sol|latina|lavapi|plaza mayor|san miguel/.test(area)) return PHOTOS.sol;
   if (/[oó]pera|palace|palacio|debod|oeste/.test(area)) return PHOTOS.palacio;
   if (/ventas|vallecas|m-30/.test(area)) return PHOTOS.lasVentas;
-  if (/toledo|day trip/.test(area)) return PHOTOS.plazaMayor;
-  return item.kind === "drink" || item.kind === "coffee" || item.kind === "bar"
-    ? PHOTOS.malasana
-    : PHOTOS.centro;
+  if (/toledo|day trip/.test(area)) return PHOTOS.travel || PHOTOS.plazaMayor;
+  if (isFoodKind(item?.kind)) {
+    if (item.kind === "coffee") return PHOTOS.coffee || PHOTOS.malasana;
+    if (item.kind === "drink" || item.kind === "bar") return PHOTOS.cocktail || PHOTOS.malasana;
+    return PHOTOS.dining || PHOTOS.centro;
+  }
+  return PHOTOS.centro;
+}
+function pickVoteAttr(item) {
+  return isFoodKind(item?.kind) ? "data-foodvote" : "data-xpvote";
 }
 function pickCardHtml(item, voteAttr) {
   const myVote = state.profileId ? state.votes[state.profileId]?.[item.id]?.vote : null;
-  const badge = item.couple
-    ? '<span class="pick-card-badge host">Hosts</span>'
-    : (item.tag ? `<span class="pick-card-badge">${esc(item.tag)}</span>` : "");
-  const meta = [item.area, item.tag && item.couple ? item.tag : null].filter(Boolean).join(" · ");
-  const note = [item.note, item.order].filter(Boolean).join(" ");
-  const tally = actScore(getTally(item.id));
+  const badgeLabel = item.couple ? "Hosts" : (item.tag || "");
+  const badgeClass = item.couple ? "pick-card-badge host" : "pick-card-badge";
+  const meta = [item.area, item.tag].filter(Boolean).join(" · ");
+  const note = item.note || item.order || "";
   const scheduled = findEntryBySource(state.calEntries, item.id);
-  const calAction = scheduled
-    ? `<button type="button" class="cal-sched-badge" data-cal-badge="${esc(item.id)}" title="Scheduled — tap to manage">${esc(scheduleBadgeLabel(scheduled))}</button>`
-    : `<button type="button" class="cal-add-btn" data-add-cal="${esc(item.id)}">Add to calendar</button>`;
+  const calTitle = scheduled
+    ? `Scheduled — ${scheduleBadgeLabel(scheduled)}`
+    : "Add to calendar";
+  const calClass = scheduled ? "pick-card-cal-btn is-scheduled" : "pick-card-cal-btn";
+  const calAttr = scheduled ? `data-cal-badge="${esc(item.id)}"` : `data-add-cal="${esc(item.id)}"`;
   const photo = pickPhotoForItem(item);
+  const attr = voteAttr || pickVoteAttr(item);
   return `
     <article class="pick-card" data-pick-id="${esc(item.id)}">
-      <img class="pick-card-photo" src="${esc(photo)}" alt="" loading="lazy" decoding="async" />
-      <div class="pick-card-top">
-        <div>
-          <div class="pick-card-title">${esc(item.name)}</div>
-          ${meta ? `<div class="pick-card-meta">${esc(meta)}${tally ? " · " + esc(tally) : ""}</div>` : (tally ? `<div class="pick-card-meta">${esc(tally)}</div>` : "")}
-          ${note ? `<div class="pick-card-note">${esc(note)}</div>` : ""}
-        </div>
-        ${badge}
+      <div class="pick-card-media">
+        <img class="pick-card-photo" src="${esc(photo)}" alt="" loading="lazy" decoding="async" />
+        ${badgeLabel ? `<span class="${badgeClass}">${esc(badgeLabel)}</span>` : ""}
       </div>
-      ${voteButtons(item.id, myVote, voteAttr)}
-      <div class="pick-card-cal">${calAction}</div>
+      <div class="pick-card-body">
+        <div class="pick-card-head">
+          <div class="pick-card-copy">
+            <div class="pick-card-title">${esc(item.name)}</div>
+            ${meta ? `<div class="pick-card-meta">${esc(meta)}</div>` : ""}
+            ${note ? `<div class="pick-card-note">${esc(note)}</div>` : ""}
+          </div>
+          <button type="button" class="${calClass}" ${calAttr} title="${esc(calTitle)}" aria-label="${esc(calTitle)}">${ICON.calendar}</button>
+        </div>
+        ${voteButtons(item.id, myVote, attr)}
+      </div>
     </article>`;
 }
 
@@ -6238,48 +6275,80 @@ function wirePickCalendarActions(root) {
   });
 }
 
+function syncActSectionPills() {
+  const host = document.getElementById("actSectionPills");
+  if (!host) return;
+  const section = ACTIVITY_SECTIONS.includes(state.actSection) ? state.actSection : "all";
+  host.innerHTML = ACTIVITY_SECTIONS.map(id => {
+    const meta = ACTIVITY_SECTION_META[id];
+    const count = activitySectionCount(id);
+    const icon = ICON[meta.icon] || "";
+    return `<button class="cat-pill act-sec-pill${id === section ? " active" : ""}" data-actsec="${id}" type="button">${icon}<span>${esc(meta.label)}</span><span class="pill-cnt">${count}</span></button>`;
+  }).join("");
+}
+
+function wireExploreActList(list) {
+  if (!list) return;
+  wireVotes(list, "data-xpvote");
+  wireVotes(list, "data-foodvote");
+  wirePickCalendarActions(list);
+  list.querySelectorAll("[data-act-see]").forEach(btn => {
+    btn.addEventListener("click", () => setActSection(btn.dataset.actSee, { scroll: true }));
+  });
+}
+
+function renderActGroupedAll() {
+  const previewLimit = isDesktopLayout() ? 6 : 3;
+  const order = ["food", "culture", "entertainment", "outdoors", "business"];
+  const groups = order.map(id => {
+    const items = id === "food" ? allFoodItems() : allExploreActivities().filter(a => activitySectionOf(a) === id);
+    return { id, items, meta: ACTIVITY_SECTION_META[id] };
+  }).filter(g => g.items.length > 0);
+
+  return `<div class="act-groups">${groups.map(g => {
+    const shown = g.items.slice(0, previewLimit);
+    const more = g.items.length > shown.length;
+    return `<section class="act-group" data-act-group="${esc(g.id)}">
+      <div class="act-group-head">
+        <h3 class="act-group-title">${esc(g.meta.plural)} <span class="pill-cnt">${g.items.length}</span></h3>
+        <button type="button" class="act-group-see" data-act-see="${esc(g.id)}">${more ? "See all →" : "Open →"}</button>
+      </div>
+      <div class="act-group-grid">
+        ${shown.map(item => pickCardHtml(item)).join("")}
+      </div>
+    </section>`;
+  }).join("")}</div>`;
+}
+
 function renderExploreActivities() {
   const list = document.getElementById("exploreActList");
   const meta = document.getElementById("exploreActMeta");
   if (!list) return;
-  document.querySelectorAll("#actSectionPills [data-actsec]").forEach(b => {
-    b.classList.toggle("active", b.dataset.actsec === state.actSection);
-  });
+  syncActSectionPills();
   document.querySelectorAll("#foodFilterPills [data-foodf]").forEach(b => {
     b.classList.toggle("active", b.dataset.foodf === state.foodFilter);
   });
   document.getElementById("actFoodSubFilters")?.classList.toggle("hidden", state.actSection !== "food");
 
   const section = ACTIVITY_SECTIONS.includes(state.actSection) ? state.actSection : "all";
-  if (section === "food") {
-    const items = exploreFoodItems();
-    if (meta) meta.textContent = `${items.length} food & drink pick${items.length === 1 ? "" : "s"}`;
-    list.innerHTML = items.map(r => pickCardHtml(r, "data-foodvote")).join("") || '<div class="empty">No food picks match this filter.</div>';
-    wireVotes(list, "data-foodvote");
-    wirePickCalendarActions(list);
+  if (section === "all") {
+    const total = activitySectionCount("all");
+    if (meta) meta.textContent = `${total} picks · grouped by type`;
+    list.innerHTML = total ? renderActGroupedAll() : '<div class="empty">No activities yet.</div>';
+    wireExploreActList(list);
     return;
   }
 
-  const acts = section === "all"
-    ? allExploreActivities()
-    : allExploreActivities().filter(a => activitySectionOf(a) === section);
-  const food = section === "all" ? allFoodItems() : [];
-  const total = acts.length + food.length;
+  const items = itemsForActivitySection(section);
+  const label = ACTIVITY_SECTION_META[section]?.plural || section;
   if (meta) {
-    if (section === "all") meta.textContent = `${total} experience${total === 1 ? "" : "s"} · food & things to do`;
-    else meta.textContent = `${acts.length} ${section} experience${acts.length === 1 ? "" : "s"}`;
+    meta.textContent = section === "food"
+      ? `${items.length} food & drink pick${items.length === 1 ? "" : "s"}`
+      : `${items.length} ${label.toLowerCase()} pick${items.length === 1 ? "" : "s"}`;
   }
-  if (!total) {
-    list.innerHTML = '<div class="empty">No activities in this category yet.</div>';
-    return;
-  }
-  list.innerHTML = [
-    ...acts.map(a => pickCardHtml(a, "data-xpvote")),
-    ...food.map(r => pickCardHtml(r, "data-foodvote")),
-  ].join("");
-  wireVotes(list, "data-xpvote");
-  if (food.length) wireVotes(list, "data-foodvote");
-  wirePickCalendarActions(list);
+  list.innerHTML = items.map(item => pickCardHtml(item)).join("")
+    || `<div class="empty">No ${esc(label.toLowerCase())} picks yet.</div>`;
+  wireExploreActList(list);
 }
 function renderExplore() {
   syncExplorePanels();
@@ -6709,10 +6778,10 @@ document.querySelectorAll("#exploreTabs .explore-tab").forEach(btn => {
     if (btn.dataset.explore !== state.exploreTab || state.nav !== "explore") setExploreTab(btn.dataset.explore);
   });
 });
-document.querySelectorAll("#actSectionPills [data-actsec]").forEach(btn => {
-  btn.addEventListener("click", () => {
-    if (btn.dataset.actsec !== state.actSection) setActSection(btn.dataset.actsec);
-  });
+document.getElementById("actSectionPills")?.addEventListener("click", e => {
+  const btn = e.target.closest("[data-actsec]");
+  if (!btn || !document.getElementById("actSectionPills")?.contains(btn)) return;
+  if (btn.dataset.actsec !== state.actSection) setActSection(btn.dataset.actsec);
 });
 document.querySelectorAll("#foodFilterPills [data-foodf]").forEach(btn => {
   btn.addEventListener("click", () => {
