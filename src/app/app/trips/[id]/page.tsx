@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
+import { Suspense } from "react";
+import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { NOINDEX_ROBOTS } from "@/lib/seo";
+import { TripRedirectClient } from "./redirect-client";
 
-type Props = { params: Promise<{ id: string }> };
+/** Blocking redirect is fine: this route only exists so old /app/trips links never 404. */
+export const instant = false;
 
 export const metadata: Metadata = {
   title: "Trip",
@@ -10,8 +13,10 @@ export const metadata: Metadata = {
   robots: NOINDEX_ROBOTS,
 };
 
-/** `/app/trips/<id>` is retired as the primary destination; plan is the trip screen. */
-export default async function TripRoutePage({ params }: Props) {
-  const { id } = await params;
-  redirect(`/plan?trip=${encodeURIComponent(id)}`);
+export default function TripRoutePage() {
+  return (
+    <Suspense fallback={<TravisBrandSplash className="min-h-dvh w-full" />}>
+      <TripRedirectClient />
+    </Suspense>
+  );
 }
