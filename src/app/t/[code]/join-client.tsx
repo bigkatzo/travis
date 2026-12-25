@@ -220,7 +220,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
     );
   }
 
-  /** Code not on this device (and not the known Madrid demo). */
+  /** Code not on this device (and not the known Madrid trip). */
   if (!trip) {
     return (
       <div className="travis-shell grid min-h-dvh place-items-center px-5 py-10">

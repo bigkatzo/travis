@@ -356,12 +356,6 @@ function AppHomePage() {
               >
                 New trip
               </button>
-              <a
-                href="/t/mad-9k4x7p2q"
-                className="inline-flex min-h-12 w-full shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--card)] px-6 py-3.5 text-[15px] font-semibold leading-none text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))] active:scale-[0.985]"
-              >
-                Madrid demo
-              </a>
               <JoinWithCode className="w-full [&_button]:h-12 [&_button]:min-h-12 [&_button]:w-full [&_button]:rounded-full [&_button]:px-6 [&_button]:py-3.5 [&_button]:text-[15px] [&_button]:leading-none" />
             </div>
           </section>
