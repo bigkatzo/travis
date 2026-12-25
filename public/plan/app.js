@@ -5564,6 +5564,11 @@ async function saveNote(id) {
 
 const SHEET_TOP = '<div class="sheet-grab" aria-hidden="true"></div>';
 const CLOSE_BTN = `<button class="sheet-close" id="closeSheetBtn" type="button" aria-label="Close">${ICON.x}</button>`;
+/** Frosted × overlaid on photo-hero detail sheets (stays, restaurants/activities). */
+const HERO_CLOSE_BTN = `<button class="sheet-close sheet-close-hero" id="closeSheetBtn" type="button" aria-label="Close">${ICON.x}</button>`;
+function sheetHeroHtml(galleryMarkup) {
+  return `<div class="sheet-hero">${galleryMarkup}${HERO_CLOSE_BTN}</div>`;
+}
 
 function wireSheetClose(id) {
   document.getElementById("closeSheetBtn").addEventListener("click", closeSheet);
@@ -5647,14 +5652,13 @@ function openStaySheet(stayId) {
   content.innerHTML = `
     <div class="sheet-body">
       ${SHEET_TOP}
-      ${galleryHtml(stay, "sheet")}
+      ${sheetHeroHtml(galleryHtml(stay, "sheet"))}
       <div class="sheet-head">
         <div>
           <div class="sheet-title">${esc(stay.name)}</div>
           ${stay.weddingHotel ? `<div style="margin:4px 0">${WEDDING_BADGE_INLINE}</div>` : ""}
           <div class="sheet-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ★ ${esc(stay.rating)} (${esc(stay.reviews)})</div>
         </div>
-        ${CLOSE_BTN}
       </div>
       ${sheetAvsRow(stay.id)}
 
@@ -8583,13 +8587,12 @@ function openExplorePickSheet(item) {
   content.innerHTML = `
     <div class="sheet-body">
       ${SHEET_TOP}
-      ${pickGalleryHtml(item, photos)}
+      ${sheetHeroHtml(pickGalleryHtml(item, photos))}
       <div class="sheet-head">
         <div>
           <div class="sheet-title">${esc(item.name)}</div>
           <div class="sheet-sub">${subBits.map(esc).join(" · ")}</div>
         </div>
-        ${CLOSE_BTN}
       </div>
       ${sheetAvsRow(item.id)}
 
