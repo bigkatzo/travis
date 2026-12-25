@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard } from "@/components/liquid-glass";
@@ -8,7 +8,6 @@ import { useDemoStore } from "@/lib/demo-store";
 import type { IntakeQuestion, VoyagerExpression } from "@/lib/types";
 import type { ExtractedTrip } from "@/lib/intake";
 import {
-  buildCoverPrompt,
   coverForDestination,
   pickGeneratedCover,
   resolveTripCover,
@@ -64,9 +63,8 @@ export default function CreateTripPage() {
   ]);
   const [pin, setPin] = useState("");
   const [coverUrl, setCoverUrl] = useState("");
-  const [coverPrompt, setCoverPrompt] = useState("");
   const [coverGenerating, setCoverGenerating] = useState(false);
-  const [coverAiNote, setCoverAiNote] = useState(false);
+  const [coverUserPicked, setCoverUserPicked] = useState(false);
   const coverFileRef = useRef<HTMLInputElement>(null);
   const [inviteToken, setInviteToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -79,6 +77,26 @@ export default function CreateTripPage() {
 
   const canContinueIntake = raw.trim().length >= 12;
   const canContinueTravelers = travelers.some((t) => t.displayName.trim());
+
+  // Auto-generate a curated cover when the Trip cover step opens.
+  useEffect(() => {
+    if (step !== "cover" || coverUserPicked) return;
+    let cancelled = false;
+    setCoverGenerating(true);
+    setCoverUrl("");
+    const seed = `${extracted?.destination || ""}:${extracted?.occasion || ""}:${travelers.map((t) => t.displayName).join(",")}`;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setCoverUrl(pickGeneratedCover(seed) || coverForDestination(extracted?.destination));
+      setCoverGenerating(false);
+    }, 750);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // Only re-run when entering the cover step.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
 
   if (!currentUser) {
     return (
@@ -162,39 +180,9 @@ export default function CreateTripPage() {
         role: t.role.trim() || (i === 0 ? "Captain" : undefined),
       })),
     );
-    const preset = coverForDestination(extracted?.destination);
-    setCoverUrl(preset);
-    setCoverPrompt(
-      buildCoverPrompt({
-        destination: extracted?.destination,
-        occasion: extracted?.occasion,
-        vibe: extracted?.vibe,
-        travelerNames: seats.map((t) => t.displayName.trim()).filter(Boolean),
-      }),
-    );
-    setCoverAiNote(false);
+    setCoverUserPicked(false);
+    setCoverUrl("");
     setStep("cover");
-  }
-
-  function onGenerateCover() {
-    if (coverGenerating) return;
-    setCoverGenerating(true);
-    setCoverAiNote(false);
-    const seed = `${extracted?.destination || ""}:${extracted?.occasion || ""}:${travelers.map((t) => t.displayName).join(",")}`;
-    window.setTimeout(() => {
-      const next = pickGeneratedCover(seed);
-      setCoverUrl(next);
-      setCoverPrompt(
-        buildCoverPrompt({
-          destination: extracted?.destination,
-          occasion: extracted?.occasion,
-          vibe: extracted?.vibe,
-          travelerNames: travelers.map((t) => t.displayName.trim()).filter(Boolean),
-        }),
-      );
-      setCoverGenerating(false);
-      setCoverAiNote(true);
-    }, 750);
   }
 
   function onUploadCover(file: File | null) {
@@ -202,8 +190,9 @@ export default function CreateTripPage() {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") {
+        setCoverUserPicked(true);
+        setCoverGenerating(false);
         setCoverUrl(reader.result);
-        setCoverAiNote(false);
       }
     };
     reader.readAsDataURL(file);
@@ -439,15 +428,12 @@ export default function CreateTripPage() {
         <div className="space-y-4">
           <div className="overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)]">
             <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
-              {coverGenerating ? (
+              {coverGenerating || !coverUrl ? (
                 <div className="absolute inset-0 animate-pulse bg-[color-mix(in_srgb,var(--muted)_70%,var(--card))]" />
               ) : (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={
-                    coverUrl ||
-                    coverForDestination(extracted?.destination)
-                  }
+                  src={coverUrl}
                   alt=""
                   className="h-full w-full object-cover"
                 />
@@ -461,63 +447,34 @@ export default function CreateTripPage() {
               <p className="font-display text-base font-bold tracking-tight">
                 {extracted?.name || "Trip"}
               </p>
-              <p className="text-sm text-[var(--muted-foreground)]">
-                {[extracted?.occasion, extracted?.vibe].filter(Boolean).join(" · ") || "Cover"}
+              <p className="text-[13px] text-[var(--muted-foreground)]">
+                Travis creates a custom cover from your trip details
               </p>
+              <button
+                type="button"
+                className="pt-1 text-[13px] font-semibold text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
+                onClick={() => coverFileRef.current?.click()}
+              >
+                Upload photo
+              </button>
+              <input
+                ref={coverFileRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  onUploadCover(e.target.files?.[0] || null);
+                  e.target.value = "";
+                }}
+              />
             </div>
-          </div>
-
-          <div className="ios-group">
-            <div className="ios-row ios-row-stack gap-2">
-              <span className="ios-label">Trip cover</span>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className="inline-flex h-10 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--card)] px-4 text-[13px] font-semibold"
-                  onClick={() => coverFileRef.current?.click()}
-                >
-                  Upload photo
-                </button>
-                <button
-                  type="button"
-                  className="inline-flex h-10 items-center justify-center rounded-full bg-[#19C76B] px-4 text-[13px] font-bold text-white disabled:opacity-55"
-                  disabled={coverGenerating}
-                  onClick={onGenerateCover}
-                >
-                  Generate with Travis
-                </button>
-                <input
-                  ref={coverFileRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    onUploadCover(e.target.files?.[0] || null);
-                    e.target.value = "";
-                  }}
-                />
-              </div>
-            </div>
-            {coverPrompt ? (
-              <div className="ios-row ios-row-stack">
-                <span className="ios-label">Prompt</span>
-                <p className="text-[13px] leading-snug text-[var(--muted-foreground)]">
-                  {coverPrompt}
-                </p>
-                {coverAiNote ? (
-                  <p className="text-[12px] text-[var(--muted-foreground)]">
-                    Connects when Travis AI is live
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
           </div>
 
           <GlassButton
             size="lg"
             material="tinted"
             className="w-full bg-[var(--travis-green)] font-bold text-white"
-            disabled={coverGenerating}
+            disabled={coverGenerating || !coverUrl}
             onClick={onCoverNext}
           >
             Create trip

@@ -7514,10 +7514,12 @@ function saveProfileAvatar(profileId, dataUrl) {
 function bindSettingsProfilePhoto(p) {
   const file = document.getElementById("setPfpFile");
   const upload = document.getElementById("setPfpUpload");
-  const gen = document.getElementById("setPfpGenerate");
-  const note = document.getElementById("setPfpNote");
-  if (!file || !upload || !gen) return;
-  upload.addEventListener("click", () => file.click());
+  const create = document.getElementById("setPfpCreate");
+  const avBtn = document.getElementById("setPfpAvBtn");
+  if (!file) return;
+  const openPicker = () => file.click();
+  upload?.addEventListener("click", openPicker);
+  avBtn?.addEventListener("click", openPicker);
   file.addEventListener("change", () => {
     const f = file.files && file.files[0];
     file.value = "";
@@ -7530,11 +7532,10 @@ function bindSettingsProfilePhoto(p) {
     };
     reader.readAsDataURL(f);
   });
-  gen.addEventListener("click", () => {
-    if (gen.dataset.busy === "1") return;
-    gen.dataset.busy = "1";
-    gen.disabled = true;
-    if (note) note.classList.add("hidden");
+  create?.addEventListener("click", () => {
+    if (create.dataset.busy === "1") return;
+    create.dataset.busy = "1";
+    create.disabled = true;
     const av = document.querySelector("#setProfilePhotoSec .set-pfp-av");
     if (av) av.classList.add("is-skel");
     window.setTimeout(() => {
@@ -7543,9 +7544,8 @@ function bindSettingsProfilePhoto(p) {
       for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
       const url = PFP_STUB_COVERS[h % PFP_STUB_COVERS.length];
       saveProfileAvatar(p.id, url);
-      if (note) note.classList.remove("hidden");
       renderSettings();
-    }, 700);
+    }, 600);
   });
 }
 function openSettings() {
@@ -7585,14 +7585,13 @@ function renderSettings() {
     <div class="set-sec" id="setProfilePhotoSec">
       <h4>Profile photo</h4>
       <div class="set-pfp-row">
-        <div class="set-pfp-av" style="background:${p.color}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" />` : esc(p.initials)}</div>
+        <button type="button" class="set-pfp-av" id="setPfpAvBtn" style="background:${p.color}" aria-label="Upload profile photo">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" />` : esc(p.initials)}</button>
         <div class="set-pfp-actions">
-          <button type="button" class="empty-btn" id="setPfpUpload">Upload photo</button>
-          <button type="button" class="propose-submit" id="setPfpGenerate">Generate with Travis</button>
+          <button type="button" class="set-pfp-link" id="setPfpUpload">Upload photo</button>
+          <button type="button" class="set-pfp-link muted" id="setPfpCreate">Create avatar</button>
           <input type="file" id="setPfpFile" accept="image/*" class="hidden" />
         </div>
       </div>
-      <p class="set-pfp-note hidden" id="setPfpNote">Connects when Travis AI is live</p>
     </div>
 
     <div class="set-sec">

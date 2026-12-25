@@ -87,9 +87,9 @@ try {
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.waitForTimeout(500);
   await page.getByText("Trip cover", { exact: true }).first().waitFor({ timeout: 5000 });
-  // Trigger generate stub so prompt + note show
-  await page.getByRole("button", { name: "Generate with Travis" }).click();
-  await page.waitForTimeout(900);
+  // Wait for auto-generate shimmer to finish
+  await page.waitForTimeout(1100);
+  await page.getByText("Travis creates a custom cover from your trip details").waitFor({ timeout: 5000 });
   await page.screenshot({ path: `${OUT}/new-trip-cover-step-mobile.png` });
   console.log("wrote new-trip-cover-step-mobile.png");
 
