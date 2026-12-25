@@ -491,10 +491,10 @@
       width: 100%;
       max-width: none;
     }
-    .brand { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; flex-shrink: 0; }
+    .brand { display: flex; align-items: center; gap: 6px; min-width: 0; flex-shrink: 1; }
     .brand-mark { width: 36px; height: 36px; flex-shrink: 0; display: block; }
     .brand-name {
-      display: block;
+      display: none;
       font-family: "Sora", var(--font-display);
       font-size: 18px;
       font-weight: 800;
@@ -505,6 +505,197 @@
       user-select: none;
     }
     .brand-edition { display: none; }
+    /* Trip Switcher — quiet pill beside Voyager */
+    .trip-sw-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      max-width: min(132px, 34vw);
+      min-width: 0;
+      height: 32px;
+      padding: 0 8px 0 10px;
+      border: 0;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--surface-2) 88%, transparent);
+      color: var(--text);
+      font-family: "Plus Jakarta Sans", var(--font);
+      font-size: 13.5px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 1;
+      white-space: nowrap;
+    }
+    .trip-sw-pill:active { transform: scale(0.97); }
+    .trip-sw-pill [data-trip-sw-label] {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .trip-sw-chev {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      opacity: 0.55;
+    }
+    .trip-sw-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 920;
+      background: rgba(0,0,0,0.45);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .trip-sw-backdrop.hidden { display: none; }
+    .trip-sw-panel {
+      background: var(--sheet-bg);
+      width: 100%;
+      max-width: 420px;
+      max-height: min(72vh, 560px);
+      max-height: min(72dvh, 560px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      border-radius: 22px 22px 0 0;
+      padding: 0 8px calc(14px + env(safe-area-inset-bottom));
+      box-shadow: var(--shadow-float);
+    }
+    .trip-sw-grab { margin: 8px auto 6px; }
+    .trip-sw-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 4px 4px 8px;
+    }
+    .trip-sw-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 16px;
+      cursor: pointer;
+    }
+    .trip-sw-row:hover,
+    .trip-sw-row:focus-visible {
+      background: color-mix(in srgb, var(--travis-green) 8%, transparent);
+      outline: none;
+    }
+    .trip-sw-row.is-active {
+      background: color-mix(in srgb, var(--travis-green) 12%, transparent);
+    }
+    .trip-sw-thumb {
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      overflow: hidden;
+      flex-shrink: 0;
+      background: var(--surface-2);
+      display: grid;
+      place-items: center;
+    }
+    .trip-sw-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .trip-sw-thumb-tone {
+      background: color-mix(in srgb, var(--trip-sw-tone, #19C76B) 22%, var(--surface-2));
+    }
+    .trip-sw-thumb-tone img {
+      width: 28px;
+      height: 28px;
+      object-fit: contain;
+    }
+    .trip-sw-row-text {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .trip-sw-row-title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .trip-sw-row-dates {
+      font-size: 12.5px;
+      font-weight: 560;
+      color: var(--muted);
+    }
+    .trip-sw-check-wrap {
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      color: var(--travis-green);
+    }
+    .trip-sw-check { width: 18px; height: 18px; }
+    .trip-sw-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 6px 4px 4px;
+      border-top: 1px solid var(--border);
+      margin-top: 4px;
+    }
+    .trip-sw-action {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      padding: 12px;
+      border-radius: 14px;
+      color: var(--text);
+      text-decoration: none;
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+    .trip-sw-action svg {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+      color: var(--muted);
+    }
+    .trip-sw-action:hover,
+    .trip-sw-action:focus-visible {
+      background: color-mix(in srgb, var(--travis-green) 8%, transparent);
+      outline: none;
+    }
+    /* Desktop popover mode */
+    .trip-sw-backdrop.is-desktop-pop {
+      align-items: flex-start;
+      justify-content: flex-start;
+      background: rgba(0,0,0,0.28);
+      padding: 0;
+    }
+    .trip-sw-backdrop.is-desktop-pop .trip-sw-panel {
+      position: fixed;
+      border-radius: 18px;
+      padding: 8px 8px 10px;
+      max-width: none;
+      box-shadow: 0 16px 40px rgba(7,59,48,0.18);
+      border: 1px solid var(--border);
+    }
+    .trip-sw-backdrop.is-desktop-pop .trip-sw-grab { display: none; }
+    .trip-sw-rail {
+      display: none;
+    }
     .desktop-nav { display: none; align-items: center; gap: 2px; }
     @media (min-width: 1024px) { .desktop-nav { display: none; } }
     .dnav-btn { border: none; background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; padding: 8px 14px; border-radius: var(--pill); cursor: pointer; transition: background 0.18s, color 0.18s; }
@@ -2337,10 +2528,16 @@
       @media (max-width: 420px) {
       .header-actions { gap: 6px; }
       .header-top { gap: 6px; }
-      .brand { gap: 7px; }
+      .brand { gap: 5px; }
       .brand-mark { width: 30px; height: 30px; }
       .tab-trigger span { display: none; }
-      .brand-name { font-size: 15px; }
+      .trip-sw-pill {
+        height: 30px;
+        padding: 0 6px 0 8px;
+        font-size: 13px;
+        max-width: min(118px, 30vw);
+      }
+      .trip-sw-chev { width: 13px; height: 13px; }
       .bell-btn, .dates-toggle-btn, .dates-toggle-slot { width: 34px; height: 34px; }
       .dates-toggle-btn svg { width: 17px; height: 17px; }
       .profile-btn #pName { display: none; }
@@ -3278,25 +3475,82 @@
         padding: 14px 8px 6px;
       }
       .desk-rail-brand {
-        display: inline-flex;
+        display: none;
+      }
+      .trip-sw-rail {
+        display: flex;
         align-items: center;
         gap: 10px;
+        flex: 1;
+        min-width: 0;
         border: 0;
         background: transparent;
         color: inherit;
         cursor: pointer;
-        padding: 0;
+        padding: 4px 2px;
+        border-radius: 14px;
+        text-align: left;
+      }
+      .trip-sw-rail:hover {
+        background: color-mix(in srgb, var(--travis-green) 8%, transparent);
+      }
+      .trip-sw-rail-thumb {
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        overflow: hidden;
+        flex-shrink: 0;
+        display: grid;
+        place-items: center;
+        background: color-mix(in srgb, var(--travis-green) 16%, var(--surface-2));
+      }
+      .trip-sw-rail-thumb img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .trip-sw-rail-thumb.is-voyager img {
+        width: 32px;
+        height: 32px;
+        object-fit: contain;
+      }
+      .trip-sw-rail-meta {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        min-width: 0;
+        flex: 1;
+      }
+      .trip-sw-rail-name {
+        font-family: "Plus Jakarta Sans", var(--font);
+        font-size: 15px;
+        font-weight: 750;
+        letter-spacing: -0.02em;
+        color: var(--text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
         min-width: 0;
       }
-      .desk-rail-brand img {
-        width: 36px; height: 36px; display: block; flex-shrink: 0;
+      .trip-sw-rail .trip-sw-chev {
+        width: 16px;
+        height: 16px;
+        opacity: 0.5;
+        flex-shrink: 0;
       }
-      .desk-rail-word {
-        font-family: "Sora", var(--font-display);
-        font-size: 18px; font-weight: 800; letter-spacing: -0.03em;
-        color: #19C76B; line-height: 1;
+      body:not([data-rail="expanded"]) .trip-sw-rail {
+        justify-content: center;
+        width: 48px;
+        height: 48px;
+        margin: 0 auto;
+        padding: 0;
       }
-      body:not([data-rail="expanded"]) .desk-rail-word { display: none; }
+      body:not([data-rail="expanded"]) .trip-sw-rail-meta { display: none; }
+      body:not([data-rail="expanded"]) .trip-sw-rail-thumb {
+        width: 40px;
+        height: 40px;
+      }
       .desk-rail-collapse {
         width: 34px; height: 34px; border-radius: 10px;
         border: 1px solid var(--border); background: var(--card);
@@ -3909,9 +4163,12 @@
   <aside id="deskRail" class="desk-rail" aria-label="Desktop navigation">
     <div class="desk-rail-panel">
       <div class="desk-rail-head">
-        <button type="button" class="desk-rail-brand" id="deskRailBrand" aria-label="Expand navigation">
-          <img src="/brand/mascot/expressions/idle.svg" width="36" height="36" alt="" />
-          <span class="desk-rail-word">Travis</span>
+        <button type="button" class="trip-sw-rail" id="tripSwRailBtn" data-trip-sw-trigger aria-haspopup="dialog" aria-expanded="false" aria-label="Madrid" title="Madrid">
+          <span class="trip-sw-rail-thumb" id="tripSwRailThumb"><img src="/plan/splash/madrid-group.jpg" alt="" /></span>
+          <span class="trip-sw-rail-meta">
+            <span class="trip-sw-rail-name" data-trip-sw-label>Madrid</span>
+            <svg class="trip-sw-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </span>
         </button>
         <button type="button" class="desk-rail-collapse" id="deskRailCollapse" aria-label="Collapse sidebar" title="Collapse">«</button>
       </div>
@@ -3997,9 +4254,12 @@
   <header class="header" id="planChrome" data-chrome="visible">
     <div class="header-collapse" id="planChromeCollapse">
       <div class="header-top">
-        <div class="brand" id="brandHome" role="button" tabindex="0" aria-label="Travis" title="Travis">
+        <div class="brand" id="brandHome">
           <img class="brand-mark" src="/brand/mascot/expressions/idle.svg" width="36" height="36" alt="" />
-          <span class="brand-name">Travis</span>
+          <button type="button" class="trip-sw-pill" id="tripSwPill" data-trip-sw-trigger aria-haspopup="dialog" aria-expanded="false" aria-label="Madrid">
+            <span data-trip-sw-label>Madrid</span>
+            <svg class="trip-sw-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
         </div>
 
         <nav class="desktop-nav" aria-label="Main navigation">
@@ -4248,6 +4508,11 @@
   <!-- Share Trip sheet -->
   <div id="shareBackdrop" class="sheet-backdrop share-backdrop hidden" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Share trip">
     <div class="sheet share-sheet" id="shareSheet" data-scroll-lock-scroll></div>
+  </div>
+
+  <!-- Trip Switcher sheet / desktop popover -->
+  <div id="tripSwBackdrop" class="trip-sw-backdrop hidden" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Your trips">
+    <div class="trip-sw-panel" id="tripSwPanel" data-scroll-lock-scroll></div>
   </div>
 
   <!-- Long-press replace currency -->
