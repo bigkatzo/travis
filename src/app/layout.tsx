@@ -20,9 +20,9 @@ const nunito = Nunito({
 });
 
 const siteUrl = "https://travis.run";
-const title = "Travis — Travel, made multiplayer";
+const title = "Travis. Travel, made multiplayer";
 const description =
-  "Start trip, invite friends, the group votes — Travis is travel, made multiplayer.";
+  "Start trip, invite friends, the group votes. Travis is travel, made multiplayer.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -54,7 +54,7 @@ export const metadata: Metadata = {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "Travis — Travel, made multiplayer",
+        alt: "Travis. Travel, made multiplayer",
       },
     ],
   },

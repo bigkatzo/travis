@@ -445,68 +445,87 @@ export function MockExplore({ className }: { className?: string }) {
   );
 }
 
-/** Section 03 — organized trip plan timeline. */
+/** Live itinerary phone, matching the light card system of Explore and Tabs. */
 export function MockOrganize({ className }: { className?: string }) {
   const reduce = useReducedMotion();
-  const days = [
-    { day: "Fri", items: ["Land CLO 14:25", "Casa check-in"], done: true },
-    { day: "Sat", items: ["City walk", "Andrés Carne"], done: true },
-    { day: "Sun", items: ["Salsa night", "Open afternoon"], done: false },
+  const days = ["Fri", "Sat", "Sun"];
+  const items = [
+    { time: "14:25", kind: "Flight", title: "TLV → MAD", status: "Confirmed" },
+    { time: "16:40", kind: "Stay", title: "Chamberí check-in", status: "Booked" },
+    { time: "20:00", kind: "Activity", title: "Group dinner", status: "Voting" },
   ];
 
   return (
     <div className={cn("relative", className)}>
-      <PhoneChrome dark>
-        <div className="mb-4 flex items-center justify-between px-1">
-          <div>
-            <p className="text-sm font-bold text-white">Cali weekend</p>
-            <p className="text-[10px] text-white/55">Live itinerary</p>
+      <PhoneChrome>
+        <div className="mb-3 flex items-center gap-2.5">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#19C76B] shadow-[0_6px_16px_rgba(25,199,107,0.35)]">
+            <Voyager size={22} expression="idle" pose="hover" color="#FFFFFF" animate={false} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-[var(--deep-forest)]">Travis</p>
+            <p className="truncate text-[10px] text-[var(--muted-foreground)]">
+              Madrid · May 26–Jun 1
+            </p>
           </div>
-          <Voyager size={36} expression="found" pose="hover" color="#FFDA55" animate={false} />
         </div>
 
-        <div className="space-y-3">
-          {days.map((d, i) => (
-            <motion.div
-              key={d.day}
-              className="rounded-2xl border border-white/10 bg-white/5 p-3 backdrop-blur-sm"
-              initial={reduce ? false : { opacity: 0, x: -14 }}
-              whileInView={reduce ? undefined : { opacity: 1, x: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5, delay: 0.1 * i, ease: EASE }}
+        <div className="mb-3 flex gap-1.5" role="tablist" aria-label="Trip days">
+          {days.map((day, i) => (
+            <span
+              key={day}
+              className={cn(
+                "rounded-full px-3 py-1 text-[11px] font-bold",
+                i === 0
+                  ? "bg-[#19C76B] text-white shadow-[0_4px_12px_rgba(25,199,107,0.28)]"
+                  : "bg-white text-[var(--deep-forest)] shadow-sm",
+              )}
             >
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-xs font-bold text-[#FFDA55]">{d.day}</span>
-                <span
-                  className={cn(
-                    "rounded-full px-2 py-0.5 text-[10px] font-bold",
-                    d.done ? "bg-[var(--travis-green)] text-white" : "bg-white/10 text-white/70",
-                  )}
-                >
-                  {d.done ? "Set" : "Open"}
+              {day}
+            </span>
+          ))}
+        </div>
+
+        <div className="space-y-2">
+          {items.map((item, i) => (
+            <motion.div
+              key={item.title}
+              className="rounded-2xl bg-white p-3 shadow-sm"
+              initial={reduce ? false : { opacity: 0, y: 12 }}
+              whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.45, delay: 0.08 * i, ease: EASE }}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold tracking-wide text-[var(--muted-foreground)]">
+                    {item.time}
+                  </p>
+                  <p className="text-sm font-bold text-[var(--deep-forest)]">{item.title}</p>
+                </div>
+                <span className="shrink-0 rounded-full bg-[#E8F7EE] px-2 py-0.5 text-[10px] font-bold text-[#19C76B]">
+                  {item.status}
                 </span>
               </div>
-              <ul className="space-y-1.5">
-                {d.items.map((item) => (
-                  <li key={item} className="flex items-center gap-2 text-[11px] text-white/90">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--travis-green)]" />
-                    {item}
-                  </li>
-                ))}
-              </ul>
+              <span className="mt-2 inline-flex rounded-full bg-[var(--canvas)] px-2 py-0.5 text-[10px] font-bold text-[var(--deep-forest)]">
+                {item.kind}
+              </span>
             </motion.div>
           ))}
         </div>
 
         <motion.div
-          className="mt-3 flex items-center gap-2 rounded-2xl bg-[var(--travis-green)] px-3 py-2.5 text-[11px] font-bold text-white"
+          className="mt-3 flex items-center justify-between rounded-2xl bg-[#19C76B] px-3 py-2.5 text-white"
           initial={reduce ? false : { opacity: 0, y: 10 }}
           whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
           viewport={{ once: true }}
-          transition={{ duration: 0.5, delay: 0.35, ease: EASE }}
+          transition={{ duration: 0.5, delay: 0.28, ease: EASE }}
         >
-          <Voyager size={22} expression="idle" pose="cruise" color="#FFDA55" animate={false} />
-          Invite sent · waiting on 2 votes
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold">
+            <Voyager size={18} expression="idle" pose="hover" color="#FFFFFF" animate={false} />
+            Live plan
+          </span>
+          <span className="text-[10px] font-semibold text-white/90">Fri set · in sync</span>
         </motion.div>
       </PhoneChrome>
     </div>

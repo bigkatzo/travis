@@ -82,7 +82,7 @@ const PROMPTS = [
   {
     id: "activity",
     label: "Book a Saturday dinner + evening plan",
-    reply: "Locked a table and a nearby show — synced to the trip.",
+    reply: "Locked a table and a nearby show. Synced to the trip.",
     card: {
       airline: "Botín · 8:30pm",
       route: "Dinner + flamenco",
@@ -143,7 +143,7 @@ export function TellTravisSection() {
             transition={{ duration: 0.55, delay: reduce ? 0 : 0.1, ease: EASE }}
             className="mt-4 max-w-sm text-base text-[#4B5563] sm:text-lg"
           >
-            DM your dates, budget, or vibe privately — Travis balances the group.
+            Share dates, budget, or vibe in a private note. The shared trip stays current.
           </motion.p>
 
           <div className="mt-8 flex flex-col gap-2.5">
@@ -445,7 +445,7 @@ export function GroupChatSection() {
                 <div className="min-w-0 flex-1">
                   <p className="mb-1.5 text-[11px] font-bold text-[var(--travis-green)]">Travis</p>
                   <div className="rounded-[18px] rounded-bl-md bg-white px-3.5 py-2.5 text-[13px] font-medium leading-snug text-[#0B1215] shadow-[0_2px_8px_rgba(15,23,42,0.05)]">
-                    On it — matched picks below. Synced to your trip.
+                    On it. Matched picks are below, synced to your trip.
                   </div>
 
                   <div className="mt-2.5 overflow-hidden rounded-2xl border border-black/[0.06] bg-white shadow-[0_10px_28px_rgba(15,23,42,0.08)]">
@@ -539,27 +539,24 @@ export function EveryoneHappySection() {
         className="relative z-10 mx-auto max-w-3xl text-center"
       >
         <div className="font-display text-[clamp(1.65rem,4.2vw,2.65rem)] font-bold leading-[1.35] tracking-tight text-[#0B1215]">
-          Everyone DMs
+          {"One shared trip with "}
           <InlineChip rotate={-4} className="!gap-1.5">
             <Voyager size={22} expression="idle" pose="hover" color="#19C76B" animate={false} />
             <span className="font-display text-sm font-bold tracking-tight text-[#0B1215] sm:text-[15px]">
               Travis
             </span>
-          </InlineChip>
-          — dates, must-haves,
+          </InlineChip>{" for dates, votes, and "}
           <InlineChip rotate={3} className="!py-1">
             <span className="font-display text-[12px] font-bold tracking-tight text-[#0B1215] sm:text-[13px]">
               Budget · $180/nt
             </span>
-          </InlineChip>
-          . No herding cats. Travis balances the group
+          </InlineChip>{". No spreadsheets. No herding cats. Just "}
           <InlineChip rotate={-2.5} className="!gap-1 bg-[#E8F7EE] !border-[var(--travis-green)]/20">
             <CheckIcon className="size-3.5 text-[var(--travis-green)]" />
             <span className="font-display text-[12px] font-bold tracking-tight text-[var(--travis-green)] sm:text-[13px]">
               7/7 happy · Booked
             </span>
           </InlineChip>
-          .
         </div>
       </motion.div>
     </section>
