@@ -2590,7 +2590,9 @@
     .brand { user-select: none; }
 
     /* ---------- Share Trip sheet ---------- */
-    .share-backdrop { z-index: 950; }
+    /* Above the fullscreen profile picker (z-index 1000) and currency sheet (1200).
+       Toast stays at 2000 and the splash at 4000. */
+    .share-backdrop { z-index: 1600; }
     .share-sheet { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
     .share-sheet-head {
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -2666,6 +2668,21 @@
       width: min(168px, 46%);
     }
     .share-qr-svg { display: block; border-radius: 8px; color: #04140c; }
+    .share-url {
+      margin: 0 0 12px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 650;
+      line-height: 1.4;
+      letter-spacing: -0.01em;
+      word-break: break-all;
+      user-select: text;
+      -webkit-user-select: text;
+    }
     .share-copy-btn {
       width: 100%; border: 0; cursor: pointer;
       background: #22C55E; color: #04140c;
