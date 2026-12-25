@@ -21,12 +21,15 @@ import type {
   Vote,
 } from "./types";
 import {
+  canonicalizeShareCode,
+  codesMatch,
   generateShareCode,
+  isCanonicalHashFormat,
   MADRID_SHARE_CODE,
-  normalizeShareCode,
+  shareCodeMatchKey,
 } from "./share-code";
 
-/** Madrid wedding demo: stable id + share code across plan and app stores. */
+/** Madrid wedding demo: stable id + hashed share code across plan and app stores. */
 export const MADRID_DEMO = {
   /** Demo-store trip id (`travis_demo_v2`). */
   appTripId: "trip_demo_madrid",
@@ -63,27 +66,37 @@ export type TripProject = {
 export function existingShareCodes(trips: Trip[]): Set<string> {
   return new Set(
     trips
-      .map((t) => normalizeShareCode(t.shareCode || ""))
+      .map((t) => shareCodeMatchKey(t.shareCode || ""))
       .filter(Boolean),
   );
 }
 
-/** Ensure every trip has a unique shareCode (Madrid → MADR27). */
+/** Ensure every trip has a unique mass-ready shareCode (Madrid → mad-9k4x7p2q). */
 export function ensureTripShareCode(trip: Trip, taken: Set<string>): Trip {
   if (trip.id === MADRID_DEMO.appTripId || trip.id === MADRID_DEMO.planTripId) {
-    taken.add(MADRID_SHARE_CODE);
+    taken.add(shareCodeMatchKey(MADRID_SHARE_CODE));
     return { ...trip, shareCode: MADRID_SHARE_CODE };
   }
-  const current = trip.shareCode ? normalizeShareCode(trip.shareCode) : "";
-  if (current && !taken.has(current)) {
-    taken.add(current);
+
+  const current = trip.shareCode ? canonicalizeShareCode(trip.shareCode) : "";
+  const currentKey = current ? shareCodeMatchKey(current) : "";
+
+  // Keep valid crypto-hash codes; migrate old city+year / short codes.
+  if (
+    current &&
+    isCanonicalHashFormat(current) &&
+    !codesMatch(current, MADRID_SHARE_CODE) &&
+    !taken.has(currentKey)
+  ) {
+    taken.add(currentKey);
     return { ...trip, shareCode: current };
   }
+
   const next = generateShareCode({
     label: trip.destination || trip.name,
     existing: taken,
   });
-  taken.add(next);
+  taken.add(shareCodeMatchKey(next));
   return { ...trip, shareCode: next };
 }
 
@@ -97,15 +110,17 @@ export function findTripByShareCode(
   trips: Trip[],
   code: string,
 ): Trip | undefined {
-  const needle = normalizeShareCode(code);
+  const needle = canonicalizeShareCode(code);
   if (!needle) return undefined;
-  if (needle === MADRID_SHARE_CODE) {
+
+  if (isMadridShareCode(needle)) {
     return (
       trips.find((t) => t.id === MADRID_DEMO.appTripId) ||
-      trips.find((t) => normalizeShareCode(t.shareCode || "") === needle)
+      trips.find((t) => codesMatch(t.shareCode || "", MADRID_SHARE_CODE))
     );
   }
-  return trips.find((t) => normalizeShareCode(t.shareCode || "") === needle);
+
+  return trips.find((t) => codesMatch(t.shareCode || "", needle));
 }
 
 /** Assemble the universal project for a trip id from the demo store. */
@@ -135,5 +150,5 @@ export function buildTripProject(
 }
 
 export function isMadridShareCode(code: string): boolean {
-  return normalizeShareCode(code) === MADRID_SHARE_CODE;
+  return codesMatch(code, MADRID_SHARE_CODE);
 }

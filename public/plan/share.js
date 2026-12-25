@@ -5,9 +5,11 @@
  */
 import qrcode from "/plan/vendor/qrcode-generator.js";
 
-/** Stable Madrid demo share code (universal Trip/Project join key). */
-export const SHARE_CODE = "MADR27";
-/** @deprecated Legacy slug; still recognized when parsing old links. */
+/** Stable Madrid demo share code (crypto-hash; universal Trip/Project join key). */
+export const SHARE_CODE = "mad-9k4x7p2q";
+/** Legacy city+year code — accepted nowhere in this sheet; join routes may alias it. */
+export const SHARE_CODE_LEGACY = "MADR27";
+/** @deprecated Legacy plan query slug; still recognized when parsing old links. */
 export const INVITE_SLUG = "madrid-2027";
 const PLAN_INVITE_KEY = "travis_plan_invite";
 const DEMO_V2_KEY = "travis_demo_v2";
@@ -29,7 +31,7 @@ const SHARE_CODE_STYLES = `
   background:color-mix(in srgb, var(--travis-green, #19C76B) 12%, transparent);
   color:var(--travis-green, #19C76B);
   font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
-  font-size:14px;font-weight:800;letter-spacing:0.14em;
+  font-size:13px;font-weight:800;letter-spacing:0.08em;
 }
 .share-code-copy{
   border:1px solid var(--border);background:var(--surface);color:var(--text);
@@ -60,15 +62,27 @@ function randomPin() {
   return String(Math.floor(1000 + Math.random() * 9000));
 }
 
+function canonicalizeShareCodeLocal(raw) {
+  const s = String(raw || "").trim().toLowerCase().replace(/\s+/g, "");
+  if (!s) return SHARE_CODE;
+  // Legacy city+year → canonical hash (never display legacy)
+  if (s.replace(/-/g, "") === "madr27") return SHARE_CODE;
+  if (/^[a-z0-9]{3}-[a-z0-9]{8}$/.test(s)) return s;
+  const compact = s.replace(/-/g, "");
+  if (compact === "mad9k4x7p2q") return SHARE_CODE;
+  if (compact.length === 11) return `${compact.slice(0, 3)}-${compact.slice(3)}`;
+  return s;
+}
+
 function readShareCodeFromMeta(getTripMeta) {
   try {
     const m = typeof getTripMeta === "function" ? getTripMeta() : null;
-    if (m?.shareCode) return String(m.shareCode).toUpperCase();
+    if (m?.shareCode) return canonicalizeShareCodeLocal(m.shareCode);
   } catch { /* ignore */ }
   try {
     // Prefer live TRIP.shareCode when the plan module has it.
     if (typeof window !== "undefined" && window.__TRAVIS_TRIP_SHARE_CODE) {
-      return String(window.__TRAVIS_TRIP_SHARE_CODE).toUpperCase();
+      return canonicalizeShareCodeLocal(window.__TRAVIS_TRIP_SHARE_CODE);
     }
   } catch { /* ignore */ }
   return SHARE_CODE;
@@ -128,7 +142,7 @@ function writeInviteState(state, shareCode) {
 
 export function inviteUrl(origin = location.origin, shareCode = SHARE_CODE) {
   const base = String(origin || location.origin || "").replace(/\/$/, "");
-  const code = String(shareCode || SHARE_CODE).toUpperCase();
+  const code = canonicalizeShareCodeLocal(shareCode || SHARE_CODE);
   return `${base}/t/${code}`;
 }
 
@@ -287,13 +301,14 @@ export function createShareTripController(deps) {
 
   function ctx() {
     const trip = tripMeta();
-    const code = String(trip.shareCode || SHARE_CODE).toUpperCase();
+    const code = canonicalizeShareCodeLocal(trip.shareCode || SHARE_CODE);
+    const displayCode = String(code).toUpperCase();
     return {
       coverUrl: trip.coverUrl,
       title: trip.title,
       meta: trip.meta,
       profiles: getProfiles() || [],
-      shareCode: code,
+      shareCode: displayCode,
       url: inviteUrl(location.origin, code),
       pinEnabled: state.pinEnabled,
       pin: state.pin,
@@ -393,7 +408,8 @@ export function createShareTripController(deps) {
 
   async function copyCode() {
     const { code } = invitePayload();
-    const ok = await copyText(code, "Copied!");
+    // Copy uppercase display form for the pill; URL stays lowercase canonical.
+    const ok = await copyText(String(code).toUpperCase(), "Copied!");
     if (!ok) return;
     state.copiedCode = true;
     render();

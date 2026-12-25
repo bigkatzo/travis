@@ -1,80 +1,181 @@
 /**
- * Short, URL-safe, case-insensitive invite codes for trips.
- * Alphabet omits ambiguous 0/O/1/I so codes stay readable when spoken or typed.
+ * Mass-ready trip share codes: cryptographically random, destination-prefixed hashes.
+ *
+ * Format: `<3-letter-prefix>-<8-char-hash>` (e.g. `mad-9k4x7p2q`)
+ * or a 10-char pure hash when no destination is set yet.
+ *
+ * Alphabet is Crockford/base32 without ambiguous 0/O/1/I/L.
+ * Canonical form is lowercase (URLs); pills may display uppercase.
+ * Matching strips hyphens, spaces, and case.
  */
 
 import { SITE_URL } from "./seo";
 
-/** Crockford-ish set without 0, O, 1, I. */
-export const SHARE_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+/** Unambiguous 32-char alphabet (lowercase canonical). */
+export const SHARE_CODE_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 
-export const MADRID_SHARE_CODE = "MADR27";
+/** Canonical Madrid demo code (stable hashed form). */
+export const MADRID_SHARE_CODE = "mad-9k4x7p2q";
 
-function randomChars(length: number): string {
+/**
+ * Legacy city+year demo code. Accepted for join/lookup only; never shown in UI.
+ * Thousands of Madrid 2027 groups make `MADR27` collide and guessable.
+ */
+export const MADRID_LEGACY_ALIASES = ["madr27"] as const;
+
+const PREFIX_LEN = 3;
+const HASH_LEN = 8;
+const PURE_HASH_LEN = 10;
+
+function getCrypto(): Crypto {
+  const c = globalThis.crypto;
+  if (!c?.getRandomValues) {
+    throw new Error("crypto.getRandomValues is required for trip share codes");
+  }
+  return c;
+}
+
+/** Cryptographically random chars from the unambiguous alphabet. */
+export function cryptoRandomChars(length: number): string {
+  const bytes = new Uint8Array(length);
+  getCrypto().getRandomValues(bytes);
   let out = "";
   for (let i = 0; i < length; i++) {
-    out += SHARE_CODE_ALPHABET[Math.floor(Math.random() * SHARE_CODE_ALPHABET.length)]!;
+    out += SHARE_CODE_ALPHABET[bytes[i]! % SHARE_CODE_ALPHABET.length]!;
   }
   return out;
 }
 
-/**
- * Normalize for lookup / storage: uppercase, strip junk,
- * map ambiguous typed glyphs (O→Q-style avoidance via drop-to-safe).
- */
-export function normalizeShareCode(raw: string): string {
-  return String(raw || "")
-    .trim()
-    .toUpperCase()
-    .replace(/O/g, "Q")
-    .replace(/[IL]/g, "J")
-    .replace(/0/g, "2")
-    .replace(/1/g, "3")
-    .replace(/[^A-Z0-9-]/g, "");
+/** Map ambiguous typed glyphs into the safe alphabet (lowercase). */
+function mapAmbiguousChar(ch: string): string {
+  if (ch === "0") return "2";
+  if (ch === "o") return "q";
+  if (ch === "1" || ch === "i" || ch === "l") return "j";
+  return ch;
 }
 
 /**
- * Build a short readable prefix from a destination or trip name
- * (e.g. "Madrid, Spain" → "MADR", "Lisbon" → "LISB").
+ * Compact match key: lowercase, no hyphens/spaces, ambiguous glyphs mapped.
+ * `mad-9k4x7p2q`, `MAD 9K4X7P2Q`, and `mad9k4x7p2q` all share one key.
  */
-export function slugPrefixFromLabel(label: string, maxLen = 4): string {
+export function shareCodeMatchKey(raw: string): string {
+  const lower = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "");
+  let out = "";
+  for (const ch of lower) {
+    if (!/[a-z0-9]/.test(ch)) continue;
+    out += mapAmbiguousChar(ch);
+  }
+  return out;
+}
+
+function isLegacyMadridKey(key: string): boolean {
+  return (MADRID_LEGACY_ALIASES as readonly string[]).includes(key);
+}
+
+/**
+ * Canonical URL form (lowercase, hyphenated when prefix+hash).
+ * Resolves legacy `MADR27` → `mad-9k4x7p2q`.
+ */
+export function canonicalizeShareCode(raw: string): string {
+  const key = shareCodeMatchKey(raw);
+  if (!key) return "";
+  if (isLegacyMadridKey(key) || key === shareCodeMatchKey(MADRID_SHARE_CODE)) {
+    return MADRID_SHARE_CODE;
+  }
+
+  // Already hyphenated prefix-hash
+  const dashed = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "");
+  const dashedMatch = dashed.match(
+    /^([23456789abcdefghjkmnpqrstuvwxyz]{3})-([23456789abcdefghjkmnpqrstuvwxyz]{8})$/,
+  );
+  if (dashedMatch) return `${dashedMatch[1]}-${dashedMatch[2]}`;
+
+  // Compact 3+8 → insert hyphen
+  if (key.length === PREFIX_LEN + HASH_LEN) {
+    return `${key.slice(0, PREFIX_LEN)}-${key.slice(PREFIX_LEN)}`;
+  }
+
+  // Pure random hash (no destination yet)
+  if (key.length === PURE_HASH_LEN) return key;
+
+  // Fallback: keep compact lowercase key
+  return key;
+}
+
+/** Uppercase display for copyable pills (`MAD-9K4X7P2Q`). */
+export function displayShareCode(raw: string): string {
+  return canonicalizeShareCode(raw).toUpperCase();
+}
+
+/** @deprecated Prefer canonicalizeShareCode; kept as alias for route helpers. */
+export function normalizeShareCode(raw: string): string {
+  return canonicalizeShareCode(raw);
+}
+
+/**
+ * 3-letter destination prefix from a label (Madrid → mad).
+ * Ambiguous letters remapped into the safe alphabet.
+ */
+export function destinationPrefix(label: string): string {
   const letters = String(label || "")
-    .toUpperCase()
-    .replace(/[^A-Z]/g, "");
+    .toLowerCase()
+    .replace(/[^a-z]/g, "");
   let cleaned = "";
   for (const ch of letters) {
-    if (ch === "O") cleaned += "Q";
-    else if (ch === "I" || ch === "L") cleaned += "J";
-    else cleaned += ch;
+    cleaned += mapAmbiguousChar(ch);
   }
-  if (cleaned.length >= maxLen) return cleaned.slice(0, maxLen);
-  return (cleaned + randomChars(maxLen)).slice(0, maxLen);
+  // Prefer letters that remain in SHARE_CODE_ALPHABET
+  let prefix = "";
+  for (const ch of cleaned) {
+    if (SHARE_CODE_ALPHABET.includes(ch)) prefix += ch;
+    if (prefix.length >= PREFIX_LEN) break;
+  }
+  if (prefix.length >= PREFIX_LEN) return prefix.slice(0, PREFIX_LEN);
+  return (prefix + cryptoRandomChars(PREFIX_LEN)).slice(0, PREFIX_LEN);
+}
+
+/** @deprecated Use destinationPrefix. */
+export function slugPrefixFromLabel(label: string, maxLen = PREFIX_LEN): string {
+  const p = destinationPrefix(label);
+  if (maxLen === PREFIX_LEN) return p;
+  return (p + cryptoRandomChars(maxLen)).slice(0, maxLen);
 }
 
 export type GenerateShareCodeOptions = {
-  /** Prefer a readable prefix from destination / name. */
+  /** Destination or trip name → 3-letter prefix. */
   label?: string;
-  /** Force a specific code (e.g. Madrid demo). */
+  /** Force a specific code (e.g. Madrid demo canonical). */
   prefer?: string;
-  /** Codes already taken (case-insensitive). */
+  /** Codes already taken (compared via match key). */
   existing?: Iterable<string>;
-  /** Random suffix length when using a slug prefix. */
-  suffixLen?: number;
 };
 
+function takenKeys(existing?: Iterable<string>): Set<string> {
+  return new Set(
+    [...(existing ?? [])]
+      .map((c) => shareCodeMatchKey(c))
+      .filter(Boolean),
+  );
+}
+
 /**
- * Generate a unique share code. Prefers `prefer` when free,
- * else `PREFIX-XXXX` / compact random (6–8 chars).
+ * Generate a unique mass-ready share code via crypto.getRandomValues.
+ * With a label: `mad-9k4x7p2q`. Without: 10-char pure hash.
  */
 export function generateShareCode(opts: GenerateShareCodeOptions = {}): string {
-  const taken = new Set(
-    [...(opts.existing ?? [])].map((c) => normalizeShareCode(c)).filter(Boolean),
-  );
+  const taken = takenKeys(opts.existing);
 
   const tryCode = (candidate: string): string | null => {
-    const code = normalizeShareCode(candidate);
-    if (!code || code.length < 4 || code.length > 16) return null;
-    if (taken.has(code)) return null;
+    const code = canonicalizeShareCode(candidate);
+    if (!code) return null;
+    const key = shareCodeMatchKey(code);
+    if (!key || taken.has(key)) return null;
     return code;
   };
 
@@ -83,46 +184,54 @@ export function generateShareCode(opts: GenerateShareCodeOptions = {}): string {
     if (preferred) return preferred;
   }
 
-  const prefix = opts.label ? slugPrefixFromLabel(opts.label) : "";
-  const suffixLen = opts.suffixLen ?? 4;
+  const prefix = opts.label?.trim() ? destinationPrefix(opts.label) : "";
 
-  for (let attempt = 0; attempt < 48; attempt++) {
+  for (let attempt = 0; attempt < 64; attempt++) {
     const candidate = prefix
-      ? `${prefix}-${randomChars(suffixLen)}`
-      : randomChars(attempt < 24 ? 6 : 8);
+      ? `${prefix}-${cryptoRandomChars(HASH_LEN)}`
+      : cryptoRandomChars(PURE_HASH_LEN);
     const ok = tryCode(candidate);
     if (ok) return ok;
   }
 
-  return normalizeShareCode(`T${randomChars(7)}`);
+  // Extremely unlikely fallback
+  return canonicalizeShareCode(`${prefix || "t"}${cryptoRandomChars(HASH_LEN + 2)}`);
+}
+
+export function isCanonicalHashFormat(code: string): boolean {
+  const c = canonicalizeShareCode(code);
+  return (
+    /^[23456789abcdefghjkmnpqrstuvwxyz]{3}-[23456789abcdefghjkmnpqrstuvwxyz]{8}$/.test(c) ||
+    /^[23456789abcdefghjkmnpqrstuvwxyz]{10}$/.test(c)
+  );
 }
 
 /** Canonical short share URL: https://travis.run/t/<code> */
 export function shareUrlForCode(code: string, origin?: string): string {
-  const normalized = normalizeShareCode(code);
+  const normalized = canonicalizeShareCode(code);
   const base = (origin || SITE_URL).replace(/\/$/, "");
   return `${base}/t/${normalized}`;
 }
 
 /**
- * Accept a raw code (`MADR27`) or a full/partial Travis URL
- * (`https://travis.run/t/MADR27`, `/t/madr27`, `/join/…`).
+ * Accept a raw code or Travis URL; returns canonical lowercase code.
+ * Legacy `MADR27` resolves to `mad-9k4x7p2q`.
  */
 export function parseShareCodeInput(input: string): string | null {
   const raw = String(input || "").trim();
   if (!raw) return null;
 
-  const fromPath = raw.match(/(?:travis\.run)?\/(?:t|join)\/([A-Za-z0-9-]+)/i);
+  const fromPath = raw.match(/(?:travis\.run)?\/(?:t|join)\/([A-Za-z0-9_-]+)/i);
   if (fromPath?.[1]) {
-    const code = normalizeShareCode(fromPath[1]);
+    const code = canonicalizeShareCode(fromPath[1]);
     return code || null;
   }
 
   try {
     if (/^https?:\/\//i.test(raw)) {
       const url = new URL(raw);
-      const m = url.pathname.match(/^\/(?:t|join)\/([A-Za-z0-9-]+)/i);
-      if (m?.[1]) return normalizeShareCode(m[1]) || null;
+      const m = url.pathname.match(/^\/(?:t|join)\/([A-Za-z0-9_-]+)/i);
+      if (m?.[1]) return canonicalizeShareCode(m[1]) || null;
       const invite = url.searchParams.get("invite");
       if (invite && /madrid/i.test(invite)) return MADRID_SHARE_CODE;
     }
@@ -130,12 +239,31 @@ export function parseShareCodeInput(input: string): string | null {
     /* not a URL */
   }
 
-  const code = normalizeShareCode(raw.replace(/^#/, ""));
-  if (code.length >= 4 && code.length <= 16) return code;
+  const code = canonicalizeShareCode(raw.replace(/^#/, ""));
+  if (!code) return null;
+  const key = shareCodeMatchKey(code);
+  if (key.length >= 6 && key.length <= 20) return code;
   return null;
 }
 
 export function isValidShareCodeFormat(code: string): boolean {
-  const n = normalizeShareCode(code);
-  return n.length >= 4 && n.length <= 16 && /^[A-Z0-9-]+$/.test(n);
+  const n = canonicalizeShareCode(code);
+  if (!n) return false;
+  if (isLegacyMadridKey(shareCodeMatchKey(n))) return true;
+  return isCanonicalHashFormat(n);
+}
+
+export function codesMatch(a: string, b: string): boolean {
+  const ka = shareCodeMatchKey(a);
+  const kb = shareCodeMatchKey(b);
+  if (!ka || !kb) return false;
+  if (ka === kb) return true;
+  // Legacy Madrid alias ↔ canonical
+  if (
+    (isLegacyMadridKey(ka) || ka === shareCodeMatchKey(MADRID_SHARE_CODE)) &&
+    (isLegacyMadridKey(kb) || kb === shareCodeMatchKey(MADRID_SHARE_CODE))
+  ) {
+    return true;
+  }
+  return false;
 }

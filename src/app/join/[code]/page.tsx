@@ -2,14 +2,14 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { NOINDEX_ROBOTS } from "@/lib/seo";
-import { normalizeShareCode } from "@/lib/share-code";
+import { canonicalizeShareCode } from "@/lib/share-code";
 import JoinCodeRedirectClient from "./redirect-client";
 
 type Props = { params: Promise<{ code: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { code } = await params;
-  const normalized = normalizeShareCode(code) || "trip";
+  const normalized = canonicalizeShareCode(code) || "trip";
   return {
     title: `Join ${normalized}`,
     description: "Join a shared Travis trip with a short invite code.",

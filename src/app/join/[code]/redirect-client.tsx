@@ -3,11 +3,11 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
-import { normalizeShareCode } from "@/lib/share-code";
+import { canonicalizeShareCode } from "@/lib/share-code";
 
 export default function JoinCodeRedirectClient({ code }: { code: string }) {
   const router = useRouter();
-  const normalized = normalizeShareCode(code) || code;
+  const normalized = canonicalizeShareCode(code) || code;
 
   useEffect(() => {
     router.replace(`/t/${normalized}`);

@@ -39,7 +39,7 @@ export function JoinWithCode({ className = "", compact = false }: Props) {
   function submit() {
     const code = parseShareCodeInput(value);
     if (!code) {
-      setError("Paste a code like MADR27 or a travis.run/t/… link");
+      setError("Paste a code like mad-9k4x7p2q or a travis.run/t/… link");
       return;
     }
     setError("");
@@ -77,7 +77,7 @@ export function JoinWithCode({ className = "", compact = false }: Props) {
           <input
             ref={inputRef}
             className="mt-2 h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-sm font-semibold outline-none focus:border-[var(--travis-green)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--travis-green)_35%,transparent)]"
-            placeholder="MADR27"
+            placeholder="mad-9k4x7p2q"
             value={value}
             onChange={(e) => {
               setValue(e.target.value);

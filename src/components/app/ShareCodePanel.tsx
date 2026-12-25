@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { GlassButton } from "@/components/liquid-glass";
 import { copyToClipboard } from "@/lib/clipboard";
-import { shareUrlForCode } from "@/lib/share-code";
+import { displayShareCode, shareUrlForCode } from "@/lib/share-code";
 import { SITE_URL } from "@/lib/seo";
 
 type Props = {
@@ -22,9 +22,10 @@ export function ShareCodePanel({ shareCode, tripName, className = "" }: Props) {
 
   const url = shareUrlForCode(shareCode, origin);
   const displayUrl = url.replace(/^https?:\/\//, "");
+  const pill = displayShareCode(shareCode);
 
   async function copy(kind: "code" | "link") {
-    const text = kind === "code" ? shareCode : url;
+    const text = kind === "code" ? pill : url;
     const ok = await copyToClipboard(text);
     if (!ok) return;
     setCopied(kind);
@@ -50,8 +51,8 @@ export function ShareCodePanel({ shareCode, tripName, className = "" }: Props) {
   return (
     <div className={`space-y-3 ${className}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--travis-green)_35%,transparent)] bg-[color-mix(in_srgb,var(--travis-green)_12%,transparent)] px-3 py-1.5 font-mono text-sm font-bold tracking-[0.14em] text-[var(--travis-green)]">
-          {shareCode}
+        <span className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--travis-green)_35%,transparent)] bg-[color-mix(in_srgb,var(--travis-green)_12%,transparent)] px-3 py-1.5 font-mono text-sm font-bold tracking-[0.08em] text-[var(--travis-green)]">
+          {pill}
         </span>
         <GlassButton size="sm" surface="frosted" onClick={() => void copy("code")}>
           {copied === "code" ? "Copied!" : "Copy code"}

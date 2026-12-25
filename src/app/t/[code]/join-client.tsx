@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
@@ -8,8 +8,9 @@ import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
 import {
+  canonicalizeShareCode,
+  displayShareCode,
   MADRID_SHARE_CODE,
-  normalizeShareCode,
   shareUrlForCode,
 } from "@/lib/share-code";
 import { isMadridShareCode, MADRID_DEMO } from "@/lib/trip-project";
@@ -66,8 +67,8 @@ function AvatarStack({
 
 function CodePill({ code }: { code: string }) {
   return (
-    <span className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--travis-green)_35%,transparent)] bg-[color-mix(in_srgb,var(--travis-green)_12%,transparent)] px-3 py-1 font-mono text-sm font-bold tracking-[0.14em] text-[var(--travis-green)]">
-      {code}
+    <span className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--travis-green)_35%,transparent)] bg-[color-mix(in_srgb,var(--travis-green)_12%,transparent)] px-3 py-1 font-mono text-sm font-bold tracking-[0.08em] text-[var(--travis-green)]">
+      {displayShareCode(code)}
     </span>
   );
 }
@@ -109,8 +110,16 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
     ensureSeedTrip,
   } = useDemoStore();
 
-  const code = normalizeShareCode(rawCode);
+  const code = canonicalizeShareCode(rawCode);
   const madrid = isMadridShareCode(code);
+
+  // Keep the address bar on the canonical lowercase hash (e.g. /t/MADR27 → /t/mad-9k4x7p2q).
+  useEffect(() => {
+    if (code && rawCode && canonicalizeShareCode(rawCode) === code) {
+      const pathCode = String(rawCode).trim();
+      if (pathCode !== code) router.replace(`/t/${code}`);
+    }
+  }, [code, rawCode, router]);
 
   const trip = useMemo(() => {
     if (!ready || !code) return undefined;
@@ -184,8 +193,8 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
               <p className="mt-4 text-xs font-bold uppercase tracking-[0.18em] text-white/70">
                 Ready to join
               </p>
-              <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight">
-                {code}
+              <h1 className="mt-2 font-display text-2xl font-extrabold tracking-tight sm:text-3xl">
+                {displayShareCode(code)}
               </h1>
               <p className="mt-2 max-w-xs text-sm text-white/85">
                 This code is not on this device yet. Preview it, or check you typed it right.
@@ -208,7 +217,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
                 type="button"
                 className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
                 onClick={() => {
-                  const next = normalizeShareCode(checkCode);
+                  const next = canonicalizeShareCode(checkCode);
                   if (next && next !== code) router.push(`/t/${next}`);
                 }}
               >

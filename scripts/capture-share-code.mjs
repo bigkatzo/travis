@@ -25,7 +25,7 @@ const browser = await chromium.launch({ headless: true });
     hasTouch: true,
   });
   const page = await ctx.newPage();
-  await page.goto(`${origin}/t/MADR27`, { waitUntil: "networkidle" });
+  await page.goto(`${origin}/t/mad-9k4x7p2q`, { waitUntil: "networkidle" });
   await page.waitForSelector("text=Join trip", { timeout: 15000 });
   await page.waitForTimeout(600);
   await shot(page, "share-code-join-mobile.png");

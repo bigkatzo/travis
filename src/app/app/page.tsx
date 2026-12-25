@@ -271,10 +271,10 @@ export default function AppHomePage() {
                 Start a new trip
               </button>
               <a
-                href="/t/MADR27"
+                href="/t/mad-9k4x7p2q"
                 className="inline-flex h-12 flex-1 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] px-5 text-[15px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))]"
               >
-                Join MADR27
+                Join Madrid demo
               </a>
             </div>
             <div className="mt-4 flex justify-center">
