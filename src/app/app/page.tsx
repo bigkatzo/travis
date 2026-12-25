@@ -8,6 +8,7 @@ import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app
 import { JoinWithCode } from "@/components/app/JoinWithCode";
 import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton } from "@/components/liquid-glass";
+import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
 import { useDemoStore } from "@/lib/demo-store";
 import { resolveTripCover } from "@/lib/trip-covers";
 import type { Trip } from "@/lib/types";
@@ -143,8 +144,16 @@ function TripCardSkeleton() {
 function AppHomePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { ready, currentUser, myTrips, markSplashSeen, store, ensureSeedTrip, getMembers } =
-    useDemoStore();
+  const {
+    ready,
+    currentUser,
+    myTrips,
+    markSplashSeen,
+    store,
+    ensureSeedTrip,
+    getMembers,
+    reloadFromStorage,
+  } = useDemoStore();
   const [splashDone, setSplashDone] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
   const [joinCode, setJoinCode] = useState("");
@@ -154,6 +163,18 @@ function AppHomePage() {
     markSplashSeen();
     setSplashDone(true);
   }, [markSplashSeen]);
+
+  const onPullRefresh = useCallback(async () => {
+    reloadFromStorage();
+    // Brief pause so the spinner reads as intentional, not a flash.
+    await new Promise((r) => setTimeout(r, 420));
+  }, [reloadFromStorage]);
+
+  usePullToRefresh({
+    onRefresh: onPullRefresh,
+    disabled: !ready || !splashDone || !currentUser || joinOpen,
+    topInset: 16,
+  });
 
   useEffect(() => {
     if (!ready) return;

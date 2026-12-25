@@ -56,6 +56,7 @@ import {
   installOverlayScrollLockObserver,
   isScrollLockRestoring,
 } from "/plan/scroll-lock.js";
+import { installPullToRefresh } from "/plan/pull-to-refresh.js";
 import { createShareTripController } from "/plan/share.js";
 import { createTripSwitcherController } from "/plan/trip-switcher.js";
 
@@ -3508,8 +3509,6 @@ function applyLivePrices(j) {
 
 /* ---------------- data fetching ---------------- */
 async function fetchPrices(manual = false) {
-  const btn = document.getElementById("refreshPricesBtn");
-  if (btn) { btn.disabled = true; btn.classList.add("busy"); }
   try {
     const want = new Set([
       ...Object.keys(CURRENCY_CATALOG),
@@ -3556,9 +3555,12 @@ async function fetchPrices(manual = false) {
     } else if (manual) showToast("Could not refresh");
   } catch {
     if (manual) showToast("Could not refresh");
-  } finally {
-    if (btn) { btn.disabled = false; setTimeout(() => btn.classList.remove("busy"), 400); }
   }
+}
+
+/** Pull-to-refresh: prices + votes / activity / trip-state. */
+async function refreshPlanData() {
+  await Promise.all([fetchPrices(true), fetchVotes()]);
 }
 
 function normalizeRound2Client(r2) {
@@ -8149,7 +8151,6 @@ document.getElementById("fltSort").addEventListener("change", e => {
   state.fltSort = e.target.value;
   renderFlights();
 });
-document.getElementById("refreshPricesBtn")?.addEventListener("click", () => fetchPrices(true));
 document.querySelectorAll("#stayCatPills [data-scat]").forEach(btn => {
   btn.addEventListener("click", () => {
     state.stayCat = btn.dataset.scat;
@@ -8254,6 +8255,17 @@ fetchPrices(false);
 setInterval(() => fetchPrices(false), 3 * 60 * 60 * 1000); // refresh prices & availability every 3 hours while open
 fetchVotes().then(() => { if (state.profileId) markJoined(state.profileId); });
 if (state.nav === "plan") setPlanTab(state.planTab);
+
+installPullToRefresh({
+  onRefresh: refreshPlanData,
+  isBlocked: () => isScrollLockRestoring() || getBodyScrollLockCount() > 0,
+  getTopInset: () => {
+    const pad = parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue("--plan-chrome-pad"),
+    );
+    return Number.isFinite(pad) ? pad + 6 : 56;
+  },
+});
 
 if (planParam === "map") { setExploreTab("stays"); setStaysView("map"); }
 
