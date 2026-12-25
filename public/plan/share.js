@@ -178,8 +178,9 @@ function sheetHtml(ctx) {
       </div>
       ${qrBlock}
     </div>
-    <button type="button" class="share-copy-btn${copied ? " copied" : ""}" id="shareCopyBtn">
-      ${copied ? "Copied ✓" : "Copy invite link"}
+    <p class="share-url" id="shareUrl">${esc(url)}</p>
+    <button type="button" class="share-copy-btn${copied ? " copied" : ""}" id="shareCopyBtn" aria-live="polite">
+      ${copied ? "Copied!" : "Copy link"}
     </button>
     <div class="share-quick" role="group" aria-label="Quick share">
       <button type="button" class="share-quick-btn" id="shareNativeBtn">${SHARE_ICON}<span>Share</span></button>
@@ -247,15 +248,54 @@ export function createShareTripController(deps) {
     wireSheet(sheet);
   }
 
+  function copyWithExecCommand(text) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.setAttribute("aria-hidden", "true");
+    // iOS Safari ignores execCommand unless the field is in the document,
+    // focused, and at least 16px so it does not zoom the page.
+    ta.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;outline:none;box-shadow:none;background:transparent;font-size:16px;opacity:0;";
+    document.body.appendChild(ta);
+    const selection = document.getSelection();
+    const prev = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
+    const prevFocus = document.activeElement;
+    ta.focus();
+    ta.select();
+    try { ta.setSelectionRange(0, ta.value.length); } catch { /* older browsers */ }
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch { ok = false; }
+    ta.remove();
+    if (prev && selection) {
+      try {
+        selection.removeAllRanges();
+        selection.addRange(prev);
+      } catch { /* ignore */ }
+    }
+    if (prevFocus && prevFocus !== ta && typeof prevFocus.focus === "function") {
+      try { prevFocus.focus({ preventScroll: true }); } catch { /* ignore */ }
+    }
+    return ok;
+  }
+
   async function copyText(text, okMsg) {
+    // Run the textarea fallback while the tap gesture is still active.
+    // navigator.clipboard.writeText rejects on iOS Safari outside a secure
+    // context or when the permission prompt is dismissed, and that await
+    // expires the user gesture execCommand needs.
+    let ok = copyWithExecCommand(text);
     try {
-      await navigator.clipboard.writeText(text);
-      if (okMsg) showToast(okMsg, "check");
-      return true;
-    } catch {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch { /* keep the execCommand result */ }
+    if (!ok) {
       showToast("Copy failed");
       return false;
     }
+    if (okMsg) showToast(okMsg, "check");
+    return true;
   }
 
   function invitePayload() {
@@ -268,7 +308,7 @@ export function createShareTripController(deps) {
 
   async function copyInvite() {
     const { url, text } = invitePayload();
-    const ok = await copyText(state.pinEnabled ? text : url, null);
+    const ok = await copyText(state.pinEnabled ? text : url, "Copied!");
     if (!ok) return;
     state.copied = true;
     render();
@@ -278,7 +318,7 @@ export function createShareTripController(deps) {
       const btn = document.getElementById("shareCopyBtn");
       if (btn) {
         btn.classList.remove("copied");
-        btn.textContent = "Copy invite link";
+        btn.textContent = "Copy link";
       }
     }, 1600);
   }
@@ -346,6 +386,8 @@ export function createShareTripController(deps) {
     bd.classList.remove("hidden");
     bd.setAttribute("aria-hidden", "false");
     sheet.scrollTop = 0;
+    const picker = document.getElementById("pickerOverlay");
+    if (picker && !picker.classList.contains("hidden")) picker.setAttribute("aria-hidden", "true");
     if (M && anim) {
       anim(bd, { backgroundColor: ["rgba(0,0,0,0)", "rgba(0,0,0,0.45)"] }, { duration: 0.25 });
       if (window.innerWidth < 640) anim(sheet, { y: ["100%", "0%"] }, { type: "spring", stiffness: 380, damping: 38 });
@@ -367,6 +409,11 @@ export function createShareTripController(deps) {
       }
       state.showQr = false;
       state.copied = false;
+      const picker = document.getElementById("pickerOverlay");
+      if (picker && !picker.classList.contains("hidden")) {
+        picker.removeAttribute("aria-hidden");
+        document.getElementById("pickerShareBtn")?.focus({ preventScroll: true });
+      }
     };
     if (!M || !anim) return done();
     closing = true;
