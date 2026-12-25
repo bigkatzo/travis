@@ -366,7 +366,7 @@ export default function TripPage() {
         <div className="hidden shrink-0 items-center gap-2 lg:flex">
           <a
             href="/plan/index.html"
-            className="inline-flex h-10 items-center rounded-full bg-[#19C76B] px-4 text-sm font-bold text-white transition hover:brightness-105"
+            className="inline-flex h-10 items-center rounded-full bg-[#19C76B] px-4 text-sm font-bold text-[#071A12] transition hover:brightness-105"
           >
             Open planner
           </a>
@@ -447,8 +447,8 @@ export default function TripPage() {
                   }}
                   className={`rounded-full px-3 py-1.5 text-xs font-bold ${
                     filter === k
-                      ? "bg-[var(--deep-forest)] text-white"
-                      : "bg-[var(--card)]/80 text-[var(--deep-forest)]"
+                      ? "bg-[#19C76B] text-[#071A12]"
+                      : "bg-[var(--card)]/80 text-[var(--foreground)]"
                   }`}
                 >
                   {label}
@@ -471,8 +471,8 @@ export default function TripPage() {
                     onClick={() => setActSub(k)}
                     className={`rounded-full px-3 py-1.5 text-xs font-bold ${
                       actSub === k
-                        ? "bg-[var(--travis-green)] text-white"
-                        : "bg-[var(--card)]/80 text-[var(--deep-forest)]"
+                        ? "bg-[#19C76B] text-[#071A12]"
+                        : "bg-[var(--card)]/80 text-[var(--foreground)]"
                     }`}
                   >
                     {label}
@@ -920,7 +920,7 @@ export default function TripPage() {
                   key={m.id}
                   className={`rounded-2xl px-3 py-2 text-sm ${
                     m.role === "user"
-                      ? "ml-auto max-w-[90%] bg-[var(--travis-green)] text-white"
+                      ? "ml-auto max-w-[90%] bg-[var(--travis-green)] text-[#071A12]"
                       : m.previews?.length
                         ? "w-full max-w-full bg-[var(--card)]/90 text-[var(--deep-forest)]"
                         : "max-w-[90%] bg-[var(--card)]/90 text-[var(--deep-forest)]"

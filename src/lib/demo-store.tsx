@@ -139,6 +139,8 @@ type StoreApi = {
   getMissions: (tripId: string, memberId?: string) => DemoStore["missions"];
   markSplashSeen: () => void;
   ensureSeedTrip: () => void;
+  /** Re-read demo store from localStorage (pull-to-refresh). */
+  reloadFromStorage: () => void;
 };
 
 function inviteForTrip(store: DemoStore, tripId: string) {
@@ -981,6 +983,10 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
           ...prev,
           splashSeenAt: new Date().toISOString(),
         }));
+      },
+
+      reloadFromStorage() {
+        setStore(loadStore());
       },
 
       ensureSeedTrip() {

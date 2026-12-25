@@ -56,6 +56,7 @@ import {
   installOverlayScrollLockObserver,
   isScrollLockRestoring,
 } from "/plan/scroll-lock.js";
+import { installPullToRefresh } from "/plan/pull-to-refresh.js";
 import { createShareTripController } from "/plan/share.js";
 import { createTripSwitcherController } from "/plan/trip-switcher.js";
 
@@ -2347,6 +2348,8 @@ const CURR_ACTIVE_KEY = pid => (pid ? "travis_curr_" + pid : "travis_curr_defaul
 let currencyEditOpen = false;
 let currencyEditQuery = "";
 let currencyPickerOpen = false;
+/** @deprecated long-hold replace flow; kept null so settings render never throws */
+let replaceTarget = null;
 let replaceQuery = "";
 const LONG_PRESS_MS = 420;
 const LONG_PRESS_SLOP = 14;
@@ -2610,6 +2613,8 @@ function renderSettingsCurrencySection() {
   const opts = state.currencyOptions || defaultCurrencyOptions();
   const edited = currencyOptionsEdited();
   const filtered = filterCurrencyCatalog(currencyEditQuery);
+  const local = detectLocalCurrency();
+  const dest = tripDestinationCurrency();
   return `
     <div class="set-sec" id="setCurrencySec">
       <div class="set-sec-head">
@@ -3504,8 +3509,6 @@ function applyLivePrices(j) {
 
 /* ---------------- data fetching ---------------- */
 async function fetchPrices(manual = false) {
-  const btn = document.getElementById("refreshPricesBtn");
-  if (btn) { btn.disabled = true; btn.classList.add("busy"); }
   try {
     const want = new Set([
       ...Object.keys(CURRENCY_CATALOG),
@@ -3552,9 +3555,12 @@ async function fetchPrices(manual = false) {
     } else if (manual) showToast("Could not refresh");
   } catch {
     if (manual) showToast("Could not refresh");
-  } finally {
-    if (btn) { btn.disabled = false; setTimeout(() => btn.classList.remove("busy"), 400); }
   }
+}
+
+/** Pull-to-refresh: prices + votes / activity / trip-state. */
+async function refreshPlanData() {
+  await Promise.all([fetchPrices(true), fetchVotes()]);
 }
 
 function normalizeRound2Client(r2) {
@@ -4296,6 +4302,81 @@ function enqueueVoteSave(task) {
   return run;
 }
 
+/** Soft post-vote sign-in nudge (signed-out guests after their 2nd vote). */
+const SIGNIN_NUDGE_KEY = "travis_plan_signin_nudge_dismissed";
+const DEMO_AUTH_KEY = "travis_demo_v2";
+
+function isTravisSignedIn() {
+  try {
+    const demo = JSON.parse(localStorage.getItem(DEMO_AUTH_KEY) || "null");
+    return !!(demo && demo.currentUserId);
+  } catch {
+    return false;
+  }
+}
+
+function isSignInNudgeDismissed() {
+  try {
+    return localStorage.getItem(SIGNIN_NUDGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function dismissSignInNudge(persist) {
+  const el = document.getElementById("signinNudge");
+  if (el) {
+    el.classList.remove("is-visible");
+    el.hidden = true;
+  }
+  if (persist) {
+    try { localStorage.setItem(SIGNIN_NUDGE_KEY, "1"); } catch {}
+  }
+}
+
+function countMyActiveVotes() {
+  if (!state.profileId) return 0;
+  const ballot = state.votes[state.profileId] || {};
+  let n = 0;
+  for (const entry of Object.values(ballot)) {
+    if (entry && entry.vote) n += 1;
+  }
+  return n;
+}
+
+function signInNudgeHref() {
+  const trip = state.tripId || (typeof TRIP !== "undefined" && TRIP.id) || "";
+  const next = trip ? `/plan?trip=${encodeURIComponent(trip)}` : "/plan";
+  return `/app/auth?next=${encodeURIComponent(next)}`;
+}
+
+function maybeShowSignInNudge() {
+  const el = document.getElementById("signinNudge");
+  if (!el) return;
+  if (isTravisSignedIn()) {
+    dismissSignInNudge(true);
+    return;
+  }
+  if (isSignInNudgeDismissed()) return;
+  if (countMyActiveVotes() < 2) return;
+
+  const cta = document.getElementById("signinNudgeCta");
+  if (cta) cta.setAttribute("href", signInNudgeHref());
+  el.hidden = false;
+  requestAnimationFrame(() => el.classList.add("is-visible"));
+}
+
+function wireSignInNudge() {
+  document.getElementById("signinNudgeDismiss")?.addEventListener("click", () => {
+    dismissSignInNudge(true);
+  });
+  document.getElementById("signinNudgeCta")?.addEventListener("click", () => {
+    // Persist so the banner never nags again after they tap Sign in.
+    try { localStorage.setItem(SIGNIN_NUDGE_KEY, "1"); } catch {}
+  });
+  if (isTravisSignedIn() || isSignInNudgeDismissed()) dismissSignInNudge(isTravisSignedIn());
+}
+
 async function castVote(itemId, vote, comment, proposedTime) {
   if (!state.profileId) {
     showPicker();
@@ -4338,6 +4419,8 @@ async function castVote(itemId, vote, comment, proposedTime) {
   localStorage.setItem(tripStorageKey("votes_cache"), JSON.stringify(state.votes));
   pendingConfirm = (vote !== undefined && nextVote) ? { itemId, vote: nextVote } : null;
   renderAll();
+  // Soft deferred sign-up: after a guest's 2nd cast vote.
+  if (vote !== undefined && nextVote && nextVote !== prevVote) maybeShowSignInNudge();
   if (proposedTime !== undefined) showToast(nextTime ? "Proposed " + nextTime : "Time cleared", "check");
   else if (vote !== undefined && !nextVote) showToast("Vote cleared");
 
@@ -7949,6 +8032,7 @@ renderPicker();
 renderDateStrip();
 loadCurrency(state.profileId);
 updateProfileBtn();
+wireSignInNudge();
 if (state.profileId) document.getElementById("pickerOverlay").classList.add("hidden");
 else showPicker();
 playSplash();
@@ -8145,7 +8229,6 @@ document.getElementById("fltSort").addEventListener("change", e => {
   state.fltSort = e.target.value;
   renderFlights();
 });
-document.getElementById("refreshPricesBtn")?.addEventListener("click", () => fetchPrices(true));
 document.querySelectorAll("#stayCatPills [data-scat]").forEach(btn => {
   btn.addEventListener("click", () => {
     state.stayCat = btn.dataset.scat;
@@ -8250,6 +8333,17 @@ fetchPrices(false);
 setInterval(() => fetchPrices(false), 3 * 60 * 60 * 1000); // refresh prices & availability every 3 hours while open
 fetchVotes().then(() => { if (state.profileId) markJoined(state.profileId); });
 if (state.nav === "plan") setPlanTab(state.planTab);
+
+installPullToRefresh({
+  onRefresh: refreshPlanData,
+  isBlocked: () => isScrollLockRestoring() || getBodyScrollLockCount() > 0,
+  getTopInset: () => {
+    const pad = parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue("--plan-chrome-pad"),
+    );
+    return Number.isFinite(pad) ? pad + 6 : 56;
+  },
+});
 
 if (planParam === "map") { setExploreTab("stays"); setStaysView("map"); }
 

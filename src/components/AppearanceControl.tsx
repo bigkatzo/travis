@@ -41,7 +41,7 @@ export function AppearanceControl({ className = "" }: { className?: string }) {
               aria-pressed={active}
               className={`rounded-[11px] px-2 py-2 text-[13px] font-bold transition ${
                 active
-                  ? "bg-[var(--card)] text-[var(--foreground)] shadow-sm"
+                  ? "bg-[var(--card)] text-[var(--foreground)] shadow-sm dark:bg-[#3E4558] dark:text-[#F3F5FA] dark:shadow-[0_1px_3px_rgba(0,0,0,0.35)]"
                   : "bg-transparent text-[var(--muted-foreground)]"
               }`}
               onClick={() => {

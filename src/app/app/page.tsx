@@ -8,6 +8,7 @@ import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app
 import { JoinWithCode } from "@/components/app/JoinWithCode";
 import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton } from "@/components/liquid-glass";
+import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
 import { useDemoStore } from "@/lib/demo-store";
 import { resolveTripCover } from "@/lib/trip-covers";
 import type { Trip } from "@/lib/types";
@@ -143,8 +144,16 @@ function TripCardSkeleton() {
 function AppHomePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { ready, currentUser, myTrips, markSplashSeen, store, ensureSeedTrip, getMembers } =
-    useDemoStore();
+  const {
+    ready,
+    currentUser,
+    myTrips,
+    markSplashSeen,
+    store,
+    ensureSeedTrip,
+    getMembers,
+    reloadFromStorage,
+  } = useDemoStore();
   const [splashDone, setSplashDone] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
   const [joinCode, setJoinCode] = useState("");
@@ -154,6 +163,18 @@ function AppHomePage() {
     markSplashSeen();
     setSplashDone(true);
   }, [markSplashSeen]);
+
+  const onPullRefresh = useCallback(async () => {
+    reloadFromStorage();
+    // Brief pause so the spinner reads as intentional, not a flash.
+    await new Promise((r) => setTimeout(r, 420));
+  }, [reloadFromStorage]);
+
+  usePullToRefresh({
+    onRefresh: onPullRefresh,
+    disabled: !ready || !splashDone || !currentUser || joinOpen,
+    topInset: 16,
+  });
 
   useEffect(() => {
     if (!ready) return;
@@ -269,7 +290,7 @@ function AppHomePage() {
                 </button>
                 <button
                   type="button"
-                  className="inline-flex h-11 flex-1 items-center justify-center rounded-2xl bg-[#19C76B] text-sm font-bold text-white"
+                  className="inline-flex h-11 flex-1 items-center justify-center rounded-2xl bg-[#19C76B] text-sm font-bold text-[#071A12]"
                   onClick={submitJoinCode}
                 >
                   Join
@@ -300,7 +321,7 @@ function AppHomePage() {
             {trips.length > 0 ? <JoinWithCode /> : null}
             <button
               type="button"
-              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-5 py-2.5 text-sm font-bold leading-none text-white shadow-[0_8px_20px_rgba(25,199,107,0.25)] transition hover:brightness-105 active:scale-[0.985]"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-5 py-2.5 text-sm font-bold leading-none text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.25)] transition hover:brightness-105 active:scale-[0.985]"
               onClick={() => router.push("/app/create")}
             >
               + New trip
@@ -326,7 +347,7 @@ function AppHomePage() {
             <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
               <button
                 type="button"
-                className="inline-flex min-h-12 w-full shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-6 py-3.5 text-[15px] font-bold leading-none text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
+                className="inline-flex min-h-12 w-full shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-6 py-3.5 text-[15px] font-bold leading-none text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
                 onClick={() => router.push("/app/create")}
               >
                 New trip
@@ -349,7 +370,7 @@ function AppHomePage() {
                 className="w-full max-w-sm font-bold"
                 material="tinted"
               >
-                <Link href="/app/create" className="bg-[var(--travis-green)] text-white">
+                <Link href="/app/create" className="bg-[var(--travis-green)] text-[#071A12]">
                   + New trip
                 </Link>
               </GlassButton>

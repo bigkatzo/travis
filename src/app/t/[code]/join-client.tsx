@@ -333,7 +333,7 @@ function JoinArrivalScreen({
 
               <button
                 type="button"
-                className="mt-6 flex h-12 w-full items-center justify-center rounded-full bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_10px_28px_rgba(25,199,107,0.38)] transition hover:brightness-105 active:scale-[0.985]"
+                className="mt-6 flex h-12 w-full items-center justify-center rounded-full bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_10px_28px_rgba(25,199,107,0.38)] transition hover:brightness-105 active:scale-[0.985]"
                 onClick={onJoin}
               >
                 Join trip
@@ -494,7 +494,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
             />
             <button
               type="button"
-              className="mt-3 flex h-12 w-full items-center justify-center rounded-full bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
+              className="mt-3 flex h-12 w-full items-center justify-center rounded-full bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
               onClick={() => {
                 const next = canonicalizeShareCode(checkCode);
                 if (next && next !== code) router.push(`/t/${next}`);

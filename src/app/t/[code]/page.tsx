@@ -1,19 +1,47 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
-import { NOINDEX_ROBOTS } from "@/lib/seo";
-import { canonicalizeShareCode } from "@/lib/share-code";
+import { NOINDEX_ROBOTS, SITE_URL } from "@/lib/seo";
+import {
+  invitePosterDescription,
+  invitePosterTitle,
+  resolveTripInvitePoster,
+} from "@/lib/trip-invite-og";
 import JoinByCodePage from "./join-client";
 
 type Props = { params: Promise<{ code: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { code } = await params;
-  const normalized = canonicalizeShareCode(code) || "trip";
+  const poster = resolveTripInvitePoster(code);
+  const normalized = poster.code || "trip";
+  const title = invitePosterTitle(poster);
+  const description = invitePosterDescription(poster);
+  const ogImageUrl = `${SITE_URL}/t/${normalized}/opengraph-image`;
+
   return {
-    title: `Join ${normalized}`,
-    description: "Join a shared Travis trip with a short invite code.",
+    title,
+    description,
     robots: NOINDEX_ROBOTS,
+    openGraph: {
+      title,
+      description,
+      url: poster.shareUrl,
+      images: [
+        {
+          url: ogImageUrl,
+          width: 1200,
+          height: 630,
+          alt: title,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [ogImageUrl],
+    },
   };
 }
 
