@@ -330,7 +330,124 @@ export function MockOrganize({ className }: { className?: string }) {
   );
 }
 
-/** Section 04 — group voting moment. */
+/** Section 04 — trip tab / expense split. */
+export function MockTabs({ className }: { className?: string }) {
+  const reduce = useReducedMotion();
+  const expenses = [
+    {
+      title: "Villa deposit",
+      meta: "Split 4 ways",
+      total: "$800",
+      each: "$200",
+      avatars: [
+        { who: "A", color: "#65B8F5" },
+        { who: "M", color: "#A58BF6" },
+        { who: "J", color: "#FF9B62" },
+        { who: "S", color: "#19C76B" },
+      ],
+    },
+    {
+      title: "Tapas dinner",
+      meta: "Split 4 ways",
+      total: "$164",
+      each: "$41",
+      avatars: [
+        { who: "A", color: "#65B8F5" },
+        { who: "M", color: "#A58BF6" },
+        { who: "J", color: "#FF9B62" },
+        { who: "S", color: "#19C76B" },
+      ],
+    },
+    {
+      title: "Airport transfer",
+      meta: "Split 4 ways",
+      total: "$72",
+      each: "$18",
+      avatars: [
+        { who: "A", color: "#65B8F5" },
+        { who: "M", color: "#A58BF6" },
+        { who: "J", color: "#FF9B62" },
+        { who: "S", color: "#19C76B" },
+      ],
+    },
+  ];
+
+  return (
+    <div className={cn("relative", className)}>
+      <PhoneChrome>
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <p className="text-sm font-bold text-[var(--deep-forest)]">Trip tab</p>
+            <p className="text-[10px] text-[var(--muted-foreground)]">Madrid Crew · 4</p>
+          </div>
+          <Voyager size={32} expression="found" pose="hover" animate={false} />
+        </div>
+
+        <div className="space-y-2">
+          {expenses.map((e, i) => (
+            <motion.div
+              key={e.title}
+              className="rounded-2xl bg-white p-3 shadow-sm"
+              initial={reduce ? false : { opacity: 0, y: 12 }}
+              whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.45, delay: 0.08 * i, ease: EASE }}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-[var(--deep-forest)]">{e.title}</p>
+                  <p className="text-[10px] text-[var(--muted-foreground)]">{e.meta}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-sm font-extrabold text-[var(--deep-forest)]">{e.total}</p>
+                  <p className="text-[10px] font-semibold text-[var(--travis-green)]">{e.each} ea</p>
+                </div>
+              </div>
+              <div className="mt-2 flex -space-x-1.5">
+                {e.avatars.map((a) => (
+                  <Avatar key={a.who} initials={a.who} color={a.color} />
+                ))}
+              </div>
+            </motion.div>
+          ))}
+        </div>
+
+        <motion.div
+          className="mt-3 flex items-center justify-between rounded-2xl bg-[#E8F7EE] px-3 py-2.5"
+          initial={reduce ? false : { opacity: 0, y: 10 }}
+          whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.5, delay: 0.3, ease: EASE }}
+        >
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--travis-green)]">
+            <span className="grid size-4 place-items-center rounded-full bg-[var(--travis-green)] text-[9px] text-white">
+              ✓
+            </span>
+            All settled
+          </span>
+          <span className="text-[10px] font-semibold text-[var(--deep-forest)]/55">$1,036 total</span>
+        </motion.div>
+      </PhoneChrome>
+
+      <motion.div
+        className="absolute -bottom-5 -left-2 w-[70%] sm:-left-4 sm:w-[64%]"
+        initial={reduce ? false : { opacity: 0, y: 18, rotate: -4 }}
+        whileInView={reduce ? undefined : { opacity: 1, y: 0, rotate: -2 }}
+        viewport={{ once: true, margin: "-8%" }}
+        transition={{ duration: 0.65, delay: 0.28, ease: EASE }}
+      >
+        <div className="rounded-2xl border border-[var(--travis-green)]/20 bg-white px-3 py-2.5 shadow-[0_16px_36px_rgba(7,59,48,0.16)]">
+          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--travis-green)]">
+            Your balance
+          </p>
+          <p className="mt-0.5 text-sm font-extrabold text-[var(--deep-forest)]">$0 · even</p>
+        </div>
+      </motion.div>
+    </div>
+  );
+}
+
+/** Section 05 — group voting moment. */
 export function MockVote({ className }: { className?: string }) {
   const reduce = useReducedMotion();
   const options = [

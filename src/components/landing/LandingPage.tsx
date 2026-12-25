@@ -20,6 +20,7 @@ import {
   MockExplore,
   MockGroupChat,
   MockOrganize,
+  MockTabs,
   MockVote,
 } from "@/components/landing/ProductMocks";
 import {
@@ -67,6 +68,13 @@ const BENEFITS = [
     body: "Start trip. Invite friends. Travis keeps the plan moving.",
     band: "canvas" as const,
     Mock: MockOrganize,
+  },
+  {
+    id: "tabs",
+    title: "Clear tabs, long friendships.",
+    body: "Travis tracks every expense, splits costs, and settles payments.",
+    band: "sky" as const,
+    Mock: MockTabs,
   },
   {
     id: "flow",
