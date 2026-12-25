@@ -147,7 +147,7 @@ export default function InviteJoinPage() {
             />
             <button
               type="button"
-              className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
+              className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
               onClick={() => {
                 signInDemo(name.trim() || "Traveler");
                 if (trip.invitePinEnabled && trip.invitePinHash) setPhase("pin");
@@ -185,7 +185,7 @@ export default function InviteJoinPage() {
             {pinError && <p className="text-center text-sm text-red-600">{pinError}</p>}
             <button
               type="button"
-              className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-40"
               disabled={pin.length < 2}
               onClick={() => void checkPin()}
             >
@@ -245,8 +245,8 @@ export default function InviteJoinPage() {
             onClick={() => claim("new")}
           >
             <div
-              className="profile-avatar"
-              style={{ background: "var(--deep-forest)" }}
+              className="profile-avatar text-[#071A12]"
+              style={{ background: "#19C76B" }}
             >
               +
             </div>

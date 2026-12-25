@@ -263,7 +263,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
               />
               <button
                 type="button"
-                className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
+                className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
                 onClick={() => {
                   const next = canonicalizeShareCode(checkCode);
                   if (next && next !== code) router.push(`/t/${next}`);
@@ -349,7 +349,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
             />
             <button
               type="button"
-              className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
+              className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
               onClick={() => {
                 signInDemo(name.trim() || "Traveler");
                 if (madrid) {
@@ -415,7 +415,10 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
             );
           })}
           <button type="button" className="profile-tile" onClick={() => claim("new")}>
-            <div className="profile-avatar" style={{ background: "var(--deep-forest)" }}>
+            <div
+              className="profile-avatar text-[#071A12]"
+              style={{ background: "#19C76B" }}
+            >
               +
             </div>
             <span className="text-sm font-bold">New traveler</span>
@@ -459,7 +462,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
               {alreadyJoined ? (
                 <button
                   type="button"
-                  className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
+                  className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
                   onClick={() => {
                     if (madrid) window.location.href = MADRID_DEMO.planPath;
                     else router.push(`/plan?trip=${encodeURIComponent(trip.id)}`);
@@ -470,7 +473,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
               ) : (
                 <button
                   type="button"
-                  className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
+                  className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
                   onClick={goJoin}
                 >
                   Join trip

@@ -66,7 +66,7 @@ export function ShareCodePanel({ shareCode, tripName, className = "" }: Props) {
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          className="inline-flex h-11 flex-1 items-center justify-center rounded-2xl bg-[#19C76B] px-4 text-sm font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.25)] transition hover:brightness-105 active:scale-[0.985]"
+          className="inline-flex h-11 flex-1 items-center justify-center rounded-2xl bg-[#19C76B] px-4 text-sm font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.25)] transition hover:brightness-105 active:scale-[0.985]"
           onClick={() => void copy("link")}
         >
           {copied === "link" ? "Copied!" : "Copy link"}

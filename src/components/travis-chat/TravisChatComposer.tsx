@@ -95,7 +95,7 @@ export function TravisChatComposer({
           compact ? "bottom-2.5 right-2.5 h-9 w-9" : "bottom-3 right-3 h-11 w-11"
         } ${
           canSend
-            ? "bg-[#19C76B] text-white shadow-[0_6px_16px_rgba(25,199,107,0.35)] hover:brightness-105 active:scale-95"
+            ? "bg-[#19C76B] text-[#071A12] shadow-[0_6px_16px_rgba(25,199,107,0.35)] hover:brightness-105 active:scale-95"
             : "bg-[var(--muted)] text-[color-mix(in_srgb,var(--muted-foreground)_55%,transparent)]"
         }`}
       >
