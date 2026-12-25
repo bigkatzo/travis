@@ -228,6 +228,22 @@ export interface IntakeQuestion {
   answer?: string;
 }
 
+/** Local mirror of MemoryProvider / agent_memories (HydraDB-ready). */
+export interface TripAgentMemory {
+  id: string;
+  scope: "trip" | "user";
+  trip_id: string | null;
+  user_id: string | null;
+  kind: string;
+  content: string;
+  source_channel: string;
+  confidence: number;
+  superseded_by: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface DemoStore {
   version: number;
   mode: "demo";
@@ -245,5 +261,7 @@ export interface DemoStore {
   settlements: Settlement[];
   missions: Mission[];
   activity: ActivityEvent[];
+  /** Trip Intelligence memory mirror (agent_memories). */
+  agentMemories: TripAgentMemory[];
   splashSeenAt?: string;
 }

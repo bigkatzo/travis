@@ -77,7 +77,10 @@ type StoreApi = {
     memberId: string | "new",
     displayName?: string,
   ) => TripMember;
-  createTripFromIntake: (raw: string) => {
+  createTripFromIntake: (
+    raw: string,
+    intakeContext?: Record<string, unknown>,
+  ) => {
     trip: Trip;
     extracted: ReturnType<typeof extractTripFromText>;
     questions: IntakeQuestion[];
@@ -97,6 +100,13 @@ type StoreApi = {
     tripId: string,
     patch: { name?: string; destination?: string; groupSize?: number },
   ) => void;
+  /** Persist / merge Trip Intelligence memories for a trip. */
+  saveTripMemories: (
+    tripId: string,
+    memories: import("@/lib/types").TripAgentMemory[],
+    intakeContext?: Record<string, unknown>,
+  ) => void;
+  getTripMemories: (tripId: string) => import("@/lib/types").TripAgentMemory[];
   updateProfileAvatar: (avatarUrl: string | null) => void;
   finalizeTrip: (tripId: string, opts?: { pin?: string }) => { token: string };
   rotateInvite: (tripId: string) => string;
@@ -257,32 +267,59 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         return { invite, trip };
       },
 
-      createTripFromIntake(raw) {
+      createTripFromIntake(raw, intakeContext) {
         if (!store.currentUserId) throw new Error("Sign in first");
         const extracted = extractTripFromText(raw);
         const questions = buildFollowUpQuestions(extracted, raw);
+        const ctx = intakeContext || {};
+        const destination =
+          (typeof ctx.destination === "string" && ctx.destination) ||
+          extracted.destination;
+        const name =
+          (typeof ctx.name === "string" && ctx.name) || extracted.name;
+        const groupSize =
+          (typeof ctx.travelerCount === "number" && ctx.travelerCount) ||
+          extracted.groupSize;
+        const occasion =
+          (typeof ctx.occasion === "string" && ctx.occasion) ||
+          extracted.occasion;
+        const budgetLevel =
+          (typeof ctx.budgetFeel === "string" && ctx.budgetFeel) ||
+          extracted.budgetLevel;
+        const vibe =
+          (Array.isArray(ctx.interests) && ctx.interests.length
+            ? (ctx.interests as string[]).slice(0, 4).join(", ")
+            : undefined) || extracted.vibe;
+        const dateFlexibility =
+          typeof ctx.dateFlexibility === "string"
+            ? ctx.dateFlexibility
+            : extracted.flags?.[0];
         const shareCode = generateShareCode({
-          label: extracted.destination || extracted.name,
+          label: destination || name,
           existing: existingShareCodes(store.trips),
         });
         const trip: Trip = {
           id: `trip_${nanoid(8)}`,
           shareCode,
           ownerId: store.currentUserId,
-          name: extracted.name,
-          destination: extracted.destination,
-          occasion: extracted.occasion,
+          name,
+          destination,
+          occasion,
           honoree: extracted.honoree,
-          groupSize: extracted.groupSize,
-          budgetLevel: extracted.budgetLevel,
-          vibe: extracted.vibe,
+          groupSize,
+          budgetLevel,
+          vibe,
+          dateFlexibility,
           currency: "USD",
           status: "draft",
           intakeRawText: raw,
-          extractedJson: extracted as unknown as Record<string, unknown>,
+          extractedJson: {
+            ...(extracted as unknown as Record<string, unknown>),
+            intakeContext: ctx,
+          },
           invitePinEnabled: false,
           invitePinHash: null,
-          coverImageUrl: coverForDestination(extracted.destination),
+          coverImageUrl: coverForDestination(destination),
           createdAt: new Date().toISOString(),
         };
         update((prev) => ({
@@ -348,6 +385,69 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
               : t,
           ),
         }));
+      },
+
+      getTripMemories(tripId) {
+        return (store.agentMemories || []).filter(
+          (m) => m.trip_id === tripId && !m.superseded_by,
+        );
+      },
+
+      saveTripMemories(tripId, memories, intakeContext) {
+        update((prev) => {
+          const incomingIds = new Set(memories.map((m) => m.id));
+          const kept = (prev.agentMemories || []).filter(
+            (m) => m.trip_id !== tripId || !incomingIds.has(m.id),
+          );
+          // Mark prior same-field actives superseded when replacement arrives.
+          const nextMemories = [...kept];
+          for (const mem of memories) {
+            const field = mem.metadata?.intake_field;
+            if (typeof field === "string") {
+              for (let i = 0; i < nextMemories.length; i++) {
+                const row = nextMemories[i];
+                if (
+                  row.trip_id === tripId &&
+                  !row.superseded_by &&
+                  row.metadata?.intake_field === field &&
+                  row.id !== mem.id
+                ) {
+                  nextMemories[i] = { ...row, superseded_by: mem.id };
+                }
+              }
+            }
+            nextMemories.push(mem);
+          }
+
+          return {
+            ...prev,
+            agentMemories: nextMemories,
+            trips: prev.trips.map((t) =>
+              t.id === tripId
+                ? {
+                    ...t,
+                    extractedJson: {
+                      ...(t.extractedJson || {}),
+                      ...(intakeContext
+                        ? { intakeContext }
+                        : {}),
+                      memory: {
+                        version: 1,
+                        intakeContext:
+                          intakeContext ||
+                          (t.extractedJson as { intakeContext?: unknown })
+                            ?.intakeContext,
+                        memories: nextMemories.filter(
+                          (m) => m.trip_id === tripId && !m.superseded_by,
+                        ),
+                        updatedAt: new Date().toISOString(),
+                      },
+                    },
+                  }
+                : t,
+            ),
+          };
+        });
       },
 
       updateProfileAvatar(avatarUrl) {

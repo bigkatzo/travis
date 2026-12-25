@@ -1,18 +1,37 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
+import {
+  TravisChatBubble,
+  TravisChatHero,
+  TravisChatThread,
+  type TravisChatThreadMessage,
+  type TravisChatWidgetAnswer,
+} from "@/components/travis-chat";
+import { TripBlueprintCard } from "@/components/create-trip/TripBlueprintCard";
 import { useDemoStore } from "@/lib/demo-store";
-import type { VoyagerExpression } from "@/lib/types";
-import type { ExtractedTrip } from "@/lib/intake";
+import {
+  createEmptyIntakeContext,
+  formatWhenFlexibility,
+  mergeIntakeContext,
+  patchFromWidgetAnswer,
+} from "@/lib/trips/intake-engine";
+import type {
+  IntakeMemorySnapshot,
+  IntakeTurnResponse,
+  IntakeWidgetPayload,
+  TripIntakeContext,
+} from "@/lib/trips/intake-types";
+import type { TripAgentMemory } from "@/lib/types";
 import {
   coverForDestination,
   pickGeneratedCover,
 } from "@/lib/trip-covers";
 
-type Step = "intake" | "review" | "building";
+type Step = "compose" | "chat" | "blueprint" | "building";
 
 const SAMPLE =
   "Family trip to Madrid for Rafa and Maia's wedding at Castillo de Viñuelas, late May 2027. 7 of us: Arik, Batya, Adina, Eitan & Gabi, Noy & Sebas. Need flights TLV-MAD, stays near Chamberí / Malasaña, a Toledo day trip, and group dinners. Mix of couples and shared rooms.";
@@ -20,47 +39,116 @@ const SAMPLE =
 const STARTERS = [
   { label: "Madrid wedding · 7", prompt: SAMPLE },
   {
-    label: "Lisbon long weekend",
-    prompt:
-      "Lisbon long weekend with 4 friends. Food, miradouros, and a day trip to Cascais.",
+    label: "We want to ski",
+    prompt: "We want to ski with 6 friends",
   },
   {
-    label: "Tokyo food trip",
-    prompt:
-      "Tokyo food trip for 4 in April. Ramen, sushi, and a Kamakura day trip.",
+    label: "Eurotrip",
+    prompt: "Eurotrip for 4 friends, 2 weeks",
   },
 ] as const;
 
-function formatWhen(ex: ExtractedTrip | null): string {
-  if (!ex) return "";
-  const month = ex.monthHint
-    ? ex.monthHint.charAt(0).toUpperCase() + ex.monthHint.slice(1)
-    : "";
-  if (month && ex.yearHint) return `${month} ${ex.yearHint}`;
-  if (month) return month;
-  if (ex.lengthDays) return ex.lengthDays;
-  return "Dates TBD";
+const STAY_LABELS: Record<string, string> = {
+  boutique_hotel: "Boutique hotel",
+  airbnb_villa: "Airbnb / Villa",
+  resort: "Resort",
+  hostel: "Hostel",
+  mix: "Mix",
+};
+
+async function callIntakeApi(body: {
+  messages: TravisChatThreadMessage[];
+  context: TripIntakeContext;
+  tripId: string;
+  memories: IntakeMemorySnapshot[];
+  skipToPlan?: boolean;
+}): Promise<IntakeTurnResponse> {
+  const res = await fetch("/api/trips/intake", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error("Intake request failed");
+  return (await res.json()) as IntakeTurnResponse;
 }
 
-function SendArrow({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden
-    >
-      <path
-        d="M12 19V5M12 5l-6 6M12 5l6 6"
-        stroke="currentColor"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
+function mergeMemorySnapshots(
+  prior: IntakeMemorySnapshot[],
+  writes: IntakeMemorySnapshot[] | undefined,
+): IntakeMemorySnapshot[] {
+  if (!writes?.length) return prior;
+  const byId = new Map(prior.map((m) => [m.id, m]));
+  for (const w of writes) {
+    // Supersede prior same-field actives locally.
+    const field = w.metadata?.intake_field;
+    if (typeof field === "string") {
+      for (const [id, row] of byId) {
+        if (
+          !row.superseded_by &&
+          row.metadata?.intake_field === field &&
+          id !== w.id
+        ) {
+          byId.set(id, { ...row, superseded_by: w.id });
+        }
+      }
+    }
+    byId.set(w.id, w);
+  }
+  return [...byId.values()];
+}
+
+function summarizeWidgetAnswer(
+  widget: IntakeWidgetPayload,
+  answer: TravisChatWidgetAnswer,
+): string {
+  if (widget.kind === "date_flexibility") {
+    const bits: string[] = [];
+    if (typeof answer.durationDays === "number") {
+      bits.push(`${answer.durationDays} days`);
+    }
+    if (answer.dateFlexibility === "strict") bits.push("exact dates");
+    else if (answer.dateFlexibility === "flexible_1_2") bits.push("+/- 1-2 days");
+    else if (answer.dateFlexibility === "open") bits.push("flexible");
+    if (typeof answer.dateLabel === "string" && answer.dateLabel.trim()) {
+      bits.push(answer.dateLabel.trim());
+    }
+    return bits.join(" · ") || "Dates set";
+  }
+  if (widget.kind === "group_size") {
+    const count =
+      typeof answer.travelerCount === "number" ? answer.travelerCount : "?";
+    const makeup =
+      typeof answer.groupMakeup === "string"
+        ? ` · ${String(answer.groupMakeup)}`
+        : "";
+    return `${count} people${makeup}`;
+  }
+  if (widget.kind === "stay_style") {
+    const bits: string[] = [];
+    if (typeof answer.stayStyle === "string") {
+      bits.push(STAY_LABELS[answer.stayStyle] || String(answer.stayStyle));
+    }
+    if (typeof answer.budgetFeel === "string") {
+      bits.push(
+        String(answer.budgetFeel).charAt(0).toUpperCase() +
+          String(answer.budgetFeel).slice(1),
+      );
+    }
+    return bits.join(" · ") || "Stay set";
+  }
+  if (
+    widget.kind === "multi_select_chips" ||
+    widget.kind === "single_select_chips"
+  ) {
+    const selected = Array.isArray(answer.selected)
+      ? (answer.selected as string[])
+      : [];
+    if (widget.field === "destinations") {
+      return selected.join(" · ") || "Destinations set";
+    }
+    return selected.join(", ") || "Got it";
+  }
+  return "Got it";
 }
 
 export default function CreateTripPage() {
@@ -72,14 +160,27 @@ export default function CreateTripPage() {
     setTravelers,
     setTripCover,
     updateTripDetails,
+    saveTripMemories,
     finalizeTrip,
     setInvitePin,
   } = useDemoStore();
 
-  const [step, setStep] = useState<Step>("intake");
+  const reactId = useId().replace(/:/g, "");
+  const [draftTripId] = useState(() => `draft_intake_${reactId || "x"}`);
+  const [step, setStep] = useState<Step>("compose");
   const [raw, setRaw] = useState("");
-  const [tripId, setTripId] = useState<string | null>(null);
-  const [extracted, setExtracted] = useState<ExtractedTrip | null>(null);
+  const [composer, setComposer] = useState("");
+  const [messages, setMessages] = useState<TravisChatThreadMessage[]>([]);
+  const [context, setContext] = useState<TripIntakeContext>(
+    createEmptyIntakeContext,
+  );
+  const [memories, setMemories] = useState<IntakeMemorySnapshot[]>([]);
+  const [activeWidget, setActiveWidget] = useState<IntakeWidgetPayload | null>(
+    null,
+  );
+  const [drafting, setDrafting] = useState(false);
+  const [openingPrompt, setOpeningPrompt] = useState("");
+
   const [tripName, setTripName] = useState("");
   const [whenLabel, setWhenLabel] = useState("");
   const [peopleCount, setPeopleCount] = useState(2);
@@ -87,29 +188,31 @@ export default function CreateTripPage() {
   const [coverUrl, setCoverUrl] = useState("");
   const [coverGenerating, setCoverGenerating] = useState(false);
   const [coverUserPicked, setCoverUserPicked] = useState(false);
-  const coverFileRef = useRef<HTMLInputElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [expression, setExpression] = useState<VoyagerExpression>("celebrating");
 
-  const canSend = raw.trim().length >= 8;
+  const fade = reduceMotion
+    ? undefined
+    : { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 } };
+
+  const showBlueprint = useCallback((ctx: TripIntakeContext) => {
+    setContext(ctx);
+    setTripName(ctx.name || ctx.destination?.split(",")[0] || "Trip");
+    setWhenLabel(formatWhenFlexibility(ctx));
+    setPeopleCount(ctx.travelerCount || 2);
+    setCoverUserPicked(false);
+    setActiveWidget(null);
+    setStep("blueprint");
+  }, []);
 
   useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = "0px";
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, 52), 160)}px`;
-  }, [raw, step]);
-
-  useEffect(() => {
-    if (step !== "review" || coverUserPicked) return;
+    if (step !== "blueprint" || coverUserPicked) return;
     let cancelled = false;
     setCoverGenerating(true);
     setCoverUrl("");
-    const seed = `${extracted?.destination || ""}:${extracted?.occasion || ""}:${peopleCount}`;
+    const seed = `${context.destination || ""}:${context.occasion || ""}:${peopleCount}`;
     const timer = window.setTimeout(() => {
       if (cancelled) return;
       setCoverUrl(
-        pickGeneratedCover(seed) || coverForDestination(extracted?.destination),
+        pickGeneratedCover(seed) || coverForDestination(context.destination),
       );
       setCoverGenerating(false);
     }, 520);
@@ -119,6 +222,170 @@ export default function CreateTripPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
+
+  async function runTurn(
+    nextMessages: TravisChatThreadMessage[],
+    nextContext: TripIntakeContext,
+    opts?: { skipToPlan?: boolean },
+  ) {
+    setDrafting(true);
+    setActiveWidget(null);
+    try {
+      const turn = await callIntakeApi({
+        messages: nextMessages,
+        context: nextContext,
+        tripId: draftTripId,
+        memories,
+        skipToPlan: opts?.skipToPlan,
+      });
+      const merged =
+        turn.context ||
+        mergeIntakeContext(nextContext, turn.extractedPatch);
+      setContext(merged);
+      setMemories((prev) => mergeMemorySnapshots(prev, turn.memoryWrites));
+
+      const assistantMsg: TravisChatThreadMessage = {
+        role: "assistant",
+        content: turn.assistantMessage,
+        id: `a_${Date.now()}`,
+      };
+      setMessages([...nextMessages, assistantMsg]);
+
+      if (turn.readyForCard || opts?.skipToPlan) {
+        showBlueprint(merged);
+      } else {
+        setActiveWidget(turn.widget);
+        setStep("chat");
+      }
+    } catch {
+      setMessages([
+        ...nextMessages,
+        {
+          role: "assistant",
+          content: "Something went sideways. Try that again?",
+          id: `a_err_${Date.now()}`,
+        },
+      ]);
+      setStep("chat");
+    } finally {
+      setDrafting(false);
+    }
+  }
+
+  async function onComposeSend() {
+    const text = raw.trim();
+    if (text.length < 8) return;
+    setOpeningPrompt(text);
+    const userMsg: TravisChatThreadMessage = {
+      role: "user",
+      content: text,
+      id: `u_${Date.now()}`,
+    };
+    const nextMessages = [userMsg];
+    setMessages(nextMessages);
+    setRaw("");
+    setComposer("");
+    setStep("chat");
+    await runTurn(nextMessages, createEmptyIntakeContext());
+  }
+
+  async function onChatSend() {
+    const text = composer.trim();
+    if (!text || drafting) return;
+    const userMsg: TravisChatThreadMessage = {
+      role: "user",
+      content: text,
+      id: `u_${Date.now()}`,
+    };
+    const nextMessages = [...messages, userMsg];
+    setMessages(nextMessages);
+    setComposer("");
+    await runTurn(nextMessages, context);
+  }
+
+  async function onWidgetSubmit(answer: TravisChatWidgetAnswer) {
+    if (!activeWidget || drafting) return;
+    const patch = patchFromWidgetAnswer(activeWidget, answer);
+    const summary = summarizeWidgetAnswer(activeWidget, answer);
+    const userMsg: TravisChatThreadMessage = {
+      role: "user",
+      content: summary,
+      id: `u_${Date.now()}`,
+    };
+    const nextMessages = [...messages, userMsg];
+    const nextContext = mergeIntakeContext(context, patch);
+    setMessages(nextMessages);
+    setContext(nextContext);
+    setActiveWidget(null);
+    await runTurn(nextMessages, nextContext);
+  }
+
+  async function onSkipToPlan() {
+    if (!context.destination || drafting) return;
+    await runTurn(messages, context, { skipToPlan: true });
+  }
+
+  function onUploadCover(file: File | null) {
+    if (!file || !file.type.startsWith("image/")) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setCoverUserPicked(true);
+        setCoverGenerating(false);
+        setCoverUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function onCreateTrip() {
+    if (!currentUser) return;
+    const prompt = openingPrompt || tripName;
+    const intakePayload = {
+      ...context,
+      name: tripName.trim() || context.name,
+      travelerCount: peopleCount,
+      dateRange: {
+        ...(context.dateRange || {}),
+        label: whenLabel || context.dateRange?.label,
+      },
+    };
+
+    const { trip } = createTripFromIntake(prompt, intakePayload);
+    updateTripDetails(trip.id, {
+      name: tripName.trim() || trip.name,
+      destination: context.destination || trip.destination,
+      groupSize: peopleCount,
+    });
+
+    // Remap draft intake memories onto the real trip for Travis chat.
+    const remapped: TripAgentMemory[] = memories.map((m) => ({
+      ...m,
+      trip_id: trip.id,
+      metadata: {
+        ...m.metadata,
+        draft_trip_id: draftTripId,
+        hydra_namespace: `trip_${trip.id}`,
+      },
+    }));
+    saveTripMemories(trip.id, remapped, intakePayload);
+
+    const seats = Array.from({ length: peopleCount }, (_, i) => ({
+      displayName: i === 0 ? currentUser.displayName || "You" : "",
+      role: i === 0 ? "Captain" : undefined,
+    }));
+    setTravelers(trip.id, seats);
+
+    const finalCover = coverUrl || coverForDestination(context.destination);
+    setTripCover(trip.id, finalCover);
+
+    setStep("building");
+    window.setTimeout(() => {
+      finalizeTrip(trip.id, pin ? { pin } : undefined);
+      if (pin) void setInvitePin(trip.id, pin);
+      router.push(`/plan?trip=${encodeURIComponent(trip.id)}`);
+    }, 900);
+  }
 
   if (!currentUser) {
     return (
@@ -140,95 +407,27 @@ export default function CreateTripPage() {
     );
   }
 
-  function onSend() {
-    if (!canSend) return;
-    setExpression("thinking");
-    const { trip, extracted: ex } = createTripFromIntake(raw);
-    setTripId(trip.id);
-    setExtracted(ex);
-    setTripName(ex.name);
-    setWhenLabel(formatWhen(ex));
-    setPeopleCount(Math.max(2, Math.min(12, ex.groupSize || 2)));
-    setCoverUserPicked(false);
-    setStep("review");
-    setExpression("found");
-  }
-
-  function onUploadCover(file: File | null) {
-    if (!file || !file.type.startsWith("image/")) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setCoverUserPicked(true);
-        setCoverGenerating(false);
-        setCoverUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
-  }
-
-  function onCreateTrip() {
-    if (!tripId) return;
-    const name = tripName.trim() || extracted?.name || "Trip";
-    updateTripDetails(tripId, {
-      name,
-      groupSize: peopleCount,
-    });
-    const seats = Array.from({ length: peopleCount }, (_, i) => ({
-      displayName:
-        i === 0 ? currentUser?.displayName || "You" : "",
-      role: i === 0 ? "Captain" : undefined,
-    }));
-    setTravelers(tripId, seats);
-
-    const finalCover =
-      coverUrl || coverForDestination(extracted?.destination);
-    setCoverUrl(finalCover);
-    setTripCover(tripId, finalCover);
-
-    setStep("building");
-    setExpression("thinking");
-    window.setTimeout(() => {
-      setExpression("found");
-      finalizeTrip(tripId, pin ? { pin } : undefined);
-      if (pin) void setInvitePin(tripId, pin);
-      setExpression("celebrating");
-      router.push(`/plan?trip=${encodeURIComponent(tripId)}`);
-    }, 900);
-  }
-
-  const travisLine = useMemo(() => {
-    const dest = (extracted?.destination || "").split(",")[0];
-    return dest
-      ? `Love this trip. Here's your starting plan for ${dest}.`
-      : "Love this trip. Here's your starting plan.";
-  }, [extracted]);
-
-  const fade = reduceMotion
-    ? undefined
-    : { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 } };
-
-  const voyagerFloat = reduceMotion
-    ? undefined
-    : {
-        y: [0, -5, 0],
-        transition: {
-          duration: 2.4,
-          repeat: Infinity,
-          ease: "easeInOut" as const,
-        },
-      };
+  const lastAssistant = [...messages]
+    .reverse()
+    .find((m) => m.role === "assistant");
 
   return (
-    <div className="app-signin-shell min-h-dvh px-4 pb-10 pt-5 sm:px-6">
-      <div className="mx-auto flex w-full max-w-[440px] flex-col lg:max-w-[480px] lg:pt-8">
+    <div className="app-signin-shell flex min-h-dvh flex-col px-4 pb-6 pt-5 sm:px-6">
+      <div className="mx-auto flex w-full max-w-[440px] flex-1 flex-col lg:max-w-[480px] lg:pt-8">
         <button
           type="button"
-          className="mb-6 self-start text-[15px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
+          className="mb-4 self-start text-[15px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
           onClick={() => {
-            if (step === "review") {
-              setStep("intake");
-              setExpression("celebrating");
+            if (step === "blueprint") {
+              setStep("chat");
+              return;
+            }
+            if (step === "chat") {
+              setStep("compose");
+              setMessages([]);
+              setContext(createEmptyIntakeContext());
+              setMemories([]);
+              setActiveWidget(null);
               return;
             }
             router.push("/app");
@@ -237,231 +436,82 @@ export default function CreateTripPage() {
           ← Back
         </button>
 
-        {step === "intake" && (
+        {step === "compose" && (
           <motion.div
             className="flex flex-1 flex-col"
             {...(fade || {})}
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
           >
-            <div className="flex flex-col items-center pt-6 text-center sm:pt-10">
-              <motion.div
-                className="relative"
-                initial={reduceMotion ? false : { scale: 0.92, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-              >
-                <motion.div
-                  className="relative"
-                  animate={voyagerFloat}
-                >
-                  <div
-                    aria-hidden
-                    className="pointer-events-none absolute left-1/2 top-1/2 h-[5.5rem] w-[5.5rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[color-mix(in_srgb,#19C76B_22%,transparent)] blur-2xl"
-                  />
-                  <Voyager
-                    size={72}
-                    expression={
-                      expression === "idle" ? "celebrating" : expression
-                    }
-                    pose="hover"
-                  />
-                </motion.div>
-              </motion.div>
-              <h1 className="mt-5 font-display text-[2rem] font-bold tracking-tight text-[var(--foreground)] sm:text-[2.25rem]">
-                Where are we headed?
-              </h1>
-              <p className="mt-2 max-w-[20rem] text-[15px] font-medium leading-snug text-[var(--muted-foreground)]">
-                Tell me the place, dates, and who&apos;s coming. I&apos;ll put it
-                together.
-              </p>
-            </div>
-
-            <div className="mt-8 w-full">
-              <div className="relative rounded-[1.75rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)] transition focus-within:border-[color-mix(in_srgb,var(--travis-green)_45%,var(--border))] focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--travis-green)_18%,transparent)]">
-                <textarea
-                  ref={textareaRef}
-                  className="block w-full resize-none bg-transparent px-5 pb-14 pt-4 text-[16px] leading-relaxed text-[var(--foreground)] outline-none placeholder:text-[color-mix(in_srgb,var(--muted-foreground)_75%,transparent)]"
-                  rows={2}
-                  value={raw}
-                  onChange={(e) => setRaw(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      onSend();
-                    }
-                  }}
-                  placeholder="Madrid in May for 7 friends..."
-                  aria-label="Trip idea"
-                />
-                <button
-                  type="button"
-                  aria-label="Send"
-                  disabled={!canSend}
-                  onClick={onSend}
-                  className={`absolute bottom-3 right-3 flex h-11 w-11 items-center justify-center rounded-full transition ${
-                    canSend
-                      ? "bg-[#19C76B] text-white shadow-[0_6px_16px_rgba(25,199,107,0.35)] hover:brightness-105 active:scale-95"
-                      : "bg-[var(--muted)] text-[color-mix(in_srgb,var(--muted-foreground)_55%,transparent)]"
-                  }`}
-                >
-                  <SendArrow />
-                </button>
-              </div>
-
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
-                {STARTERS.map((chip) => (
-                  <button
-                    key={chip.label}
-                    type="button"
-                    onClick={() => {
-                      setRaw(chip.prompt);
-                      requestAnimationFrame(() => textareaRef.current?.focus());
-                    }}
-                    className="rounded-full border border-[var(--border)] bg-[var(--card)] px-3.5 py-2 text-[13px] font-semibold text-[var(--foreground)] transition hover:border-[color-mix(in_srgb,var(--travis-green)_40%,var(--border))] hover:bg-[color-mix(in_srgb,var(--travis-green)_8%,var(--card))] active:scale-[0.98]"
-                  >
-                    {chip.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <TravisChatHero
+              value={raw}
+              onChange={setRaw}
+              onSend={() => void onComposeSend()}
+              starters={STARTERS}
+            />
           </motion.div>
         )}
 
-        {step === "review" && (
+        {step === "chat" && (
+          <motion.div
+            className="flex min-h-0 flex-1 flex-col"
+            {...(fade || {})}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <TravisChatThread
+              messages={messages}
+              activeWidget={activeWidget}
+              initialTravelerCount={context.travelerCount}
+              drafting={drafting}
+              composerValue={composer}
+              onComposerChange={setComposer}
+              onSendMessage={() => void onChatSend()}
+              onWidgetSubmit={(a) => void onWidgetSubmit(a)}
+              composerPlaceholder="Or type a reply..."
+              footer={
+                context.destination ? (
+                  <button
+                    type="button"
+                    className="w-full text-center text-[13px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
+                    onClick={() => void onSkipToPlan()}
+                    disabled={drafting}
+                  >
+                    Skip to plan
+                  </button>
+                ) : null
+              }
+            />
+          </motion.div>
+        )}
+
+        {step === "blueprint" && (
           <motion.div
             className="space-y-5"
             {...(fade || {})}
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
           >
-            <div className="flex items-start gap-3">
-              <motion.div
-                className="relative shrink-0"
-                animate={voyagerFloat}
-              >
-                <div
-                  aria-hidden
-                  className="pointer-events-none absolute left-1/2 top-1/2 h-12 w-12 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[color-mix(in_srgb,#19C76B_20%,transparent)] blur-xl"
-                />
-                <Voyager
-                  size={44}
-                  expression={expression === "found" ? "celebrating" : expression}
-                  pose="hover"
-                />
-              </motion.div>
-              <motion.div
-                className="mt-1 max-w-[85%] rounded-2xl rounded-tl-md bg-[var(--card)] px-4 py-3 text-[15px] font-medium leading-snug text-[var(--foreground)] shadow-[var(--shadow-soft)]"
-                initial={reduceMotion ? false : { opacity: 0, x: -6 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.3, delay: 0.05 }}
-              >
-                {travisLine}
-              </motion.div>
-            </div>
-
-            <div className="overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)]">
-              <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
-                {coverGenerating || !coverUrl ? (
-                  <div className="absolute inset-0 animate-pulse bg-[color-mix(in_srgb,var(--muted)_70%,var(--card))]" />
-                ) : (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={coverUrl}
-                    alt=""
-                    className="h-full w-full object-cover"
-                  />
-                )}
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/55 via-black/15 to-transparent" />
-                <button
-                  type="button"
-                  className="absolute bottom-3 right-3 rounded-full bg-black/45 px-3 py-1.5 text-[12px] font-semibold text-white backdrop-blur-sm transition hover:bg-black/55"
-                  onClick={() => coverFileRef.current?.click()}
-                >
-                  Upload photo
-                </button>
-                <input
-                  ref={coverFileRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    onUploadCover(e.target.files?.[0] || null);
-                    e.target.value = "";
-                  }}
-                />
-              </div>
-
-              <div className="border-t border-[var(--border)]">
-                <label className="ios-row">
-                  <span className="ios-label shrink-0">Name</span>
-                  <input
-                    className="ios-control min-w-0 flex-1 text-right font-semibold"
-                    value={tripName}
-                    onChange={(e) => setTripName(e.target.value)}
-                  />
-                </label>
-                <label className="ios-row">
-                  <span className="ios-label shrink-0">When</span>
-                  <input
-                    className="ios-control min-w-0 flex-1 text-right font-semibold"
-                    value={whenLabel}
-                    onChange={(e) => setWhenLabel(e.target.value)}
-                    placeholder="May 2027"
-                  />
-                </label>
-                <div className="ios-row">
-                  <span className="ios-label shrink-0">People</span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      aria-label="Fewer people"
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--muted)] text-[15px] font-bold text-[var(--foreground)] transition active:scale-95 disabled:opacity-40"
-                      disabled={peopleCount <= 2}
-                      onClick={() =>
-                        setPeopleCount((n) => Math.max(2, n - 1))
-                      }
-                    >
-                      −
-                    </button>
-                    <span className="min-w-[1.5rem] text-center text-[15px] font-bold tabular-nums">
-                      {peopleCount}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="More people"
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--muted)] text-[15px] font-bold text-[var(--foreground)] transition active:scale-95 disabled:opacity-40"
-                      disabled={peopleCount >= 12}
-                      onClick={() =>
-                        setPeopleCount((n) => Math.min(12, n + 1))
-                      }
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-                <label className="ios-row border-b-0">
-                  <span className="ios-label shrink-0">PIN</span>
-                  <input
-                    className="ios-control min-w-0 flex-1 text-right tracking-[0.28em]"
-                    placeholder="Optional"
-                    inputMode="numeric"
-                    maxLength={8}
-                    value={pin}
-                    onChange={(e) =>
-                      setPin(e.target.value.replace(/\D/g, ""))
-                    }
-                  />
-                </label>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              disabled={coverGenerating || !tripName.trim()}
-              onClick={onCreateTrip}
-              className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] disabled:opacity-45"
-            >
-              Create trip
-            </button>
+            {lastAssistant ? (
+              <TravisChatBubble
+                role="assistant"
+                content={lastAssistant.content}
+                expression="celebrating"
+              />
+            ) : null}
+            <TripBlueprintCard
+              context={context}
+              coverUrl={coverUrl}
+              coverGenerating={coverGenerating}
+              tripName={tripName}
+              whenLabel={whenLabel}
+              peopleCount={peopleCount}
+              pin={pin}
+              onTripNameChange={setTripName}
+              onWhenLabelChange={setWhenLabel}
+              onPeopleCountChange={setPeopleCount}
+              onPinChange={setPin}
+              onUploadCover={onUploadCover}
+              onCreate={onCreateTrip}
+              createDisabled={coverGenerating}
+            />
           </motion.div>
         )}
 
