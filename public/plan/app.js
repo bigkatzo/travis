@@ -366,6 +366,10 @@ function openAddToCalendarSheet(item) {
   ).join("");
 
   const content = document.getElementById("sheetContent");
+  content.classList.remove("pick-sheet");
+  document.getElementById("sheetBackdrop")?.classList.remove("pick-open");
+  destroyPickModalMap();
+  pickSheetState = null;
   openSheetStayId = null;
   content.innerHTML =
     '<div class="sheet-grab"></div>' +
@@ -2095,7 +2099,11 @@ function renderSettingsCurrencySection() {
           `<button type="button" class="set-curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" aria-pressed="${code === state.currency ? "true" : "false"}" aria-label="${esc((FX[code]?.name || code) + ". Hold to choose currencies")}">${currencyButtonHtml(code)}<span class="set-curr-code">${esc(code)}</span></button>`
         ).join("")}
       </div>
+<<<<<<< HEAD
       <p class="set-note curr-hold-hint">Tap to switch · hold to choose up to ${MAX_CURRENCY_OPTIONS} currencies.</p>
+=======
+      <p class="set-note curr-hold-hint">Hold a currency to replace it.</p>
+>>>>>>> origin/cursor/restaurant-activity-detail-modal-c0e6
       ${edited ? `<button type="button" class="set-reset-link" id="setCurrReset">Reset to defaults</button>` : ""}
       ${currencyEditOpen ? `
         <div class="curr-edit" id="currEditPanel">
@@ -3955,25 +3963,54 @@ function noVoterAvatars(itemId) {
       '<i class="voter-av-x" aria-hidden="true">×</i></button>').join("") +
     '</span>';
 }
-function sheetVoteBlock(id) {
-  const myVote = state.profileId ? state.votes[state.profileId]?.[id]?.vote : null;
+function sheetAvsRow(id) {
   const liked = voterAvatars(id, "sheet-avs");
   const nos = noVoterAvatars(id);
-  return '<div class="sheet-vote" data-sheet-vote="' + esc(id) + '">' +
+  return '<div class="sheet-avs-row" data-sheet-avs="' + esc(id) + '">' + liked + nos + "</div>";
+}
+function sheetFootHtml(id, ctaHtml) {
+  const myVote = state.profileId ? state.votes[state.profileId]?.[id]?.vote : null;
+  return '<div class="sheet-foot" data-stop-prop data-sheet-vote="' + esc(id) + '">' +
     voteButtons(id, myVote, "data-sheetvote") +
-    ((liked || nos) ? '<div class="sheet-avs-row">' + liked + nos + '</div>' : "") +
-    '</div>';
+    (ctaHtml || "") +
+    "</div>";
+}
+function sheetFootCtaListing(stay) {
+  const url = listingUrl(stay);
+  if (!url) return "";
+  return '<a class="sheet-foot-cta" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" data-listing-link aria-label="Open listing on ' + esc(listingSiteName(url)) + ' (opens in a new tab)">Open listing <span aria-hidden="true">↗</span></a>';
+}
+function sheetFootCtaFlight(f) {
+  const d = flightDatesIso(f);
+  if (!d) return "";
+  const gq = `Flights from TLV to MAD on ${d.out} through ${d.ret}`;
+  const google = `https://www.google.com/travel/flights?q=${encodeURIComponent(gq)}&hl=en&curr=USD`;
+  return '<a class="sheet-foot-cta" href="' + esc(google) + '" target="_blank" rel="noopener noreferrer" data-engine-link>Google Flights <span aria-hidden="true">↗</span></a>';
+}
+/** @deprecated Prefer sheetAvsRow + sheetFootHtml */
+function sheetVoteBlock(id) {
+  return sheetFootHtml(id, "");
 }
 let openSheetStayId = null;
 function refreshSheetVotes() {
   if (!openSheetStayId) return;
   const bd = document.getElementById("sheetBackdrop");
   if (!bd || bd.classList.contains("hidden")) return;
-  const box = document.querySelector("#sheetContent [data-sheet-vote]");
-  if (!box) return;
-  const wrap = document.createElement("div");
-  wrap.innerHTML = sheetVoteBlock(openSheetStayId);
-  box.replaceWith(wrap.firstElementChild);
+  const id = openSheetStayId;
+  const myVote = state.profileId ? state.votes[state.profileId]?.[id]?.vote : null;
+  const foot = document.querySelector("#sheetContent .sheet-foot[data-sheet-vote], #sheetContent [data-sheet-vote]");
+  if (foot) {
+    const row = foot.querySelector(".vote-row");
+    if (row) {
+      const tmp = document.createElement("div");
+      tmp.innerHTML = voteButtons(id, myVote, "data-sheetvote");
+      row.replaceWith(tmp.firstElementChild);
+    }
+  }
+  const avs = document.querySelector("#sheetContent [data-sheet-avs]");
+  if (avs) {
+    avs.innerHTML = voterAvatars(id, "sheet-avs") + noVoterAvatars(id);
+  }
   wireVotes(document.getElementById("sheetContent"), "data-sheetvote");
 }
 
@@ -4534,6 +4571,8 @@ function showSheet() {
   const sheet = document.getElementById("sheetContent");
   bd.classList.remove("hidden");
   sheet.scrollTop = 0;
+  const scroll = sheet.querySelector(".sheet-body, .pick-sheet-scroll");
+  if (scroll) scroll.scrollTop = 0;
   if (M) {
     anim(bd, { backgroundColor: ["rgba(0,0,0,0)", "rgba(0,0,0,0.45)"] }, { duration: 0.25 });
     if (window.innerWidth < 640) anim(sheet, { y: ["100%", "0%"] }, { type: "spring", stiffness: 380, damping: 38 });
@@ -4542,15 +4581,43 @@ function showSheet() {
 }
 
 let sheetClosing = false;
+function resetSheetChrome() {
+  destroyStayModalMap();
+  destroyPickModalMap();
+  pickSheetState = null;
+  openSheetStayId = null;
+  const sheet = document.getElementById("sheetContent");
+  const bd = document.getElementById("sheetBackdrop");
+  sheet?.classList.remove("pick-sheet", "sheet-with-foot");
+  bd?.classList.remove("pick-open");
+}
+
+function prepDetailSheet(extraClass) {
+  const content = document.getElementById("sheetContent");
+  content.classList.remove("pick-sheet", "sheet-with-foot");
+  document.getElementById("sheetBackdrop")?.classList.remove("pick-open");
+  destroyPickModalMap();
+  pickSheetState = null;
+  if (extraClass) content.classList.add(extraClass);
+  content.classList.add("sheet-with-foot");
+  return content;
+}
 function closeSheet() {
   const bd = document.getElementById("sheetBackdrop");
   if (bd.classList.contains("hidden") || sheetClosing) return;
   const sheet = document.getElementById("sheetContent");
-  const done = () => { destroyStayModalMap(); openSheetStayId = null; sheetClosing = false; bd.classList.add("hidden"); sheet.style.transform = ""; sheet.style.opacity = ""; };
+  const done = () => {
+    resetSheetChrome();
+    sheetClosing = false;
+    bd.classList.add("hidden");
+    sheet.style.transform = "";
+    sheet.style.opacity = "";
+  };
   if (!M) return done();
   sheetClosing = true;
   anim(bd, { backgroundColor: "rgba(0,0,0,0)" }, { duration: 0.22 });
-  const a = window.innerWidth < 640
+  const mobile = window.innerWidth < 640;
+  const a = mobile
     ? anim(sheet, { y: "100%" }, { duration: 0.24, ease: [0.4, 0, 1, 1] })
     : anim(sheet, { opacity: 0, scale: 0.97 }, { duration: 0.18 });
   if (a?.finished) a.finished.then(done).catch(done); else done();
@@ -4566,11 +4633,15 @@ function enableSheetDrag() {
     const p = Math.min(1, Math.max(0, y / Math.max(280, sheet.offsetHeight)));
     bd.style.backgroundColor = `rgba(0,0,0,${(0.45 * (1 - p)).toFixed(3)})`;
   };
+  const sheetScrollTop = () => {
+    const inner = sheet.querySelector(".sheet-body, .pick-sheet-scroll");
+    return inner ? inner.scrollTop : sheet.scrollTop;
+  };
   sheet.addEventListener("touchstart", e => {
     if (window.innerWidth >= 640 || sheetClosing) return;
     fromGal = !!e.target.closest("[data-gal]");
     const onGrab = e.target.closest(".sheet-grab, .sheet-head");
-    if (sheet.scrollTop > 0 && !onGrab) { startY = null; return; }
+    if (sheetScrollTop() > 0 && !onGrab) { startY = null; return; }
     startX = e.touches[0].clientX;
     startY = e.touches[0].clientY;
     lastY = startY; lastT = e.timeStamp; vy = 0;
@@ -4589,7 +4660,7 @@ function enableSheetDrag() {
       dragging = false;
       return;
     }
-    if (sheet.scrollTop > 0 && !e.target.closest(".sheet-grab, .sheet-head")) return;
+    if (sheetScrollTop() > 0 && !e.target.closest(".sheet-grab, .sheet-head")) return;
     const dt = e.timeStamp - lastT;
     if (dt > 0) vy = (y - lastY) / dt;
     lastY = y; lastT = e.timeStamp;
@@ -4606,7 +4677,6 @@ function enableSheetDrag() {
     const flick = vy > 0.55 && dy > 36;
     if (dy > 110 || flick) {
       sheetClosing = true;
-      openSheetStayId = null;
       const dist = Math.max(0, sheet.offsetHeight - dy);
       const ms = Math.round(Math.min(320, Math.max(160, dist * 0.45)));
       sheet.style.transition = `transform ${ms}ms cubic-bezier(0.22, 0.8, 0.28, 1)`;
@@ -4618,6 +4688,7 @@ function enableSheetDrag() {
         bd.style.transition = "";
         sheet.style.transform = "";
         bd.style.backgroundColor = "";
+        resetSheetChrome();
         bd.classList.add("hidden");
         sheetClosing = false;
       }, ms + 20);
@@ -4700,11 +4771,11 @@ function notesInner(id) {
           const p = getProfile(n.by);
           const av = p ? `<div class="note-av" style="background:${p.color}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" loading="lazy" />` : esc(p.initials)}</div>` : `<div class="note-av" style="background:#6a6a6a">${esc(String(n.by).slice(0, 2).toUpperCase())}</div>`;
           return `<div class="note-row${n.pending ? " pending" : ""}" data-note-id="${esc(n.id)}">${av}<div class="note-body"><div class="note-meta"><strong>${esc(p ? p.label : n.by)}</strong>${n.at ? ` <span class="note-time">· ${esc(noteTime(n.at))}</span>` : ""}</div><div class="note-text">${noteHtml(n.text)}</div></div></div>`;
-        }).join("") : '<div class="muted notes-empty">No notes yet. Be the first, and type @ to tag someone.</div>'}
+        }).join("") : '<div class="muted notes-empty">No notes yet.</div>'}
       </div>
       <div class="note-compose">
         <div class="mention-menu hidden" data-mention-menu role="listbox"></div>
-        <textarea id="sheetComment" class="comment-box" maxlength="500" rows="2" placeholder="Add a note… type @ to tag someone"></textarea>
+        <textarea id="sheetComment" class="comment-box" maxlength="500" rows="2" placeholder="Add a note… @ to tag"></textarea>
         <div class="note-compose-row">
           <span class="note-status" data-note-status></span>
           <button id="saveCommentBtn" class="save-comment-btn" type="button">Save note</button>
@@ -4882,43 +4953,43 @@ function openStaySheet(stayId) {
   if (!stay) return;
   const nights = getSelectedNights();
   const totalUsd = getStayCostForNights(stay, nights);
-  const roomUsd = totalUsd / roomCount();
   const t = getTally(stay.id);
 
-  const content = document.getElementById("sheetContent");
+  const content = prepDetailSheet();
   content.innerHTML = `
-    ${SHEET_TOP}
-    ${galleryHtml(stay, "sheet")}
-    ${sheetVoteBlock(stay.id)}
-    <div class="sheet-listing-row">${listingBtn(stay, "listing-btn-sheet")}<span class="muted listing-site">Opens on ${esc(listingSiteName(listingUrl(stay)))}</span></div>
-    <div class="sheet-head">
-      <div>
-        <div class="sheet-title">${esc(stay.name)}</div>
-        ${stay.weddingHotel ? `<div style="margin:4px 0">${WEDDING_BADGE_INLINE}</div>` : ""}
-        <div class="sheet-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ★ ${esc(stay.rating)} (${esc(stay.reviews)})</div>
+    <div class="sheet-body">
+      ${SHEET_TOP}
+      ${galleryHtml(stay, "sheet")}
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-title">${esc(stay.name)}</div>
+          ${stay.weddingHotel ? `<div style="margin:4px 0">${WEDDING_BADGE_INLINE}</div>` : ""}
+          <div class="sheet-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ★ ${esc(stay.rating)} (${esc(stay.reviews)})</div>
+        </div>
+        ${CLOSE_BTN}
       </div>
-      ${CLOSE_BTN}
-    </div>
+      ${sheetAvsRow(stay.id)}
 
-    <div class="split-grid">
-      ${totalUsd != null ? `<div class="split-box"><div class="lbl">Per person (${nights} nights)</div><div class="val">${fmt(totalUsd / groupSize())}</div></div>
-      <div class="split-box"><div class="lbl">Per person per night</div><div class="val">${fmt(totalUsd / groupSize() / nights)}</div></div>` : `<div class="split-box"><div class="lbl">Price</div><div class="val" style="font-size:15px">${GROUP_RATE}</div></div>`}
-    </div>
+      <div class="split-grid">
+        ${totalUsd != null ? `<div class="split-box"><div class="lbl">Per person (${nights} nights)</div><div class="val">${fmt(totalUsd / groupSize())}</div></div>
+        <div class="split-box"><div class="lbl">Per person per night</div><div class="val">${fmt(totalUsd / groupSize() / nights)}</div></div>` : `<div class="split-box"><div class="lbl">Price</div><div class="val" style="font-size:15px">${GROUP_RATE}</div></div>`}
+      </div>
 
-    <div class="sheet-sec">
-      <h4>Setup &amp; location</h4>
-      <div>${esc(stay.setup)}</div>
-      <div class="muted" style="margin-top:4px">${esc(stay.vinuelas)} to the meetup spot</div>
-      ${stay.source ? `<div style="margin-top:4px"><a href="${stay.source}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600">${esc(stay.sourceLabel)} ↗</a></div>` : `<div class="muted" style="margin-top:4px">${esc(stay.sourceLabel)}</div>`}
-      ${stay.lat != null && stay.lng != null ? `<div class="stay-modal-map" id="stayModalMap" aria-label="Map showing ${esc(stay.name)} and key areas"></div>` : ""}
-    </div>
+      <div class="sheet-sec">
+        <h4>Setup &amp; location</h4>
+        <div>${esc(stay.setup)}</div>
+        <div class="muted" style="margin-top:4px">${esc(stay.vinuelas)} to the meetup spot</div>
+        ${stay.lat != null && stay.lng != null ? `<div class="stay-modal-map" id="stayModalMap" aria-label="Map showing ${esc(stay.name)} and key areas"></div>` : ""}
+      </div>
 
-    <div class="sheet-sec">
-      <h4>Pros &amp; trade-offs</h4>
-      <ul>${stay.pros.map(x => `<li>${esc(x)}</li>`).join("")}${stay.cons.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
-    </div>
+      <div class="sheet-sec">
+        <h4>Pros &amp; trade-offs</h4>
+        <ul>${stay.pros.map(x => `<li>${esc(x)}</li>`).join("")}${stay.cons.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+      </div>
 
-    ${commentsBlock(stay.id, t)}
+      ${commentsBlock(stay.id, t)}
+    </div>
+    ${sheetFootHtml(stay.id, sheetFootCtaListing(stay))}
   `;
   openSheetStayId = stay.id;
   showSheet();
@@ -5559,12 +5630,12 @@ function renderResults() {
     const food = allFoodItems().map(r => ({
       id: r.id, kind: "food", title: r.name,
       sub: `Food · ${[r.area, r.tag].filter(Boolean).join(" · ")}`,
-      priceUsd: null, t: getTally(r.id), open: () => setExploreTab("activities", { actSection: "food" })
+      priceUsd: null, t: getTally(r.id), open: () => openExplorePickSheet(r)
     }));
     const xp = (EXPLORE_ACTIVITIES || []).map(a => ({
       id: a.id, kind: "activity", title: a.name,
       sub: `Activity · ${[a.area, a.tag].filter(Boolean).join(" · ")}`,
-      priceUsd: null, t: getTally(a.id), open: () => setExploreTab("activities", { actSection: activitySectionOf(a) })
+      priceUsd: null, t: getTally(a.id), open: () => openExplorePickSheet(a)
     }));
     items = [...flights, ...stays, ...food, ...xp, ...acts];
   } else if (state.resTab === "flights") {
@@ -5839,7 +5910,7 @@ function openTabExpenseSheet() {
       <input id="tabAmount" class="tab-field" type="text" inputmode="decimal" placeholder="Amount (${tabCurrencySym()})" autocomplete="off" />
       <select id="tabPayer" class="tab-field" aria-label="Paid by">${PROFILES.map(p => `<option value="${esc(p.id)}" ${p.id === state.profileId ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select>
       <button type="button" class="travis-btn" id="tabAddBtn" style="width:100%;margin-top:4px">Split equally</button>
-      <p class="tab-sheet-note">Demo tracking only — no real payments.</p>
+      <p class="tab-sheet-note">Demo only. No real payments.</p>
     </div>
   `;
   showSheet();
@@ -6076,10 +6147,16 @@ function renderTravisMsgs() {
     jumpFromTravisChat("stays", `[data-open-stay="${CSS.escape(b.dataset.jumpStay)}"]`);
   }));
   el.querySelectorAll("[data-jump-food]").forEach(b => b.addEventListener("click", () => {
-    jumpFromTravisChat("food", `[data-pick-id="${CSS.escape(b.dataset.jumpFood)}"]`);
+    const pick = resolveExplorePick(b.dataset.jumpFood);
+    closeTravisAssistant();
+    if (pick) openExplorePickSheet(pick);
+    else jumpFromTravisChat("food", `[data-pick-id="${CSS.escape(b.dataset.jumpFood)}"]`);
   }));
   el.querySelectorAll("[data-jump-activity]").forEach(b => b.addEventListener("click", () => {
-    jumpFromTravisChat("activities", `[data-pick-id="${CSS.escape(b.dataset.jumpActivity)}"]`);
+    const pick = resolveExplorePick(b.dataset.jumpActivity);
+    closeTravisAssistant();
+    if (pick) openExplorePickSheet(pick);
+    else jumpFromTravisChat("activities", `[data-pick-id="${CSS.escape(b.dataset.jumpActivity)}"]`);
   }));
   el.querySelectorAll("[data-jump-votes]").forEach(b => b.addEventListener("click", () => {
     closeTravisAssistant();
@@ -6218,7 +6295,7 @@ function travisReply(text) {
   if (/constraint|hard no|must-do|must do/.test(q)) return replyConstraint(text);
   if (/wedding|schedule|viñuelas|vinuelas|ceremony/.test(q)) return replyWedding();
   if (/currency|shekel|euro|dollar|₪|€|\$/.test(q)) {
-    return `Prices show in <strong>${esc(state.currency)}</strong> right now. Use the header currency switcher, or Profile → Currency to edit options — everything converts live.`;
+    return `Showing <strong>${esc(state.currency)}</strong>. Switch in the header, or Profile → Currency.`;
   }
   // Default: mix of cheap nonstop + top stay
   return `I can dig into flights, stays, votes, the wedding schedule, or save a constraint. Try a chip — or ask “cheapest nonstop” / “Chueca stay” / “what's leading?”.`;
@@ -6352,6 +6429,24 @@ function wireExploreActList(list) {
   wirePickCalendarActions(list);
   list.querySelectorAll("[data-act-see]").forEach(btn => {
     btn.addEventListener("click", () => setActSection(btn.dataset.actSee, { scroll: true }));
+  });
+  list.querySelectorAll("[data-pick-id]").forEach(card => {
+    card.setAttribute("role", "button");
+    if (!card.hasAttribute("tabindex")) card.tabIndex = 0;
+    const open = () => {
+      const item = resolveExplorePick(card.dataset.pickId);
+      if (item) openExplorePickSheet(item);
+    };
+    card.addEventListener("click", e => {
+      if (e.target.closest("[data-stop-prop], .vote-row, .vbtn, .pick-card-cal-btn, [data-add-cal], [data-cal-badge], button, a, input, textarea, select")) return;
+      open();
+    });
+    card.addEventListener("keydown", e => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      if (e.target !== card) return;
+      e.preventDefault();
+      open();
+    });
   });
 }
 
@@ -6910,22 +7005,354 @@ if (state.nav === "plan") setPlanTab(state.planTab);
 
 if (planParam === "map") { setExploreTab("stays"); setStaysView("map"); }
 
-/* ================= Option detail modals for flights & activities ================= */
+/* ================= Explore pick detail modal (food + activities) ================= */
+const PICK_CORE_DAYS = [
+  { date: "2027-05-27", label: "Thu 27" },
+  { date: "2027-05-28", label: "Fri 28" },
+  { date: "2027-05-29", label: "Sat 29" },
+  { date: "2027-05-30", label: "Sun 30" },
+];
+const FOOD_SLOTS = ["20:00", "20:30", "21:15", "22:00"];
+const ACTIVITY_SLOTS_UI = ["10:00", "11:30", "14:00", "16:30"];
+const AREA_COORDS = {
+  salesas: [40.4245, -3.6955],
+  retiro: [40.4155, -3.6845],
+  salamanca: [40.425, -3.683],
+  chueca: [40.4225, -3.6975],
+  chamberí: [40.43896, -3.7053],
+  chamberi: [40.43896, -3.7053],
+  almagro: [40.4335, -3.693],
+  sol: [40.4169, -3.7035],
+  malasaña: [40.42671, -3.70423],
+  malasana: [40.42671, -3.70423],
+  "conde duque": [40.4285, -3.7085],
+  "las letras": [40.4145, -3.6995],
+  letras: [40.4145, -3.6995],
+  "la latina": [40.4115, -3.7085],
+  lavapiés: [40.4095, -3.7005],
+  lavapies: [40.4095, -3.7005],
+  justicia: [40.4255, -3.6965],
+  centro: [40.4168, -3.7038],
+  ópera: [40.4182, -3.7125],
+  opera: [40.4182, -3.7125],
+  toledo: [39.8628, -4.0273],
+  "paseo del prado": [40.415, -3.694],
+  "parque del oeste": [40.42407, -3.71761],
+  trafalgar: [40.431, -3.701],
+  ponzano: [40.4385, -3.698],
+  vallehermoso: [40.43414, -3.70873],
+};
+let pickModalMap = null;
+let pickSheetState = null;
+
+function destroyPickModalMap() {
+  if (pickModalMap) { pickModalMap.remove(); pickModalMap = null; }
+}
+
+function hashStr(s) {
+  let h = 2166136261;
+  for (let i = 0; i < String(s || "").length; i++) {
+    h ^= String(s).charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h >>> 0);
+}
+
+function resolveExplorePick(id) {
+  if (!id) return null;
+  return allFoodItems().find(r => r.id === id)
+    || (EXPLORE_ACTIVITIES || []).find(a => a.id === id)
+    || allExploreActivities().find(a => a.id === id)
+    || null;
+}
+
+function pickIsFood(item) {
+  if (!item) return false;
+  if (isFoodKind(item.kind)) return true;
+  return RECOMMENDATIONS.some(r => r.id === item.id);
+}
+
+function pickCoords(item) {
+  if (item?.lat != null && item?.lng != null) return { lat: item.lat, lng: item.lng };
+  const area = String(item?.area || "").toLowerCase();
+  for (const [key, coords] of Object.entries(AREA_COORDS)) {
+    if (area.includes(key)) return { lat: coords[0], lng: coords[1] };
+  }
+  const name = String(item?.name || "").toLowerCase();
+  if (/toledo/.test(name)) return { lat: 39.8628, lng: -4.0273 };
+  if (/prado|thyssen/.test(name)) return { lat: 40.41379, lng: -3.69204 };
+  if (/retiro/.test(name)) return { lat: 40.41495, lng: -3.68328 };
+  if (/debod/.test(name)) return { lat: 40.42407, lng: -3.71761 };
+  if (/palace|palacio/.test(name)) return { lat: 40.41674, lng: -3.71362 };
+  return { lat: 40.4168, lng: -3.7038 };
+}
+
+function explorePickPhotos(item) {
+  const primary = pickPhotoForItem(item);
+  const foodPool = [PHOTOS.dining, PHOTOS.plated, PHOTOS.restaurant, PHOTOS.seafood, PHOTOS.steakPlate, PHOTOS.pasta, PHOTOS.sushi, PHOTOS.cocktail, PHOTOS.wine, PHOTOS.coffee, PHOTOS.dessert, PHOTOS.salad];
+  const actPool = [PHOTOS.centro, PHOTOS.park, PHOTOS.museum, PHOTOS.sunset, PHOTOS.walkCity, PHOTOS.madridStreet, PHOTOS.palacio, PHOTOS.retiro, PHOTOS.granVia, PHOTOS.cultureShow, PHOTOS.travel];
+  const pool = (pickIsFood(item) ? foodPool : actPool).filter(Boolean);
+  const h = hashStr(item.id);
+  const extras = [];
+  for (let i = 0; extras.length < 2 && i < pool.length; i++) {
+    const u = pool[(h + i * 3) % pool.length];
+    if (u && u !== primary && !extras.includes(u)) extras.push(u);
+  }
+  if (extras.length < 2) {
+    for (const u of Object.values(PHOTOS)) {
+      if (u && u !== primary && !extras.includes(u)) extras.push(u);
+      if (extras.length >= 2) break;
+    }
+  }
+  return [primary, ...extras].filter(Boolean).slice(0, 3);
+}
+
+function pickDetailMeta(item) {
+  const food = pickIsFood(item);
+  const h = hashStr(item.id);
+  const stars = Number(item.linStars) || 0;
+  const rating = food
+    ? (stars >= 3 ? 4.8 : stars === 2 ? 4.6 : stars === 1 ? 4.4 : 4.2 + (h % 6) / 10)
+    : (4.3 + (h % 7) / 10);
+  const reviews = 120 + (h % 1800);
+  const tag = item.tag || (food ? "Food" : "Activity");
+  // Prefer cuisine/category tag; curated couple picks show a generic guide label (not Hosts).
+  const category = tag || (item.couple ? "From guide" : "Curated");
+  const priceUsd = food
+    ? (item.kind === "coffee" ? 9 + (h % 6)
+      : item.kind === "drink" || item.kind === "bar" ? 14 + (h % 10)
+      : /seafood|steak|japanese|grill|fusion|creative/i.test(tag) ? 45 + (h % 25)
+      : /tapas|tortilla|vermouth|market/i.test(tag) ? 18 + (h % 12)
+      : 28 + (h % 18))
+    : (/museum|palace|flamenco|day trip/i.test(tag) ? 14 + (h % 16) : (h % 3 === 0 ? 0 : 8 + (h % 12)));
+  const hours = food
+    ? (item.kind === "coffee" ? "08:30 to 18:00"
+      : item.kind === "drink" || item.kind === "bar" ? "18:00 to 01:30"
+      : "13:00 to 16:00 · 20:00 to 23:30")
+    : null;
+  const duration = food ? null
+    : (/day trip/i.test(tag) ? "Full day" : /museum|palace/i.test(tag) ? "About 2 hours" : /park|walk|neighborhood/i.test(tag) ? "1 to 2 hours" : "About 90 min");
+  const addrBase = String(item.area || "Madrid").split("·")[0].trim();
+  const streets = ["Calle de Hortaleza", "Calle de Ponzano", "Calle de Serrano", "Calle de Fuencarral", "Plaza de Olavide", "Calle de Prim", "Calle de Alcalá"];
+  const address = food
+    ? `${streets[h % streets.length]} · ${addrBase}, Madrid`
+    : `${addrBase}, Madrid`;
+  const highlightPool = food
+    ? ["Great for groups", "Book ahead on weekends", "Share plates work well", "Walk-in friendly off-peak", "From guide", "Good for a party of 7"]
+    : ["Great for groups", "Go early for lighter crowds", "Easy meetup point", "Photo stop built in", "Curated", "Simple to slot in"];
+  const highlights = [highlightPool[h % highlightPool.length], highlightPool[(h + 2) % highlightPool.length], highlightPool[(h + 4) % highlightPool.length]]
+    .filter((v, i, a) => a.indexOf(v) === i)
+    .slice(0, 3);
+  const reviewBlurb = food
+    ? `Loved for ${tag.toLowerCase()} and easy group pacing - reserve May weekends if you can.`
+    : `Loved as a ${tag.toLowerCase()} stop with an easy meetup - go earlier for lighter crowds.`;
+  const cleanCopy = (s) => String(s || "")
+    .replace(/[\u2014\u2013\u2212]/g, "-")
+    .replace(/\s*-\s*/g, " - ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  const note = cleanCopy(item.note);
+  const order = cleanCopy(item.order);
+  let desc = note;
+  if (order && (!desc || desc.length < 40)) desc = desc ? `${desc} ${order}` : order;
+  if (!desc) desc = food
+    ? `${item.name} in ${addrBase}. Solid pick for a group night out.`
+    : `${item.name} around ${addrBase}. Easy to slot into the Madrid days.`;
+  const sentences = desc.split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 2);
+  desc = sentences.join(" ");
+  const mapsQuery = encodeURIComponent(`${item.name} ${addrBase} Madrid`);
+  const maps = item.maps || `https://www.google.com/maps/search/?api=1&query=${mapsQuery}`;
+  const reviewsUrl = item.maps || `https://www.google.com/maps/search/?api=1&query=${mapsQuery}`;
+  return {
+    food,
+    rating: Math.round(rating * 10) / 10,
+    reviews,
+    category,
+    tag,
+    priceUsd,
+    hours,
+    duration,
+    address,
+    highlights,
+    reviewBlurb,
+    desc,
+    maps,
+    reviewsUrl,
+    neighborhood: addrBase,
+  };
+}
+
+function pickGalleryHtml(item, photos) {
+  const n = photos.length;
+  const fallback = photos[0] || "";
+  return '<div class="gal gal-sheet" data-gal data-pick-gal>' +
+    '<div class="gal-track" data-gal-track>' +
+    photos.map((u, i) => '<div class="gal-slide"><img src="' + esc(u) + '" alt="' + esc(item.name) + ' photo ' + (i + 1) + '" loading="' + (i === 0 ? "eager" : "lazy") + '" decoding="async" draggable="false"' + (fallback && fallback !== u ? ' data-fallback="' + esc(fallback) + '"' : "") + " /></div>").join("") +
+    "</div>" +
+    (n > 1 ? '<button type="button" class="gal-arrow gal-prev" data-gal-prev aria-label="Previous photo">‹</button><button type="button" class="gal-arrow gal-next" data-gal-next aria-label="Next photo">›</button>' +
+      '<div class="gal-dots" aria-hidden="true">' + photos.map((_, i) => '<span class="' + (i === 0 ? "on" : "") + '"></span>').join("") + "</div>" +
+      '<div class="gal-count">1 / ' + n + "</div>" : "") +
+    "</div>";
+}
+
+async function renderPickModalMap(item) {
+  const el = document.getElementById("pickModalMap");
+  if (!el) return;
+  const c = pickCoords(item);
+  const L = await loadLeaflet();
+  if (!document.getElementById("pickModalMap") || openSheetStayId !== item.id) return;
+  destroyPickModalMap();
+  const map = L.map(el, { scrollWheelZoom: false, zoomControl: false, attributionControl: false });
+  pickModalMap = map;
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(map);
+  const pin = L.divIcon({ className: "stay-map-pin", html: `<span>${esc(item.name)}</span>`, iconSize: [0, 0] });
+  L.marker([c.lat, c.lng], { icon: pin, zIndexOffset: 600, title: item.name }).addTo(map);
+  map.setView([c.lat, c.lng], 15);
+  setTimeout(() => { if (pickModalMap === map) { map.invalidateSize(); map.setView([c.lat, c.lng], 15); } }, 280);
+}
+
+function updatePickCta() {
+  const btn = document.getElementById("pickSheetCta");
+  if (!btn || !pickSheetState) return;
+  const t = pickSheetState.time;
+  btn.textContent = t ? `Add ${t} to Plan` : (pickSheetState.food ? "Request slot" : "Add to Plan");
+}
+
+function openExplorePickSheet(item) {
+  if (!item?.id) return;
+  const meta = pickDetailMeta(item);
+  const photos = explorePickPhotos(item);
+  const t = getTally(item.id);
+  const existing = findEntryBySource(state.calEntries, item.id);
+  const slots = meta.food ? FOOD_SLOTS : ACTIVITY_SLOTS_UI;
+  const defDay = existing?.date && PICK_CORE_DAYS.some(d => d.date === existing.date)
+    ? existing.date
+    : PICK_CORE_DAYS[0].date;
+  const defTime = existing?.start && slots.includes(existing.start) ? existing.start : "";
+  const content = prepDetailSheet("pick-sheet");
+  // pickSheetState set after prepDetailSheet (prep clears it)
+  pickSheetState = { id: item.id, food: meta.food, day: defDay, time: defTime, item, meta };
+  const subBits = [
+    meta.category,
+    meta.neighborhood,
+    `★ ${meta.rating} (${meta.reviews.toLocaleString("en-US")})`,
+  ].filter(Boolean);
+  const ctaLabel = defTime ? `Add ${defTime} to Plan` : (meta.food ? "Request slot" : "Add to Plan");
+  content.innerHTML = `
+    <div class="sheet-body">
+      ${SHEET_TOP}
+      ${pickGalleryHtml(item, photos)}
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-title">${esc(item.name)}</div>
+          <div class="sheet-sub">${subBits.map(esc).join(" · ")}</div>
+        </div>
+        ${CLOSE_BTN}
+      </div>
+      ${sheetAvsRow(item.id)}
+
+      <div class="split-grid">
+        <div class="split-box">
+          <div class="lbl">${meta.food ? "Typical spend" : "Entry"}</div>
+          <div class="val">${meta.priceUsd > 0 ? `~${fmt(meta.priceUsd)}` : "Free"}</div>
+        </div>
+        <div class="split-box">
+          <div class="lbl">${meta.hours ? "Hours" : "Duration"}</div>
+          <div class="val" style="font-size:15px">${esc(meta.hours || meta.duration || "Flexible")}</div>
+        </div>
+      </div>
+
+      <div class="sheet-sec">
+        <h4>About</h4>
+        <div>${esc(meta.desc)}</div>
+        <div class="muted" style="margin-top:4px">${esc(meta.address)}</div>
+      </div>
+
+      <div class="sheet-sec">
+        <h4>Review summary</h4>
+        <div class="pick-review-line">${meta.rating} · ${meta.reviews.toLocaleString("en-US")} reviews</div>
+        <p class="pick-review-blurb">${esc(meta.reviewBlurb)}</p>
+        <ul class="pick-review-points">${meta.highlights.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+        <a class="pick-reviews-link" href="${esc(meta.reviewsUrl)}" target="_blank" rel="noopener">Read all reviews on Google ↗</a>
+      </div>
+
+      <div class="sheet-sec">
+        <h4>Location</h4>
+        <div class="stay-modal-map" id="pickModalMap" aria-label="Map showing ${esc(item.name)}"></div>
+        <div style="margin-top:8px"><a href="${esc(meta.maps)}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600">Open in Maps ↗</a></div>
+      </div>
+
+      <div class="sheet-sec">
+        <h4>Booking slots</h4>
+        <div class="cal-sheet-section" style="margin:0">
+          <div class="cal-sheet-label">Day</div>
+          <div class="cal-chip-row" data-pick-days>
+            ${PICK_CORE_DAYS.map(d => `<button type="button" class="cal-chip${d.date === defDay ? " active" : ""}" data-pick-day="${esc(d.date)}">${esc(d.label)}</button>`).join("")}
+          </div>
+        </div>
+        <div class="cal-sheet-section" style="margin:12px 0 0">
+          <div class="cal-sheet-label">Time</div>
+          <div class="cal-chip-row" data-pick-slots>
+            ${slots.map(s => `<button type="button" class="cal-chip${s === defTime ? " active" : ""}" data-pick-slot="${esc(s)}">${esc(s)}</button>`).join("")}
+          </div>
+        </div>
+      </div>
+
+      ${commentsBlock(item.id, t)}
+    </div>
+    ${sheetFootHtml(item.id, `<button type="button" class="sheet-foot-cta" id="pickSheetCta">${esc(ctaLabel)}</button>`)}
+  `;
+  openSheetStayId = item.id;
+  showSheet();
+  wireGalleries(content);
+  wireVotes(content, "data-sheetvote");
+  wireSheetClose(item.id);
+
+  content.querySelectorAll("[data-pick-day]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      pickSheetState.day = btn.dataset.pickDay;
+      content.querySelectorAll("[data-pick-day]").forEach(b => b.classList.toggle("active", b === btn));
+      updatePickCta();
+    });
+  });
+  content.querySelectorAll("[data-pick-slot]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const val = btn.dataset.pickSlot;
+      pickSheetState.time = pickSheetState.time === val ? "" : val;
+      content.querySelectorAll("[data-pick-slot]").forEach(b => b.classList.toggle("active", b.dataset.pickSlot === pickSheetState.time));
+      updatePickCta();
+    });
+  });
+  document.getElementById("pickSheetCta")?.addEventListener("click", () => {
+    if (!pickSheetState) return;
+    const time = pickSheetState.time || (meta.food ? "20:30" : "11:30");
+    const day = pickSheetState.day || PICK_CORE_DAYS[0].date;
+    scheduleSourceOnCalendar({
+      sourceId: item.id,
+      title: item.name,
+      place: item.area || meta.neighborhood || "",
+      notes: item.note || "",
+      category: meta.food ? "food" : "activity",
+      date: day,
+      start: time,
+      durationMin: meta.food ? 90 : (/day trip/i.test(meta.tag) ? 360 : 90),
+    });
+    closeSheet();
+    setNav("plan");
+    setPlanTab("calendar");
+    requestAnimationFrame(() => openCalDay(day));
+  });
+
+  renderPickModalMap(item);
+}
+
 function openOption(itemId) {
   if (!itemId) return;
   if (getStay(itemId)) return openStaySheet(itemId);
   if (getFlight(itemId)) return openFlightSheet(itemId);
   if (String(itemId).startsWith("act-")) return openActivitySheet(itemId);
-  const foodItem = RECOMMENDATIONS.find(r => r.id === itemId);
-  if (foodItem) {
-    setExploreTab("activities", { actSection: "food" });
-    return;
-  }
-  const xpItem = (EXPLORE_ACTIVITIES || []).find(a => a.id === itemId);
-  if (xpItem) {
-    setExploreTab("activities", { actSection: activitySectionOf(xpItem) });
-    return;
-  }
+  const pick = resolveExplorePick(itemId);
+  if (pick) return openExplorePickSheet(pick);
 }
 
 /* ---------------- flight fare, bags & class ---------------- */
@@ -7185,7 +7612,7 @@ function openFlightSheet(flightId) {
   const f = getFlight(flightId);
   if (!f) return;
   const t = getTally(f.id);
-  const content = document.getElementById("sheetContent");
+  const content = prepDetailSheet();
   const ORIGIN = "TLV", DEST = "MAD";
   const hub = f.stops > 0 ? (f.hub || "FCO") : null;
   const leg = (label, from, dep, to, arr, dur, stops, stopHub) => `
@@ -7198,28 +7625,30 @@ function openFlightSheet(flightId) {
       </div>
     </div>`;
   content.innerHTML = `
-    ${SHEET_TOP}
-    ${sheetVoteBlock(f.id)}
-    <div class="sheet-head">
-      <div class="flt-sheet-hero">
-        ${airlineLogos(f.airline)}
-        <div>
-          <div class="sheet-title">${esc(f.airline)}</div>
-          <div class="sheet-sub">${esc(f.dates)}${f.weddingClash ? ' · <span class="f-status clash">Timing conflict</span>' : ""}</div>
+    <div class="sheet-body">
+      ${SHEET_TOP}
+      <div class="sheet-head">
+        <div class="flt-sheet-hero">
+          ${airlineLogos(f.airline)}
+          <div>
+            <div class="sheet-title">${esc(f.airline)}</div>
+            <div class="sheet-sub">${esc(f.dates)}${f.weddingClash ? ' · <span class="f-status clash">Timing conflict</span>' : ""}</div>
+          </div>
         </div>
+        ${CLOSE_BTN}
       </div>
-      ${CLOSE_BTN}
+      ${sheetAvsRow(f.id)}
+      <div class="split-grid">
+        <div class="split-box"><div class="lbl">Per person</div><div class="val">${fmt(f.ppUsd)}</div></div>
+        <div class="split-box"><div class="lbl">Stops</div><div class="val" style="font-size:15px">${f.stops === 0 ? "Nonstop" : "1 stop"}</div></div>
+      </div>
+      ${leg("Outbound", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub)}
+      ${leg("Return", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub)}
+      ${f.clashNote || f.clashReason ? `<div class="sheet-sec"><div class="muted">${esc(f.clashNote || f.clashReason)}</div></div>` : ""}
+      ${flightFareSection(f)}
+      ${commentsBlock(f.id, t)}
     </div>
-    <div class="split-grid">
-      <div class="split-box"><div class="lbl">Per person</div><div class="val">${fmt(f.ppUsd)}</div></div>
-      <div class="split-box"><div class="lbl">Stops</div><div class="val" style="font-size:15px">${f.stops === 0 ? "Nonstop" : "1 stop"}</div></div>
-    </div>
-    ${leg("Outbound", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub)}
-    ${leg("Return", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub)}
-    ${flightEngineLinks(f)}
-    ${f.clashNote || f.clashReason ? `<div class="sheet-sec"><div class="muted">${esc(f.clashNote || f.clashReason)}</div></div>` : ""}
-    ${flightFareSection(f)}
-    ${commentsBlock(f.id, t)}
+    ${sheetFootHtml(f.id, sheetFootCtaFlight(f))}
   `;
   openSheetStayId = f.id;
   showSheet();
@@ -7241,25 +7670,25 @@ function openActivitySheet(itemId) {
   const { item, slot } = found;
   const t = getTally(item.id);
   const proposer = item.proposedBy ? getProfile(item.proposedBy) : null;
-  const content = document.getElementById("sheetContent");
+  const content = prepDetailSheet();
   content.innerHTML = `
-    ${SHEET_TOP}
-    ${sheetVoteBlock(item.id)}
-    <div class="sheet-head">
-      <div>
-        <div class="act-sheet-hero" aria-hidden="true">${item.official ? "💍" : "📍"}</div>
-        <div class="sheet-title">${esc(item.name)}</div>
-        <div class="sheet-sub">${esc(slot.label)} · ${esc(slot.when || "")}</div>
+    <div class="sheet-body">
+      ${SHEET_TOP}
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-title">${esc(item.name)}</div>
+          <div class="sheet-sub">${esc(slot.label)}${slot.when ? " · " + esc(slot.when) : ""}</div>
+        </div>
+        ${CLOSE_BTN}
       </div>
-      ${CLOSE_BTN}
+      ${sheetAvsRow(item.id)}
+      ${proposer ? `<div class="act-by">${smallAvHtml(proposer, "act-by-av")}Proposed by ${esc(proposer.label)}</div>` : ""}
+      ${item.meta ? `<div class="sheet-sec"><div>${esc(item.meta)}</div></div>` : ""}
+      ${item.note ? `<div class="sheet-sec"><div class="muted">${esc(item.note)}</div></div>` : ""}
+      <div class="sheet-sec">${renderTimeChips(t, item.id, false) || '<div class="muted">No times proposed yet.</div>'}</div>
+      ${commentsBlock(item.id, t)}
     </div>
-    ${item.official ? `<div style="margin:6px 0">${COUPLE_BADGE}</div>` : ""}
-    ${proposer ? `<div class="act-by">${smallAvHtml(proposer, "act-by-av")}Proposed by ${esc(proposer.label)}</div>` : ""}
-    ${item.meta ? `<div class="sheet-sec"><div>${esc(item.meta)}</div></div>` : ""}
-    ${item.note ? `<div class="sheet-sec"><div class="muted">${esc(item.note)}</div></div>` : ""}
-    <div class="sheet-sec">${renderTimeChips(t, item.id, false) || '<div class="muted">No times proposed yet.</div>'}</div>
-    <div class="sheet-sec"><button type="button" class="fp-cta" id="actGoPlan">Open in Plan → Activities</button></div>
-    ${commentsBlock(item.id, t)}
+    ${sheetFootHtml(item.id, `<button type="button" class="sheet-foot-cta" id="actGoPlan">Open in Plan</button>`)}
   `;
   openSheetStayId = item.id;
   showSheet();
@@ -7590,7 +8019,7 @@ function renderSettings() {
 
     <div class="set-sec">
       <h4>Appearance</h4>
-      <p class="set-note">Matches your device by default. Choose Light or Dark to lock it in.</p>
+      <p class="set-note">Defaults to your device. Lock Light or Dark anytime.</p>
       <div class="appear-seg" id="appearSeg" role="group" aria-label="Appearance">
         <button type="button" data-theme-pref="system" aria-pressed="false">System</button>
         <button type="button" data-theme-pref="light" aria-pressed="false">Light</button>
