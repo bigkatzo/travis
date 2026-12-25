@@ -1,7 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { motion, useInView, useReducedMotion } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
 import { cn } from "@/lib/utils";
 
@@ -151,9 +151,93 @@ export function MockGroupChat({ className }: { className?: string }) {
   );
 }
 
+const MEET_TRAVIS_LINE = "Hello! Ready to take off?";
+
+/** Typewriter line for Meet Travis bubble — stable layout, reduced-motion safe. */
+function MeetTravisTypewriter({ active, reduce }: { active: boolean; reduce: boolean }) {
+  const [phase, setPhase] = useState<"idle" | "dots" | "typing" | "done">(
+    reduce ? "done" : "idle",
+  );
+  const [chars, setChars] = useState(reduce ? MEET_TRAVIS_LINE.length : 0);
+
+  useEffect(() => {
+    if (reduce) {
+      setPhase("done");
+      setChars(MEET_TRAVIS_LINE.length);
+      return;
+    }
+    if (!active || phase !== "idle") return;
+
+    setPhase("dots");
+    const startTyping = window.setTimeout(() => {
+      setPhase("typing");
+      setChars(0);
+    }, 720);
+    return () => window.clearTimeout(startTyping);
+  }, [active, reduce, phase]);
+
+  useEffect(() => {
+    if (reduce || phase !== "typing") return;
+    if (chars >= MEET_TRAVIS_LINE.length) {
+      setPhase("done");
+      return;
+    }
+    const id = window.setTimeout(() => setChars((c) => c + 1), 38);
+    return () => window.clearTimeout(id);
+  }, [phase, chars, reduce]);
+
+  const visible = MEET_TRAVIS_LINE.slice(0, chars);
+  const showCaret = phase === "typing" || phase === "done";
+
+  return (
+    <p
+      className="relative min-h-[2.6em] w-full font-display text-base font-bold leading-snug tracking-tight text-[#0B1215] sm:min-h-[2.55em] sm:text-[17px]"
+      aria-label={MEET_TRAVIS_LINE}
+    >
+      {/* Invisible full string reserves width/height so the bubble never jumps */}
+      <span className="invisible block select-none whitespace-pre-wrap" aria-hidden>
+        {MEET_TRAVIS_LINE}
+      </span>
+      <span className="absolute inset-0 flex items-center">
+        {phase === "dots" ? (
+          <span className="inline-flex items-center gap-1.5 pl-0.5" aria-hidden>
+            {[0, 1, 2].map((i) => (
+              <motion.span
+                key={i}
+                className="size-1.5 rounded-full bg-[#0B1215]/35"
+                animate={{ opacity: [0.25, 1, 0.25], y: [0, -2, 0] }}
+                transition={{
+                  duration: 0.9,
+                  repeat: Infinity,
+                  ease: "easeInOut",
+                  delay: i * 0.16,
+                }}
+              />
+            ))}
+          </span>
+        ) : (
+          <span className="whitespace-pre-wrap">
+            {visible}
+            {showCaret && (
+              <motion.span
+                className="ml-0.5 inline-block h-[1.05em] w-[2px] translate-y-[0.12em] rounded-sm bg-[var(--travis-green)] align-middle"
+                animate={{ opacity: [1, 0, 1] }}
+                transition={{ duration: 0.9, repeat: Infinity, ease: "linear" }}
+                aria-hidden
+              />
+            )}
+          </span>
+        )}
+      </span>
+    </p>
+  );
+}
+
 /** Section 02 — Meet Travis, smiling agent with speech bubble (on purple band). */
 export function MeetTravisCard({ className }: { className?: string }) {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotion() ?? false;
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const inView = useInView(bubbleRef, { once: true, amount: 0.55 });
 
   return (
     <div
@@ -189,6 +273,7 @@ export function MeetTravisCard({ className }: { className?: string }) {
       </motion.div>
 
       <motion.div
+        ref={bubbleRef}
         className="absolute left-1/2 top-0 z-20 w-[min(90%,256px)] -translate-x-1/2 sm:left-auto sm:right-0 sm:w-[268px] sm:translate-x-0"
         initial={reduce ? false : { opacity: 0, y: 14, scale: 0.94 }}
         whileInView={{ opacity: 1, y: 0, scale: 1 }}
@@ -209,14 +294,19 @@ export function MeetTravisCard({ className }: { className?: string }) {
               }
         }
       >
-        <div className="relative rounded-[24px] border border-white/90 bg-white px-5 py-4 shadow-[0_18px_44px_rgba(45,20,120,0.28)]">
-          <span
-            className="absolute -bottom-1.5 left-1/2 h-3.5 w-3.5 -translate-x-1/2 rotate-45 border-b border-r border-white/90 bg-white sm:bottom-auto sm:left-auto sm:-left-1.5 sm:top-9 sm:translate-x-0 sm:border-b sm:border-l sm:border-r-0"
+        <div className="relative min-h-[72px] min-w-[min(90%,256px)] rounded-[22px] bg-white px-5 py-4 shadow-[0_18px_44px_rgba(45,20,120,0.28)] sm:min-w-[268px]">
+          {/* Curved iMessage-style chat tail — bottom-left, pointing down toward Travis */}
+          <svg
+            className="pointer-events-none absolute -bottom-[14px] left-6 h-[18px] w-[24px] drop-shadow-[0_6px_10px_rgba(45,20,120,0.12)] sm:left-8"
+            viewBox="0 0 24 18"
             aria-hidden
-          />
-          <p className="font-display text-base font-bold leading-snug tracking-tight text-[#0B1215] sm:text-[17px]">
-            Hello! Ready to take off?
-          </p>
+          >
+            <path
+              d="M2 0c.6 7.2-.4 12.4-2 17.2C8.2 12.6 15 7.2 21.5 0H2Z"
+              fill="#FFFFFF"
+            />
+          </svg>
+          <MeetTravisTypewriter active={inView} reduce={reduce} />
         </div>
       </motion.div>
     </div>
