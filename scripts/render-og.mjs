@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, "..");
 const socialDir = join(root, "public", "brand", "social");
-const artifactOut = "/opt/cursor/artifacts/travis-og-preview-v2.png";
+const artifactOut = "/opt/cursor/artifacts/travis-og-preview-v3.png";
 
 const variants = [
   {
