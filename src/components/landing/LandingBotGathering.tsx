@@ -219,7 +219,7 @@ export function LandingBotGathering({ className }: LandingBotGatheringProps) {
         const tiltNudge = bot.spreadX >= 0 ? -2 : 2;
         return (
           <motion.div
-            key={`${bot.design}-${bot.color}`}
+            key={`${bot.design}-${bot.color}-${i}`}
             className="absolute"
             style={{
               left: `${bot.left}%`,

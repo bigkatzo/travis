@@ -1,7 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { motion, useInView, useReducedMotion } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
 import { cn } from "@/lib/utils";
 
@@ -131,7 +131,7 @@ export function MockGroupChat({ className }: { className?: string }) {
             <Voyager size={28} expression="thinking" pose="cruise" animate={false} />
             <div>
               <p className="text-[11px] font-bold text-[var(--deep-forest)]">Travis plan</p>
-              <p className="text-[10px] text-[var(--muted-foreground)]">One thread. Everyone in.</p>
+              <p className="text-[10px] text-[var(--muted-foreground)]">One plan. Everyone in.</p>
             </div>
           </div>
           <div className="space-y-1.5">
@@ -151,7 +151,190 @@ export function MockGroupChat({ className }: { className?: string }) {
   );
 }
 
-/** Section 02 — shared flight / stay options. */
+const MEET_TRAVIS_LINE = "Hello! Ready to take off?";
+const MEET_TRAVIS_DOTS_MS = 450;
+const MEET_TRAVIS_CHAR_MS = 40;
+
+/**
+ * Typewriter for Meet Travis bubble.
+ * One effect owns the full sequence so React Strict Mode cleanup + remount
+ * restarts cleanly (no phase==="idle" gate that can stick on dots forever).
+ */
+function MeetTravisTypewriter({ active, reduce }: { active: boolean; reduce: boolean }) {
+  const [phase, setPhase] = useState<"idle" | "dots" | "typing" | "done">(
+    reduce ? "done" : "idle",
+  );
+  const [chars, setChars] = useState(reduce ? MEET_TRAVIS_LINE.length : 0);
+
+  useEffect(() => {
+    if (reduce) {
+      setPhase("done");
+      setChars(MEET_TRAVIS_LINE.length);
+      return;
+    }
+    if (!active) return;
+
+    let cancelled = false;
+    let timeoutId = 0;
+
+    const schedule = (fn: () => void, ms: number) => {
+      timeoutId = window.setTimeout(fn, ms);
+    };
+
+    setPhase("dots");
+    setChars(0);
+
+    schedule(() => {
+      if (cancelled) return;
+      setPhase("typing");
+      let i = 0;
+      const typeNext = () => {
+        if (cancelled) return;
+        i += 1;
+        setChars(i);
+        if (i >= MEET_TRAVIS_LINE.length) {
+          setPhase("done");
+          return;
+        }
+        schedule(typeNext, MEET_TRAVIS_CHAR_MS);
+      };
+      schedule(typeNext, MEET_TRAVIS_CHAR_MS);
+    }, MEET_TRAVIS_DOTS_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+    };
+  }, [active, reduce]);
+
+  const visible = MEET_TRAVIS_LINE.slice(0, chars);
+  const showCaret = phase === "typing" || phase === "done";
+
+  return (
+    <p
+      className="relative min-h-[2.6em] w-full font-display text-base font-bold leading-snug tracking-tight text-[#0B1215] sm:min-h-[2.55em] sm:text-[17px]"
+      aria-label={MEET_TRAVIS_LINE}
+    >
+      {/* Invisible full string reserves width/height so the bubble never jumps */}
+      <span className="invisible block select-none whitespace-pre-wrap" aria-hidden>
+        {MEET_TRAVIS_LINE}
+      </span>
+      <span className="absolute inset-0 flex items-center">
+        {phase === "dots" || phase === "idle" ? (
+          <span className="inline-flex items-center gap-1.5 pl-0.5" aria-hidden>
+            {[0, 1, 2].map((i) => (
+              <motion.span
+                key={i}
+                className="size-1.5 rounded-full bg-[#0B1215]/35"
+                animate={{ opacity: [0.25, 1, 0.25], y: [0, -2, 0] }}
+                transition={{
+                  duration: 0.9,
+                  repeat: Infinity,
+                  ease: "easeInOut",
+                  delay: i * 0.16,
+                }}
+              />
+            ))}
+          </span>
+        ) : (
+          <span className="whitespace-pre-wrap">
+            {visible}
+            {showCaret && (
+              <motion.span
+                className="ml-0.5 inline-block h-[1.05em] w-[2px] translate-y-[0.12em] rounded-sm bg-[var(--travis-green)] align-middle"
+                animate={{ opacity: [1, 0, 1] }}
+                transition={{ duration: 0.9, repeat: Infinity, ease: "linear" }}
+                aria-hidden
+              />
+            )}
+          </span>
+        )}
+      </span>
+    </p>
+  );
+}
+
+/** Section 02 — Meet Travis, smiling agent with speech bubble (on purple band). */
+export function MeetTravisCard({ className }: { className?: string }) {
+  const reduce = useReducedMotion() ?? false;
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const inView = useInView(bubbleRef, { once: true, amount: 0.1 });
+
+  return (
+    <div
+      className={cn(
+        "relative mx-auto flex min-h-[340px] w-full max-w-[500px] items-center justify-center overflow-visible pt-12 sm:min-h-[420px] sm:pt-14",
+        className,
+      )}
+    >
+      <motion.div
+        className="relative z-10 mt-6 sm:mt-8"
+        animate={reduce ? undefined : { y: [0, -14, 0], rotate: [-4, -8, -4] }}
+        transition={
+          reduce
+            ? undefined
+            : { duration: 3.4, repeat: Infinity, ease: "easeInOut" }
+        }
+      >
+        {/* Soft green ambient glow — pops against purple */}
+        <div
+          className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl sm:h-80 sm:w-80"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(25,199,107,0.58) 0%, rgba(25,199,107,0.18) 48%, transparent 70%)",
+          }}
+          aria-hidden
+        />
+        <span className="sm:hidden">
+          <Voyager size={220} expression="celebrating" pose="hover" color="#19C76B" />
+        </span>
+        <span className="hidden sm:inline-flex">
+          <Voyager size={252} expression="celebrating" pose="hover" color="#19C76B" />
+        </span>
+      </motion.div>
+
+      <motion.div
+        ref={bubbleRef}
+        className="absolute left-1/2 top-0 z-20 w-[min(90%,256px)] -translate-x-1/2 sm:left-auto sm:right-0 sm:w-[268px] sm:translate-x-0"
+        initial={reduce ? false : { opacity: 0, y: 14, scale: 0.94 }}
+        whileInView={{ opacity: 1, y: 0, scale: 1 }}
+        viewport={{ once: true }}
+        animate={reduce ? undefined : { y: [0, -7, 0] }}
+        transition={
+          reduce
+            ? { duration: 0.5, ease: EASE }
+            : {
+                opacity: { duration: 0.55, ease: EASE },
+                scale: { duration: 0.55, ease: EASE },
+                y: {
+                  duration: 3.8,
+                  repeat: Infinity,
+                  ease: "easeInOut",
+                  delay: 0.45,
+                },
+              }
+        }
+      >
+        <div className="relative min-h-[72px] min-w-[min(90%,256px)] rounded-[22px] bg-white px-5 py-4 shadow-[0_18px_44px_rgba(45,20,120,0.28)] sm:min-w-[268px]">
+          {/* Curved iMessage-style chat tail — bottom-left, pointing down toward Travis */}
+          <svg
+            className="pointer-events-none absolute -bottom-[14px] left-6 h-[18px] w-[24px] drop-shadow-[0_6px_10px_rgba(45,20,120,0.12)] sm:left-8"
+            viewBox="0 0 24 18"
+            aria-hidden
+          >
+            <path
+              d="M2 0c.6 7.2-.4 12.4-2 17.2C8.2 12.6 15 7.2 21.5 0H2Z"
+              fill="#FFFFFF"
+            />
+          </svg>
+          <MeetTravisTypewriter active={inView} reduce={reduce} />
+        </div>
+      </motion.div>
+    </div>
+  );
+}
+
+/** Section 03 — shared flight / stay options. */
 export function MockExplore({ className }: { className?: string }) {
   const reduce = useReducedMotion();
   const flights = [
@@ -183,7 +366,7 @@ export function MockExplore({ className }: { className?: string }) {
         <div className="mb-3 flex items-center justify-between">
           <div>
             <p className="text-xs font-bold text-[var(--deep-forest)]">Explore</p>
-            <p className="text-[10px] text-[var(--muted-foreground)]">Same options for everyone</p>
+            <p className="text-[10px] text-[var(--muted-foreground)]">Shared shortlist · vote fast</p>
           </div>
           <Voyager size={32} expression="searching" pose="bank" animate={false} />
         </div>
@@ -277,7 +460,7 @@ export function MockOrganize({ className }: { className?: string }) {
         <div className="mb-4 flex items-center justify-between px-1">
           <div>
             <p className="text-sm font-bold text-white">Cali weekend</p>
-            <p className="text-[10px] text-white/55">Travis keeps it moving</p>
+            <p className="text-[10px] text-white/55">Live itinerary</p>
           </div>
           <Voyager size={36} expression="found" pose="hover" color="#FFDA55" animate={false} />
         </div>
@@ -330,7 +513,233 @@ export function MockOrganize({ className }: { className?: string }) {
   );
 }
 
-/** Section 04 — group voting moment. */
+function CurrencyCoin({
+  symbol,
+  className,
+  tone = "forest",
+}: {
+  symbol: string;
+  className?: string;
+  tone?: "forest" | "green" | "sky" | "cream";
+}) {
+  const tones = {
+    forest: "border-[var(--deep-forest)]/12 bg-[var(--deep-forest)] text-white",
+    green: "border-[var(--travis-green)]/25 bg-[#E8F7EE] text-[var(--travis-green)]",
+    sky: "border-[#65B8F5]/30 bg-[#EFF7FD] text-[#2B7AB8]",
+    cream: "border-black/[0.06] bg-white text-[var(--deep-forest)]",
+  } as const;
+
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "inline-grid size-9 place-items-center rounded-full border font-display text-[15px] font-bold leading-none shadow-[0_10px_24px_rgba(7,59,48,0.14)] sm:size-10 sm:text-base",
+        tones[tone],
+        className,
+      )}
+    >
+      {symbol}
+    </span>
+  );
+}
+
+/** Section 04 — trip tab / expense split (multi-currency). */
+export function MockTabs({ className }: { className?: string }) {
+  const reduce = useReducedMotion();
+  const expenses = [
+    {
+      title: "Villa deposit",
+      meta: "Split 4 ways · USD",
+      total: "$800",
+      each: "$200",
+      avatars: [
+        { who: "A", color: "#65B8F5" },
+        { who: "M", color: "#A58BF6" },
+        { who: "J", color: "#FF9B62" },
+        { who: "S", color: "#19C76B" },
+      ],
+    },
+    {
+      title: "Tapas dinner",
+      meta: "Split 4 ways · EUR",
+      total: "€164",
+      each: "€41",
+      avatars: [
+        { who: "A", color: "#65B8F5" },
+        { who: "M", color: "#A58BF6" },
+        { who: "J", color: "#FF9B62" },
+        { who: "S", color: "#19C76B" },
+      ],
+    },
+    {
+      title: "Airport transfer",
+      meta: "Split 4 ways · GBP",
+      total: "£58",
+      each: "£14.50",
+      avatars: [
+        { who: "A", color: "#65B8F5" },
+        { who: "M", color: "#A58BF6" },
+        { who: "J", color: "#FF9B62" },
+        { who: "S", color: "#19C76B" },
+      ],
+    },
+  ];
+
+  const currencies = [
+    { code: "USD", symbol: "$" },
+    { code: "EUR", symbol: "€" },
+    { code: "GBP", symbol: "£" },
+    { code: "JPY", symbol: "¥" },
+    { code: "ILS", symbol: "₪" },
+  ];
+
+  return (
+    <div className={cn("relative", className)}>
+      {/* Floating currency coins — peek around the phone card */}
+      <motion.div
+        className="pointer-events-none absolute -right-1 top-10 z-20 sm:-right-3 sm:top-12"
+        initial={reduce ? false : { opacity: 0, y: 10, scale: 0.9 }}
+        whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
+        viewport={{ once: true }}
+        transition={{ duration: 0.55, delay: 0.12, ease: EASE }}
+        aria-hidden
+      >
+        <CurrencyCoin symbol="€" tone="green" className="rotate-[8deg]" />
+      </motion.div>
+      <motion.div
+        className="pointer-events-none absolute -left-1 top-[42%] z-20 sm:-left-4"
+        initial={reduce ? false : { opacity: 0, x: -8, scale: 0.9 }}
+        whileInView={reduce ? undefined : { opacity: 1, x: 0, scale: 1 }}
+        viewport={{ once: true }}
+        transition={{ duration: 0.55, delay: 0.22, ease: EASE }}
+        aria-hidden
+      >
+        <CurrencyCoin symbol="$" tone="forest" className="-rotate-[10deg]" />
+      </motion.div>
+      <motion.div
+        className="pointer-events-none absolute -right-0.5 bottom-24 z-20 sm:-right-2 sm:bottom-28"
+        initial={reduce ? false : { opacity: 0, y: 12, scale: 0.9 }}
+        whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
+        viewport={{ once: true }}
+        transition={{ duration: 0.55, delay: 0.32, ease: EASE }}
+        aria-hidden
+      >
+        <CurrencyCoin symbol="£" tone="cream" className="rotate-[-6deg]" />
+      </motion.div>
+      <motion.div
+        className="pointer-events-none absolute left-2 top-2 z-10 hidden sm:block"
+        initial={reduce ? false : { opacity: 0, scale: 0.85 }}
+        whileInView={reduce ? undefined : { opacity: 1, scale: 1 }}
+        viewport={{ once: true }}
+        transition={{ duration: 0.5, delay: 0.18, ease: EASE }}
+        aria-hidden
+      >
+        <CurrencyCoin symbol="¥" tone="sky" className="size-8 rotate-[14deg] text-sm shadow-[0_8px_18px_rgba(7,59,48,0.12)] sm:size-8" />
+      </motion.div>
+      <motion.div
+        className="pointer-events-none absolute right-8 top-[58%] z-20 hidden sm:block"
+        initial={reduce ? false : { opacity: 0, y: 8, scale: 0.9 }}
+        whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
+        viewport={{ once: true }}
+        transition={{ duration: 0.5, delay: 0.28, ease: EASE }}
+        aria-hidden
+      >
+        <CurrencyCoin symbol="₪" tone="cream" className="size-8 rotate-[11deg] text-sm shadow-[0_8px_18px_rgba(7,59,48,0.12)] sm:size-8" />
+      </motion.div>
+
+      <PhoneChrome className="relative z-10">
+        <div className="mb-2.5 flex items-center justify-between">
+          <div>
+            <p className="text-sm font-bold text-[var(--deep-forest)]">Trip tab</p>
+            <p className="text-[10px] text-[var(--muted-foreground)]">Madrid Crew · 4</p>
+          </div>
+          <Voyager size={32} expression="found" pose="hover" animate={false} />
+        </div>
+
+        {/* Compact multi-currency strip */}
+        <div className="mb-3 flex items-center gap-1.5 overflow-hidden">
+          {currencies.map((c) => (
+            <span
+              key={c.code}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-black/[0.06] bg-white px-2 py-0.5 shadow-[0_2px_8px_rgba(7,59,48,0.06)]"
+            >
+              <span className="grid size-4 place-items-center rounded-full bg-[var(--deep-forest)] text-[9px] font-bold leading-none text-white">
+                {c.symbol}
+              </span>
+              <span className="text-[9px] font-bold tracking-wide text-[var(--deep-forest)]/70">
+                {c.code}
+              </span>
+            </span>
+          ))}
+        </div>
+
+        <div className="space-y-2">
+          {expenses.map((e, i) => (
+            <motion.div
+              key={e.title}
+              className="rounded-2xl bg-white p-3 shadow-sm"
+              initial={reduce ? false : { opacity: 0, y: 12 }}
+              whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.45, delay: 0.08 * i, ease: EASE }}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-[var(--deep-forest)]">{e.title}</p>
+                  <p className="text-[10px] text-[var(--muted-foreground)]">{e.meta}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-sm font-extrabold text-[var(--deep-forest)]">{e.total}</p>
+                  <p className="text-[10px] font-semibold text-[var(--travis-green)]">{e.each} ea</p>
+                </div>
+              </div>
+              <div className="mt-2 flex -space-x-1.5">
+                {e.avatars.map((a) => (
+                  <Avatar key={a.who} initials={a.who} color={a.color} />
+                ))}
+              </div>
+            </motion.div>
+          ))}
+        </div>
+
+        <motion.div
+          className="mt-3 flex items-center justify-between rounded-2xl bg-[#E8F7EE] px-3 py-2.5"
+          initial={reduce ? false : { opacity: 0, y: 10 }}
+          whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.5, delay: 0.3, ease: EASE }}
+        >
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--travis-green)]">
+            <span className="grid size-4 place-items-center rounded-full bg-[var(--travis-green)] text-[9px] text-white">
+              ✓
+            </span>
+            All settled
+          </span>
+          <span className="text-[10px] font-semibold text-[var(--deep-forest)]/55">
+            $ · € · £ settled
+          </span>
+        </motion.div>
+      </PhoneChrome>
+
+      <motion.div
+        className="absolute -bottom-5 -left-2 z-20 w-[70%] sm:-left-4 sm:w-[64%]"
+        initial={reduce ? false : { opacity: 0, y: 18, rotate: -4 }}
+        whileInView={reduce ? undefined : { opacity: 1, y: 0, rotate: -2 }}
+        viewport={{ once: true, margin: "-8%" }}
+        transition={{ duration: 0.65, delay: 0.28, ease: EASE }}
+      >
+        <div className="rounded-2xl border border-[var(--travis-green)]/20 bg-white px-3 py-2.5 shadow-[0_16px_36px_rgba(7,59,48,0.16)]">
+          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--travis-green)]">
+            Your balance
+          </p>
+          <p className="mt-0.5 text-sm font-extrabold text-[var(--deep-forest)]">$0 · even</p>
+        </div>
+      </motion.div>
+    </div>
+  );
+}
+
+/** Section 05 — group voting moment. */
 export function MockVote({ className }: { className?: string }) {
   const reduce = useReducedMotion();
   const options = [
@@ -345,7 +754,7 @@ export function MockVote({ className }: { className?: string }) {
           <Voyager size={34} expression="celebrating" pose="lift-off" animate={false} />
           <div>
             <p className="text-sm font-bold text-[var(--deep-forest)]">Flight vote</p>
-            <p className="text-[10px] text-[var(--muted-foreground)]">The group decides</p>
+            <p className="text-[10px] text-[var(--muted-foreground)]">Agree · then book</p>
           </div>
         </div>
 
@@ -403,7 +812,7 @@ export function MockVote({ className }: { className?: string }) {
           transition={{ duration: 0.55, delay: 0.3, ease: EASE }}
         >
           <p className="text-xs font-bold text-white">Book when everyone&apos;s in</p>
-          <p className="mt-0.5 text-[10px] text-white/65">Find. Agree. Book. Go.</p>
+          <p className="mt-0.5 text-[10px] text-white/65">Idea → boarding pass</p>
         </motion.div>
       </PhoneChrome>
     </div>

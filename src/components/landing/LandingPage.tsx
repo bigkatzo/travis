@@ -4,22 +4,38 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   motion,
+  useInView,
   useReducedMotion,
   useScroll,
   useTransform,
 } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
 import { HeroVoyager } from "@/components/landing/HeroVoyager";
+import { LandingBotGathering } from "@/components/landing/LandingBotGathering";
 import { LandingChromeLock } from "@/components/landing/LandingChromeLock";
+import { GetAppQrWidget } from "@/components/landing/GetAppQrWidget";
 import { ScrollVoyager } from "@/components/landing/ScrollVoyager";
-import { FlightTrail } from "@/components/landing/TravelMotifs";
-import { HeroProductPreview } from "@/components/landing/ProductMocks";
+import { FlightTrail, HorizonGlow } from "@/components/landing/TravelMotifs";
 import {
-  ClosingAndFooter,
+  HeroProductPreview,
+  MeetTravisCard,
+  MockExplore,
+  MockGroupChat,
+  MockOrganize,
+  MockTabs,
+  MockVote,
+} from "@/components/landing/ProductMocks";
+import {
+  DarkFooter,
   EveryoneHappySection,
   GroupChatSection,
   TellTravisSection,
 } from "@/components/landing/LandingCraftSections";
+import {
+  DestinationWash,
+  SHOW_DESTINATION_SILHOUETTES,
+  type DestinationVariant,
+} from "@/components/landing/DestinationSilhouettes";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 const GET_BANNER_KEY = "travis_landing_get_banner_dismissed";
@@ -33,6 +49,93 @@ const VOICE = [
   "Book as one",
   "Travis in control",
 ];
+
+/**
+ * Visual product bands. Workflow steps 03–06 get numbered eyebrows;
+ * Meet Travis + Make it happen stay unnumbered. Craft sections own 01–02.
+ */
+const BENEFITS = [
+  {
+    id: "meet-travis",
+    title: "Meet Travis, your group's travel agent.",
+    body: "",
+    step: undefined as string | undefined,
+    band: "purple" as const,
+    destination: undefined,
+    Mock: MeetTravisCard,
+  },
+  {
+    id: "happen",
+    title: "Make the trip actually happen.",
+    body: 'Turn "we should go" texts into real dates and picks.',
+    step: undefined as string | undefined,
+    band: "canvas" as const,
+    destination: undefined as DestinationVariant | undefined,
+    Mock: MockGroupChat,
+  },
+  {
+    id: "explore",
+    title: "Explore & vote together.",
+    body: "Shared shortlists for flights, stays, and activities — decide as a group.",
+    step: "03",
+    band: "sky" as const,
+    destination: undefined as DestinationVariant | undefined,
+    Mock: MockExplore,
+  },
+  {
+    id: "organize",
+    title: "Everything in one live plan.",
+    body: "Flights, stays, daily schedule, and updates — zero spreadsheets.",
+    step: "04",
+    band: "canvas" as const,
+    destination: undefined as DestinationVariant | undefined,
+    Mock: MockOrganize,
+  },
+  {
+    id: "tabs",
+    title: "Clear tabs, long friendships.",
+    body: "Track every expense, split costs, and settle up in one tap.",
+    step: "05",
+    band: "canvas" as const,
+    destination: undefined as DestinationVariant | undefined,
+    Mock: MockTabs,
+  },
+  {
+    id: "lock-in",
+    title: "Lock it in. Go.",
+    body: "Once the group agrees, everyone's ready to book and fly.",
+    step: "06",
+    band: "forest" as const,
+    destination: undefined as DestinationVariant | undefined,
+    Mock: MockVote,
+  },
+];
+
+function Reveal({
+  children,
+  className,
+  delay = 0,
+}: {
+  children: ReactNode;
+  className?: string;
+  delay?: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const inView = useInView(ref, { once: true, margin: "-12% 0px" });
+  const reduce = useReducedMotion();
+
+  return (
+    <motion.div
+      ref={ref}
+      className={className}
+      initial={reduce ? false : { opacity: 0, y: 36 }}
+      animate={inView || reduce ? { opacity: 1, y: 0 } : undefined}
+      transition={{ duration: 0.8, ease: EASE, delay }}
+    >
+      {children}
+    </motion.div>
+  );
+}
 
 function CtaLink({
   href,
@@ -86,7 +189,7 @@ function GetAppBanner() {
   };
 
   return (
-    <div className="sticky top-0 z-30 border-b border-black/[0.06] bg-[#D8E9FF]/80 backdrop-blur-md">
+    <div className="sticky top-0 z-50 border-b border-black/[0.06] bg-[#D8E9FF]/80 backdrop-blur-md md:hidden">
       <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5 sm:gap-3.5 sm:px-8 sm:py-3">
         <div
           className="flex size-10 shrink-0 items-center justify-center rounded-[11px] bg-[var(--travis-green)] shadow-[0_2px_8px_rgba(25,199,107,0.35)] sm:size-11 sm:rounded-[12px]"
@@ -123,6 +226,219 @@ function GetAppBanner() {
   );
 }
 
+function BenefitSection({
+  item,
+  index,
+}: {
+  item: (typeof BENEFITS)[number];
+  index: number;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  const reduce = useReducedMotion();
+  const flip = index % 2 === 1;
+  const { scrollYProgress } = useScroll({
+    target: ref,
+    offset: ["start end", "end start"],
+  });
+  const visualY = useTransform(scrollYProgress, [0, 1], [reduce ? 0 : 48, reduce ? 0 : -32]);
+  const textY = useTransform(scrollYProgress, [0, 1], [reduce ? 0 : 24, reduce ? 0 : -12]);
+
+  const showDestination =
+    SHOW_DESTINATION_SILHOUETTES && Boolean(item.destination);
+
+  const bandClass = showDestination
+    ? "bg-transparent"
+    : item.band === "forest"
+      ? "landing-band-forest"
+      : item.band === "purple"
+        ? "landing-band-purple"
+        : item.band === "sky"
+          ? "landing-band-sky"
+          : "landing-band-canvas";
+
+  const isPurple = item.band === "purple";
+  const isForest = item.band === "forest";
+  const titleColor = isForest || isPurple ? "text-white" : "text-[var(--deep-forest)]";
+  const bodyColor = isPurple
+    ? "text-[#E8E0FF]"
+    : isForest
+      ? "text-white/80"
+      : "text-[var(--muted-foreground)]";
+  const Mock = item.Mock;
+
+  const headerTheme: HeaderTheme = isPurple || isForest ? "dark" : "light";
+
+  return (
+    <section
+      ref={ref}
+      id={item.id}
+      data-benefit={item.id}
+      data-header-theme={headerTheme}
+      className={`relative flex min-h-[min(88dvh,920px)] items-center overflow-hidden px-5 py-16 sm:px-8 sm:py-20 lg:py-24 ${
+        isPurple ? "-mt-6 pt-20 sm:-mt-8 sm:pt-24" : ""
+      } ${bandClass}`}
+    >
+      {showDestination && item.destination ? (
+        <DestinationWash variant={item.destination} />
+      ) : isPurple ? (
+        /* Flat tonal depth — same family as marquee, no soft rainbow washes */
+        <div className="pointer-events-none absolute inset-0 z-0" aria-hidden>
+          <div className="absolute -right-[12%] top-[-18%] h-[58%] w-[58%] rounded-full bg-[#7B5CFF]" />
+          <div className="absolute -left-[18%] bottom-[-22%] h-[48%] w-[48%] rounded-full bg-[#5B3CE8]" />
+        </div>
+      ) : (
+        <HorizonGlow
+          variant={
+            item.band === "forest" ? "forest" : item.band === "sky" ? "sky" : "green"
+          }
+        />
+      )}
+
+      <div className="relative z-10 mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
+        <motion.div
+          style={{ y: visualY }}
+          className={`relative sm:scale-[1.02] ${flip ? "lg:order-2" : ""}`}
+        >
+          <Mock />
+        </motion.div>
+
+        <motion.div style={{ y: textY }} className={flip ? "lg:order-1" : undefined}>
+          <Reveal>
+            {item.step ? (
+              <p
+                className={`mb-3 font-mono text-[11px] font-bold uppercase tracking-[0.22em] ${
+                  isForest ? "text-white/55" : "text-[var(--travis-green)]"
+                }`}
+              >
+                {item.step}
+              </p>
+            ) : null}
+            <h2
+              className={`font-display font-bold leading-[1.05] tracking-tight ${titleColor} ${
+                isPurple
+                  ? "text-[clamp(2.6rem,5.8vw,4.1rem)]"
+                  : "text-[clamp(2.35rem,5.2vw,3.75rem)]"
+              }`}
+            >
+              {item.title}
+            </h2>
+            {item.body ? (
+              <p
+                className={`mt-5 max-w-md text-lg leading-relaxed sm:text-xl ${bodyColor} ${
+                  isPurple ? "font-medium tracking-tight" : ""
+                }`}
+              >
+                {item.body}
+              </p>
+            ) : null}
+          </Reveal>
+        </motion.div>
+      </div>
+    </section>
+  );
+}
+
+type HeaderTheme = "light" | "dark";
+
+const HEADER_PROBE_Y = 36;
+
+/** Read which tagged band sits behind the header midpoint. */
+function readHeaderTheme(): HeaderTheme {
+  const nodes = document.querySelectorAll<HTMLElement>("[data-header-theme]");
+  let theme: HeaderTheme = "light";
+  for (const el of nodes) {
+    const rect = el.getBoundingClientRect();
+    if (rect.top <= HEADER_PROBE_Y && rect.bottom > HEADER_PROBE_Y) {
+      const value = el.dataset.headerTheme;
+      if (value === "dark" || value === "light") theme = value;
+    }
+  }
+  return theme;
+}
+
+/**
+ * Mobile-only chrome inside the hero — scrolls away with the sky.
+ * Desktop uses DesktopLandingHeader (fixed outside overflow wrappers).
+ */
+function MobileLandingHeader() {
+  return (
+    <header className="relative z-50 flex items-center justify-between bg-transparent px-5 pt-4 sm:px-8 sm:pt-5 md:hidden">
+      <Link href="/" className="flex items-center gap-2.5 text-[#042419]">
+        <Voyager size={34} expression="idle" pose="hover" color="#19C76B" />
+        <span className="font-display text-lg font-bold tracking-tight">Travis</span>
+      </Link>
+      <CtaLink href="/app" variant="get-app" className="h-9 min-w-0 px-4 text-sm sm:px-5">
+        Try Now
+      </CtaLink>
+    </header>
+  );
+}
+
+/**
+ * Desktop fixed chrome — pinned across the whole page, colors follow the band
+ * under the header (phantom-style light/dark switch).
+ */
+function DesktopLandingHeader() {
+  const [theme, setTheme] = useState<HeaderTheme>("light");
+  const themeRef = useRef<HeaderTheme>("light");
+
+  useEffect(() => {
+    let raf = 0;
+    const sync = () => {
+      raf = 0;
+      const next = readHeaderTheme();
+      if (next !== themeRef.current) {
+        themeRef.current = next;
+        setTheme(next);
+      }
+    };
+    const onScrollOrResize = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(sync);
+    };
+
+    sync();
+    window.addEventListener("scroll", onScrollOrResize, { passive: true });
+    window.addEventListener("resize", onScrollOrResize);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", onScrollOrResize);
+      window.removeEventListener("resize", onScrollOrResize);
+    };
+  }, []);
+
+  const dark = theme === "dark";
+
+  return (
+    <header
+      className="pointer-events-none fixed inset-x-0 top-0 z-50 hidden bg-transparent md:block"
+      data-header-active-theme={theme}
+      aria-label="Site"
+    >
+      <div className="pointer-events-auto flex items-center justify-between px-5 pt-5 sm:px-8">
+        <Link
+          href="/"
+          className={`flex items-center gap-3 transition-colors duration-200 ${
+            dark ? "text-white" : "text-[#042419]"
+          }`}
+        >
+          <Voyager size={40} expression="idle" pose="hover" color="#19C76B" />
+          <span className="font-display text-[24px] font-bold tracking-tight">Travis</span>
+        </Link>
+        <CtaLink
+          href="/app"
+          variant="get-app"
+          className={`h-9 min-w-0 px-5 text-sm transition-shadow duration-200 ${
+            dark ? "ring-2 ring-white/35 shadow-[0_4px_18px_rgba(25,199,107,0.45)]" : ""
+          }`}
+        >
+          Try Now
+        </CtaLink>
+      </div>
+    </header>
+  );
+}
+
 function Hero() {
   const ref = useRef<HTMLElement>(null);
   const reduce = useReducedMotion();
@@ -137,12 +453,14 @@ function Hero() {
   return (
     <section
       ref={ref}
+      data-header-theme="light"
       className="relative isolate min-h-[100dvh] overflow-hidden"
       style={{
         background:
           "radial-gradient(ellipse 95% 60% at 82% -12%, rgba(255,255,255,0.85), transparent 55%), radial-gradient(ellipse 55% 42% at 12% 12%, rgba(255,255,255,0.55), transparent 58%), radial-gradient(ellipse 40% 35% at 88% 48%, rgba(219,234,254,0.65), transparent 60%), linear-gradient(180deg, #CFE4FF 0%, #DBEAFE 26%, #E8F2FF 52%, #EEF6FF 72%, #F3F6F2 90%, #F6F5EF 100%)",
       }}
     >
+      <MobileLandingHeader />
       <div className="landing-noise pointer-events-none absolute inset-0 opacity-[0.14]" aria-hidden />
 
       <motion.div style={{ y: drift }} className="pointer-events-none absolute inset-0" aria-hidden>
@@ -153,19 +471,9 @@ function Hero() {
         />
       </motion.div>
 
-      <header className="relative z-10 flex items-center justify-between px-5 pt-4 sm:px-8 sm:pt-5">
-        <Link href="/" className="flex items-center gap-2.5 text-[#0B1215]">
-          <Voyager size={34} expression="idle" pose="hover" color="#19C76B" />
-          <span className="font-display text-lg font-bold tracking-tight">Travis</span>
-        </Link>
-        <CtaLink href="/app" variant="get-app" className="h-9 min-w-0 px-4 text-sm sm:px-5">
-          Try Now
-        </CtaLink>
-      </header>
-
       <motion.div
         style={{ y, opacity }}
-        className="relative z-10 mx-auto grid min-h-[calc(100dvh-68px)] w-full max-w-6xl items-center gap-10 px-5 pb-28 pt-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-8 lg:pb-20 lg:pt-4 sm:px-8"
+        className="relative z-10 mx-auto grid min-h-[calc(100dvh-68px)] w-full max-w-6xl items-center gap-10 px-5 pb-28 pt-4 sm:px-8 md:min-h-dvh md:pb-24 md:pt-20 lg:grid-cols-[1.05fr_0.95fr] lg:gap-8 lg:pb-20 lg:pt-24"
       >
         <div className="flex flex-col items-center text-center lg:items-start lg:text-left">
           <div className="flex flex-col items-center lg:flex-row lg:items-center lg:gap-3 xl:gap-4">
@@ -194,10 +502,10 @@ function Hero() {
             className="mt-9 flex flex-wrap items-center justify-center gap-3 lg:justify-start"
           >
             <CtaLink href="/app" variant="primary" className="min-w-[168px]">
-              Start trip
+              Try Now
             </CtaLink>
-            <CtaLink href="#group-chat" variant="secondary" className="min-w-[168px]">
-              Add to your chat
+            <CtaLink href="#meet-travis" variant="secondary" className="min-w-[168px]">
+              See how it works
             </CtaLink>
           </motion.div>
         </div>
@@ -225,8 +533,12 @@ export function LandingPage() {
   const reduce = useReducedMotion();
 
   return (
-    <div className="landing-root relative overflow-x-clip bg-[var(--canvas)]">
+    <>
       <LandingChromeLock />
+      {/* Outside overflow-x-clip so fixed positioning is never trapped. */}
+      <DesktopLandingHeader />
+      <GetAppQrWidget />
+      <div className="landing-root relative overflow-x-clip bg-[var(--canvas)]">
       <GetAppBanner />
       <ScrollVoyager />
       <Hero />
@@ -256,13 +568,45 @@ export function LandingPage() {
         </div>
       </div>
 
-      {/* Spacer so the first craft section clears the tilted marquee overlay */}
-      <div className="h-10 sm:h-12" aria-hidden />
-
-      <TellTravisSection />
+      {/* Full story arc — workflow steps 01–06 start at Drop Travis into the chat. */}
+      <BenefitSection item={BENEFITS[0]} index={0} />
+      <BenefitSection item={BENEFITS[1]} index={1} />
       <GroupChatSection />
+      <TellTravisSection />
       <EveryoneHappySection />
-      <ClosingAndFooter />
-    </div>
+      <BenefitSection item={BENEFITS[2]} index={2} />
+      <BenefitSection item={BENEFITS[3]} index={3} />
+      <BenefitSection item={BENEFITS[4]} index={4} />
+      <BenefitSection item={BENEFITS[5]} index={5} />
+
+      <section
+        id="start"
+        data-benefit="closing"
+        data-header-theme="light"
+        className="relative flex min-h-[min(72dvh,780px)] flex-col items-center justify-center overflow-x-clip px-5 py-20 text-center sm:px-8 sm:py-24"
+        style={{
+          background:
+            "radial-gradient(ellipse 65% 50% at 50% 30%, rgba(232,247,238,0.55), transparent 60%), #FAF9F5",
+        }}
+      >
+        <Reveal className="relative z-10 w-full max-w-lg">
+          <LandingBotGathering className="mb-2" />
+          <h2 className="mt-6 font-display text-[clamp(2.5rem,6vw,3.75rem)] font-bold leading-[1.05] tracking-tight text-[var(--deep-forest)]">
+            Start trip.
+          </h2>
+          <p className="mt-4 text-lg tracking-tight text-[#4B5563] sm:text-xl">
+            Try Travis on your next adventure.
+          </p>
+          <div className="mt-9 flex justify-center">
+            <CtaLink href="/app" variant="primary" className="min-w-[180px]">
+              Try Now
+            </CtaLink>
+          </div>
+        </Reveal>
+      </section>
+
+      <DarkFooter />
+      </div>
+    </>
   );
 }

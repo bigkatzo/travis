@@ -4,6 +4,10 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
+import {
+  DestinationWash,
+  SHOW_DESTINATION_SILHOUETTES,
+} from "@/components/landing/DestinationSilhouettes";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 
@@ -65,7 +69,7 @@ const PROMPTS = [
   },
   {
     id: "rebook",
-    label: "Rebook our stay if a better one opens",
+    label: "Watch our stay and rebook if a better one opens",
     reply: "Watching Madrid stays under $180/nt near Retiro.",
     card: {
       airline: "Casa Luz",
@@ -76,15 +80,15 @@ const PROMPTS = [
     },
   },
   {
-    id: "split",
-    label: "Split the dinner tab 7 ways",
-    reply: "Split logged. Everyone owes the same share.",
+    id: "activity",
+    label: "Book a Saturday dinner + evening plan",
+    reply: "Locked a table and a nearby show — synced to the trip.",
     card: {
-      airline: "Dinner · Botín",
-      route: "7 travelers",
-      price: "$38 ea",
-      meta: "Total $266 · even split",
-      badge: "Synced to the trip",
+      airline: "Botín · 8:30pm",
+      route: "Dinner + flamenco",
+      price: "$42 ea",
+      meta: "7 seats · walking distance",
+      badge: "Pinned to Saturday",
     },
   },
 ] as const;
@@ -98,12 +102,20 @@ export function TellTravisSection() {
   return (
     <section
       id="tell-travis"
-      className="relative overflow-hidden px-5 py-20 sm:px-8 sm:py-28"
-      style={{
-        background:
-          "radial-gradient(ellipse 70% 50% at 50% 0%, rgba(216,233,255,0.7), transparent 60%), #F6F5EF",
-      }}
+      data-header-theme="light"
+      className={`relative overflow-hidden px-5 py-16 sm:px-8 sm:py-20 lg:py-24 ${
+        SHOW_DESTINATION_SILHOUETTES ? "bg-transparent" : ""
+      }`}
+      style={
+        SHOW_DESTINATION_SILHOUETTES
+          ? undefined
+          : {
+              background:
+                "radial-gradient(ellipse 70% 50% at 50% 0%, rgba(216,233,255,0.7), transparent 60%), #F6F5EF",
+            }
+      }
     >
+      {SHOW_DESTINATION_SILHOUETTES ? <DestinationWash variant="beach" /> : null}
       <div className="relative z-10 mx-auto grid w-full max-w-5xl items-center gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:gap-14">
         <div>
           <motion.p
@@ -111,9 +123,9 @@ export function TellTravisSection() {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, margin: "-10%" }}
             transition={{ duration: 0.55, ease: EASE }}
-            className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--travis-green)]"
+            className="font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--travis-green)]"
           >
-            1:1 with Travis
+            02
           </motion.p>
           <motion.h2
             initial={reduce ? false : { opacity: 0, y: 16 }}
@@ -131,7 +143,7 @@ export function TellTravisSection() {
             transition={{ duration: 0.55, delay: reduce ? 0 : 0.1, ease: EASE }}
             className="mt-4 max-w-sm text-base text-[#4B5563] sm:text-lg"
           >
-            Make the group trip happen — one ask at a time.
+            DM your dates, budget, or vibe privately — Travis balances the group.
           </motion.p>
 
           <div className="mt-8 flex flex-col gap-2.5">
@@ -279,6 +291,50 @@ const VOTE_PICKS = [
   { name: "Botín · Sat", meta: "Dinner · 8pm", votes: "6/7" },
 ] as const;
 
+function WhatsAppIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden className={className}>
+      <path
+        fill="#25D366"
+        d="M12 2C6.48 2 2 6.48 2 12c0 1.76.46 3.41 1.26 4.84L2 22l5.33-1.4A9.93 9.93 0 0 0 12 22c5.52 0 10-4.48 10-10S17.52 2 12 2Z"
+      />
+      <path
+        fill="#fff"
+        d="M16.7 14.35c-.22-.11-1.3-.64-1.5-.71-.2-.08-.35-.11-.5.11-.14.22-.57.71-.7.86-.13.14-.26.16-.48.05-.22-.11-.93-.34-1.77-1.1-.65-.58-1.1-1.3-1.22-1.52-.13-.22-.01-.34.1-.45.1-.1.22-.26.33-.39.11-.13.15-.22.22-.37.07-.14.04-.27-.02-.38-.06-.11-.5-1.2-.68-1.64-.18-.43-.36-.37-.5-.38h-.42c-.15 0-.38.05-.58.27-.2.22-.76.74-.76 1.81s.78 2.1.89 2.25c.11.14 1.53 2.34 3.71 3.28 2.18.94 2.18.63 2.57.59.4-.04 1.28-.52 1.46-1.03.18-.5.18-.94.13-1.03-.05-.1-.2-.16-.42-.27Z"
+      />
+    </svg>
+  );
+}
+
+function SmsIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden className={className}>
+      <path
+        fill="#34C759"
+        d="M19.5 3.5h-15A2.5 2.5 0 0 0 2 6v9.2c0 1.38 1.12 2.5 2.5 2.5H8l3.2 3.55a1 1 0 0 0 1.6 0L16 17.7h3.5A2.5 2.5 0 0 0 22 15.2V6a2.5 2.5 0 0 0-2.5-2.5Z"
+      />
+    </svg>
+  );
+}
+
+function TelegramIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden className={className}>
+      <circle cx="12" cy="12" r="10" fill="#2AABEE" />
+      <path
+        fill="#fff"
+        d="M16.9 8.15c.12-.06.26 0 .3.13.1.4.9 4.55 1.24 6.72.14.9-.04 1.2-.6 1.24-.55.04-.96-.32-1.5-.64-.86-.51-1.35-.82-2.18-1.32-.97-.58-.34-1.1.22-1.68.14-.15 2.7-2.47 2.75-2.68.01-.03 0-.12-.08-.1-.12.04-1.95 1.24-3.64 2.4-.5.34-.95.5-1.4.49-.46-.01-1.35-.26-2.01-.48-.81-.26-1.45-.4-1.4-.85.03-.23.35-.47.97-.72 3.77-1.64 6.28-2.72 7.53-3.24.47-.2.93-.25 1.12-.26Z"
+      />
+    </svg>
+  );
+}
+
+const CHAT_CHANNELS = [
+  { id: "whatsapp", label: "WhatsApp", Icon: WhatsAppIcon },
+  { id: "sms", label: "SMS", Icon: SmsIcon },
+  { id: "telegram", label: "Telegram", Icon: TelegramIcon },
+] as const;
+
 /** Group chat drop-in — hero CTA scrolls here via #group-chat. */
 export function GroupChatSection() {
   const reduce = useReducedMotion();
@@ -286,12 +342,20 @@ export function GroupChatSection() {
   return (
     <section
       id="group-chat"
-      className="relative overflow-hidden px-5 py-20 sm:px-8 sm:py-28"
-      style={{
-        background:
-          "radial-gradient(ellipse 60% 45% at 80% 20%, rgba(165,139,246,0.12), transparent 55%), radial-gradient(ellipse 50% 40% at 10% 80%, rgba(25,199,107,0.08), transparent 50%), #EEF6FF",
-      }}
+      data-header-theme="light"
+      className={`relative overflow-hidden px-5 py-16 sm:px-8 sm:py-20 lg:py-24 ${
+        SHOW_DESTINATION_SILHOUETTES ? "bg-transparent" : ""
+      }`}
+      style={
+        SHOW_DESTINATION_SILHOUETTES
+          ? undefined
+          : {
+              background:
+                "radial-gradient(ellipse 60% 45% at 80% 20%, rgba(165,139,246,0.12), transparent 55%), radial-gradient(ellipse 50% 40% at 10% 80%, rgba(25,199,107,0.08), transparent 50%), #EEF6FF",
+            }
+      }
     >
+      {SHOW_DESTINATION_SILHOUETTES ? <DestinationWash variant="city" /> : null}
       <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-col items-center">
         <motion.div
           initial={reduce ? false : { opacity: 0, y: 16 }}
@@ -300,12 +364,31 @@ export function GroupChatSection() {
           transition={{ duration: 0.6, ease: EASE }}
           className="max-w-xl text-center"
         >
+          <p className="mb-3 font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--travis-green)]">
+            01
+          </p>
           <h2 className="font-display text-[clamp(2.2rem,5vw,3.5rem)] font-bold leading-[1.05] tracking-tight text-[#0B1215]">
             Drop Travis into the chat.
           </h2>
           <p className="mt-4 text-base text-[#4B5563] sm:text-lg">
-            Let him do the work — the app stays synced.
+            Works right where your friends already talk.
           </p>
+          <ul
+            className="mt-5 flex flex-wrap items-center justify-center gap-2"
+            aria-label="Works in WhatsApp, SMS, and Telegram"
+          >
+            {CHAT_CHANNELS.map(({ id, label, Icon }) => (
+              <li
+                key={id}
+                className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.06] bg-white/90 px-3 py-1.5 shadow-[0_2px_10px_rgba(15,23,42,0.04)]"
+              >
+                <Icon className="size-[15px] shrink-0" />
+                <span className="text-[12px] font-semibold tracking-tight text-[#0B1215]">
+                  {label}
+                </span>
+              </li>
+            ))}
+          </ul>
         </motion.div>
 
         <motion.div
@@ -328,7 +411,7 @@ export function GroupChatSection() {
               </div>
               <div className="min-w-0">
                 <p className="font-display text-sm font-bold text-[#0B1215]">Madrid Crew · 7</p>
-                <p className="text-[11px] text-[#6B7280]">Travis is in the chat</p>
+                <p className="text-[11px] text-[#6B7280]">Travis is on it</p>
               </div>
             </div>
 
@@ -362,7 +445,7 @@ export function GroupChatSection() {
                 <div className="min-w-0 flex-1">
                   <p className="mb-1.5 text-[11px] font-bold text-[var(--travis-green)]">Travis</p>
                   <div className="rounded-[18px] rounded-bl-md bg-white px-3.5 py-2.5 text-[13px] font-medium leading-snug text-[#0B1215] shadow-[0_2px_8px_rgba(15,23,42,0.05)]">
-                    On it — matching picks in-chat. Synced to your trip.
+                    On it — matched picks below. Synced to your trip.
                   </div>
 
                   <div className="mt-2.5 overflow-hidden rounded-2xl border border-black/[0.06] bg-white shadow-[0_10px_28px_rgba(15,23,42,0.08)]">
@@ -410,7 +493,7 @@ export function GroupChatSection() {
               href="/app"
               className="inline-flex h-12 min-w-[180px] items-center justify-center rounded-full bg-[var(--travis-green)] px-7 text-[15px] font-bold tracking-tight text-white shadow-[0_8px_24px_rgba(25,199,107,0.32)] transition hover:brightness-105"
             >
-              Add to your chat
+              Drop Travis in
             </Link>
           </div>
         </motion.div>
@@ -445,7 +528,8 @@ export function EveryoneHappySection() {
   return (
     <section
       id="everyone-happy"
-      className="relative overflow-hidden bg-white px-5 py-24 sm:px-8 sm:py-32"
+      data-header-theme="light"
+      className="relative overflow-hidden bg-white px-5 py-16 sm:px-8 sm:py-20 lg:py-24"
     >
       <motion.div
         initial={reduce ? false : { opacity: 0, y: 20 }}
@@ -454,21 +538,21 @@ export function EveryoneHappySection() {
         transition={{ duration: 0.7, ease: EASE }}
         className="relative z-10 mx-auto max-w-3xl text-center"
       >
-        <p className="font-display text-[clamp(1.65rem,4.2vw,2.65rem)] font-bold leading-[1.35] tracking-tight text-[#0B1215]">
-          Everyone tells their own
+        <div className="font-display text-[clamp(1.65rem,4.2vw,2.65rem)] font-bold leading-[1.35] tracking-tight text-[#0B1215]">
+          Everyone DMs
           <InlineChip rotate={-4} className="!gap-1.5">
             <Voyager size={22} expression="idle" pose="hover" color="#19C76B" animate={false} />
             <span className="font-display text-sm font-bold tracking-tight text-[#0B1215] sm:text-[15px]">
               Travis
             </span>
           </InlineChip>
-          what they want — dates, must-haves,
+          — dates, must-haves,
           <InlineChip rotate={3} className="!py-1">
             <span className="font-display text-[12px] font-bold tracking-tight text-[#0B1215] sm:text-[13px]">
               Budget · $180/nt
             </span>
           </InlineChip>
-          . No awkward polls. Travis stays in control and keeps everyone
+          . No herding cats. Travis balances the group
           <InlineChip rotate={-2.5} className="!gap-1 bg-[#E8F7EE] !border-[var(--travis-green)]/20">
             <CheckIcon className="size-3.5 text-[var(--travis-green)]" />
             <span className="font-display text-[12px] font-bold tracking-tight text-[var(--travis-green)] sm:text-[13px]">
@@ -476,7 +560,7 @@ export function EveryoneHappySection() {
             </span>
           </InlineChip>
           .
-        </p>
+        </div>
       </motion.div>
     </section>
   );
@@ -549,79 +633,51 @@ const FOOTER_COLS = [
   },
 ] as const;
 
-/** Closing CTA band + dark consumer footer. */
-export function ClosingAndFooter() {
-  const reduce = useReducedMotion();
-
+/** Dark consumer footer (#0B1215). Closing CTA lives on LandingPage with LandingBotGathering. */
+export function DarkFooter() {
   return (
-    <>
-      <section
-        id="start"
-        className="relative overflow-hidden px-5 py-16 sm:px-8 sm:py-20"
-        style={{
-          background:
-            "linear-gradient(180deg, #FFFFFF 0%, #E8F2FF 40%, #D8E9FF 100%)",
-        }}
-      >
-        <motion.div
-          initial={reduce ? false : { opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: "-10%" }}
-          transition={{ duration: 0.65, ease: EASE }}
-          className="relative z-10 mx-auto max-w-2xl rounded-[32px] border border-white/70 bg-[#CFE4FF]/55 px-6 py-14 text-center shadow-[0_20px_50px_rgba(101,184,245,0.18)] backdrop-blur-sm sm:px-10 sm:py-16"
-        >
-          <h2 className="font-display text-4xl font-bold tracking-tight text-[#0B1215] sm:text-5xl">
-            Make the group trip happen.
-          </h2>
-          <p className="mt-3 text-base text-[#4B5563] sm:text-lg">
-            Drop Travis in. Let him do the work.
-          </p>
-          <div className="mt-8 flex justify-center">
-            <Link
-              href="/app"
-              className="inline-flex h-12 min-w-[180px] items-center justify-center rounded-full bg-[var(--travis-green)] px-7 text-[15px] font-bold tracking-tight text-white shadow-[0_8px_24px_rgba(25,199,107,0.32)] transition hover:brightness-105"
-            >
-              Start trip
+    <footer
+      data-header-theme="dark"
+      className="bg-[#0B1215] px-5 pb-10 pt-12 text-white sm:px-8 sm:pt-14"
+    >
+      <div className="mx-auto max-w-6xl">
+        <div className="flex flex-col gap-10 lg:flex-row lg:items-start lg:justify-between lg:gap-16">
+          <div className="max-w-xs">
+            <Link href="/" className="inline-flex items-center gap-2.5">
+              <Voyager size={36} expression="idle" pose="hover" color="#19C76B" animate={false} />
+              <span className="font-display text-xl font-bold tracking-tight text-white">
+                Travis
+              </span>
             </Link>
+            <p className="mt-4 font-display text-sm font-semibold tracking-tight text-white/70">
+              Travel, made multiplayer.
+            </p>
+            <p className="mt-6 text-xs text-white/35">© 2026 Travis</p>
           </div>
-        </motion.div>
-      </section>
 
-      <footer className="bg-[#0B1215] px-5 pb-10 pt-14 text-white sm:px-8 sm:pt-16">
-        <div className="mx-auto max-w-6xl">
-          <div className="flex flex-col gap-10 lg:flex-row lg:items-start lg:justify-between lg:gap-16">
-            <div className="max-w-xs">
-              <Link href="/" className="inline-flex items-center gap-2.5">
-                <Voyager size={36} expression="idle" pose="hover" color="#19C76B" animate={false} />
-                <span className="font-display text-xl font-bold tracking-tight text-white">
-                  Travis
-                </span>
-              </Link>
-              <p className="mt-4 font-display text-sm font-semibold tracking-tight text-white/70">
-                Travel, made multiplayer.
-              </p>
-              <p className="mt-6 text-xs text-white/35">© 2026 Travis</p>
-            </div>
-
-            <div className="grid flex-1 grid-cols-2 gap-8 sm:gap-10 lg:grid-cols-4">
-              {FOOTER_COLS.map((col) => (
-                <div key={col.title}>
-                  <p className="font-display text-xs font-bold uppercase tracking-[0.16em] text-white/40">
-                    {col.title}
-                  </p>
-                  <ul className="mt-4 space-y-2.5">
-                    {col.links.map((link) => (
-                      <li key={link.label}>
-                        <FooterLink href={link.href}>{link.label}</FooterLink>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
+          <div className="grid flex-1 grid-cols-2 gap-8 sm:gap-10 lg:grid-cols-4">
+            {FOOTER_COLS.map((col) => (
+              <div key={col.title}>
+                <p className="font-display text-xs font-bold uppercase tracking-[0.16em] text-white/40">
+                  {col.title}
+                </p>
+                <ul className="mt-4 space-y-2.5">
+                  {col.links.map((link) => (
+                    <li key={link.label}>
+                      <FooterLink href={link.href}>{link.label}</FooterLink>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </div>
         </div>
-      </footer>
-    </>
+      </div>
+    </footer>
   );
+}
+
+/** @deprecated Prefer DarkFooter + LandingBotGathering CTA on LandingPage. */
+export function ClosingAndFooter() {
+  return <DarkFooter />;
 }
