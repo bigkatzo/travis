@@ -5,6 +5,9 @@ import { cn } from "@/lib/utils";
 
 export type DestinationVariant = "ski" | "beach" | "forest" | "city";
 
+/** Flip to `true` to re-enable destination washes + silhouettes on the landing page. */
+export const SHOW_DESTINATION_SILHOUETTES = false;
+
 const DRIFT: Record<DestinationVariant, { x: number[]; duration: number }> = {
   ski: { x: [0, 10, 0], duration: 28 },
   beach: { x: [0, -12, 0], duration: 32 },

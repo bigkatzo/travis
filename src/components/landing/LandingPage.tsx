@@ -32,6 +32,7 @@ import {
 } from "@/components/landing/LandingCraftSections";
 import {
   DestinationWash,
+  SHOW_DESTINATION_SILHOUETTES,
   type DestinationVariant,
 } from "@/components/landing/DestinationSilhouettes";
 
@@ -235,7 +236,10 @@ function BenefitSection({
   const visualY = useTransform(scrollYProgress, [0, 1], [reduce ? 0 : 48, reduce ? 0 : -32]);
   const textY = useTransform(scrollYProgress, [0, 1], [reduce ? 0 : 24, reduce ? 0 : -12]);
 
-  const bandClass = item.destination
+  const showDestination =
+    SHOW_DESTINATION_SILHOUETTES && Boolean(item.destination);
+
+  const bandClass = showDestination
     ? "bg-transparent"
     : item.band === "forest"
       ? "landing-band-forest"
@@ -269,7 +273,7 @@ function BenefitSection({
         index === 0 ? "-mt-6 pt-20 sm:-mt-8 sm:pt-24" : ""
       } ${bandClass}`}
     >
-      {item.destination ? (
+      {showDestination && item.destination ? (
         <DestinationWash variant={item.destination} />
       ) : isPurple ? (
         /* Flat tonal depth — same family as marquee, no soft rainbow washes */
@@ -331,9 +335,16 @@ function BenefitSection({
 function LandingHeader() {
   return (
     <header className="relative z-50 flex items-center justify-between bg-transparent px-5 pt-4 sm:px-8 sm:pt-5 md:fixed md:inset-x-0 md:top-0 md:z-50">
-      <Link href="/" className="flex items-center gap-2.5 text-[#0B1215]">
-        <Voyager size={34} expression="idle" pose="hover" color="#19C76B" />
-        <span className="font-display text-lg font-bold tracking-tight">Travis</span>
+      <Link href="/" className="flex items-center gap-2.5 text-[#0B1215] md:gap-3">
+        <span className="md:hidden">
+          <Voyager size={34} expression="idle" pose="hover" color="#19C76B" />
+        </span>
+        <span className="hidden md:inline-flex">
+          <Voyager size={40} expression="idle" pose="hover" color="#19C76B" />
+        </span>
+        <span className="font-display text-lg font-bold tracking-tight md:text-[24px]">
+          Travis
+        </span>
       </Link>
       <CtaLink href="/app" variant="get-app" className="h-9 min-w-0 px-4 text-sm sm:px-5">
         Try Now
@@ -496,7 +507,7 @@ export function LandingPage() {
           </p>
           <div className="mt-9 flex justify-center">
             <CtaLink href="/app" variant="primary" className="min-w-[180px]">
-              Start trip
+              Try Now
             </CtaLink>
           </div>
         </Reveal>

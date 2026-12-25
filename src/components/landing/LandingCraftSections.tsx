@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
-import { DestinationWash } from "@/components/landing/DestinationSilhouettes";
+import {
+  DestinationWash,
+  SHOW_DESTINATION_SILHOUETTES,
+} from "@/components/landing/DestinationSilhouettes";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 
@@ -99,9 +102,19 @@ export function TellTravisSection() {
   return (
     <section
       id="tell-travis"
-      className="relative overflow-hidden bg-transparent px-5 py-16 sm:px-8 sm:py-20 lg:py-24"
+      className={`relative overflow-hidden px-5 py-16 sm:px-8 sm:py-20 lg:py-24 ${
+        SHOW_DESTINATION_SILHOUETTES ? "bg-transparent" : ""
+      }`}
+      style={
+        SHOW_DESTINATION_SILHOUETTES
+          ? undefined
+          : {
+              background:
+                "radial-gradient(ellipse 70% 50% at 50% 0%, rgba(216,233,255,0.7), transparent 60%), #F6F5EF",
+            }
+      }
     >
-      <DestinationWash variant="beach" />
+      {SHOW_DESTINATION_SILHOUETTES ? <DestinationWash variant="beach" /> : null}
       <div className="relative z-10 mx-auto grid w-full max-w-5xl items-center gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:gap-14">
         <div>
           <motion.p
@@ -328,9 +341,19 @@ export function GroupChatSection() {
   return (
     <section
       id="group-chat"
-      className="relative overflow-hidden bg-transparent px-5 py-16 sm:px-8 sm:py-20 lg:py-24"
+      className={`relative overflow-hidden px-5 py-16 sm:px-8 sm:py-20 lg:py-24 ${
+        SHOW_DESTINATION_SILHOUETTES ? "bg-transparent" : ""
+      }`}
+      style={
+        SHOW_DESTINATION_SILHOUETTES
+          ? undefined
+          : {
+              background:
+                "radial-gradient(ellipse 60% 45% at 80% 20%, rgba(165,139,246,0.12), transparent 55%), radial-gradient(ellipse 50% 40% at 10% 80%, rgba(25,199,107,0.08), transparent 50%), #EEF6FF",
+            }
+      }
     >
-      <DestinationWash variant="city" />
+      {SHOW_DESTINATION_SILHOUETTES ? <DestinationWash variant="city" /> : null}
       <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-col items-center">
         <motion.div
           initial={reduce ? false : { opacity: 0, y: 16 }}

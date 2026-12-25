@@ -158,12 +158,12 @@ export function MeetTravisCard({ className }: { className?: string }) {
   return (
     <div
       className={cn(
-        "relative mx-auto flex min-h-[300px] w-full max-w-[440px] items-center justify-center overflow-visible pt-6 sm:min-h-[340px] sm:pt-8",
+        "relative mx-auto flex min-h-[340px] w-full max-w-[500px] items-center justify-center overflow-visible pt-12 sm:min-h-[420px] sm:pt-14",
         className,
       )}
     >
       <motion.div
-        className="relative z-10"
+        className="relative z-10 mt-6 sm:mt-8"
         animate={reduce ? undefined : { y: [0, -14, 0], rotate: [-4, -8, -4] }}
         transition={
           reduce
@@ -173,18 +173,23 @@ export function MeetTravisCard({ className }: { className?: string }) {
       >
         {/* Soft green ambient glow — pops against purple */}
         <div
-          className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-64 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl"
+          className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl sm:h-80 sm:w-80"
           style={{
             background:
               "radial-gradient(circle, rgba(25,199,107,0.58) 0%, rgba(25,199,107,0.18) 48%, transparent 70%)",
           }}
           aria-hidden
         />
-        <Voyager size={200} expression="celebrating" pose="hover" color="#19C76B" />
+        <span className="sm:hidden">
+          <Voyager size={220} expression="celebrating" pose="hover" color="#19C76B" />
+        </span>
+        <span className="hidden sm:inline-flex">
+          <Voyager size={252} expression="celebrating" pose="hover" color="#19C76B" />
+        </span>
       </motion.div>
 
       <motion.div
-        className="absolute left-1/2 top-0 z-20 w-[min(92%,240px)] -translate-x-1/2 sm:left-auto sm:right-2 sm:w-[248px] sm:translate-x-0 lg:right-0"
+        className="absolute left-1/2 top-0 z-20 w-[min(90%,256px)] -translate-x-1/2 sm:left-auto sm:right-0 sm:w-[268px] sm:translate-x-0"
         initial={reduce ? false : { opacity: 0, y: 14, scale: 0.94 }}
         whileInView={{ opacity: 1, y: 0, scale: 1 }}
         viewport={{ once: true }}
@@ -204,12 +209,12 @@ export function MeetTravisCard({ className }: { className?: string }) {
               }
         }
       >
-        <div className="relative rounded-[22px] border border-white/90 bg-white px-4 py-3.5 shadow-[0_18px_44px_rgba(45,20,120,0.28)]">
+        <div className="relative rounded-[24px] border border-white/90 bg-white px-5 py-4 shadow-[0_18px_44px_rgba(45,20,120,0.28)]">
           <span
-            className="absolute -bottom-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-b border-r border-white/90 bg-white sm:bottom-auto sm:left-auto sm:-left-1.5 sm:top-8 sm:translate-x-0 sm:border-b sm:border-l sm:border-r-0"
+            className="absolute -bottom-1.5 left-1/2 h-3.5 w-3.5 -translate-x-1/2 rotate-45 border-b border-r border-white/90 bg-white sm:bottom-auto sm:left-auto sm:-left-1.5 sm:top-9 sm:translate-x-0 sm:border-b sm:border-l sm:border-r-0"
             aria-hidden
           />
-          <p className="font-display text-[15px] font-bold leading-snug tracking-tight text-[#0B1215] sm:text-base">
+          <p className="font-display text-base font-bold leading-snug tracking-tight text-[#0B1215] sm:text-[17px]">
             Hello! Ready to take off?
           </p>
         </div>
