@@ -1997,13 +1997,6 @@ function resetCurrencyOptions() {
   showToast("Currencies reset", "check");
 }
 
-function fxFootText() {
-  const opts = (state.currencyOptions || defaultCurrencyOptions()).filter(c => c !== "USD" && FX[c]);
-  const bits = opts.slice(0, MAX_CURRENCY_OPTIONS).map(c => `${FX[c].symbol}${Number(FX[c].rate).toFixed(c === "JPY" || c === "KRW" || Number(FX[c].rate) >= 100 ? 0 : 2)}`);
-  if (!bits.length) return `FX: USD base (ECB, ${FX.date})`;
-  return `FX: $1 = ${bits.join(" · ")} (ECB, ${FX.date})`;
-}
-
 function filterCurrencyCatalog(query) {
   const q = String(query || "").trim().toLowerCase();
   const catalogCodes = Object.keys(CURRENCY_CATALOG);
@@ -2925,8 +2918,6 @@ async function fetchPrices(manual = false) {
       }
       state.faresAsOfLabel = j.faresAsOfLabel || state.faresAsOfLabel;
       state.checkedAt = j.checkedAt;
-      const fxFoot = document.getElementById("fxFoot");
-      if (fxFoot) fxFoot.textContent = fxFootText();
       if (manual) {
         const when = j.checkedAt || j.asOf || state.checkedAt;
         const d = when ? new Date(when) : new Date();
