@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { Voyager } from "@/components/voyager/Voyager";
 import { AppearanceControl } from "@/components/AppearanceControl";
+import { ProfilePhotoControl } from "@/components/app/ProfilePhotoControl";
 import { useDemoStore } from "@/lib/demo-store";
 
 function AppleIcon() {
@@ -72,7 +73,7 @@ function AuthInner() {
   const router = useRouter();
   const params = useSearchParams();
   const next = params.get("next") || "/app";
-  const { currentUser, signInDemo, signOut } = useDemoStore();
+  const { currentUser, signInDemo, signOut, updateProfileAvatar } = useDemoStore();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [note, setNote] = useState<string | null>(null);
@@ -103,6 +104,15 @@ function AuthInner() {
             )}
           </div>
           <div className="mt-8 space-y-3">
+            <div className="ios-group">
+              <div className="px-3 py-3">
+                <ProfilePhotoControl
+                  name={currentUser.displayName}
+                  avatarUrl={currentUser.avatarUrl}
+                  onChange={(url) => updateProfileAvatar(url)}
+                />
+              </div>
+            </div>
             <div className="ios-group p-1">
               <div className="px-3 py-3">
                 <AppearanceControl />

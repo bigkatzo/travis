@@ -8,6 +8,7 @@ import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app
 import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
+import { resolveTripCover } from "@/lib/trip-covers";
 import type { Trip } from "@/lib/types";
 
 const APP_RAIL_ITEMS: DeskRailItem[] = [
@@ -46,30 +47,23 @@ function TripCard({
   trip: Trip;
   members: Array<{ id: string; displayName: string; color: string; photoUrl?: string }>;
 }) {
+  const coverSrc = resolveTripCover({
+    coverImageUrl: trip.coverImageUrl,
+    destination: trip.destination,
+  });
   return (
     <Link
       href={`/app/trips/${trip.id}`}
       className="group flex flex-col overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)] transition hover:-translate-y-0.5 hover:bg-[color-mix(in_srgb,var(--muted)_22%,var(--card))] hover:shadow-[var(--shadow-float)]"
     >
-      <div
-        className="relative aspect-[16/10] overflow-hidden"
-        style={{
-          background: "linear-gradient(145deg, #19C76B 0%, #0a4a38 45%, #073B30 100%)",
-        }}
-      >
-        {trip.coverImageUrl && !trip.coverImageUrl.includes("og-image") ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={trip.coverImageUrl}
-            alt=""
-            className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
-          />
-        ) : (
-          <div className="grid h-full place-items-center">
-            <Voyager size={72} expression="idle" color="#FFDA55" />
-          </div>
-        )}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/50 to-transparent" />
+      <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={coverSrc}
+          alt=""
+          className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+        />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/65 via-black/25 to-transparent" />
         <p className="absolute bottom-3 left-4 right-4 truncate font-display text-lg font-bold text-white drop-shadow">
           {trip.destination.split(",")[0]}
         </p>

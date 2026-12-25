@@ -7491,6 +7491,63 @@ function setTravelerType(id, type) {
 
 /* ================= Settings / profile sheet ================= */
 var settingsOpen = false;
+const PFP_STUB_COVERS = [
+  "/images/trips/destination-plaza.jpg",
+  "/images/trips/destination-madrid.jpg",
+  "/images/trips/destination-coast.jpg",
+  "/images/trips/destination-garden.jpg",
+  "/plan/avatars/arik.jpg",
+];
+function saveProfileAvatar(profileId, dataUrl) {
+  const r = loadRoster();
+  const added = r.added.find(a => a.id === profileId);
+  if (added) added.avatar = dataUrl;
+  else {
+    r.edits = r.edits || {};
+    r.edits[profileId] = { ...(r.edits[profileId] || {}), avatar: dataUrl };
+  }
+  if (!saveRoster(r)) return false;
+  applyRoster();
+  updateProfileBtn();
+  return true;
+}
+function bindSettingsProfilePhoto(p) {
+  const file = document.getElementById("setPfpFile");
+  const upload = document.getElementById("setPfpUpload");
+  const gen = document.getElementById("setPfpGenerate");
+  const note = document.getElementById("setPfpNote");
+  if (!file || !upload || !gen) return;
+  upload.addEventListener("click", () => file.click());
+  file.addEventListener("change", () => {
+    const f = file.files && file.files[0];
+    file.value = "";
+    if (!f || !/^image\//.test(f.type)) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") return;
+      if (!saveProfileAvatar(p.id, reader.result)) return;
+      renderSettings();
+    };
+    reader.readAsDataURL(f);
+  });
+  gen.addEventListener("click", () => {
+    if (gen.dataset.busy === "1") return;
+    gen.dataset.busy = "1";
+    gen.disabled = true;
+    if (note) note.classList.add("hidden");
+    const av = document.querySelector("#setProfilePhotoSec .set-pfp-av");
+    if (av) av.classList.add("is-skel");
+    window.setTimeout(() => {
+      let h = 0;
+      const seed = String(p.id || p.label || "");
+      for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+      const url = PFP_STUB_COVERS[h % PFP_STUB_COVERS.length];
+      saveProfileAvatar(p.id, url);
+      if (note) note.classList.remove("hidden");
+      renderSettings();
+    }, 700);
+  });
+}
 function openSettings() {
   if (!state.profileId || !getProfile(state.profileId)) { showPicker(); return; }
   settingsOpen = true;
@@ -7523,6 +7580,19 @@ function renderSettings() {
     <div class="set-row-btns">
       <button type="button" class="fp-cta" id="setSwitch">Switch profile</button>
       <button type="button" class="roster-edit" id="setEditMe" aria-label="Edit my name and photo">${PENCIL_SVG}</button>
+    </div>
+
+    <div class="set-sec" id="setProfilePhotoSec">
+      <h4>Profile photo</h4>
+      <div class="set-pfp-row">
+        <div class="set-pfp-av" style="background:${p.color}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" />` : esc(p.initials)}</div>
+        <div class="set-pfp-actions">
+          <button type="button" class="empty-btn" id="setPfpUpload">Upload photo</button>
+          <button type="button" class="propose-submit" id="setPfpGenerate">Generate with Travis</button>
+          <input type="file" id="setPfpFile" accept="image/*" class="hidden" />
+        </div>
+      </div>
+      <p class="set-pfp-note hidden" id="setPfpNote">Connects when Travis AI is live</p>
     </div>
 
     <div class="set-sec">
@@ -7574,6 +7644,7 @@ function renderSettings() {
   document.getElementById("closeSheetBtn").addEventListener("click", () => { settingsOpen = false; closeSheet(); });
   document.getElementById("setSwitch").addEventListener("click", () => { settingsOpen = false; closeSheet(); setTimeout(showPicker, 260); });
   document.getElementById("setEditMe").addEventListener("click", () => openTravelerForm("edit", p.id, "settings"));
+  bindSettingsProfilePhoto(p);
   document.getElementById("settingsContactForm").addEventListener("submit", e => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);

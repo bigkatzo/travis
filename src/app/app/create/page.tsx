@@ -1,17 +1,24 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
 import type { IntakeQuestion, VoyagerExpression } from "@/lib/types";
 import type { ExtractedTrip } from "@/lib/intake";
+import {
+  buildCoverPrompt,
+  coverForDestination,
+  pickGeneratedCover,
+  resolveTripCover,
+} from "@/lib/trip-covers";
 
 type Step =
   | "intake"
   | "quiz"
   | "travelers"
+  | "cover"
   | "building"
   | "success";
 
@@ -28,6 +35,7 @@ const STEP_LABEL: Record<Step, string> = {
   intake: "New trip",
   quiz: "Details",
   travelers: "Travelers",
+  cover: "Trip cover",
   building: "Building",
   success: "Share",
 };
@@ -39,6 +47,7 @@ export default function CreateTripPage() {
     createTripFromIntake,
     saveQuizAnswers,
     setTravelers,
+    setTripCover,
     finalizeTrip,
     setInvitePin,
   } = useDemoStore();
@@ -54,6 +63,11 @@ export default function CreateTripPage() {
     { displayName: currentUser?.displayName || "", loreDescription: "", role: "Captain" },
   ]);
   const [pin, setPin] = useState("");
+  const [coverUrl, setCoverUrl] = useState("");
+  const [coverPrompt, setCoverPrompt] = useState("");
+  const [coverGenerating, setCoverGenerating] = useState(false);
+  const [coverAiNote, setCoverAiNote] = useState(false);
+  const coverFileRef = useRef<HTMLInputElement>(null);
   const [inviteToken, setInviteToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [expression, setExpression] = useState<VoyagerExpression>("idle");
@@ -148,6 +162,62 @@ export default function CreateTripPage() {
         role: t.role.trim() || (i === 0 ? "Captain" : undefined),
       })),
     );
+    const preset = coverForDestination(extracted?.destination);
+    setCoverUrl(preset);
+    setCoverPrompt(
+      buildCoverPrompt({
+        destination: extracted?.destination,
+        occasion: extracted?.occasion,
+        vibe: extracted?.vibe,
+        travelerNames: seats.map((t) => t.displayName.trim()).filter(Boolean),
+      }),
+    );
+    setCoverAiNote(false);
+    setStep("cover");
+  }
+
+  function onGenerateCover() {
+    if (coverGenerating) return;
+    setCoverGenerating(true);
+    setCoverAiNote(false);
+    const seed = `${extracted?.destination || ""}:${extracted?.occasion || ""}:${travelers.map((t) => t.displayName).join(",")}`;
+    window.setTimeout(() => {
+      const next = pickGeneratedCover(seed);
+      setCoverUrl(next);
+      setCoverPrompt(
+        buildCoverPrompt({
+          destination: extracted?.destination,
+          occasion: extracted?.occasion,
+          vibe: extracted?.vibe,
+          travelerNames: travelers.map((t) => t.displayName.trim()).filter(Boolean),
+        }),
+      );
+      setCoverGenerating(false);
+      setCoverAiNote(true);
+    }, 750);
+  }
+
+  function onUploadCover(file: File | null) {
+    if (!file || !file.type.startsWith("image/")) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setCoverUrl(reader.result);
+        setCoverAiNote(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function onCoverNext() {
+    if (!tripId) return;
+    const finalCover =
+      coverUrl ||
+      resolveTripCover({
+        coverImageUrl: null,
+        destination: extracted?.destination,
+      });
+    setTripCover(tripId, finalCover);
     setStep("building");
     setExpression("thinking");
     setTimeout(() => {
@@ -360,6 +430,96 @@ export default function CreateTripPage() {
             disabled={!canContinueTravelers}
             onClick={onTravelersNext}
           >
+            Continue
+          </GlassButton>
+        </div>
+      )}
+
+      {step === "cover" && (
+        <div className="space-y-4">
+          <div className="overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)]">
+            <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
+              {coverGenerating ? (
+                <div className="absolute inset-0 animate-pulse bg-[color-mix(in_srgb,var(--muted)_70%,var(--card))]" />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={
+                    coverUrl ||
+                    coverForDestination(extracted?.destination)
+                  }
+                  alt=""
+                  className="h-full w-full object-cover"
+                />
+              )}
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/65 via-black/20 to-transparent" />
+              <p className="absolute bottom-3 left-4 right-4 truncate font-display text-lg font-bold text-white drop-shadow">
+                {(extracted?.destination || "Trip").split(",")[0]}
+              </p>
+            </div>
+            <div className="space-y-1 px-4 py-3">
+              <p className="font-display text-base font-bold tracking-tight">
+                {extracted?.name || "Trip"}
+              </p>
+              <p className="text-sm text-[var(--muted-foreground)]">
+                {[extracted?.occasion, extracted?.vibe].filter(Boolean).join(" · ") || "Cover"}
+              </p>
+            </div>
+          </div>
+
+          <div className="ios-group">
+            <div className="ios-row ios-row-stack gap-2">
+              <span className="ios-label">Trip cover</span>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="inline-flex h-10 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--card)] px-4 text-[13px] font-semibold"
+                  onClick={() => coverFileRef.current?.click()}
+                >
+                  Upload photo
+                </button>
+                <button
+                  type="button"
+                  className="inline-flex h-10 items-center justify-center rounded-full bg-[#19C76B] px-4 text-[13px] font-bold text-white disabled:opacity-55"
+                  disabled={coverGenerating}
+                  onClick={onGenerateCover}
+                >
+                  Generate with Travis
+                </button>
+                <input
+                  ref={coverFileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    onUploadCover(e.target.files?.[0] || null);
+                    e.target.value = "";
+                  }}
+                />
+              </div>
+            </div>
+            {coverPrompt ? (
+              <div className="ios-row ios-row-stack">
+                <span className="ios-label">Prompt</span>
+                <p className="text-[13px] leading-snug text-[var(--muted-foreground)]">
+                  {coverPrompt}
+                </p>
+                {coverAiNote ? (
+                  <p className="text-[12px] text-[var(--muted-foreground)]">
+                    Connects when Travis AI is live
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          <GlassButton
+            size="lg"
+            material="tinted"
+            className="w-full bg-[var(--travis-green)] font-bold text-white"
+            disabled={coverGenerating}
+            onClick={onCoverNext}
+          >
             Create trip
           </GlassButton>
         </div>
@@ -375,18 +535,23 @@ export default function CreateTripPage() {
       {step === "success" && tripId && (
         <div className="space-y-4">
           <GlassCard className="overflow-hidden p-0" surface="frosted">
-            <div
-              className="flex flex-col items-center px-5 py-10 text-center text-white"
-              style={{
-                background:
-                  "linear-gradient(145deg, #073B30 0%, #19C76B 70%, #FFDA55 140%)",
-              }}
-            >
-              <Voyager size={88} expression="celebrating" pose="lift-off" color="#FFDA55" />
-              <h2 className="mt-4 font-display text-2xl font-bold">
-                {extracted?.name}
-              </h2>
-              <p className="mt-1 text-white/85">{extracted?.destination}</p>
+            <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={
+                  coverUrl ||
+                  coverForDestination(extracted?.destination)
+                }
+                alt=""
+                className="h-full w-full object-cover"
+              />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/65 via-black/25 to-transparent" />
+              <div className="absolute bottom-3 left-4 right-4 text-white">
+                <h2 className="font-display text-xl font-bold drop-shadow">
+                  {extracted?.name}
+                </h2>
+                <p className="text-sm text-white/90">{extracted?.destination}</p>
+              </div>
             </div>
             <div className="space-y-3 p-5">
               <div className="ios-group">
