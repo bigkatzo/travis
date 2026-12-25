@@ -14,7 +14,7 @@ Trip creators must authenticate. Travelers join with zero friction. Signing in l
 
 | Actor | Gate | Identity |
 | --- | --- | --- |
-| Creator / owner | Required `auth.users` session before `POST /api/trips` | `trips.owner_id = auth.uid()` |
+| Creator / Captain | Required `auth.users` session before `POST /api/trips` | `trips.owner_id = auth.uid()`, member `role = captain` |
 | Traveler join | Open link only; no account required | `guest_sessions` + `httpOnly` signed cookie |
 | Claim later | WhatsApp OTP, Apple, or email | Atomic `trip_members.user_id = auth.uid()` |
 
@@ -146,8 +146,8 @@ Travis never stores PAN/CVV. KYC gates unlock Wallet features after claim + prov
 
 | Table | Responsibility |
 | --- | --- |
-| `trips` | Canonical project; `share_code`, owner, currency, status |
-| `trip_members` | Slots; nullable `user_id` until claim; `party_size` for splits |
+| `trips` | Canonical project; `share_code`, auth owner, currency, status |
+| `trip_members` | Slots; Captain / member / guest roles; nullable `user_id` until claim; `party_size` for splits |
 | `guest_sessions` | Cookie-backed anonymous membership |
 | `channel_bindings` | WhatsApp / Telegram / iMessage thread map |
 | `trip_items` | Flights, stays, restaurants, activities, places to vote on |
@@ -159,7 +159,7 @@ Travis never stores PAN/CVV. KYC gates unlock Wallet features after claim + prov
 | `payment_requests` | Checkout intents (split / sponsor / pool) |
 | `ledger_entries` | Immutable double-entry money truth |
 
-RLS: authenticated owners and members read/write trip-scoped rows. Guest mutations are explicitly server-validated (cookie + service role); policies deny direct anon writes.
+RLS: authenticated Captains and members read/write trip-scoped rows (auth ownership still keyed by `trips.owner_id`). Guest mutations are explicitly server-validated (cookie + service role); policies deny direct anon writes.
 
 ---
 
@@ -171,7 +171,7 @@ Next.js App Router handlers (contracts only; implement when infra is on).
 
 - Auth required (`auth.uid()`).
 - Body: name, destination, currency, party hints, optional start/end.
-- Mints `share_code`, inserts owner `trip_members` row (`is_leader`, `user_id` set).
+- Mints `share_code`, inserts Captain `trip_members` row (`role = captain`, `is_captain`, `user_id` set).
 - Returns `{ trip, shareCode, joinUrl }`.
 
 ### `POST /api/trips/[code]/join`

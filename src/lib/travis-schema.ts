@@ -17,7 +17,7 @@ export type TripStatus =
   | "active"
   | "archived";
 
-export type TripMemberRole = "owner" | "member" | "guest";
+export type TripMemberRole = "captain" | "member" | "guest";
 
 export type ChannelPlatform = "whatsapp" | "telegram" | "imessage";
 
@@ -100,7 +100,7 @@ export interface TripMember {
   display_name: string;
   party_size: number;
   role: TripMemberRole;
-  is_leader: boolean;
+  is_captain: boolean;
   photo_url: string | null;
   phone: string | null;
   email: string | null;
@@ -503,7 +503,7 @@ export function createTripMember(
     display_name: input.display_name,
     party_size: input.party_size ?? 1,
     role: input.role ?? (input.user_id ? "member" : "guest"),
-    is_leader: input.is_leader ?? false,
+    is_captain: input.is_captain ?? input.role === "captain",
     photo_url: input.photo_url ?? null,
     phone: input.phone ?? null,
     email: input.email ?? null,
@@ -753,7 +753,7 @@ export function claimGuestMember(
     member: {
       ...member,
       user_id: userId,
-      role: member.role === "owner" ? "owner" : "member",
+      role: member.role === "captain" ? "captain" : "member",
       updated_at: claimedAt,
     },
     session: {

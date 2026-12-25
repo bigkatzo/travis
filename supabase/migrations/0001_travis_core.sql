@@ -100,8 +100,8 @@ create table if not exists public.trip_members (
   display_name text not null,
   party_size int not null default 1 check (party_size >= 1 and party_size <= 50),
   role text not null default 'member'
-    check (role in ('owner', 'member', 'guest')),
-  is_leader boolean not null default false,
+    check (role in ('captain', 'member', 'guest')),
+  is_captain boolean not null default false,
   photo_url text,
   phone text,
   email text,
