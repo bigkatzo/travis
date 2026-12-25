@@ -13,6 +13,7 @@ import { Voyager } from "@/components/voyager/Voyager";
 import { HeroVoyager } from "@/components/landing/HeroVoyager";
 import { LandingBotGathering } from "@/components/landing/LandingBotGathering";
 import { LandingChromeLock } from "@/components/landing/LandingChromeLock";
+import { GetAppQrWidget } from "@/components/landing/GetAppQrWidget";
 import { ScrollVoyager } from "@/components/landing/ScrollVoyager";
 import { FlightTrail, HorizonGlow } from "@/components/landing/TravelMotifs";
 import {
@@ -480,6 +481,7 @@ export function LandingPage() {
       <LandingChromeLock />
       {/* Outside overflow-x-clip so fixed positioning is never trapped. */}
       <DesktopLandingHeader />
+      <GetAppQrWidget />
       <div className="landing-root relative overflow-x-clip bg-[var(--canvas)]">
       <GetAppBanner />
       <ScrollVoyager />
