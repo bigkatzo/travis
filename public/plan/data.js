@@ -2852,7 +2852,7 @@ export const EXPLORE_ACTIVITIES = [
   { id: "xp-prado", name: "Museo del Prado", area: "Retiro", tag: "Museum", section: "culture", photo: PHOTOS.museum, note: "Spain's landmark art museum — go early", couple: false, lat: 40.41379, lng: -3.69204 },
   { id: "xp-thyssen", name: "Thyssen-Bornemisza", area: "Paseo del Prado", tag: "Museum", section: "culture", photo: PHOTOS.museum, note: "Pair with Prado for a full art morning", couple: true },
   { id: "xp-retiro", name: "El Retiro Park", area: "Retiro", tag: "Park", section: "outdoors", photo: PHOTOS.park, note: "Puerta de Alcalá to Palacio de Cristal", couple: true, lat: 40.41495, lng: -3.68328 },
-  { id: "xp-debod", name: "Sunset at Temple of Debod", area: "Parque del Oeste", tag: "Sunset", section: "outdoors", photo: PHOTOS.sunset, note: "Hosts' favourite sunset ritual", couple: true, lat: 40.42407, lng: -3.71761 },
+  { id: "xp-debod", name: "Sunset at Temple of Debod", area: "Parque del Oeste", tag: "Sunset", section: "outdoors", photo: PHOTOS.sunset, note: "Sunset ritual above the city", couple: true, lat: 40.42407, lng: -3.71761 },
   { id: "xp-palace", name: "Royal Palace", area: "Ópera", tag: "Landmark", section: "culture", photo: PHOTOS.palacio, note: "Grand interiors + Plaza de Oriente", couple: false, lat: 40.41674, lng: -3.71362 },
   { id: "xp-flamenco", name: "Flamenco night", area: "Lavapiés / Letras", tag: "Culture", section: "culture", photo: PHOTOS.cultureShow, note: "Tablao show with drinks — book ahead for May", couple: false },
   { id: "xp-rooftop", name: "Rooftop views", area: "Centro / Chueca", tag: "Views", section: "entertainment", photo: PHOTOS.centro, note: "Golden-hour drinks above the city", couple: false },
