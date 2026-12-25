@@ -9,6 +9,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app/DeskRail";
 import { Voyager, VoyagerFab } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
@@ -17,6 +18,13 @@ import { useBodyScrollLock } from "@/lib/scroll-lock";
 import type { TripOption, VoteValue } from "@/lib/types";
 
 type Tab = "discover" | "plan" | "tab" | "crew";
+
+const TAB_TO_RAIL: Record<Tab, string> = {
+  discover: "explore",
+  plan: "plan",
+  tab: "tab",
+  crew: "votes",
+};
 
 function todayISODate() {
   const n = new Date();
@@ -238,15 +246,79 @@ export default function TripPage() {
   const leadFlight = leadingByType("flight");
   const leadStay = leadingByType("stay");
 
+  const railItems: DeskRailItem[] = [
+    {
+      id: "explore",
+      label: "Explore",
+      icon: "explore",
+      onClick: () => setTab("discover"),
+    },
+    {
+      id: "plan",
+      label: "Plan",
+      icon: "plan",
+      onClick: () => setTab("plan"),
+    },
+    {
+      id: "votes",
+      label: "Votes",
+      icon: "votes",
+      onClick: () => setTab("crew"),
+    },
+    {
+      id: "tab",
+      label: "Tab",
+      icon: "tab",
+      onClick: () => setTab("tab"),
+    },
+    {
+      id: "trips",
+      label: "My Trips",
+      shortLabel: "Trips",
+      icon: "trips",
+      href: "/app",
+    },
+  ];
+
+  const railLinks: DeskRailLink[] = [
+    {
+      id: "invite",
+      label: "Invite",
+      icon: "invite",
+      onClick: () => {
+        if (inviteUrl) {
+          void navigator.clipboard.writeText(inviteUrl);
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1200);
+        }
+      },
+    },
+    {
+      id: "settings",
+      label: "Settings",
+      icon: "settings",
+      href: "/app/auth",
+    },
+    {
+      id: "help",
+      label: "Help",
+      icon: "help",
+      onClick: () => setAssistantOpen(true),
+    },
+    { id: "terms", label: "Terms", href: "/terms", icon: "terms", external: true },
+    { id: "privacy", label: "Privacy", href: "/privacy", icon: "privacy", external: true },
+  ];
+
   return (
-    <div className="travis-shell pb-28 pt-4 lg:pb-12 lg:pt-6">
+    <div className="travis-shell desk-rail-shell pb-28 pt-4 lg:pb-12 lg:pt-6">
+      <DeskRail items={railItems} activeId={TAB_TO_RAIL[tab]} links={railLinks} />
       <header className="px-4 sm:px-6 lg:px-8">
-        <Link href="/app" className="text-sm font-semibold text-[var(--muted-foreground)]">
+        <Link href="/app" className="text-sm font-semibold text-[var(--muted-foreground)] lg:hidden">
           ← Trips
         </Link>
-        <div className="mt-2 flex items-start gap-3 lg:mt-4 lg:gap-4">
+        <div className="mt-2 flex items-start gap-3 lg:mt-0 lg:gap-4">
           <div
-            className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl lg:h-16 lg:w-16"
+            className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl lg:hidden"
             style={{
               background: "linear-gradient(145deg, #19C76B, #073B30)",
             }}
@@ -325,35 +397,6 @@ export default function TripPage() {
           onValueChange={(v) => setTab(v as Tab)}
           className="w-full"
         />
-      </div>
-
-      <div className="mt-5 hidden px-8 lg:block">
-        <nav
-          aria-label="Trip sections"
-          className="inline-flex items-center gap-1 rounded-full border border-[var(--glass-border)] bg-[var(--glass)] p-1.5 backdrop-blur-xl"
-        >
-          {(
-            [
-              ["discover", "Discover"],
-              ["plan", "Plan"],
-              ["tab", "Tab"],
-              ["crew", "Crew"],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setTab(k)}
-              className={`rounded-full px-4 py-2 text-sm font-bold transition ${
-                tab === k
-                  ? "bg-[var(--travis-green)] text-[#04140c]"
-                  : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
       </div>
 
       <main className="mt-4 px-4 sm:px-6 lg:mt-6 lg:px-8">
@@ -767,7 +810,7 @@ export default function TripPage() {
       {assistantOpen && me && (
         <div
           ref={assistantShellRef}
-          className="fixed inset-0 z-50 flex h-dvh flex-col bg-black/30 p-0 sm:items-center sm:justify-center sm:p-3"
+          className="travis-assistant-overlay fixed inset-0 z-50 flex h-dvh flex-col bg-black/30 p-0 sm:items-center sm:justify-center sm:p-3"
           style={{ overscrollBehavior: "none", touchAction: "none" }}
           data-scroll-lock="open"
           role="dialog"
@@ -778,7 +821,7 @@ export default function TripPage() {
           }}
         >
           <GlassCard
-            className="flex h-full max-h-none w-full flex-col rounded-none p-0 sm:h-auto sm:max-h-[80dvh] sm:max-w-md sm:rounded-2xl lg:max-h-[82dvh] lg:max-w-3xl lg:rounded-3xl"
+            className="travis-assistant-panel flex h-full max-h-none w-full flex-col rounded-none p-0 sm:h-auto sm:max-h-[80dvh] sm:max-w-md sm:rounded-2xl"
             surface="frosted"
           >
             <div

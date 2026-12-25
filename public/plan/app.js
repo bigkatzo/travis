@@ -6475,6 +6475,84 @@ document.querySelectorAll("[data-nav]").forEach(btn => {
     setNav(btn.dataset.nav, dir);
   });
 });
+
+/* ================= Desktop left rail (Store.fun) ================= */
+(function initDeskRail() {
+  const body = document.body;
+  const mq = window.matchMedia("(min-width: 1024px)");
+  const STORAGE_KEY = "travis.deskRail";
+  function isExpanded() { return body.dataset.rail === "expanded"; }
+  function syncRailLabels() {
+    document.querySelectorAll(".desk-rail-label[data-label-long]").forEach(el => {
+      const long = el.getAttribute("data-label-long");
+      const short = el.getAttribute("data-label-short") || el.textContent;
+      el.textContent = isExpanded() ? long : short;
+    });
+    const brand = document.getElementById("deskRailBrand");
+    if (brand) brand.setAttribute("aria-label", isExpanded() ? "Travis" : "Expand navigation");
+  }
+  function setRailExpanded(on, { persist = true } = {}) {
+    if (on) body.dataset.rail = "expanded";
+    else delete body.dataset.rail;
+    syncRailLabels();
+    if (persist) {
+      try { localStorage.setItem(STORAGE_KEY, on ? "expanded" : "collapsed"); } catch (_) {}
+    }
+  }
+  function applyDeskRailReady() {
+    if (mq.matches) {
+      body.classList.add("desk-rail-ready");
+      let pref = "collapsed";
+      try { pref = localStorage.getItem(STORAGE_KEY) || "collapsed"; } catch (_) {}
+      setRailExpanded(pref === "expanded", { persist: false });
+    } else {
+      body.classList.remove("desk-rail-ready");
+      delete body.dataset.rail;
+    }
+  }
+  applyDeskRailReady();
+  if (typeof mq.addEventListener === "function") mq.addEventListener("change", applyDeskRailReady);
+  else if (typeof mq.addListener === "function") mq.addListener(applyDeskRailReady);
+
+  document.getElementById("deskRailCollapse")?.addEventListener("click", e => {
+    e.preventDefault();
+    setRailExpanded(false);
+  });
+  document.getElementById("deskRailBrand")?.addEventListener("click", e => {
+    e.preventDefault();
+    if (!mq.matches) return;
+    // Brand is the expand control when collapsed; when expanded it stays put (« collapses).
+    if (!isExpanded()) setRailExpanded(true);
+  });
+  // Hover the expand control (brand) to open the full sidebar
+  const brand = document.getElementById("deskRailBrand");
+  let hoverTimer = null;
+  brand?.addEventListener("mouseenter", () => {
+    if (!mq.matches || isExpanded()) return;
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => setRailExpanded(true), 280);
+  });
+  brand?.addEventListener("mouseleave", () => { clearTimeout(hoverTimer); });
+
+  document.querySelectorAll("[data-rail-action]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.preventDefault();
+      const action = btn.getAttribute("data-rail-action");
+      if (action === "invite") shareTrip.open();
+      else if (action === "settings") openSettings();
+      else if (action === "help") {
+        openTravisAssistant();
+        const input = document.getElementById("travisInput");
+        if (input) {
+          input.value = "How does Travis work for this trip?";
+          input.focus();
+        }
+      }
+    });
+  });
+})();
+
+
 document.querySelectorAll("#tierPills .cat-pill").forEach(btn => {
   btn.addEventListener("click", () => {
     state.tier = btn.dataset.tier;

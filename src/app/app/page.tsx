@@ -4,9 +4,25 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppSplash } from "@/components/app/AppSplash";
+import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app/DeskRail";
 import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
+
+const APP_RAIL_ITEMS: DeskRailItem[] = [
+  { id: "explore", label: "Explore", href: "/plan/index.html", icon: "explore" },
+  { id: "plan", label: "Plan", href: "/plan/index.html", icon: "plan" },
+  { id: "votes", label: "Votes", href: "/plan/index.html", icon: "votes" },
+  { id: "tab", label: "Tab", href: "/plan/index.html", icon: "tab" },
+  { id: "trips", label: "My Trips", shortLabel: "Trips", href: "/app", icon: "trips" },
+];
+
+const APP_RAIL_LINKS: DeskRailLink[] = [
+  { id: "settings", label: "Settings", href: "/app/auth", icon: "settings" },
+  { id: "help", label: "Help", href: "/plan/index.html", icon: "help" },
+  { id: "terms", label: "Terms", href: "/terms", icon: "terms", external: true },
+  { id: "privacy", label: "Privacy", href: "/privacy", icon: "privacy", external: true },
+];
 
 export default function AppHomePage() {
   const router = useRouter();
@@ -97,19 +113,24 @@ export default function AppHomePage() {
   const trips = myTrips();
 
   return (
-    <div className="travis-shell px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-12 lg:pt-8">
+    <div className="travis-shell desk-rail-shell px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-12 lg:pt-8">
+      <DeskRail items={APP_RAIL_ITEMS} activeId="trips" links={APP_RAIL_LINKS} />
       <header className="mb-6 flex items-center justify-between lg:mb-10">
-        <div className="flex items-center gap-2 lg:gap-3">
-          <Voyager size={40} expression="idle" className="lg:hidden" />
-          <Voyager size={52} expression="idle" className="hidden lg:block" />
+        <div className="flex items-center gap-2 lg:hidden">
+          <Voyager size={40} expression="idle" />
           <div>
-            <p className="font-display text-lg font-bold leading-tight text-[var(--travis-green)] lg:text-2xl">
+            <p className="font-display text-lg font-bold leading-tight text-[var(--travis-green)]">
               Travis
             </p>
-            <p className="text-xs text-[var(--muted-foreground)] lg:text-sm">
+            <p className="text-xs text-[var(--muted-foreground)]">
               Hey, {currentUser.displayName}
             </p>
           </div>
+        </div>
+        <div className="hidden min-w-0 flex-1 lg:block">
+          <p className="text-sm text-[var(--muted-foreground)]">
+            Hey, {currentUser.displayName}
+          </p>
         </div>
         <GlassButton size="sm" surface="frosted" onClick={() => router.push("/app/auth")}>
           Account
