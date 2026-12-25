@@ -110,7 +110,9 @@ Mascot SVGs use `#hull`, `#orbital-ring`, `#left-eye`, and `#right-eye` groups f
 
 ```bash
 node scripts/build-brand-assets.mjs   # SVG kit from /tmp/travis-assets/travis-brand
-node scripts/generate-favicons.mjs    # PNG exports (requires sharp)
+npm install --no-save sharp to-ico    # one-off for favicon raster exports
+node scripts/generate-favicons.mjs    # ICO + PNG set from public/icon.svg
+node scripts/generate-apple-touch.mjs # white Voyager on #19C76B squircle
 ```
 
 Open `public/brand/preview/index.html` in a browser to review the kit.
