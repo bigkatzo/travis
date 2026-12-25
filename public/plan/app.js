@@ -238,19 +238,10 @@ function renderCalendar() {
   }).join("");
 
   const status = typeof tripCountdownStatus === "function" ? tripCountdownStatus() : { label: "Upcoming", phase: "upcoming" };
-  const dayCount = days.length;
-  const entryCount = (state.calEntries || []).length;
-  const votedPpl = PROFILES.filter(p => Object.keys(state.votes?.[p.id] || {}).length > 0).length;
   const side =
-    '<aside class="plan-side-card" aria-label="Trip overview">' +
-      "<h3>Trip overview</h3>" +
+    '<aside class="plan-side-card" aria-label="Trip dates">' +
+      "<h3>Dates</h3>" +
       '<p class="plan-side-sub">' + esc(status.label) + "</p>" +
-      '<div class="plan-side-stats">' +
-        '<div class="plan-side-stat"><span>Days</span><strong>' + dayCount + "</strong></div>" +
-        '<div class="plan-side-stat"><span>Planned</span><strong>' + entryCount + "</strong></div>" +
-        '<div class="plan-side-stat"><span>Voted</span><strong>' + votedPpl + "/" + PROFILES.length + "</strong></div>" +
-        '<div class="plan-side-stat"><span>Crew</span><strong>' + PROFILES.length + "</strong></div>" +
-      "</div>" +
       '<div class="plan-side-dates">' +
         "<div><span>Window</span><strong>" + esc(all ? "All dates" : w.label) + "</strong></div>" +
         (arrive ? "<div><span>Arrive</span><strong>" + esc(arrive) + "</strong></div>" : "") +
@@ -441,8 +432,7 @@ function openAddActivitySheet({ date, start }) {
   openSheetStayId = null;
   content.innerHTML =
     '<div class="sheet-grab"></div>' +
-    '<div class="sheet-head"><div><div class="sheet-title">Add activity</div>' +
-      '<div class="sheet-sub">Schedule into this hour — or create something new</div></div>' +
+    '<div class="sheet-head"><div><div class="sheet-title">Add activity</div></div>' +
       '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
     '<div class="cal-mode-tabs" role="tablist">' +
       '<button type="button" class="cal-mode-tab active" data-cal-mode="pick">Pick existing</button>' +
@@ -542,7 +532,7 @@ function openCalEntrySheet(entryId) {
         '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
       (entry.place ? '<div class="sheet-sec"><h4>Place</h4><p class="muted">' + esc(entry.place) + "</p></div>" : "") +
       (entry.notes ? '<div class="sheet-sec"><h4>Notes</h4><p class="muted">' + esc(entry.notes) + "</p></div>" : "") +
-      '<div class="sheet-sec"><p class="muted">Wedding / trip anchor — always on the calendar.</p></div>' +
+      '<div class="sheet-sec"><p class="muted">Wedding / trip anchor. Always on the calendar.</p></div>' +
       '<div class="cal-sheet-actions"><button type="button" class="propose-cancel" data-close-sheet>Close</button></div>';
     content.querySelectorAll("[data-close-sheet]").forEach(b => b.addEventListener("click", closeSheet));
     showSheet();
@@ -562,8 +552,7 @@ function openCalEntrySheet(entryId) {
 
   content.innerHTML =
     '<div class="sheet-grab"></div>' +
-    '<div class="sheet-head"><div><div class="sheet-title">' + esc(entry.title) + "</div>" +
-      '<div class="sheet-sub">Reschedule or remove from calendar</div></div>' +
+    '<div class="sheet-head"><div><div class="sheet-title">' + esc(entry.title) + "</div></div>" +
       '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
     '<div class="cal-sheet-section"><div class="cal-sheet-label">Day</div><div class="cal-chip-row">' + dayChips + "</div></div>" +
     '<div class="cal-sheet-grid">' +
@@ -614,7 +603,7 @@ function openScheduledBadgeMenu(sourceId) {
       '<div class="sheet-sub">Scheduled · ' + esc(scheduleBadgeLabel(entry)) + "</div></div>" +
       '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
     '<div class="cal-sheet-actions stacked">' +
-      '<button type="button" class="propose-submit" data-cal-jump>Open day schedule</button>' +
+      '<button type="button" class="sheet-nav-row" data-cal-jump><span>Open day schedule</span><span class="nav-chev" aria-hidden="true">›</span></button>' +
       '<button type="button" class="propose-cancel" data-cal-resched>Reschedule</button>' +
       '<button type="button" class="propose-cancel danger" data-cal-unschedule>Remove from calendar</button>' +
     "</div>";
@@ -731,7 +720,7 @@ function renderTimePrompt(itemId, slotId) {
   const cur = state.votes[state.profileId]?.[itemId]?.proposedTime || "";
   const presets = SLOT_TIME_PRESETS[slotId] || ["11:00", "14:00", "18:00", "20:00"];
   return '<div class="time-prompt" data-stop-prop data-time-box="' + esc(itemId) + '">' +
-    '<div class="time-prompt-head">Propose a time? <span>Optional — Yes vote is already saved</span></div>' +
+    '<div class="time-prompt-head">Propose a time?</div>' +
     '<div class="time-presets">' + presets.map(t =>
       '<button type="button" class="time-preset ' + (cur === t ? "active" : "") + '" data-time-preset="' + esc(itemId) + '" data-tval="' + esc(t) + '">' + esc(t) + '</button>'
     ).join("") + '</div>' +
@@ -747,14 +736,14 @@ function renderProposeForm(slot) {
   if (state.proposeSlotId !== slot.id) return "";
   return '<form class="propose-form" data-propose-form="' + esc(slot.id) + '">' +
     '<div class="propose-form-title">Propose an activity for ' + esc(slot.label) + '</div>' +
-    '<input class="propose-input" name="name" type="text" maxlength="80" required placeholder="Activity or place (e.g. Tapas at Mercado de San Miguel)" />' +
-    '<div class="propose-grid two">' +
-      '<input class="propose-input" name="area" type="text" maxlength="48" placeholder="Neighborhood / area (optional)" />' +
-      '<input class="propose-input" name="time" type="text" maxlength="40" placeholder="Suggested time (optional, e.g. 18:30)" />' +
+    '<div class="ios-group">' +
+      '<div class="ios-row"><input class="propose-input" name="name" type="text" maxlength="80" required placeholder="Activity or place (e.g. Tapas at Mercado de San Miguel)" /></div>' +
+      '<div class="ios-row"><input class="propose-input" name="area" type="text" maxlength="48" placeholder="Neighborhood / area (optional)" /></div>' +
+      '<div class="ios-row"><input class="propose-input" name="time" type="text" maxlength="40" placeholder="Suggested time (optional, e.g. 18:30)" /></div>' +
+      '<div class="ios-row"><input class="propose-input" name="note" type="text" maxlength="200" placeholder="Short note (optional)" /></div>' +
     '</div>' +
-    '<input class="propose-input" name="note" type="text" maxlength="200" placeholder="Short note (optional)" />' +
     '<div class="propose-actions">' +
-      '<button type="submit" class="propose-submit">Add &amp; vote Yes</button>' +
+      '<button type="submit" class="propose-submit" disabled>Add &amp; vote Yes</button>' +
       '<button type="button" class="propose-cancel" data-propose-cancel>Cancel</button>' +
     '</div>' +
   '</form>';
@@ -805,7 +794,9 @@ function renderActivities() {
       return '<div class="act-card ' + (item.official ? "official" : "") + '">' +
         (item.official ? '<div class="act-badges">' + COUPLE_BADGE + (item.linStars ? linStars(item.linStars) : "") + "</div>" : "") +
         (proposer ? '<div class="act-by">' + smallAvHtml(proposer, "act-by-av") + 'Proposed by ' + esc(proposer.label) + '</div>' : (item.proposedBy ? '<div class="act-by">Proposed by ' + esc(item.proposedBy) + '</div>' : '')) +
-        '<div class="act-top"><div><div class="act-name">' + esc(item.name) + '</div><div class="act-meta">' + esc(item.meta) + "</div></div></div>" +
+        '<div class="act-top"><div><div class="act-name">' + esc(item.name) + '</div><div class="act-meta">' + esc(item.meta) + "</div></div>" +
+        (item.official ? '<span class="status-dot official" aria-label="Host pick"></span>' : "") +
+        "</div>" +
         (item.note ? '<div class="act-note">' + esc(item.note) + "</div>" : "") +
         ((avs || noAvs) ? '<div class="act-avs-row" style="gap:8px;align-items:center">' + avs + noAvs + '</div>' : "") +
         renderTimeChips(t, id, true) +
@@ -840,6 +831,14 @@ function renderActivities() {
     btn.addEventListener("click", () => { state.proposeSlotId = null; renderActivities(); });
   });
   el.querySelectorAll("[data-propose-form]").forEach(form => {
+    const nameInput = form.querySelector('input[name="name"]');
+    const submitBtn = form.querySelector(".propose-submit");
+    const syncSubmit = () => {
+      const ok = Boolean(String(nameInput?.value || "").trim());
+      if (submitBtn) submitBtn.disabled = !ok;
+    };
+    nameInput?.addEventListener("input", syncSubmit);
+    syncSubmit();
     form.addEventListener("submit", e => {
       e.preventDefault();
       const sid = form.dataset.proposeForm;
@@ -1697,7 +1696,7 @@ function fmt(usd) {
   return `<span class="amt" data-usd="${Number(usd) || 0}">${money(usd)}</span>`;
 }
 function fmtPrice(usd) {
-  if (usd == null || !Number.isFinite(Number(usd))) return "—";
+  if (usd == null || !Number.isFinite(Number(usd))) return "-";
   return fmt(usd);
 }
 
@@ -2020,27 +2019,49 @@ function filterCurrencyCatalog(query) {
   });
 }
 
+function renderCurrencyReplacePanel(from) {
+  const filtered = filterCurrencyCatalog(replaceQuery);
+  const opts = state.currencyOptions || [];
+  return `
+        <div class="curr-edit curr-replace-inline" id="currReplacePanel">
+          <div class="curr-replace-head">
+            <div class="curr-replace-title">Replace ${esc(from)}</div>
+            <button type="button" class="set-link-btn" id="currReplaceCancel">Cancel</button>
+          </div>
+          <input type="search" class="curr-edit-search propose-input" id="currReplaceSearch" placeholder="Search currencies" value="${esc(replaceQuery)}" autocomplete="off" />
+          <div class="curr-edit-list curr-replace-list" role="listbox" aria-label="Replacement currency">
+            ${filtered.map(code => {
+              const selected = opts.includes(code);
+              const isSlot = code === from;
+              const rowMeta = CURRENCY_CATALOG[code];
+              return `<button type="button" class="curr-edit-row${selected ? " on" : ""}${isSlot ? " is-slot" : ""}" data-replace-curr="${esc(code)}" role="option" aria-selected="${isSlot ? "true" : "false"}">
+                <span class="curr-edit-sym">${currencyButtonHtml(code)}</span>
+                <span class="curr-edit-meta"><strong>${esc(code)}</strong><small>${esc(rowMeta.name)}${selected && !isSlot ? " · swap" : ""}</small></span>
+                <span class="curr-edit-check" aria-hidden="true">${isSlot ? "•" : selected ? "✓" : ""}</span>
+              </button>`;
+            }).join("") || `<div class="curr-edit-empty">No matches</div>`}
+          </div>
+        </div>`;
+}
+
 function renderSettingsCurrencySection() {
   const opts = state.currencyOptions || defaultCurrencyOptions();
   const edited = currencyOptionsEdited();
   const filtered = filterCurrencyCatalog(currencyEditQuery);
-  const local = detectLocalCurrency();
-  const dest = tripDestinationCurrency();
   return `
     <div class="set-sec" id="setCurrencySec">
       <div class="set-sec-head">
         <h4>Currency</h4>
-        <button type="button" class="set-link-btn" id="setCurrEditBtn">${currencyEditOpen ? "Done" : "Edit options"}</button>
+        <button type="button" class="set-link-btn" id="setCurrEditBtn">${replaceTarget ? "Done" : (currencyEditOpen ? "Done" : "Edit options")}</button>
       </div>
-      <p class="set-note">Defaults: USD · your local (${esc(local)}) · ${esc((typeof TRIP !== "undefined" && TRIP.city) || "trip")} (${esc(dest)}).</p>
       <div class="set-curr-switch" id="setCurrSwitch" role="group" aria-label="Display currency">
         ${opts.map(code =>
           `<button type="button" class="set-curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" aria-pressed="${code === state.currency ? "true" : "false"}" aria-label="${esc((FX[code]?.name || code) + ". Hold to replace")}">${currencyButtonHtml(code)}<span class="set-curr-code">${esc(code)}</span></button>`
         ).join("")}
       </div>
-      <p class="set-note curr-hold-hint">Hold any currency to replace it.</p>
       ${edited ? `<button type="button" class="set-reset-link" id="setCurrReset">Reset to defaults</button>` : ""}
-      ${currencyEditOpen ? `
+      ${replaceTarget ? renderCurrencyReplacePanel(replaceTarget) : ""}
+      ${!replaceTarget && currencyEditOpen ? `
         <div class="curr-edit" id="currEditPanel">
           <input type="search" class="curr-edit-search propose-input" id="currEditSearch" placeholder="Search currencies" value="${esc(currencyEditQuery)}" autocomplete="off" />
           <div class="curr-edit-hint">${opts.length}/${MAX_CURRENCY_OPTIONS} in header picker</div>
@@ -2108,10 +2129,33 @@ function bindCurrencyPill(btn) {
   });
 }
 
+function bindCurrencyReplacePanel(root) {
+  if (!root || !replaceTarget) return;
+  const from = replaceTarget;
+  root.querySelector("#currReplaceCancel")?.addEventListener("click", closeCurrencyReplace);
+  const search = root.querySelector("#currReplaceSearch");
+  if (search) {
+    search.addEventListener("input", () => {
+      replaceQuery = search.value || "";
+      renderSettings();
+      const again = document.getElementById("currReplaceSearch");
+      if (again) {
+        again.focus();
+        const len = again.value.length;
+        try { again.setSelectionRange(len, len); } catch {}
+      }
+    });
+  }
+  root.querySelectorAll("[data-replace-curr]").forEach(btn => {
+    btn.addEventListener("click", () => replaceCurrencySlot(from, btn.dataset.replaceCurr));
+  });
+}
+
 function bindSettingsCurrency(root) {
   if (!root) return;
   root.querySelectorAll(".set-curr-btn").forEach(btn => bindCurrencyPill(btn));
   root.querySelector("#setCurrEditBtn")?.addEventListener("click", () => {
+    if (replaceTarget) { closeCurrencyReplace(); return; }
     currencyEditOpen = !currencyEditOpen;
     if (!currencyEditOpen) currencyEditQuery = "";
     renderSettings();
@@ -2133,77 +2177,34 @@ function bindSettingsCurrency(root) {
   root.querySelectorAll("[data-toggle-curr]").forEach(btn => {
     btn.addEventListener("click", () => toggleCurrencyOption(btn.dataset.toggleCurr));
   });
-}
-
-function renderCurrencyReplace() {
-  const sheet = document.getElementById("currReplaceSheet");
-  if (!sheet || !replaceTarget) return;
-  const from = replaceTarget;
-  const meta = CURRENCY_CATALOG[from] || FX[from] || { symbol: from, name: from };
-  const opts = state.currencyOptions || [];
-  const filtered = filterCurrencyCatalog(replaceQuery);
-  sheet.innerHTML = `
-    <div class="sheet-grab" aria-hidden="true"></div>
-    <div class="sheet-head">
-      <div>
-        <div class="sheet-title">Replace ${esc(from)}</div>
-        <div class="sheet-sub">${currencyButtonHtml(from)} ${esc(meta.name || from)}</div>
-      </div>
-      <button class="sheet-close" id="currReplaceClose" type="button" aria-label="Close">${ICON.x}</button>
-    </div>
-    <input type="search" class="curr-edit-search propose-input" id="currReplaceSearch" placeholder="Search currencies" value="${esc(replaceQuery)}" autocomplete="off" />
-    <div class="curr-edit-list curr-replace-list" role="listbox" aria-label="Replacement currency">
-      ${filtered.map(code => {
-        const selected = opts.includes(code);
-        const isSlot = code === from;
-        const rowMeta = CURRENCY_CATALOG[code];
-        return `<button type="button" class="curr-edit-row${selected ? " on" : ""}${isSlot ? " is-slot" : ""}" data-replace-curr="${esc(code)}" role="option" aria-selected="${isSlot ? "true" : "false"}">
-          <span class="curr-edit-sym">${currencyButtonHtml(code)}</span>
-          <span class="curr-edit-meta"><strong>${esc(code)}</strong><small>${esc(rowMeta.name)}${selected && !isSlot ? " · swap" : ""}</small></span>
-          <span class="curr-edit-check" aria-hidden="true">${isSlot ? "•" : selected ? "✓" : ""}</span>
-        </button>`;
-      }).join("") || `<div class="curr-edit-empty">No matches</div>`}
-    </div>
-  `;
-  document.getElementById("currReplaceClose")?.addEventListener("click", closeCurrencyReplace);
-  const search = document.getElementById("currReplaceSearch");
-  if (search) {
-    search.addEventListener("input", () => {
-      replaceQuery = search.value || "";
-      renderCurrencyReplace();
-      const again = document.getElementById("currReplaceSearch");
-      if (again) {
-        again.focus();
-        const len = again.value.length;
-        try { again.setSelectionRange(len, len); } catch {}
-      }
-    });
-  }
-  sheet.querySelectorAll("[data-replace-curr]").forEach(btn => {
-    btn.addEventListener("click", () => replaceCurrencySlot(from, btn.dataset.replaceCurr));
-  });
+  bindCurrencyReplacePanel(root);
 }
 
 function openCurrencyReplace(code) {
   const target = String(code || "").toUpperCase();
   if (!FX[target] || !(state.currencyOptions || []).includes(target)) return;
+  if (!state.profileId || !getProfile(state.profileId)) {
+    showPicker();
+    showToast("Pick your profile first");
+    return;
+  }
   replaceTarget = target;
   replaceQuery = "";
-  renderCurrencyReplace();
-  const bd = document.getElementById("currReplaceBackdrop");
-  if (!bd) return;
-  bd.classList.remove("hidden");
-  bd.setAttribute("aria-hidden", "false");
+  currencyEditOpen = false;
+  currencyEditQuery = "";
+  if (!settingsOpen) {
+    settingsOpen = true;
+    state.myContact = loadLocalMyContact(state.profileId);
+    showSheet();
+  }
+  renderSettings();
+  document.getElementById("currReplaceSearch")?.focus();
 }
 
 function closeCurrencyReplace() {
-  const bd = document.getElementById("currReplaceBackdrop");
-  if (bd) {
-    bd.classList.add("hidden");
-    bd.setAttribute("aria-hidden", "true");
-  }
   replaceTarget = null;
   replaceQuery = "";
+  if (settingsOpen) renderSettings();
 }
 
 function replaceCurrencySlot(fromCode, toCode) {
@@ -2663,7 +2664,7 @@ function renderSummaries() {
   const tripMeta = ((TRIP && TRIP.dateLabel) || "May 2027") + " · " + ((TRIP && TRIP.location) || "Madrid");
   const balCls = !exp.me ? "zero" : exp.myBal > 1 ? "pos" : exp.myBal < -1 ? "neg" : "zero";
   const balPill = !exp.me
-    ? "—"
+    ? "-"
     : (exp.myBal > 1 ? "+" : exp.myBal < -1 ? "−" : "") + formatTabMoney(Math.abs(exp.myBal));
   const spendUsd = eurMinorToUsd(exp.totalMinor || 0);
   const spendHtml = '<span class="amt" data-usd="' + spendUsd + '">' + money(spendUsd) + "</span>";
@@ -3486,7 +3487,7 @@ function renderChoicesTabPanel(travelerId) {
       "</div>" +
     "</div>" +
     '<div class="ch-tab-list">' + list + "</div>" +
-    '<button type="button" class="ch-tab-link" data-choices-goto-tab>View full Tab</button>' +
+    '<button type="button" class="ch-tab-link" data-choices-goto-tab><span>View full Tab</span><span class="nav-chev" aria-hidden="true">›</span></button>' +
   "</div>";
 }
 
@@ -3556,6 +3557,22 @@ let choicesOpenFor = null;
 let choicesTab = "yes";
 let choicesItemsCache = null;
 
+function choicesLoadingSkeleton() {
+  const row = () =>
+    '<div class="choices-skel-row">' +
+      '<div class="skel skel-av" aria-hidden="true"></div>' +
+      '<div class="choices-skel-lines">' +
+        '<div class="skel skel-line w80"></div>' +
+        '<div class="skel skel-line w55"></div>' +
+      "</div>" +
+    "</div>";
+  const pills = [0, 1, 2, 3].map(() => '<div class="skel skel-pill" aria-hidden="true"></div>').join("");
+  return '<div class="choices-skel" aria-busy="true" aria-label="Loading choices">' +
+    '<div class="choices-skel-tabs">' + pills + "</div>" +
+    row() + row() + row() + row() +
+  "</div>";
+}
+
 function closeChoicesView() {
   const bd = document.getElementById("choicesBackdrop");
   if (!bd || bd.classList.contains("hidden")) return;
@@ -3585,7 +3602,7 @@ async function openChoicesView(voterId) {
     '</div>' +
     '<div><div class="choices-name">' + esc(p.label) + (id === state.profileId ? ' <span class="tsum-you">(you)</span>' : "") + '</div>' +
     '<div class="choices-sub">Choices</div></div>';
-  body.innerHTML = '<div class="choices-loading">Loading choices…</div>';
+  body.innerHTML = choicesLoadingSkeleton();
   bd.classList.remove("hidden");
 
   const result = await loadTravelerChoices(id);
@@ -3996,16 +4013,22 @@ function renderPickerContact() {
   box.innerHTML = `
     <div class="picker-contact-head">
       <div class="picker-contact-title">Planning notifications · ${esc(prof.label)}</div>
-      <span class="picker-contact-badge ${hasSaved ? "saved" : ""}">${hasSaved ? "Saved" : "Optional"}</span>
+      <span class="picker-contact-badge">${hasSaved ? "Saved" : "Optional"}</span>
     </div>
     <div class="picker-contact-sub">Add your email or WhatsApp so you can get planning updates later, once notifications are turned on. For now it is saved on this device only.</div>
     <form class="picker-contact-fields" id="contactForm">
-      <label class="picker-contact-label">Email (optional)
-        <input class="propose-input" type="email" name="email" maxlength="120" placeholder="you@example.com" value="${esc(emailVal)}" />
-      </label>
-      <label class="picker-contact-label">WhatsApp number (optional)
-        <input class="propose-input" type="tel" name="whatsapp" maxlength="40" placeholder="+52 55 1234 5678" value="${esc(waVal)}" />
-      </label>
+      <div class="ios-group">
+        <div class="ios-row">
+          <label class="picker-contact-label">Email (optional)
+            <input class="propose-input" type="email" name="email" maxlength="120" placeholder="you@example.com" value="${esc(emailVal)}" />
+          </label>
+        </div>
+        <div class="ios-row">
+          <label class="picker-contact-label">WhatsApp number (optional)
+            <input class="propose-input" type="tel" name="whatsapp" maxlength="40" placeholder="+52 55 1234 5678" value="${esc(waVal)}" />
+          </label>
+        </div>
+      </div>
       <div class="picker-contact-actions">
         <div style="display:flex;gap:8px">
           <button type="submit" class="propose-submit">Save contact</button>
@@ -4331,7 +4354,7 @@ function renderFlights() {
         ${(() => {
           const tallyTxt = actScore(t);
           return (overnight || f.weddingClash || f.clashNote || tallyTxt) ? `<div class="f-foot">
-            <span class="${f.weddingClash ? "clash-warn" : ""}">${f.weddingClash ? esc(f.clashReason || "Tight timing — check the schedule") : (overnight ? `Overnight return, ${esc(retDay)}` : "")}</span>
+            <span class="${f.weddingClash ? "clash-warn" : ""}">${f.weddingClash ? esc(f.clashReason || "Tight timing. Check the schedule.") : (overnight ? `Overnight return, ${esc(retDay)}` : "")}</span>
             <span>${esc(tallyTxt)}</span>
           </div>` : "";
         })()}
@@ -4423,13 +4446,12 @@ function renderStaysInner() {
     const isConf = stay.confirmed && nights === 7 && priced;
     const isWedding = !!stay.weddingHotel;
     // Wedding stays: one "Group pick" badge only (skip redundant statusLabel / price subline)
-    const statusBadge = isConf ? "Confirmed" : (isWedding ? null : stay.statusLabel);
+    const statusNote = !isWedding && stay.statusLabel && !isConf ? stay.statusLabel : "";
 
     return `
       <article class="card" data-open-stay="${esc(stay.id)}">
         <div class="card-photo-wrap">
           ${galleryHtml(stay, "card")}
-          ${statusBadge ? `<span class="photo-badge ${isConf ? "confirmed" : ""}">${esc(statusBadge)}</span>` : ""}
           ${isWedding ? WEDDING_BADGE : ""}
           ${tallyPill(t)}
           ${voterAvatars(stay.id, "on-photo")}
@@ -4439,7 +4461,7 @@ function renderStaysInner() {
             <div class="card-title">${esc(stay.name)}</div>
             <div class="card-meta-r">${ICON.star}${esc(String(stay.rating).split("/")[0])}</div>
           </div>
-          <div class="card-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ${esc(stay.vinuelas)} to venue</div>
+          <div class="card-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ${esc(stay.vinuelas)} to venue${statusNote ? ` · <span class="muted">${esc(statusNote)}</span>` : ""}</div>
           <div class="card-price-line">
             ${priced ? `<div class="price-big">${mainPrice} <span>per person</span></div>
             <div class="price-group">${nights} nights · per person</div>` : `<div class="price-big price-request">${GROUP_RATE}</div>
@@ -5054,9 +5076,8 @@ function renderFinalSchedule(r2Flight, r2Stay) {
     <section class="sched-box" aria-label="Final schedule">
       <div class="sched-head">
         <div>
-          <span class="sched-badge">${ICON.check}${bothLocked ? "Plan locked · Final schedule" : (f ? "Flight locked" : "Stay locked")}</span>
-          <div class="sched-title">${bothLocked ? "Everyone's plan is locked" : "Almost locked — finish the remaining category below"}</div>
-          <div class="sched-sub">${bothLocked ? "Majority (${majorityNeed()}+ of ${groupSize()}) agreed on flight and stay. Activities can still change anytime." : "Majority (${majorityNeed()}+ of ${groupSize()}) agreed here. Lock the other category in Final round below to generate the full schedule."}</div>
+          <span class="sched-meta">${bothLocked ? "Plan locked · Final schedule" : (f ? "Flight locked" : "Stay locked")}</span>
+          <div class="sched-title">${bothLocked ? "Everyone's plan is locked" : "Finish the remaining category below"}</div>
         </div>
       </div>
       <div class="sched-cards">
@@ -5113,7 +5134,7 @@ function renderRound2Box(r2Flight, r2Stay) {
               <div class="r2-opt-name">${esc(info.title)}</div>
               <div class="r2-opt-meta">${info.sub}</div>
             </div>
-            ${isLocked ? '<span class="fp-badge win">Locked</span>' : ""}
+            ${isLocked ? '<span class="fp-muted">Locked</span>' : ""}
           </div>
           <div class="r2-opt-bar"><div class="r2-opt-fill" style="width:${pct}%"></div></div>
           <div class="r2-opt-foot">
@@ -5144,7 +5165,7 @@ function renderRound2Box(r2Flight, r2Stay) {
       <div class="r2-cat">
         <div class="r2-cat-head">
           <span class="r2-cat-kicker">${label}</span>
-          <span class="fp-badge ${r2.locked ? "win" : ""}">${r2.locked ? "Locked (" + r2.locked.ppl + "/" + groupSize() + ")" : (r2.options.length ? r2.options.length + " proposed" : "Open")}</span>
+          <span class="fp-muted">${r2.locked ? "Locked (" + r2.locked.ppl + "/" + groupSize() + ")" : (r2.options.length ? r2.options.length + " proposed" : "Open")}</span>
         </div>
         ${optsHtml}
         ${pickHtml}
@@ -5237,8 +5258,8 @@ function renderFinalPicks(part) {
     if (pick.status === "empty" || pick.status === "no-positive") {
       return `
         <div class="fp-item">
-          <div class="fp-kicker-row"><span class="fp-kicker">${kicker}</span><span class="fp-badge">Waiting</span></div>
-          <div class="fp-sub">${pick.status === "no-positive" ? "Only No votes so far — no leader yet." : "No votes yet."}</div>
+          <div class="fp-kicker-row"><span class="fp-kicker">${kicker}</span><span class="fp-muted">Waiting</span></div>
+          <div class="fp-sub">${pick.status === "no-positive" ? "Only No votes so far. No leader yet." : "No votes yet."}</div>
           <button type="button" class="fp-cta" data-fp-nav="${emptyNav}">${emptyCta}</button>
         </div>
       `;
@@ -5248,7 +5269,7 @@ function renderFinalPicks(part) {
       return `
         <div class="fp-item">
           <div class="fp-kicker-row"><span class="fp-kicker">${kicker}</span><span class="fp-badge tie">Tied (${pick.leaders.length})</span></div>
-          <div class="fp-sub">Tied at ${top.t.yesPpl}/${groupSize()} yes${top.t.maybePpl ? ` · ${top.t.maybePpl} maybe` : ""} — needs more votes to break the tie.</div>
+          <div class="fp-sub">Tied at ${top.t.yesPpl}/${groupSize()} yes${top.t.maybePpl ? ` · ${top.t.maybePpl} maybe` : ""}. Needs more votes to break the tie.</div>
           <div class="fp-tie-list">
             ${pick.leaders.slice(0, 3).map(c => `
               <div class="fp-tie-opt ${c.open ? "clickable" : ""}" ${c.open ? `data-fp-stay="${esc(c.id)}"` : ""}>
@@ -5263,10 +5284,9 @@ function renderFinalPicks(part) {
     }
     const win = pick.leaders[0];
     const badgeTxt = part.peopleVoted < majorityNeed() ? "Early lead" : (win.t.noPpl > 0 ? `Leads (${win.t.noPpl} no)` : (win.t.yesPpl >= majorityNeed() ? "Leading pick" : "Leading"));
-    const badgeCls = (part.peopleVoted >= majorityNeed() && win.t.noPpl === 0) ? "win" : "";
     return `
       <div class="fp-item ${win.open ? "clickable" : ""}" ${win.open ? `data-fp-stay="${esc(win.id)}"` : ""}>
-        <div class="fp-kicker-row"><span class="fp-kicker">${kicker}</span><span class="fp-badge ${badgeCls}">${badgeTxt}</span></div>
+        <div class="fp-kicker-row"><span class="fp-kicker">${kicker}</span><span class="fp-muted">${badgeTxt}</span></div>
         <div class="fp-name">${esc(win.title)}</div>
         <div class="fp-sub">${win.sub}</div>
         <div class="fp-meta">
@@ -5279,7 +5299,7 @@ function renderFinalPicks(part) {
 
   const actCardHtml = topActs.length ? `
     <div class="fp-item">
-      <div class="fp-kicker-row"><span class="fp-kicker">Activities</span><span class="fp-badge ${part.peopleVoted >= majorityNeed() ? "win" : ""}">${topActs.length} leading</span></div>
+      <div class="fp-kicker-row"><span class="fp-kicker">Activities</span><span class="fp-muted">${topActs.length} leading</span></div>
       <div class="fp-tie-list">
         ${topActs.map(a => `
           <div class="fp-tie-opt">
@@ -5294,7 +5314,7 @@ function renderFinalPicks(part) {
     </div>
   ` : `
     <div class="fp-item">
-      <div class="fp-kicker-row"><span class="fp-kicker">Activities</span><span class="fp-badge">Waiting</span></div>
+      <div class="fp-kicker-row"><span class="fp-kicker">Activities</span><span class="fp-muted">Waiting</span></div>
       <div class="fp-sub">No activity votes yet.</div>
       <button type="button" class="fp-cta" data-fp-nav="activities">Vote in Plan → Activities</button>
     </div>
@@ -5397,7 +5417,7 @@ function renderActivityFeed() {
     const title = esc(ev.name || info.title);
     let line = "";
     if (ev.action === "propose") {
-      line = `<strong>${who}</strong> proposed an activity: <strong>${title}</strong>${ev.proposedTime ? ` <span class="feed-badge yes">${esc(ev.proposedTime)}</span>` : ""}`;
+      line = `<strong>${who}</strong> proposed an activity: <strong>${title}</strong>${ev.proposedTime ? ` · <span class="feed-muted">${esc(ev.proposedTime)}</span>` : ""}`;
     } else if (ev.action === "r2-propose") {
       line = `<strong>${who}</strong> proposed a final ${esc(ev.kind || "option")}: <strong>${title}</strong>`;
     } else if (ev.action === "r2-accept") {
@@ -5409,16 +5429,16 @@ function renderActivityFeed() {
       if (taggedMe) line = `<span class="feed-badge tag">Tagged you</span> <strong>${who}</strong> mentioned you in a note on <strong>${title}</strong>`;
       else line = `<strong>${who}</strong> added a note${tags.length ? ` and tagged <strong>${esc(tags.join(", "))}</strong>` : ""} on <strong>${title}</strong>`;
     } else if (ev.action === "r2-lock") {
-      line = `<span class="feed-badge yes">Locked</span> Majority reached on ${esc(ev.kind || "plan")}: <strong>${title}</strong>`;
+      line = `<span class="feed-muted">Locked</span> · Majority reached on ${esc(ev.kind || "plan")}: <strong>${title}</strong>`;
     } else if (ev.vote === "yes") {
       const noun = info.kind === "flight" ? "liked a flight" : info.kind === "stay" ? "liked a stay" : "voted Yes on";
       line = `<strong>${who}</strong> ${noun} <strong>${title}</strong>${ev.proposedTime ? ` · proposed <strong>${esc(ev.proposedTime)}</strong>` : ""}`;
     } else if (ev.vote === "maybe") {
-      line = `<strong>${who}</strong> voted <span class="feed-badge maybe">Maybe</span> on <strong>${title}</strong>`;
+      line = `<strong>${who}</strong> voted <span class="feed-muted">Maybe</span> on <strong>${title}</strong>`;
     } else if (ev.vote === "no") {
-      line = `<strong>${who}</strong> voted <span class="feed-badge no">No</span> on <strong>${title}</strong>`;
+      line = `<strong>${who}</strong> voted <span class="feed-muted">No</span> on <strong>${title}</strong>`;
     } else {
-      line = `<strong>${who}</strong> <span class="feed-badge clear">cleared vote</span> on <strong>${title}</strong>`;
+      line = `<strong>${who}</strong> <span class="feed-muted">cleared vote</span> on <strong>${title}</strong>`;
     }
 
     const clickable = Boolean(info.open) || info.kind === "flight" || info.kind === "activity";
@@ -5561,7 +5581,7 @@ function renderResults() {
         ? idx === 0 && item.t.details.length > 0 && item.t.score > 0
         : idx === 0 && hasPositiveTop && topTiedCount === 1;
       const myVote = state.profileId ? state.votes[state.profileId]?.[item.id]?.vote : null;
-      const badge = isTopTied ? '<span class="rank-top-badge tie">Tied</span>' : (leader ? '<span class="rank-top-badge lead">Leading</span>' : "");
+      const badge = isTopTied ? '<span class="rank-top-badge tie">Tied</span>' : "";
       return `
         <article class="rank-card ${leader ? "leader" : ""}">
           <div class="rank-row rank-open" data-ropen="${esc(item.id)}" role="button" tabindex="0" aria-label="Open ${esc(item.title)}">
@@ -5654,10 +5674,10 @@ async function copyGroupSummary() {
     `Voted: ${part.peopleVoted}/${groupSize()} people`,
     ``,
     `Top Flights (${state.currency}):`,
-    ...topFlights.map((x, i) => `${i + 1}. ${x.f.airline} (${x.f.dates}) — ${moneyText(x.f.ppUsd)} per person | ${x.t.yesPpl}/${groupSize()} yes`),
+    ...topFlights.map((x, i) => `${i + 1}. ${x.f.airline} (${x.f.dates}) · ${moneyText(x.f.ppUsd)} per person | ${x.t.yesPpl}/${groupSize()} yes`),
     ``,
     `Top Stays (${state.currency}, ${nights} nights):`,
-    ...topStays.map((x, i) => `${i + 1}. ${x.stay.name} — ${x.tot != null ? moneyText(x.tot / groupSize()) + " per person" : GROUP_RATE} | ${x.t.yesPpl}/${groupSize()} yes`),
+    ...topStays.map((x, i) => `${i + 1}. ${x.stay.name} · ${x.tot != null ? moneyText(x.tot / groupSize()) + " per person" : GROUP_RATE} | ${x.t.yesPpl}/${groupSize()} yes`),
     ...(topActs.length ? [``, `Top Activities:`, ...topActs.map((a, i) => `${i + 1}. ${a.title} (${a.slotLabel}) | ${a.t.yesPpl}/${groupSize()} yes`)] : []),
     ``,
     `Vote here: ${location.origin}`
@@ -5757,22 +5777,28 @@ function openTabExpenseSheet() {
   content.innerHTML = `
     ${SHEET_TOP}
     <div class="sheet-head tab-expense-sheet">
-      <div>
-        <div class="sheet-title">Add expense</div>
-        <div class="sheet-sub">Split equally across the group</div>
-      </div>
+      <div><div class="sheet-title">Add expense</div></div>
       ${CLOSE_BTN}
     </div>
     <div class="tab-expense-sheet">
-      <input id="tabDesc" class="tab-field" type="text" placeholder="What was it?" maxlength="80" autocomplete="off" />
-      <input id="tabAmount" class="tab-field" type="text" inputmode="decimal" placeholder="Amount (${tabCurrencySym()})" autocomplete="off" />
-      <select id="tabPayer" class="tab-field" aria-label="Paid by">${PROFILES.map(p => `<option value="${esc(p.id)}" ${p.id === state.profileId ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select>
-      <button type="button" class="travis-btn" id="tabAddBtn" style="width:100%;margin-top:4px">Split equally</button>
-      <p class="tab-sheet-note">Demo tracking only — no real payments.</p>
+      <div class="ios-group">
+        <div class="ios-row"><input id="tabDesc" class="tab-field" type="text" placeholder="What was it?" maxlength="80" autocomplete="off" /></div>
+        <div class="ios-row"><input id="tabAmount" class="tab-field" type="text" inputmode="decimal" placeholder="Amount (${tabCurrencySym()})" autocomplete="off" /></div>
+        <div class="ios-row"><select id="tabPayer" class="tab-field" aria-label="Paid by">${PROFILES.map(p => `<option value="${esc(p.id)}" ${p.id === state.profileId ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select></div>
+      </div>
+      <button type="button" class="travis-btn" id="tabAddBtn" style="width:100%;margin-top:12px" disabled>Split equally</button>
     </div>
   `;
   showSheet();
   document.getElementById("closeSheetBtn")?.addEventListener("click", closeSheet);
+  const syncTabAdd = () => {
+    const desc = (document.getElementById("tabDesc")?.value || "").trim();
+    const amtRaw = Number(String(document.getElementById("tabAmount")?.value || "").replace(/[^0-9.]/g, ""));
+    const btn = document.getElementById("tabAddBtn");
+    if (btn) btn.disabled = !(desc && amtRaw > 0);
+  };
+  document.getElementById("tabDesc")?.addEventListener("input", syncTabAdd);
+  document.getElementById("tabAmount")?.addEventListener("input", syncTabAdd);
   document.getElementById("tabAddBtn")?.addEventListener("click", () => {
     if (!submitTabExpense()) return;
     closeSheet();
@@ -5795,7 +5821,7 @@ function renderTab() {
     ? "Pick a traveler to see your balance"
     : myBal > 1 ? "You're owed" : myBal < -1 ? "You owe" : "You're settled up";
   const netAmt = !me
-    ? "—"
+    ? "-"
     : (myBal > 1 ? "+" : myBal < -1 ? "−" : "") + formatTabMoney(Math.abs(myBal));
   const settleDebts = me
     ? debts.filter(d => d.from === me || d.to === me)
@@ -5960,12 +5986,9 @@ function closeTravisAssistant() {
   document.querySelectorAll("[data-open-travis]").forEach(b => b.setAttribute("aria-pressed", "false"));
 }
 function greetTravisHtml() {
-  const name = travelerName();
   const nFlt = FLIGHTS.length;
   const nStay = STAYS.length;
-  const nRec = RECOMMENDATIONS.length;
-  const wed = (WEDDING_EVENTS || []).length;
-  return `Hey ${esc(name)} — I'm your Travis for the Rafa &amp; Maia Madrid wedding. I've got <strong>${nFlt} flights</strong>, <strong>${nStay} stays</strong>, <strong>${nRec} recs</strong>, and <strong>${wed} wedding events</strong> loaded · currency ${esc(state.currency)}. Ask me anything, or tap a chip.`;
+  return `Madrid wedding · <strong>${nFlt} flights</strong> · <strong>${nStay} stays</strong> · currency ${esc(state.currency)}.`;
 }
 function renderTravisChips() {
   const el = document.getElementById("travisChips");
@@ -6058,7 +6081,7 @@ function stayPrevHtml(s) {
     thumb,
     kicker: s.name,
     sub: bits.join(" · "),
-    priceHtml: tot != null ? fmtPrice(tot / groupSize()) : "—",
+    priceHtml: tot != null ? fmtPrice(tot / groupSize()) : "-",
   });
 }
 
@@ -6123,11 +6146,11 @@ function replyLeadingVote() {
 function replyConstraint(text) {
   const note = text.replace(/add a constraint[:\s]*/i, "").trim() || text.trim();
   if (!note || /^add a constraint$/i.test(note)) {
-    return `Tell me a hard no or must-do (e.g. “no overnight returns” or “must be near Chamberí”) and I'll keep it for ${esc(travelerName())} on this device.`;
+    return `Add a hard no or must-do (e.g. “no overnight returns” or “must be near Chamberí”). Saved for ${esc(travelerName())} on this device.`;
   }
   travisConstraints.push({ at: Date.now(), text: note, who: state.profileId || "anon" });
   try { localStorage.setItem("travis_constraints_local", JSON.stringify(travisConstraints)); } catch {}
-  return `Got it — saved constraint for ${esc(travelerName())}: <strong>${esc(note)}</strong>. Demo-only on this device; I'll bias suggestions around it next.`;
+  return `Saved constraint for ${esc(travelerName())}: <strong>${esc(note)}</strong>. Demo-only on this device.`;
 }
 function replyWedding() {
   const events = (WEDDING_EVENTS || []).slice(0, 4);
@@ -6147,10 +6170,10 @@ function travisReply(text) {
   if (/constraint|hard no|must-do|must do/.test(q)) return replyConstraint(text);
   if (/wedding|schedule|viñuelas|vinuelas|ceremony/.test(q)) return replyWedding();
   if (/currency|shekel|euro|dollar|₪|€|\$/.test(q)) {
-    return `Prices show in <strong>${esc(state.currency)}</strong> right now. Use the header currency switcher, or Profile → Currency to edit options — everything converts live.`;
+    return `Prices show in <strong>${esc(state.currency)}</strong>. Use the header switcher or Profile → Currency to edit options. Amounts convert live.`;
   }
   // Default: mix of cheap nonstop + top stay
-  return `I can dig into flights, stays, votes, the wedding schedule, or save a constraint. Try a chip — or ask “cheapest nonstop” / “Chueca stay” / “what's leading?”.`;
+  return `Try a chip or ask about flights, stays, or votes (e.g. “cheapest nonstop”, “Chueca stay”, “what's leading?”).`;
 }
 function sendTravisMessage(text) {
   const msg = String(text || "").trim();
@@ -6209,7 +6232,7 @@ function pickCardHtml(item, voteAttr) {
   const note = item.note || item.order || "";
   const scheduled = findEntryBySource(state.calEntries, item.id);
   const calTitle = scheduled
-    ? `Scheduled — ${scheduleBadgeLabel(scheduled)}`
+    ? `Scheduled · ${scheduleBadgeLabel(scheduled)}`
     : "Add to calendar";
   const calClass = scheduled ? "pick-card-cal-btn is-scheduled" : "pick-card-cal-btn";
   const calAttr = scheduled ? `data-cal-badge="${esc(item.id)}"` : `data-add-cal="${esc(item.id)}"`;
@@ -6578,13 +6601,9 @@ document.getElementById("sheetBackdrop").addEventListener("click", e => {
 document.getElementById("shareBackdrop")?.addEventListener("click", e => {
   if (e.target.id === "shareBackdrop") shareTrip.close();
 });
-document.getElementById("currReplaceBackdrop")?.addEventListener("click", e => {
-  if (e.target.id === "currReplaceBackdrop") closeCurrencyReplace();
-});
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  const replaceBd = document.getElementById("currReplaceBackdrop");
-  if (replaceBd && !replaceBd.classList.contains("hidden")) { closeCurrencyReplace(); return; }
+  if (replaceTarget) { closeCurrencyReplace(); return; }
   if (shareTrip.isOpen()) { shareTrip.close(); return; }
   if (!document.getElementById("travisSheet")?.classList.contains("hidden")) closeTravisAssistant();
   else if (!document.getElementById("choicesBackdrop")?.classList.contains("hidden")) closeChoicesView();
@@ -7173,7 +7192,7 @@ function openActivitySheet(itemId) {
     ${item.meta ? `<div class="sheet-sec"><div>${esc(item.meta)}</div></div>` : ""}
     ${item.note ? `<div class="sheet-sec"><div class="muted">${esc(item.note)}</div></div>` : ""}
     <div class="sheet-sec">${renderTimeChips(t, item.id, false) || '<div class="muted">No times proposed yet.</div>'}</div>
-    <div class="sheet-sec"><button type="button" class="fp-cta" id="actGoPlan">Open in Plan → Activities</button></div>
+    <div class="sheet-sec"><button type="button" class="sheet-nav-row" id="actGoPlan"><span>Open in Plan · Activities</span><span class="nav-chev" aria-hidden="true">›</span></button></div>
     ${commentsBlock(item.id, t)}
   `;
   openSheetStayId = item.id;
@@ -7323,11 +7342,13 @@ var travelerDraft = null; // { mode, id, name, type, avatar, busy, host }
 function travelerFormHtml() {
   const d = travelerDraft;
   const types = [["solo", "Solo", "1 person"], ["shared", "Shared", "shares a room"], ["couple", "Couple", "counts as 2"]];
+  const backBtn = d.host === "settings" ? '<button type="button" class="propose-cancel" id="tfBack" style="align-self:flex-start;margin-bottom:2px">Back</button>' : "";
   return `
     <form class="traveler-form" id="travelerFormEl">
+      ${backBtn}
       <h3>${d.mode === "add" ? "Add traveler" : "Edit traveler"}</h3>
       <div class="tf-photo">
-        <div class="tf-preview" id="tfPreview">${d.busy ? "Making cartoon…" : (d.avatar ? `<img src="${esc(d.avatar)}" alt="Cartoon avatar preview" />` : "Cartoon<br>avatar")}</div>
+        <div class="tf-preview" id="tfPreview">${d.busy ? "Processing photo…" : (d.avatar ? `<img src="${esc(d.avatar)}" alt="Avatar preview" />` : "Photo<br>avatar")}</div>
         <div class="tf-photo-actions">
           <label class="propose-cancel" style="cursor:pointer">${d.avatar ? "Change photo" : "Add photo"}<input type="file" accept="image/*" id="tfPhoto" hidden /></label>
           <span class="tf-hint">The photo turns into a cartoon-style avatar automatically.</span>
@@ -7384,6 +7405,7 @@ function renderTravelerForm() {
     travelerDraft.busy = false;
     renderTravelerForm();
   });
+  host.querySelector("#tfBack")?.addEventListener("click", closeTravelerForm);
   host.querySelector("#tfCancel")?.addEventListener("click", closeTravelerForm);
   host.querySelector("#travelerFormEl")?.addEventListener("submit", e => {
     e.preventDefault();
@@ -7505,7 +7527,6 @@ function renderSettings() {
 
     <div class="set-sec">
       <h4>Appearance</h4>
-      <p class="set-note">Matches your device by default. Choose Light or Dark to lock it in.</p>
       <div class="appear-seg" id="appearSeg" role="group" aria-label="Appearance">
         <button type="button" data-theme-pref="system" aria-pressed="false">System</button>
         <button type="button" data-theme-pref="light" aria-pressed="false">Light</button>
@@ -7518,12 +7539,18 @@ function renderSettings() {
     <div class="set-sec">
       <h4>Notifications</h4>
       <form class="set-fields" id="settingsContactForm">
-        <label class="set-label">Email
-          <input class="propose-input" type="email" name="email" maxlength="120" placeholder="you@example.com" value="${esc(c.email || "")}" />
-        </label>
-        <label class="set-label">WhatsApp
-          <input class="propose-input" type="tel" name="whatsapp" maxlength="40" placeholder="+52 55 1234 5678" value="${esc(c.whatsapp || "")}" />
-        </label>
+        <div class="ios-group">
+          <div class="ios-row">
+            <label class="set-label">Email
+              <input class="propose-input" type="email" name="email" maxlength="120" placeholder="you@example.com" value="${esc(c.email || "")}" />
+            </label>
+          </div>
+          <div class="ios-row">
+            <label class="set-label">WhatsApp
+              <input class="propose-input" type="tel" name="whatsapp" maxlength="40" placeholder="+52 55 1234 5678" value="${esc(c.whatsapp || "")}" />
+            </label>
+          </div>
+        </div>
         <div class="set-actions">
           <button type="submit" class="propose-submit">Save</button>
         </div>

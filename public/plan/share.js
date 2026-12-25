@@ -211,6 +211,7 @@ export function createShareTripController(deps) {
   const { getProfiles, getTripMeta, showToast, anim, M, SPRING } = deps;
   let state = { ...readInviteState(), showQr: false, copied: false };
   let closing = false;
+  let restorePickerAfterShare = false;
   let copyTimer = 0;
 
   function tripMeta() {
@@ -387,7 +388,11 @@ export function createShareTripController(deps) {
     bd.setAttribute("aria-hidden", "false");
     sheet.scrollTop = 0;
     const picker = document.getElementById("pickerOverlay");
-    if (picker && !picker.classList.contains("hidden")) picker.setAttribute("aria-hidden", "true");
+    restorePickerAfterShare = Boolean(picker && !picker.classList.contains("hidden"));
+    if (restorePickerAfterShare) {
+      picker.classList.add("hidden");
+      picker.setAttribute("aria-hidden", "true");
+    }
     if (M && anim) {
       anim(bd, { backgroundColor: ["rgba(0,0,0,0)", "rgba(0,0,0,0.45)"] }, { duration: 0.25 });
       if (window.innerWidth < 640) anim(sheet, { y: ["100%", "0%"] }, { type: "spring", stiffness: 380, damping: 38 });
@@ -409,9 +414,13 @@ export function createShareTripController(deps) {
       }
       state.showQr = false;
       state.copied = false;
-      const picker = document.getElementById("pickerOverlay");
-      if (picker && !picker.classList.contains("hidden")) {
-        picker.removeAttribute("aria-hidden");
+      if (restorePickerAfterShare) {
+        const picker = document.getElementById("pickerOverlay");
+        if (picker) {
+          picker.classList.remove("hidden");
+          picker.removeAttribute("aria-hidden");
+        }
+        restorePickerAfterShare = false;
         document.getElementById("pickerShareBtn")?.focus({ preventScroll: true });
       }
     };
