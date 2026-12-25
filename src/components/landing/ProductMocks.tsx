@@ -152,8 +152,14 @@ export function MockGroupChat({ className }: { className?: string }) {
 }
 
 const MEET_TRAVIS_LINE = "Hello! Ready to take off?";
+const MEET_TRAVIS_DOTS_MS = 450;
+const MEET_TRAVIS_CHAR_MS = 40;
 
-/** Typewriter line for Meet Travis bubble — stable layout, reduced-motion safe. */
+/**
+ * Typewriter for Meet Travis bubble.
+ * One effect owns the full sequence so React Strict Mode cleanup + remount
+ * restarts cleanly (no phase==="idle" gate that can stick on dots forever).
+ */
 function MeetTravisTypewriter({ active, reduce }: { active: boolean; reduce: boolean }) {
   const [phase, setPhase] = useState<"idle" | "dots" | "typing" | "done">(
     reduce ? "done" : "idle",
@@ -166,25 +172,40 @@ function MeetTravisTypewriter({ active, reduce }: { active: boolean; reduce: boo
       setChars(MEET_TRAVIS_LINE.length);
       return;
     }
-    if (!active || phase !== "idle") return;
+    if (!active) return;
+
+    let cancelled = false;
+    let timeoutId = 0;
+
+    const schedule = (fn: () => void, ms: number) => {
+      timeoutId = window.setTimeout(fn, ms);
+    };
 
     setPhase("dots");
-    const startTyping = window.setTimeout(() => {
-      setPhase("typing");
-      setChars(0);
-    }, 720);
-    return () => window.clearTimeout(startTyping);
-  }, [active, reduce, phase]);
+    setChars(0);
 
-  useEffect(() => {
-    if (reduce || phase !== "typing") return;
-    if (chars >= MEET_TRAVIS_LINE.length) {
-      setPhase("done");
-      return;
-    }
-    const id = window.setTimeout(() => setChars((c) => c + 1), 38);
-    return () => window.clearTimeout(id);
-  }, [phase, chars, reduce]);
+    schedule(() => {
+      if (cancelled) return;
+      setPhase("typing");
+      let i = 0;
+      const typeNext = () => {
+        if (cancelled) return;
+        i += 1;
+        setChars(i);
+        if (i >= MEET_TRAVIS_LINE.length) {
+          setPhase("done");
+          return;
+        }
+        schedule(typeNext, MEET_TRAVIS_CHAR_MS);
+      };
+      schedule(typeNext, MEET_TRAVIS_CHAR_MS);
+    }, MEET_TRAVIS_DOTS_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+    };
+  }, [active, reduce]);
 
   const visible = MEET_TRAVIS_LINE.slice(0, chars);
   const showCaret = phase === "typing" || phase === "done";
@@ -199,7 +220,7 @@ function MeetTravisTypewriter({ active, reduce }: { active: boolean; reduce: boo
         {MEET_TRAVIS_LINE}
       </span>
       <span className="absolute inset-0 flex items-center">
-        {phase === "dots" ? (
+        {phase === "dots" || phase === "idle" ? (
           <span className="inline-flex items-center gap-1.5 pl-0.5" aria-hidden>
             {[0, 1, 2].map((i) => (
               <motion.span
@@ -237,7 +258,7 @@ function MeetTravisTypewriter({ active, reduce }: { active: boolean; reduce: boo
 export function MeetTravisCard({ className }: { className?: string }) {
   const reduce = useReducedMotion() ?? false;
   const bubbleRef = useRef<HTMLDivElement>(null);
-  const inView = useInView(bubbleRef, { once: true, amount: 0.55 });
+  const inView = useInView(bubbleRef, { once: true, amount: 0.1 });
 
   return (
     <div
