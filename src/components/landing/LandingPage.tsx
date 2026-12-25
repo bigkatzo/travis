@@ -215,7 +215,9 @@ function BenefitSection({
       ref={ref}
       id={item.id}
       data-benefit={item.id}
-      className={`relative flex min-h-[92dvh] items-center overflow-hidden px-5 py-16 sm:px-8 sm:py-24 ${bandClass}`}
+      className={`relative flex min-h-[92dvh] items-center overflow-hidden px-5 py-16 sm:px-8 sm:py-24 ${
+        index === 0 ? "-mt-8 pt-24 sm:-mt-10 sm:pt-32" : ""
+      } ${bandClass}`}
     >
       <HorizonGlow
         variant={
@@ -272,7 +274,7 @@ function Hero() {
       className="relative isolate min-h-[100dvh] overflow-hidden"
       style={{
         background:
-          "radial-gradient(ellipse 95% 60% at 82% -12%, rgba(255,255,255,0.85), transparent 55%), radial-gradient(ellipse 55% 42% at 12% 12%, rgba(255,255,255,0.55), transparent 58%), radial-gradient(ellipse 40% 35% at 88% 48%, rgba(219,234,254,0.65), transparent 60%), linear-gradient(180deg, #CFE4FF 0%, #DBEAFE 22%, #EEF6FF 55%, #F7FAFD 78%, #F6F5EF 100%)",
+          "radial-gradient(ellipse 95% 60% at 82% -12%, rgba(255,255,255,0.85), transparent 55%), radial-gradient(ellipse 55% 42% at 12% 12%, rgba(255,255,255,0.55), transparent 58%), radial-gradient(ellipse 40% 35% at 88% 48%, rgba(219,234,254,0.65), transparent 60%), linear-gradient(180deg, #CFE4FF 0%, #DBEAFE 26%, #E8F2FF 52%, #EEF6FF 72%, #F3F6F2 90%, #F6F5EF 100%)",
       }}
     >
       <div className="landing-noise pointer-events-none absolute inset-0 opacity-[0.14]" aria-hidden />
@@ -282,12 +284,6 @@ function Hero() {
           animateDraw
           className="absolute left-[2%] top-[32%] hidden w-[min(400px,38vw)] opacity-20 lg:block xl:left-[4%] xl:top-[30%] xl:w-[min(420px,36vw)]"
           tone="dark"
-        />
-        <div
-          className="absolute inset-x-0 bottom-0 h-48 opacity-80"
-          style={{
-            background: `linear-gradient(to top, ${HERO_FADE_TO}, transparent)`,
-          }}
         />
       </motion.div>
 
@@ -350,9 +346,9 @@ function Hero() {
       </motion.div>
 
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-44 sm:h-52"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-24 sm:h-28"
         style={{
-          background: `linear-gradient(to bottom, transparent 0%, rgba(246,245,239,0.45) 48%, ${HERO_FADE_TO} 100%)`,
+          background: `linear-gradient(to bottom, transparent 0%, ${HERO_FADE_TO} 100%)`,
         }}
       />
     </section>
@@ -371,7 +367,7 @@ export function LandingPage() {
 
       {/* Zero-height overlay: tilted ribbon sits on the continuous hero→canvas seam (no cream box). */}
       <div className="relative z-20 h-0">
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 -translate-y-1/2 overflow-x-clip py-5 sm:py-6">
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 -translate-y-1/2 overflow-x-clip py-3 sm:py-4">
           <div className="pointer-events-auto -mx-6 w-[calc(100%+3rem)] -rotate-[1.5deg] border-y border-[#5B3CE8] bg-[#6D4AFF] py-4 text-white sm:py-5">
             <div
               className={`flex gap-10 whitespace-nowrap font-display text-xl font-extrabold italic leading-none tracking-[-0.03em] text-white sm:gap-12 sm:text-2xl lg:text-[28px] ${
