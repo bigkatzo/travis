@@ -454,7 +454,7 @@ export function EveryoneHappySection() {
         transition={{ duration: 0.7, ease: EASE }}
         className="relative z-10 mx-auto max-w-3xl text-center"
       >
-        <p className="font-display text-[clamp(1.65rem,4.2vw,2.65rem)] font-bold leading-[1.35] tracking-tight text-[#0B1215]">
+        <div className="font-display text-[clamp(1.65rem,4.2vw,2.65rem)] font-bold leading-[1.35] tracking-tight text-[#0B1215]">
           Everyone tells their own
           <InlineChip rotate={-4} className="!gap-1.5">
             <Voyager size={22} expression="idle" pose="hover" color="#19C76B" animate={false} />
@@ -476,7 +476,7 @@ export function EveryoneHappySection() {
             </span>
           </InlineChip>
           .
-        </p>
+        </div>
       </motion.div>
     </section>
   );

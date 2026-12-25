@@ -130,7 +130,8 @@ export function Voyager({
   const showSleep = blink || expression === "sleeping";
 
   return (
-    <motion.div
+    // `span` (not `div`) so Voyager is valid inside <p> / inline chips (EveryoneHappySection).
+    <motion.span
       className={cn("voyager inline-flex select-none", className)}
       style={{ width: size, height: size }}
       aria-label={label}
@@ -204,7 +205,7 @@ export function Voyager({
           </g>
         </g>
       </svg>
-    </motion.div>
+    </motion.span>
   );
 }
 
