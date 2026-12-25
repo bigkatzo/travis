@@ -791,12 +791,14 @@
       border: 1px solid var(--border);
       background: var(--card);
       color: var(--text);
-      font-size: 13px; font-weight: 700; padding: 8px 10px; border-radius: var(--pill); cursor: pointer;
+      font-size: 13px; font-weight: 700; padding: 6px; border-radius: var(--pill); cursor: pointer;
       flex-shrink: 0;
+      width: 32px; height: 32px;
     }
     .refresh-btn svg { width: 15px; height: 15px; }
     .refresh-btn.busy svg { animation: spin 0.8s linear infinite; }
     .refresh-btn:disabled { opacity: 0.6; }
+    .sort-wrap .refresh-btn { margin-right: 2px; }
     @keyframes spin { to { transform: rotate(360deg); } }
 
     /* Filter / option bars: always one horizontal row (never stacked wrap) */
@@ -1361,9 +1363,10 @@
     }
     .pick-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
     .pick-toolbar .page-sub { margin: 0; }
-    .plan-head { margin: 0 0 12px; }
-    .plan-head h2 { font-size: 22px; font-weight: 800; letter-spacing: -0.03em; margin: 0; }
-    .plan-head p { margin: 3px 0 0; font-size: 13px; color: var(--muted); font-weight: 500; }
+    .plan-head { margin: 0 0 10px; }
+    .plan-head h2 { display: none; } /* pin tabs already name the panel */
+    .plan-head p { margin: 0; font-size: 13px; color: var(--muted); font-weight: 500; }
+    .plan-head:empty { display: none; margin: 0; }
     .hood-row { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: -4px 0 14px; padding-left: var(--gutter); }
     @media (min-width: 700px) { .hood-row { padding-left: 0; } }
     .hood-row .pill-group { flex: 1; min-width: 0; }
@@ -1403,7 +1406,8 @@
       border: 1px solid var(--line); border-radius: 999px; padding: 2px 6px;
     }
     .cal-day-card-body { min-width: 0; }
-    .cal-day-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .cal-day-card-top { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 6px; }
+    .cal-day-card-top:has(.cal-count-badge:only-child) { margin-bottom: 0; }
     .cal-day-card-title { font-size: 14px; font-weight: 800; letter-spacing: -0.02em; }
     .cal-count-badge {
       flex-shrink: 0; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px;
@@ -3431,8 +3435,54 @@
       }
       .desktop-nav { display: none !important; }
       .header .brand { display: none !important; }
-      .header-top { justify-content: flex-end; }
+      /* Fold utilities into the date-pills row — kill the empty 52px top strip */
+      .header-collapse {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        column-gap: 10px;
+        max-width: min(1440px, calc(100vw - var(--desk-offset, 100px) - 48px));
+        width: 100%;
+        margin-right: auto;
+        box-sizing: border-box;
+        padding-left: 32px;
+        padding-right: 40px;
+      }
+      .header-top {
+        grid-column: 2;
+        grid-row: 1;
+        height: auto;
+        min-height: 0;
+        justify-content: flex-end;
+        padding: 4px 0 8px;
+        max-width: none !important;
+        width: auto;
+        margin: 0;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+      }
       .header-actions { margin-left: 0; }
+      .date-strip-wrap {
+        grid-column: 1;
+        grid-row: 1;
+        min-width: 0;
+      }
+      .date-strip {
+        max-width: none !important;
+        width: auto;
+        margin: 0;
+        padding: 4px 0 8px 0 !important;
+      }
+      /* Dates hidden (collapsed or off Explore): utilities take the full row */
+      .header.dates-collapsed .header-top,
+      .header[data-primary-nav]:not([data-primary-nav="explore"]) .header-top {
+        grid-column: 1 / -1;
+        padding: 6px 0 8px;
+      }
+      .header.dates-collapsed .date-strip-wrap,
+      .header[data-primary-nav]:not([data-primary-nav="explore"]) .date-strip-wrap {
+        display: none;
+      }
 
       /* Floating Travis FAB (right edge) */
       .travis-fab {
@@ -3613,8 +3663,7 @@
         display: flex;
         flex-wrap: wrap;
       }
-      #explore-stays.map-mode .hood-row,
-      #explore-stays.map-mode .pick-toolbar { display: flex; }
+      #explore-stays.map-mode .hood-row { display: flex; }
       #explore-stays.map-mode .view-fab {
         left: auto;
         right: 100px;
@@ -3736,10 +3785,10 @@
         padding: 14px 16px;
       }
 
-      /* Votes: multi-column comparison board */
+      /* Votes: multi-column comparison board (adapts when empty cols are hidden) */
       .votes-board {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
         gap: 20px;
       }
       .votes-col {
@@ -4022,6 +4071,7 @@
           </div>
           <div class="sort-wrap">
             <span class="count-label" id="fltCount" hidden></span>
+            <button id="refreshPricesBtn" class="refresh-btn" type="button" aria-label="Refresh prices" title="Refresh prices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9L3 10"/><path d="M3 4v6h6"/><path d="M4 13a8 8 0 0 0 14.9 3.9L21 14"/><path d="M21 20v-6h-6"/></svg></button>
             <select id="fltSort" class="sort-select" aria-label="Sort flights">
               <option value="price-asc">Cheapest</option>
               <option value="nonstop-first">Nonstop first</option>
@@ -4080,7 +4130,6 @@
       <div class="pin-band hidden" id="pinFiltersVotes">
         <div class="filter-row res-filter-row">
           <div class="pill-group" id="resFilterPills">
-            <button class="cat-pill pill-accent active" id="resMostVotedBtn" type="button" aria-pressed="true">Most voted</button>
             <button class="cat-pill pill-accent active" id="resVotedOnlyBtn" type="button" aria-pressed="true">Voted</button>
             <button class="cat-pill" id="resNoVetoBtn" type="button" aria-pressed="false">No vetoes</button>
           </div>
@@ -4106,17 +4155,10 @@
     <!-- EXPLORE: Flights · Stays · Activities (tabs/filters live in fixed chrome; Food lives under Activities) -->
     <section id="view-explore" class="view">
       <div id="explore-flights" class="explore-panel">
-        <div class="pick-toolbar">
-          <div class="page-sub soft" id="pricesAsOfText">Prices per person</div>
-          <button id="refreshPricesBtn" class="refresh-btn" type="button" aria-label="Refresh prices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9L3 10"/><path d="M3 4v6h6"/><path d="M4 13a8 8 0 0 0 14.9 3.9L21 14"/><path d="M21 20v-6h-6"/></svg></button>
-        </div>
         <div id="flightsList" class="flight-list"></div>
       </div>
 
       <div id="explore-stays" class="explore-panel hidden">
-        <div class="pick-toolbar">
-          <div class="page-sub soft" id="staysMeta">4 rooms · 7 nights</div>
-        </div>
         <div class="hood-row">
           <div class="pill-group area-pills" id="stayHoodPills" role="group" aria-label="Areas"></div>
         </div>

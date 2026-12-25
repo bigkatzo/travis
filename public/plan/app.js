@@ -217,12 +217,9 @@ function renderCalendar() {
       "</div>"
     ).join("");
     const more = items.length > 3 ? '<div class="cal-preview-more">+' + (items.length - 3) + " more</div>" : "";
-    const empty = !items.length
-      ? '<div class="cal-preview muted">' + (day.date === "2027-05-29" ? "Open day · tap to schedule" : "Tap to open hourly schedule") + "</div>"
-      : "";
-    const tag = isArrival ? '<span class="tag">Arrive</span>' : isDeparture ? '<span class="tag">Depart</span>' : "";
+      const tag = isArrival ? '<span class="tag">Arrive</span>' : isDeparture ? '<span class="tag">Depart</span>' : "";
     return (
-      '<button type="button" class="cal-day-card" data-open-day="' + esc(day.date) + '">' +
+      '<button type="button" class="cal-day-card" data-open-day="' + esc(day.date) + '" aria-label="' + esc(meta.label) + (items.length ? ", " + items.length + " items" : ", open") + '">' +
         '<div class="cal-day-card-left">' +
           '<div class="dw">' + esc(meta.dow) + "</div>" +
           '<div class="dn">' + meta.day + "</div>" +
@@ -231,10 +228,9 @@ function renderCalendar() {
         "</div>" +
         '<div class="cal-day-card-body">' +
           '<div class="cal-day-card-top">' +
-            '<span class="cal-day-card-title">' + esc(meta.label) + "</span>" +
             '<span class="cal-count-badge">' + items.length + "</span>" +
           "</div>" +
-          '<div class="cal-previews">' + (previews || empty) + more + "</div>" +
+          '<div class="cal-previews">' + previews + more + "</div>" +
         "</div>" +
         '<span class="cal-day-card-go" aria-hidden="true">›</span>' +
       "</button>"
@@ -265,7 +261,7 @@ function renderCalendar() {
   el.innerHTML =
     '<div class="plan-desktop">' +
       '<div class="plan-desktop-main">' +
-        '<div class="plan-head"><h2>Calendar</h2><p>' + esc(all ? "All trip dates" : w.label) + " · tap a day for the hourly schedule</p></div>" +
+        '<div class="plan-head"><p>' + esc(all ? "All trip dates" : w.label) + "</p></div>" +
         '<div class="cal-day-list">' + cards + "</div>" +
       "</div>" +
       side +
@@ -825,7 +821,7 @@ function renderActivities() {
       '<div class="act-list">' + cards + "</div></div>";
   }).join("") : '<div class="empty">No voted activities yet.<br><button type="button" class="empty-btn" data-act-reset>Show all activities</button></div>';
 
-  el.innerHTML = '<div class="plan-head"><h2>Activities</h2><p>Vote or propose ideas</p></div>' + filterBar + body;
+  el.innerHTML = filterBar + body;
 
   el.querySelector("[data-act-most]")?.addEventListener("click", () => { state.actMostVoted = !state.actMostVoted; renderActivities(); });
   el.querySelector("[data-act-voted]")?.addEventListener("click", () => { state.actVotedOnly = !state.actVotedOnly; renderActivities(); });
@@ -909,8 +905,7 @@ function renderPicks() {
     if (f === "all" || f === "couple") body += '<div class="rec-group">Routes to try</div><div class="rec-grid">' + COUPLE_ROUTES.map(routeCard).join("") + "</div>";
     if (others.length && f !== "couple") body += '<div class="rec-group">More picks</div><div class="rec-grid">' + others.map(recCard).join("") + "</div>";
   }
-  const nCouple = RECOMMENDATIONS.filter(r => r.couple).length;
-  el.innerHTML = '<div class="plan-head"><h2>Picks</h2><p>' + nCouple + " host picks · " + RECOMMENDATIONS.filter(r => !r.couple).length + " more</p></div>" + pills + body;
+  el.innerHTML = pills + body;
   el.querySelectorAll("[data-recf]").forEach(b => b.addEventListener("click", () => { state.recFilter = b.dataset.recf; renderPicks(); }));
 }
 
@@ -2932,16 +2927,14 @@ async function fetchPrices(manual = false) {
       state.checkedAt = j.checkedAt;
       const fxFoot = document.getElementById("fxFoot");
       if (fxFoot) fxFoot.textContent = fxFootText();
-      const asOf = document.getElementById("pricesAsOfText");
-      if (asOf) {
+      if (manual) {
         const when = j.checkedAt || j.asOf || state.checkedAt;
         const d = when ? new Date(when) : new Date();
         const t = Number.isNaN(d.getTime())
           ? "just now"
           : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        asOf.dataset.liveStamp = t;
+        showToast("Updated " + t, "check");
       }
-      if (manual) showToast("Rates & fares checked", "check");
       renderAll();
     } else if (manual) showToast("Could not refresh");
   } catch {
@@ -4273,12 +4266,6 @@ function renderFlights() {
 
   const cnt = document.getElementById("fltCount");
   if (cnt) cnt.textContent = `${list.length} flight${list.length === 1 ? "" : "s"}`;
-  const asOf = document.getElementById("pricesAsOfText");
-  if (asOf && !asOf.dataset.liveStamp) {
-    asOf.textContent = `${list.length} flight${list.length === 1 ? "" : "s"} · prices per person`;
-  } else if (asOf && asOf.dataset.liveStamp) {
-    asOf.textContent = `${list.length} flight${list.length === 1 ? "" : "s"} · updated ${asOf.dataset.liveStamp}`;
-  }
 
   const wrap = document.getElementById("flightsList");
   if (!list.length) {
@@ -4356,7 +4343,6 @@ function renderFlights() {
             return (yAvs || nAvs) ? '<div class="f-avs-row">' + yAvs + nAvs + '</div>' : "";
           })()}
           ${voteButtons(f.id, myVote, "data-fvote")}
-          ${flightEngineLinks(f)}
         </div>
       </article>
     `;
@@ -4412,11 +4398,9 @@ function renderStaysInner() {
   else if (state.staySort === "price-desc") list.sort((a, b) => (a.totalUsd == null) - (b.totalUsd == null) || (b.totalUsd || 0) - (a.totalUsd || 0));
   else if (state.staySort === "votes-desc") list.sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.t.noPpl - b.t.noPpl || b.t.details.length - a.t.details.length || byPriceNullLast(a.totalUsd, b.totalUsd));
 
-  const meta = document.getElementById("staysMeta");
   const sCnt = document.getElementById("stayCount");
   renderAreaPills();
   renderMapAreaNote();
-  if (meta) meta.textContent = `${list.length} stay${list.length === 1 ? "" : "s"} · ${nights} night${nights === 1 ? "" : "s"}`;
   if (sCnt) sCnt.textContent = `${list.length} stay${list.length === 1 ? "" : "s"}`;
 
   const grid = document.getElementById("staysGrid");
@@ -4437,14 +4421,16 @@ function renderStaysInner() {
     const mainPrice = priced ? fmt(totalUsd / groupSize()) : "";
 
     const isConf = stay.confirmed && nights === 7 && priced;
-    const statusBadge = isConf ? "Confirmed" : stay.statusLabel;
+    const isWedding = !!stay.weddingHotel;
+    // Wedding stays: one "Group pick" badge only (skip redundant statusLabel / price subline)
+    const statusBadge = isConf ? "Confirmed" : (isWedding ? null : stay.statusLabel);
 
     return `
       <article class="card" data-open-stay="${esc(stay.id)}">
         <div class="card-photo-wrap">
           ${galleryHtml(stay, "card")}
-          <span class="photo-badge ${isConf ? "confirmed" : ""}">${esc(statusBadge)}</span>
-          ${stay.weddingHotel ? WEDDING_BADGE : ""}
+          ${statusBadge ? `<span class="photo-badge ${isConf ? "confirmed" : ""}">${esc(statusBadge)}</span>` : ""}
+          ${isWedding ? WEDDING_BADGE : ""}
           ${tallyPill(t)}
           ${voterAvatars(stay.id, "on-photo")}
         </div>
@@ -4457,7 +4443,7 @@ function renderStaysInner() {
           <div class="card-price-line">
             ${priced ? `<div class="price-big">${mainPrice} <span>per person</span></div>
             <div class="price-group">${nights} nights · per person</div>` : `<div class="price-big price-request">${GROUP_RATE}</div>
-            <div class="price-group">Group pick stay</div>`}
+            <div class="price-group">${nights} nights · on request</div>`}
           </div>
           ${voteButtons(stay.id, myVote, "data-svote")}
           ${listingBtn(stay, "listing-btn-card")}
@@ -5524,15 +5510,9 @@ function renderResults() {
   }
 
   const votedInTab = items.filter(x => x.t.details.length > 0 || x.t.comments.length > 0).length;
-  const mvBtn = document.getElementById("resMostVotedBtn");
   const voBtn = document.getElementById("resVotedOnlyBtn");
   const nvBtn = document.getElementById("resNoVetoBtn");
   const rSel = document.getElementById("resSort");
-  if (mvBtn) {
-    const on = state.resSort === "votes-desc";
-    mvBtn.classList.toggle("active", on);
-    mvBtn.setAttribute("aria-pressed", String(on));
-  }
   if (voBtn) {
     voBtn.classList.toggle("active", state.resVotedOnly);
     voBtn.setAttribute("aria-pressed", String(state.resVotedOnly));
@@ -5618,13 +5598,20 @@ function renderResults() {
         { key: "activity", label: "Activities" },
       ];
       listEl.classList.add("votes-board");
+      // Hide empty category columns so Votes doesn't show four hollow "No picks yet" stacks
       listEl.innerHTML = cols.map(col => {
         const colItems = shown.filter(x => x.kind === col.key).slice(0, 6);
+        if (!colItems.length) return "";
         return `<section class="votes-col" aria-label="${esc(col.label)}">
           <div class="votes-col-head">${esc(col.label)}</div>
-          ${colItems.length ? colItems.map((item, idx) => rankCardHtml(item, idx, { board: true })).join("") : '<div class="empty">No picks yet</div>'}
+          ${colItems.map((item, idx) => rankCardHtml(item, idx, { board: true })).join("")}
         </section>`;
       }).join("");
+      if (!listEl.innerHTML.trim()) {
+        listEl.classList.remove("votes-board");
+        listEl.innerHTML = `<div class="empty">${state.resVotedOnly ? "No voted options in this tab yet." : "No options match these filters."}<br><button type="button" class="empty-btn" id="resResetBtn">Show all options</button></div>`;
+        document.getElementById("resResetBtn")?.addEventListener("click", () => { state.resVotedOnly = false; state.resNoVeto = false; renderResults(); });
+      }
     } else {
       listEl.classList.remove("votes-board");
       listEl.innerHTML = shown.slice(0, 30).map((item, idx) => rankCardHtml(item, idx)).join("");
@@ -6734,7 +6721,7 @@ document.getElementById("fltSort").addEventListener("change", e => {
   state.fltSort = e.target.value;
   renderFlights();
 });
-document.getElementById("refreshPricesBtn").addEventListener("click", () => fetchPrices(true));
+document.getElementById("refreshPricesBtn")?.addEventListener("click", () => fetchPrices(true));
 document.querySelectorAll("#stayCatPills [data-scat]").forEach(btn => {
   btn.addEventListener("click", () => {
     state.stayCat = btn.dataset.scat;
@@ -6803,10 +6790,6 @@ document.querySelectorAll("#resTabPills .cat-pill").forEach(btn => {
     renderResults();
     syncSegThumb(true);
   });
-});
-document.getElementById("resMostVotedBtn")?.addEventListener("click", () => {
-  state.resSort = state.resSort === "votes-desc" ? "price-asc" : "votes-desc";
-  renderResults();
 });
 document.getElementById("resVotedOnlyBtn")?.addEventListener("click", () => {
   state.resVotedOnly = !state.resVotedOnly;
