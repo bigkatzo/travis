@@ -29,20 +29,55 @@ import {
   shareCodeMatchKey,
 } from "./share-code";
 
-/** Madrid wedding demo: stable id + hashed share code across plan and app stores. */
+/**
+ * Madrid wedding demo: ONE canonical trip id across /app, /plan, APIs, and localStorage.
+ * Legacy aliases (trip_demo_madrid, madrid-2027, share codes mistaken as trip ids) migrate here.
+ */
+export const MADRID_CANONICAL_TRIP_ID = "rafa-maia-madrid-2027";
+
+/** Historic / mistaken ids that must resolve to MADRID_CANONICAL_TRIP_ID. */
+export const MADRID_TRIP_ID_ALIASES = [
+  "trip_demo_madrid",
+  "madrid-2027",
+  "mad-9k4x7p2q",
+  "madr27",
+  "MADR27",
+] as const;
+
 export const MADRID_DEMO = {
-  /** Demo-store trip id (`travis_demo_v2`). */
-  appTripId: "trip_demo_madrid",
-  /** Static /plan trip id (`public/plan/data.js`). */
-  planTripId: "rafa-maia-madrid-2027",
+  /** Single canonical id (was split as appTripId vs planTripId — that caused 2 Madrid trips). */
+  id: MADRID_CANONICAL_TRIP_ID,
+  /** @deprecated use `id` — kept so older call sites keep compiling */
+  appTripId: MADRID_CANONICAL_TRIP_ID,
+  /** @deprecated use `id` */
+  planTripId: MADRID_CANONICAL_TRIP_ID,
   shareCode: MADRID_SHARE_CODE,
   name: "Rafa & Maia · Madrid Wedding",
   destination: "Madrid, Spain",
   startDate: "2027-05-25",
   endDate: "2027-06-01",
   dateLabel: "May 2027",
-  planPath: "/plan?trip=rafa-maia-madrid-2027",
+  planPath: `/plan?trip=${MADRID_CANONICAL_TRIP_ID}`,
 } as const;
+
+/** Map any Madrid alias / share-code-as-id → the one canonical trip id. */
+export function canonicalizeMadridTripId(raw: string | null | undefined): string {
+  const id = String(raw || "").trim();
+  if (!id) return MADRID_CANONICAL_TRIP_ID;
+  if (id === MADRID_CANONICAL_TRIP_ID) return id;
+  const lower = id.toLowerCase();
+  for (const alias of MADRID_TRIP_ID_ALIASES) {
+    if (alias.toLowerCase() === lower) return MADRID_CANONICAL_TRIP_ID;
+  }
+  // Share-code match keys (mad9k4x7p2q / madr27) sometimes land in ?trip=
+  if (lower.replace(/[\s_-]+/g, "") === "mad9k4x7p2q") return MADRID_CANONICAL_TRIP_ID;
+  if (lower.replace(/[\s_-]+/g, "") === "madr27") return MADRID_CANONICAL_TRIP_ID;
+  return id;
+}
+
+export function isMadridTripId(raw: string | null | undefined): boolean {
+  return canonicalizeMadridTripId(raw) === MADRID_CANONICAL_TRIP_ID && !!String(raw || "").trim();
+}
 
 /**
  * Canonical project snapshot assembled from the local demo store.
@@ -73,9 +108,9 @@ export function existingShareCodes(trips: Trip[]): Set<string> {
 
 /** Ensure every trip has a unique mass-ready shareCode (Madrid → mad-9k4x7p2q). */
 export function ensureTripShareCode(trip: Trip, taken: Set<string>): Trip {
-  if (trip.id === MADRID_DEMO.appTripId || trip.id === MADRID_DEMO.planTripId) {
+  if (canonicalizeMadridTripId(trip.id) === MADRID_CANONICAL_TRIP_ID) {
     taken.add(shareCodeMatchKey(MADRID_SHARE_CODE));
-    return { ...trip, shareCode: MADRID_SHARE_CODE };
+    return { ...trip, id: MADRID_CANONICAL_TRIP_ID, shareCode: MADRID_SHARE_CODE };
   }
 
   const current = trip.shareCode ? canonicalizeShareCode(trip.shareCode) : "";
@@ -115,7 +150,7 @@ export function findTripByShareCode(
 
   if (isMadridShareCode(needle)) {
     return (
-      trips.find((t) => t.id === MADRID_DEMO.appTripId) ||
+      trips.find((t) => canonicalizeMadridTripId(t.id) === MADRID_CANONICAL_TRIP_ID) ||
       trips.find((t) => codesMatch(t.shareCode || "", MADRID_SHARE_CODE))
     );
   }
@@ -132,7 +167,7 @@ export function buildTripProject(
   if (!meta) return null;
   const shareCode =
     meta.shareCode ||
-    (tripId === MADRID_DEMO.appTripId ? MADRID_SHARE_CODE : "");
+    (canonicalizeMadridTripId(tripId) === MADRID_CANONICAL_TRIP_ID ? MADRID_SHARE_CODE : "");
   return {
     id: meta.id,
     shareCode,

@@ -2,10 +2,15 @@
 function calendarStorageKey() {
   try {
     const q = new URLSearchParams(location.search).get("trip");
-    const tid = q || (typeof TRIP !== "undefined" && TRIP.id) || "rafa-maia-madrid-2027";
+    const raw = q || (typeof TRIP !== "undefined" && TRIP.id) || "rafa-maia-madrid-2027";
+    const aliases = new Set(["rafa-maia-madrid-2027", "trip_demo_madrid", "madrid-2027", "mad-9k4x7p2q", "madr27"]);
+    const tid = aliases.has(String(raw)) || aliases.has(String(raw).toLowerCase())
+      ? "rafa-maia-madrid-2027"
+      : raw;
     return "travis_trip_" + tid + "_calendar_v1";
   } catch {
-    return calendarStorageKey();
+    // Never recurse — a throw inside the try must not stack-overflow.
+    return "travis_trip_rafa-maia-madrid-2027_calendar_v1";
   }
 }
 /**
@@ -34,7 +39,16 @@ export function emptyCalendarStore() {
 
 export function loadCalendarStore() {
   try {
-    const raw = JSON.parse(localStorage.getItem(CAL_STORAGE_KEY) || "null");
+    let text = localStorage.getItem(CAL_STORAGE_KEY);
+    // Migrate pre-#48 unscoped calendar once into the trip-scoped key.
+    if (text == null) {
+      const legacy = localStorage.getItem("travis_calendar_v1");
+      if (legacy != null) {
+        try { localStorage.setItem(CAL_STORAGE_KEY, legacy); } catch {}
+        text = legacy;
+      }
+    }
+    const raw = JSON.parse(text || "null");
     if (!raw || typeof raw !== "object") return emptyCalendarStore();
     return {
       version: 1,

@@ -195,7 +195,7 @@
       input, textarea, select { font-size: 16px !important; }
     }
     :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-    .hidden { display: none !important; }
+    .hidden { display: none !important; pointer-events: none !important; }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
     /* ---------- Profile picker (sleek black invite) ---------- */
@@ -356,7 +356,9 @@
 
     /* ---------- Fixed plan chrome (zero-jitter iOS Safari) ---------- */
     :root {
-      --plan-chrome-pad: 148px;
+      /* Default = top app bar only. Explore/Votes pin bands grow this via
+         __syncPlanChromeMetrics so Plan/Votes/Tab never start with a ~100px gap. */
+      --plan-chrome-pad: 56px;
       --collapse-h: 52px;
       --chrome-top-h: 52px;
     }
@@ -1179,9 +1181,14 @@
     .cat-pill.active { border-color: transparent; background: var(--deep-forest); color: #fff; }
     .cat-pill.pill-accent.active { background: color-mix(in srgb, var(--travis-green) 16%, white); color: var(--deep-forest); border-color: color-mix(in srgb, var(--travis-green) 30%, transparent); }
     .sort-wrap {
-      display: flex; align-items: center; justify-content: flex-end; gap: 10px;
-      flex-shrink: 0; padding: 0; min-height: 18px;
+      display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+      flex-shrink: 0; padding: 0 0 0 8px; min-height: 18px;
+      position: relative; z-index: 2;
+      /* Opaque so scrolling pills never paint under refresh / sort */
+      background: var(--bg);
+      box-shadow: -12px 0 10px -4px var(--bg);
     }
+    .pin-band .sort-wrap { background: var(--bg); }
     .count-label { display: none; }
     .sort-select {
       appearance: none; -webkit-appearance: none;
@@ -1319,11 +1326,11 @@
 
     /* ---------- Votes ---------- */
     .share-btn {
-      border: none; background: var(--travis-green); color: #04140c;
-      font-size: 13px; font-weight: 800; padding: 8px 14px; border-radius: var(--pill);
+      border: 1px solid var(--line); background: var(--card); color: var(--text);
+      font-size: 13px; font-weight: 700; padding: 8px 12px; border-radius: var(--pill);
       cursor: pointer; flex-shrink: 0; box-shadow: none;
     }
-    .share-btn:active { filter: brightness(0.96); }
+    .share-btn:active { background: var(--surface-2); }
     .part-strip { display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gutter)) 14px; padding: 4px var(--gutter) 6px; }
     .part-strip::-webkit-scrollbar { display: none; }
     .part { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 56px; flex-shrink: 0; }
@@ -1338,10 +1345,19 @@
     .part.done .part-name { color: var(--text); }
     .part-sub { display: none; }
 
-    .seg { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface-2); border-radius: 14px; padding: 4px; margin-bottom: 12px; }
-    .seg-thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 3); border-radius: 11px; background: var(--seg-thumb); box-shadow: 0 1px 3px rgba(0,0,0,0.12); pointer-events: none; }
-    .seg .cat-pill { position: relative; z-index: 1; border: 0; background: transparent; color: var(--muted); padding: 9px 6px; border-radius: 11px; font-size: 13px; }
+    .seg { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--surface-2); border-radius: 14px; padding: 4px; margin-bottom: 12px; }
+    .seg-thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 4); border-radius: 11px; background: var(--seg-thumb); box-shadow: 0 1px 3px rgba(0,0,0,0.12); pointer-events: none; }
+    .seg .cat-pill { position: relative; z-index: 1; border: 0; background: transparent; color: var(--muted); padding: 9px 4px; border-radius: 11px; font-size: 12.5px; }
     .seg .cat-pill.active { color: var(--text); background: transparent; font-weight: 700; }
+    .votes-inline-filters {
+      display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 10px;
+      margin: 0 0 14px; min-width: 0;
+    }
+    .votes-inline-filters .pill-group { flex: 1 1 auto; min-width: 0; }
+    .votes-inline-filters .sort-wrap {
+      background: var(--bg);
+      box-shadow: -10px 0 8px -4px var(--bg);
+    }
 
     .rank-list { display: flex; flex-direction: column; gap: 10px; }
     .rank-card {
@@ -1859,7 +1875,7 @@
     /* Calendar — day-by-day + hourly */
     .cal-day-list { display: flex; flex-direction: column; gap: 10px; padding-bottom: 24px; }
     .cal-day-card {
-      display: grid; grid-template-columns: 58px 1fr 18px; gap: 12px; align-items: stretch;
+      display: grid; grid-template-columns: 58px 1fr auto; gap: 12px; align-items: stretch;
       width: 100%; text-align: left; cursor: pointer; border: 1px solid var(--glass-border);
       border-radius: var(--r-lg); padding: 12px 12px 12px 10px;
       background: var(--glass); color: var(--text);
@@ -1905,8 +1921,9 @@
     .cal-day-remove:hover, .cal-day-remove:focus-visible { color: var(--text); }
     .cal-day-remove.inline { padding: 6px 10px; border-radius: var(--pill); background: var(--surface-2); }
     .cal-edge-ctrl {
-      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      display: block;
       margin: 0 0 10px; padding: 0 2px;
+      position: relative;
     }
     .cal-edge-ctrl.post { margin: 4px 0 18px; }
     .cal-edge-btn {
@@ -1923,11 +1940,27 @@
       border-style: solid; border-color: var(--travis-green);
       background: color-mix(in srgb, var(--travis-green) 16%, transparent);
     }
-    .cal-edge-pick { display: inline-flex; align-items: center; }
+    /* Date input stays in DOM for custom picks but never paints a white box */
+    .cal-edge-pick,
     .cal-edge-date {
-      border: 1px solid var(--line); background: var(--input-bg); color: var(--text);
-      font: inherit; font-size: 13px; font-weight: 600; padding: 8px 10px; border-radius: 12px;
-      max-width: 148px;
+      position: absolute !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      overflow: hidden !important;
+      clip: rect(0, 0, 0, 0) !important;
+      clip-path: inset(50%) !important;
+      white-space: nowrap !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+      appearance: none !important;
+      -webkit-appearance: none !important;
+      background: transparent !important;
+      color: transparent !important;
+      left: 0;
+      top: 0;
     }
     .cal-role-pill {
       display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: 0.03em;
@@ -1940,13 +1973,7 @@
       :root:not([data-theme="light"]) .cal-role-pill { color: var(--travis-green); }
     }
     .cal-day-summary-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .cal-preview.travel {
-      background: color-mix(in srgb, var(--travis-green) 14%, var(--surface-2));
-    }
     .cal-preview.travel .cal-preview-t { color: var(--travis-green); }
-    .cal-preview.stay {
-      background: color-mix(in srgb, #3b82f6 12%, var(--surface-2));
-    }
     .cal-preview.stay .cal-preview-t { color: #3b82f6; }
     html[data-theme="dark"] .cal-preview.stay .cal-preview-t { color: #93c5fd; }
     @media (prefers-color-scheme: dark) {
@@ -1966,35 +1993,40 @@
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) .cal-block.stay .cal-block-time { color: #93c5fd; }
     }
-    .cal-day-card-body { min-width: 0; }
-    .cal-day-card-top { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 6px; }
-    .cal-day-card-top:has(.cal-count-badge:only-child) { margin-bottom: 0; }
+    .cal-day-card-body { min-width: 0; display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+    .cal-day-card-top { display: none; } /* count lives with the chevron */
     .cal-day-card-title { font-size: 14px; font-weight: 800; letter-spacing: -0.02em; }
-    .cal-count-badge {
-      flex-shrink: 0; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px;
-      display: inline-grid; place-items: center; font-size: 11px; font-weight: 800;
-      background: var(--deep-forest); color: #fff;
+    .cal-day-card-trail {
+      display: flex; flex-direction: row; align-items: center; justify-content: flex-end; gap: 6px;
+      align-self: center; min-width: 28px;
     }
-    html[data-theme="dark"] .cal-count-badge { background: var(--travis-green); color: #04140c; }
-    @media (prefers-color-scheme: dark) {
-      :root:not([data-theme="light"]) .cal-count-badge { background: var(--travis-green); color: #04140c; }
+    .cal-count-quiet {
+      font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: 0.02em;
+      line-height: 1; background: none; border: 0; border-radius: 0; padding: 0;
     }
-    .cal-previews { display: flex; flex-direction: column; gap: 4px; }
+    .cal-previews { display: flex; flex-direction: column; gap: 2px; }
     .cal-preview {
-      display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; line-height: 1.3;
-      padding: 5px 8px; border-radius: 10px; background: var(--surface-2);
+      display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; line-height: 1.35;
+      padding: 5px 0; border-radius: 0; background: transparent;
+      border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
     }
-    .cal-preview.wedding { background: #1f1a17; color: #fff; }
-    html[data-theme="dark"] .cal-preview.wedding { background: rgba(217, 179, 106, 0.16); color: var(--text); }
-    @media (prefers-color-scheme: dark) {
-      html:not([data-theme="light"]) .cal-preview.wedding { background: rgba(217, 179, 106, 0.16); color: var(--text); }
+    .cal-preview:last-child { border-bottom: 0; }
+    .cal-preview.wedding,
+    .cal-preview.travel,
+    .cal-preview.stay {
+      background: transparent;
+      border-radius: 0;
+      padding: 5px 0;
+      border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
     }
-    .cal-preview-t { font-weight: 800; color: #b8892f; flex-shrink: 0; font-size: 11.5px; min-width: 72px; }
-    .cal-preview.wedding .cal-preview-t { color: #d9b36a; }
-    .cal-preview-n { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .cal-preview.muted { color: var(--muted); background: transparent; padding-left: 2px; }
+    .cal-preview-t { font-weight: 700; color: var(--muted); flex-shrink: 0; font-size: 11.5px; min-width: 72px; font-variant-numeric: tabular-nums; }
+    .cal-preview.wedding .cal-preview-t { color: #a67c2d; }
+    .cal-preview.travel .cal-preview-t { color: var(--travis-green); }
+    .cal-preview.stay .cal-preview-t { color: #3b82f6; }
+    .cal-preview-n { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+    .cal-preview.muted { color: var(--muted); background: transparent; padding-left: 2px; border: 0; }
     .cal-preview-more { font-size: 11.5px; font-weight: 700; color: var(--muted); padding-left: 2px; }
-    .cal-day-card-go { align-self: center; font-size: 22px; color: var(--muted); font-weight: 300; }
+    .cal-day-card-go { font-size: 20px; color: var(--muted); font-weight: 300; line-height: 1; }
 
     .cal-day-view { padding-bottom: 28px; }
     .cal-day-toolbar { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
@@ -3868,7 +3900,8 @@
     }
     .curr-replace-sheet,
     .curr-picker-sheet {
-      max-height: min(78vh, 640px);
+      /* Compact chips-only picker — no tall catalog list */
+      max-height: min(72vh, 420px);
       width: min(100%, 560px);
       max-width: 100%;
       box-sizing: border-box;
@@ -3877,6 +3910,10 @@
     .curr-replace-list,
     .curr-picker-list { max-height: min(48vh, 380px); }
     .curr-edit-row.is-slot { outline: 1px solid var(--travis-green, #19C76B); }
+    .curr-picker-chips {
+      margin: 0 0 8px;
+      padding-bottom: 4px;
+    }
     .curr-chip-row {
       display: flex; flex-wrap: wrap; gap: 8px;
       margin: 4px 0 12px;
@@ -4878,22 +4915,8 @@
         </div>
       </div>
 
-      <div class="pin-band hidden" id="pinFiltersVotes">
-        <div class="filter-row res-filter-row">
-          <div class="pill-group" id="resFilterPills">
-            <button class="cat-pill pill-accent active" id="resVotedOnlyBtn" type="button" aria-pressed="true">Voted</button>
-            <button class="cat-pill" id="resNoVetoBtn" type="button" aria-pressed="false">No vetoes</button>
-          </div>
-          <div class="sort-wrap">
-            <span class="count-label" id="resCount" hidden></span>
-            <select id="resSort" class="sort-select" aria-label="Sort rankings">
-              <option value="votes-desc" selected>Most voted</option>
-              <option value="yes-desc">Most Yes</option>
-              <option value="price-asc">Cheapest</option>
-            </select>
-          </div>
-        </div>
-      </div>
+      <!-- Votes filters live under the Votes page title (not in sticky chrome) -->
+      <div class="pin-band hidden" id="pinFiltersVotes" hidden aria-hidden="true"></div>
     </div>
   </header>
 
@@ -4947,7 +4970,7 @@
           <h2 class="section-title">Votes</h2>
           <div class="page-sub soft" id="votesSub">0 of 7 voted</div>
         </div>
-        <button id="shareSummaryBtn" class="share-btn" type="button">Copy</button>
+        <button id="shareSummaryBtn" class="share-btn" type="button" aria-label="Share group summary">Share</button>
       </div>
 
       <div id="partStrip" class="part-strip"></div>
@@ -4959,6 +4982,22 @@
         <button class="cat-pill active" data-rtab="all" type="button" role="tab">All</button>
         <button class="cat-pill" data-rtab="flights" type="button" role="tab">Flights</button>
         <button class="cat-pill" data-rtab="stays" type="button" role="tab">Stays</button>
+        <button class="cat-pill" data-rtab="activities" type="button" role="tab">Activities</button>
+      </div>
+
+      <div class="votes-inline-filters" id="votesInlineFilters">
+        <div class="pill-group" id="resFilterPills">
+          <button class="cat-pill pill-accent" id="resVotedOnlyBtn" type="button" aria-pressed="false">Voted</button>
+          <button class="cat-pill" id="resNoVetoBtn" type="button" aria-pressed="false">No vetoes</button>
+        </div>
+        <div class="sort-wrap">
+          <span class="count-label" id="resCount" hidden></span>
+          <select id="resSort" class="sort-select" aria-label="Sort rankings">
+            <option value="votes-desc" selected>Most voted</option>
+            <option value="yes-desc">Most Yes</option>
+            <option value="price-asc">Cheapest</option>
+          </select>
+        </div>
       </div>
 
       <div id="rankList" class="rank-list"></div>

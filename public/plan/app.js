@@ -518,6 +518,9 @@ function renderCalendar() {
     else if (isArrival) tag = '<span class="tag">Arrive</span>';
     else if (isDeparture) tag = '<span class="tag">Depart</span>';
     const removable = isRemovableExtraDay(day.date);
+    const countTrail = items.length
+      ? '<span class="cal-count-quiet" aria-hidden="true">' + items.length + "</span>"
+      : "";
     return (
       '<div class="cal-day-card-wrap' + (role !== "core" ? " is-" + role : "") + '">' +
         '<button type="button" class="cal-day-card" data-open-day="' + esc(day.date) + '" aria-label="' + esc(meta.label) + (items.length ? ", " + items.length + " items" : ", open") + '">' +
@@ -528,12 +531,12 @@ function renderCalendar() {
             tag +
           "</div>" +
           '<div class="cal-day-card-body">' +
-            '<div class="cal-day-card-top">' +
-              '<span class="cal-count-badge">' + items.length + "</span>" +
-            "</div>" +
-            '<div class="cal-previews">' + previews + more + "</div>" +
+            '<div class="cal-previews">' + (previews || '<div class="cal-preview muted"><span class="cal-preview-n">Open day</span></div>') + more + "</div>" +
           "</div>" +
-          '<span class="cal-day-card-go" aria-hidden="true">›</span>' +
+          '<div class="cal-day-card-trail">' +
+            countTrail +
+            '<span class="cal-day-card-go" aria-hidden="true">›</span>' +
+          "</div>" +
         "</button>" +
         (removable
           ? '<button type="button" class="cal-day-remove" data-remove-day="' + esc(day.date) + '" aria-label="Remove ' + esc(meta.label) + '">Remove day</button>'
@@ -546,14 +549,14 @@ function renderCalendar() {
     '<div class="cal-edge-ctrl pre">' +
       '<button type="button" class="cal-edge-btn" data-add-pre-day>+ Pre-trip day</button>' +
       '<label class="cal-edge-pick"><span class="sr-only">Custom pre-trip date</span>' +
-        '<input type="date" class="cal-edge-date" data-pre-date min="2027-05-01" max="' + esc(shiftIso(arrive, -1) || "2027-05-26") + '" />' +
+        '<input type="date" class="cal-edge-date" data-pre-date tabindex="-1" aria-hidden="true" min="2027-05-01" max="' + esc(shiftIso(arrive, -1) || "2027-05-26") + '" />' +
       "</label>" +
     "</div>";
   const postCtrl =
     '<div class="cal-edge-ctrl post">' +
       '<button type="button" class="cal-edge-btn" data-add-post-day>+ Post-trip day</button>' +
       '<label class="cal-edge-pick"><span class="sr-only">Custom post-trip date</span>' +
-        '<input type="date" class="cal-edge-date" data-post-date min="' + esc(shiftIso(depart, 1) || "2027-06-01") + '" max="2027-06-30" />' +
+        '<input type="date" class="cal-edge-date" data-post-date tabindex="-1" aria-hidden="true" min="' + esc(shiftIso(depart, 1) || "2027-06-01") + '" max="2027-06-30" />' +
       "</label>" +
     "</div>";
 
@@ -1543,13 +1546,14 @@ function listingBtn(st, cls) {
   if (!url) return "";
   return '<a class="listing-btn ' + (cls || "") + '" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" data-listing-link aria-label="View listing on ' + esc(listingSiteName(url)) + ' (opens in a new tab)">View listing <span aria-hidden="true">↗</span></a>';
 }
-function galleryHtml(st, variant) {
+function galleryHtml(st, variant, opts = {}) {
   const photos = stayPhotos(st);
   const n = photos.length;
   const fallback = st.photo || "";
+  const eagerFirst = !!opts.eager || variant === "sheet" || variant === "mpc";
   return '<div class="gal gal-' + variant + '" data-gal>' +
     '<div class="gal-track" data-gal-track>' +
-    photos.map((u, i) => '<div class="gal-slide"><img src="' + esc(u) + '" alt="' + esc(st.name) + ' photo ' + (i + 1) + '" loading="' + (variant === "sheet" && i === 0 ? "eager" : "lazy") + '" draggable="false"' + (fallback && fallback !== u ? ' data-fallback="' + esc(fallback) + '"' : "") + ' /></div>').join("") +
+    photos.map((u, i) => '<div class="gal-slide"><img src="' + esc(u) + '" alt="' + esc(st.name) + ' photo ' + (i + 1) + '" loading="' + (i === 0 && eagerFirst ? "eager" : "lazy") + '" draggable="false"' + (fallback && fallback !== u ? ' data-fallback="' + esc(fallback) + '"' : "") + ' /></div>').join("") +
     "</div>" +
     (n > 1 ? '<button type="button" class="gal-arrow gal-prev" data-gal-prev aria-label="Previous photo">‹</button><button type="button" class="gal-arrow gal-next" data-gal-next aria-label="Next photo">›</button>' +
       '<div class="gal-dots" aria-hidden="true">' + photos.map((_, i) => '<span class="' + (i === 0 ? "on" : "") + '"></span>').join("") + "</div>" +
@@ -1958,15 +1962,83 @@ function syncFilterControls() {
 }
 
 
+/** ONE Madrid trip id everywhere. Aliases migrate here (fixes "2 Madrid projects"). */
+const MADRID_CANONICAL_TRIP_ID = "rafa-maia-madrid-2027";
+const MADRID_TRIP_ID_ALIASES = new Set([
+  "rafa-maia-madrid-2027",
+  "trip_demo_madrid",
+  "madrid-2027",
+  "mad-9k4x7p2q",
+  "madr27",
+  "MADR27",
+]);
+
+function canonicalizeMadridTripId(raw) {
+  const id = String(raw || "").trim();
+  if (!id) return MADRID_CANONICAL_TRIP_ID;
+  if (MADRID_TRIP_ID_ALIASES.has(id) || MADRID_TRIP_ID_ALIASES.has(id.toLowerCase())) {
+    return MADRID_CANONICAL_TRIP_ID;
+  }
+  const compact = id.toLowerCase().replace(/[\s_-]+/g, "");
+  if (compact === "mad9k4x7p2q" || compact === "madr27") return MADRID_CANONICAL_TRIP_ID;
+  return id;
+}
+
 function activeTripId() {
   try {
     const q = new URLSearchParams(location.search).get("trip");
-    if (q) return q;
+    if (q) return canonicalizeMadridTripId(q);
   } catch {}
-  return (typeof TRIP !== "undefined" && TRIP.id) || "rafa-maia-madrid-2027";
+  return canonicalizeMadridTripId((typeof TRIP !== "undefined" && TRIP.id) || MADRID_CANONICAL_TRIP_ID);
 }
 function tripStorageKey(name) {
   return "travis_trip_" + activeTripId() + "_" + name;
+}
+
+/** Move travis_trip_<alias>_* caches onto the canonical Madrid id (once per session). */
+function migrateMadridTripLocalStorage() {
+  try {
+    const canonical = MADRID_CANONICAL_TRIP_ID;
+    const prefixFor = (id) => "travis_trip_" + id + "_";
+    const canonPrefix = prefixFor(canonical);
+    for (const alias of MADRID_TRIP_ID_ALIASES) {
+      if (alias === canonical) continue;
+      const fromPrefix = prefixFor(alias);
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (!key || !key.startsWith(fromPrefix)) continue;
+        const suffix = key.slice(fromPrefix.length);
+        const dest = canonPrefix + suffix;
+        if (localStorage.getItem(dest) == null) {
+          localStorage.setItem(dest, localStorage.getItem(key));
+        }
+        localStorage.removeItem(key);
+      }
+    }
+    // Rewrite ?trip=alias in the address bar without reloading.
+    const url = new URL(location.href);
+    const tripQ = url.searchParams.get("trip");
+    if (tripQ && canonicalizeMadridTripId(tripQ) === canonical && tripQ !== canonical) {
+      url.searchParams.set("trip", canonical);
+      history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+  } catch {}
+}
+migrateMadridTripLocalStorage();
+
+/** Read trip-scoped cache, migrating legacy unscoped `travis_<name>` keys from pre-#48. */
+function readTripCache(name) {
+  const key = tripStorageKey(name);
+  try {
+    const scoped = localStorage.getItem(key);
+    if (scoped != null) return scoped;
+    const legacy = localStorage.getItem("travis_" + name);
+    if (legacy != null) {
+      try { localStorage.setItem(key, legacy); } catch {}
+      return legacy;
+    }
+  } catch {}
+  return null;
 }
 
 const state = {
@@ -2000,7 +2072,8 @@ const state = {
   mapArea: false,
   resTab: "all",
   resSort: "votes-desc",
-  resVotedOnly: true,
+  // Default off so Votes never opens empty while /api/votes hydrates.
+  resVotedOnly: false,
   resNoVeto: false,
   feedFilter: "all",
   timePromptId: null,
@@ -2063,7 +2136,12 @@ const BASE_PROFILES = PROFILES.map(p => ({ ...p }));
 const ROOM_TYPES = { solo: { people: 1, tag: "Solo room" }, shared: { people: 1, tag: "Shared room" }, couple: { people: 2, tag: "Couple" } };
 const ROSTER_COLORS = ["#0F766E", "#BE185D", "#4338CA", "#B45309", "#0369A1", "#4D7C0F"];
 function loadRoster() {
-  try { const r = JSON.parse(localStorage.getItem(tripStorageKey("roster_local")) || "null"); if (r && typeof r === "object") return { types: r.types || {}, added: Array.isArray(r.added) ? r.added : [], edits: r.edits || {} }; } catch {}
+  try {
+    const r = JSON.parse(readTripCache("roster_local") || "null");
+    if (r && typeof r === "object") {
+      return { types: r.types || {}, added: Array.isArray(r.added) ? r.added : [], edits: r.edits || {} };
+    }
+  } catch {}
   return { types: {}, added: [], edits: {} };
 }
 function saveRoster(r) { try { localStorage.setItem(tripStorageKey("roster_local"), JSON.stringify(r)); return true; } catch { showToast("Could not save on this device (storage full)"); return false; } }
@@ -2540,9 +2618,13 @@ function renderSettingsCurrencySection() {
       </div>
       <p class="set-note">Defaults: USD · your local (${esc(local)}) · ${esc((typeof TRIP !== "undefined" && TRIP.city) || "trip")} (${esc(dest)}). Pick 1–${MAX_CURRENCY_OPTIONS} for the header.</p>
       <div class="set-curr-switch" id="setCurrSwitch" role="group" aria-label="Display currency">
-        ${opts.map(code =>
-          `<button type="button" class="set-curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" aria-pressed="${code === state.currency ? "true" : "false"}" aria-label="${esc((FX[code]?.name || code) + ". Hold to choose currencies")}">${currencyButtonHtml(code)}<span class="set-curr-code">${esc(code)}</span></button>`
-        ).join("")}
+        ${opts.map(code => {
+          const meta = CURRENCY_CATALOG[code] || { symbol: code };
+          const codeSpan = String(meta.symbol || code) === String(code)
+            ? ""
+            : `<span class="set-curr-code">${esc(code)}</span>`;
+          return `<button type="button" class="set-curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" aria-pressed="${code === state.currency ? "true" : "false"}" aria-label="${esc((FX[code]?.name || code) + ". Hold to choose currencies")}">${currencyButtonHtml(code)}${codeSpan}</button>`;
+        }).join("")}
       </div>
       <p class="set-note curr-hold-hint">Tap to switch · hold to choose up to ${MAX_CURRENCY_OPTIONS} currencies.</p>
       ${edited ? `<button type="button" class="set-reset-link" id="setCurrReset">Reset to defaults</button>` : ""}
@@ -2554,7 +2636,7 @@ function renderSettingsCurrencySection() {
           <div class="curr-chip-row" role="group" aria-label="Quick currencies">
             ${POPULAR_CURRENCIES.slice(0, 8).filter(c => CURRENCY_CATALOG[c]).map(code => {
               const on = opts.includes(code);
-              return `<button type="button" class="curr-chip${on ? " on" : ""}" data-toggle-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}">${currencyButtonHtml(code)}<span class="curr-chip-code">${esc(code)}</span></button>`;
+              return `<button type="button" class="curr-chip${on ? " on" : ""}" data-toggle-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}">${currencyChipInnerHtml(code)}</button>`;
             }).join("")}
           </div>
           <div class="curr-edit-list" role="listbox" aria-label="Currency options">
@@ -2693,55 +2775,38 @@ function bindSettingsCurrency(root) {
   });
 }
 
+/** Chip label: symbol + code, but skip code when it equals the symbol (CHF CHF → CHF). */
+function currencyChipInnerHtml(code) {
+  const meta = CURRENCY_CATALOG[code] || { symbol: code };
+  const sym = currencyButtonHtml(code);
+  if (String(meta.symbol || code) === String(code)) return sym;
+  return `${sym}<span class="curr-chip-code">${esc(code)}</span>`;
+}
+
 function renderCurrencyPicker() {
   const sheet = document.getElementById("currReplaceSheet");
   if (!sheet || !currencyPickerOpen) return;
   const opts = state.currencyOptions || [];
-  const filtered = filterCurrencyCatalog(replaceQuery);
-  const quick = POPULAR_CURRENCIES.filter(c => CURRENCY_CATALOG[c]).slice(0, 10);
+  // Chips only — no search field, no vertical catalog list.
+  const chips = POPULAR_CURRENCIES.filter(c => CURRENCY_CATALOG[c]);
   sheet.innerHTML = `
     <div class="sheet-grab" aria-hidden="true"></div>
     <div class="sheet-head">
       <div>
         <div class="sheet-title">Currencies</div>
-        <div class="sheet-sub">Choose 1–${MAX_CURRENCY_OPTIONS} for the header</div>
+        <div class="sheet-sub">Pick up to ${MAX_CURRENCY_OPTIONS} for the header</div>
       </div>
       <button class="sheet-close" id="currReplaceClose" type="button" aria-label="Done">${ICON.x}</button>
     </div>
-    <p class="curr-picker-hint">${opts.length}/${MAX_CURRENCY_OPTIONS} selected · tap to toggle · at 3, a new pick swaps the oldest</p>
-    <div class="curr-chip-row" role="group" aria-label="Quick currencies">
-      ${quick.map(code => {
+    <p class="curr-picker-hint">${opts.length}/${MAX_CURRENCY_OPTIONS} selected · tap to toggle</p>
+    <div class="curr-chip-row curr-picker-chips" role="group" aria-label="Currencies">
+      ${chips.map(code => {
         const on = opts.includes(code);
-        return `<button type="button" class="curr-chip${on ? " on" : ""}" data-toggle-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}">${currencyButtonHtml(code)}<span class="curr-chip-code">${esc(code)}</span></button>`;
+        return `<button type="button" class="curr-chip${on ? " on" : ""}" data-toggle-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}" aria-label="${esc((CURRENCY_CATALOG[code]?.name || code))}">${currencyChipInnerHtml(code)}</button>`;
       }).join("")}
-    </div>
-    <input type="search" class="curr-edit-search propose-input" id="currReplaceSearch" placeholder="Search currencies" value="${esc(replaceQuery)}" autocomplete="off" />
-    <div class="curr-edit-list curr-picker-list curr-replace-list" role="listbox" aria-label="Currency options">
-      ${filtered.map(code => {
-        const on = opts.includes(code);
-        const rowMeta = CURRENCY_CATALOG[code];
-        return `<button type="button" class="curr-edit-row${on ? " on" : ""}" data-toggle-curr="${esc(code)}" role="option" aria-selected="${on ? "true" : "false"}">
-          <span class="curr-edit-sym">${currencyButtonHtml(code)}</span>
-          <span class="curr-edit-meta"><strong>${esc(code)}</strong><small>${esc(rowMeta.name)}</small></span>
-          <span class="curr-edit-check" aria-hidden="true">${on ? "✓" : ""}</span>
-        </button>`;
-      }).join("") || `<div class="curr-edit-empty">No matches</div>`}
     </div>
   `;
   document.getElementById("currReplaceClose")?.addEventListener("click", closeCurrencyPicker);
-  const search = document.getElementById("currReplaceSearch");
-  if (search) {
-    search.addEventListener("input", () => {
-      replaceQuery = search.value || "";
-      const caret = search.selectionStart ?? search.value.length;
-      renderCurrencyPicker();
-      const again = document.getElementById("currReplaceSearch");
-      if (again) {
-        again.focus({ preventScroll: true });
-        try { again.setSelectionRange(caret, caret); } catch {}
-      }
-    });
-  }
   sheet.querySelectorAll("[data-toggle-curr]").forEach(btn => {
     btn.addEventListener("click", () => toggleCurrencyOption(btn.dataset.toggleCurr));
   });
@@ -2757,6 +2822,9 @@ function openCurrencyPicker() {
   bd.setAttribute("aria-hidden", "false");
   bd.setAttribute("aria-label", "Choose currencies");
 }
+// Test/debug hooks (also used by Playwright verification)
+window.openCurrencyPicker = openCurrencyPicker;
+window.__travisPlanState = state;
 
 function closeCurrencyPicker() {
   const bd = document.getElementById("currReplaceBackdrop");
@@ -2767,6 +2835,7 @@ function closeCurrencyPicker() {
   currencyPickerOpen = false;
   replaceQuery = "";
 }
+window.closeCurrencyPicker = closeCurrencyPicker;
 
 /** @deprecated alias — long-hold now opens the multi-select picker */
 function openCurrencyReplace() { openCurrencyPicker(); }
@@ -3536,23 +3605,33 @@ function applyServerState(j) {
 }
 
 async function fetchVotes() {
+  let paintedFromCache = false;
   try {
-    const cached = localStorage.getItem(tripStorageKey("votes_cache"));
-    if (cached) state.votes = migrateLegacyVotes(JSON.parse(cached));
-    const actC = localStorage.getItem(tripStorageKey("activity_cache"));
+    const cached = readTripCache("votes_cache");
+    if (cached) {
+      state.votes = migrateLegacyVotes(JSON.parse(cached));
+      paintedFromCache = Object.keys(state.votes || {}).some(pid =>
+        Object.values(state.votes[pid] || {}).some(v => v?.vote)
+      );
+    }
+    const actC = readTripCache("activity_cache");
     if (actC) state.activity = JSON.parse(actC);
-    const propC = localStorage.getItem(tripStorageKey("proposals_cache"));
+    const propC = readTripCache("proposals_cache");
     if (propC) state.proposals = JSON.parse(propC);
-    const r2C = localStorage.getItem(tripStorageKey("round2_cache"));
+    const r2C = readTripCache("round2_cache");
     if (r2C) state.round2 = normalizeRound2Client(JSON.parse(r2C));
     const csC = localStorage.getItem("travis_contact_saved_cache");
     if (csC) state.contactSaved = JSON.parse(csC);
-    const prC = localStorage.getItem(tripStorageKey("presence_cache"));
+    const prC = readTripCache("presence_cache");
     if (prC) state.presence = JSON.parse(prC) || {};
-    const ntC = localStorage.getItem(tripStorageKey("notes_cache"));
+    const ntC = readTripCache("notes_cache");
     if (ntC) state.notes = JSON.parse(ntC) || {};
     if (state.profileId) state.myContact = loadLocalMyContact(state.profileId);
   } catch {}
+  // Paint cached ballots immediately so Votes never flashes "0 of 7" while /api/votes loads.
+  if (paintedFromCache) {
+    try { renderAll(); } catch {}
+  }
   try {
     const qs = state.profileId ? "?profile=" + encodeURIComponent(state.profileId) : "";
     const r = await fetch("/api/votes" + qs, { cache: "no-store" });
@@ -3578,21 +3657,30 @@ async function fetchVotes() {
   } catch {
     // Leave votesLoadOk false unless a prior successful load already set it.
   }
-  // Shared calendar / expenses / roster / locks (localStorage remains cache)
+  // Shared calendar / expenses / roster / locks (localStorage remains cache).
+  // Empty tmp blobs (updatedAt:null / []) must NEVER wipe Madrid defaults.
   try {
     const tr = await fetch("/api/trip-state?trip=" + encodeURIComponent(activeTripId()), { cache: "no-store" });
     const tj = tr.ok ? await tr.json().catch(() => null) : null;
-    if (tj?.ok) {
-      if (tj.locks && typeof tj.locks === "object") {
-        state.locks = { ...(state.locks || {}), ...tj.locks };
-        saveLocks(state.locks);
-      }
-      if (Array.isArray(tj.expenses) && tj.expenses.length) {
-        tabExpenses = tj.expenses;
-        saveTabExpenses(tabExpenses);
-      }
-    }
+    applyTripStatePayload(tj);
   } catch {}
+}
+
+/** Apply /api/trip-state only when the blob has real data. Empty arrays are no-ops. */
+function applyTripStatePayload(tj) {
+  if (!tj || tj.ok === false) return;
+  if (tj.locks && typeof tj.locks === "object" && Object.keys(tj.locks).length) {
+    state.locks = { ...(state.locks || {}), ...tj.locks };
+    saveLocks(state.locks);
+  }
+  // Only adopt expenses when the server has a non-empty list (never wipe DEMO_EXPENSES).
+  if (Array.isArray(tj.expenses) && tj.expenses.length) {
+    tabExpenses = tj.expenses;
+    saveTabExpenses(tabExpenses);
+    if (state.nav === "tab") renderTab();
+  }
+  // roster / calendar / party_size from an empty tmp store are intentionally ignored —
+  // PROFILES + WEDDING_EVENTS remain the Madrid demo source of truth.
 }
 /* ---------------- voting ---------------- */
 let pendingConfirm = null;
@@ -4696,18 +4784,18 @@ function renderDateStrip() {
 
 function syncPlanChromePin() {
   const explore = state.nav === "explore";
-  const plan = state.nav === "plan";
-  const votes = state.nav === "results";
+  // Explore is the only primary tab that needs sub-tabs + filter bands in sticky chrome.
+  // Plan / Votes / Tab keep a clean top app bar so content starts ~12–16px below it
+  // (no dead blank gap from leftover pin rows).
   document.getElementById("exploreTabsBand")?.classList.toggle("hidden", !explore);
-  document.getElementById("planTabsBand")?.classList.toggle("hidden", !plan);
+  document.getElementById("planTabsBand")?.classList.add("hidden");
   document.getElementById("pinFiltersFlights")?.classList.toggle("hidden", !(explore && state.exploreTab === "flights"));
   document.getElementById("pinFiltersStays")?.classList.toggle("hidden", !(explore && state.exploreTab === "stays"));
   document.getElementById("pinFiltersActivities")?.classList.toggle("hidden", !(explore && state.exploreTab === "activities"));
   document.getElementById("actFoodSubFilters")?.classList.toggle("hidden", !(explore && state.exploreTab === "activities" && state.actSection === "food"));
-  document.getElementById("pinFiltersVotes")?.classList.toggle("hidden", !votes);
-  const tabsSlotEmpty = !explore && !plan;
-  document.getElementById("pinTabsSlot")?.classList.toggle("hidden", tabsSlotEmpty);
-  document.getElementById("pinTabsRow")?.classList.toggle("hidden", tabsSlotEmpty);
+  document.getElementById("pinFiltersVotes")?.classList.add("hidden");
+  document.getElementById("pinTabsSlot")?.classList.toggle("hidden", !explore);
+  document.getElementById("pinTabsRow")?.classList.toggle("hidden", !explore);
   syncDatesChromeForNav({ animate: false });
 }
 
@@ -4959,11 +5047,23 @@ function renderFlights() {
   }).join("");
 
   wireVotes(wrap, "data-fvote");
-  wrap.querySelectorAll("[data-open-flight]").forEach(card => {
-    const ignore = e => e.target.closest("button, a, input, textarea, select, [data-stop-prop], [data-fvote]");
-    card.addEventListener("click", e => { if (ignore(e)) return; openFlightSheet(card.dataset.openFlight); });
-    card.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target === card) { e.preventDefault(); openFlightSheet(card.dataset.openFlight); } });
-  });
+  if (!wrap.dataset.flightOpenBound) {
+    wrap.dataset.flightOpenBound = "1";
+    const ignore = e => e.target.closest("button, a, input, textarea, select, [data-stop-prop], [data-fvote], .vote-btns, .f-actions");
+    wrap.addEventListener("click", e => {
+      const card = e.target.closest("[data-open-flight]");
+      if (!card || !wrap.contains(card) || ignore(e)) return;
+      openFlightSheet(card.dataset.openFlight);
+    });
+    wrap.addEventListener("keydown", e => {
+      const card = e.target.closest("[data-open-flight]");
+      if (!card || e.target !== card) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openFlightSheet(card.dataset.openFlight);
+      }
+    });
+  }
 }
 
 function getSelectedNights() {
@@ -5026,7 +5126,7 @@ function renderStaysInner() {
     return;
   }
 
-  grid.innerHTML = list.map(({ stay, totalUsd, roomUsd, t }) => {
+  grid.innerHTML = list.map(({ stay, totalUsd, roomUsd, t }, idx) => {
     const myVote = state.profileId ? state.votes[state.profileId]?.[stay.id]?.vote : null;
     const priced = totalUsd != null;
     const mainPrice = priced ? fmt(totalUsd / groupSize()) : "";
@@ -5034,12 +5134,13 @@ function renderStaysInner() {
     const isConf = stay.confirmed && nights === 7 && priced;
     const isWedding = !!stay.weddingHotel;
     // Wedding stays: one "Group pick" badge only (skip redundant statusLabel / price subline)
+    const statusBadge = isConf ? "Confirmed" : (isWedding ? null : stay.statusLabel);
     const statusNote = !isWedding && stay.statusLabel && !isConf ? stay.statusLabel : "";
 
     return `
       <article class="card" data-open-stay="${esc(stay.id)}">
         <div class="card-photo-wrap">
-          ${galleryHtml(stay, "card")}
+          ${galleryHtml(stay, "card", { eager: idx < 2 })}
           ${statusBadge ? `<span class="photo-badge ${isConf ? "confirmed" : ""}">${esc(statusBadge)}</span>` : ""}
           ${stay.fromGuide || stay.guideBadge ? `<span class="stay-guide-badge">${esc(stay.guideBadge || "From guide")}</span>` : ""}
           ${isWedding ? WEDDING_BADGE : ""}
@@ -5631,14 +5732,13 @@ function isCaptainProfile(pid) {
 
 function loadLocks() {
   try {
-    const raw = JSON.parse(localStorage.getItem(typeof tripStorageKey === "function" ? tripStorageKey("locks") : "travis_locks") || "{}");
+    const raw = JSON.parse(readTripCache("locks") || "{}");
     return raw && typeof raw === "object" ? raw : {};
   } catch { return {}; }
 }
 function saveLocks(locks) {
   try {
-    const key = typeof tripStorageKey === "function" ? tripStorageKey("locks") : "travis_locks";
-    localStorage.setItem(key, JSON.stringify(locks || {}));
+    localStorage.setItem(tripStorageKey("locks"), JSON.stringify(locks || {}));
   } catch {}
 }
 function getItemLock(itemId) {
@@ -6216,6 +6316,30 @@ function renderResults() {
       sub: `${f.stops === 0 ? "Nonstop" : "1 stop via " + f.hub} · ${fmt(f.ppUsd)} per person`,
       priceUsd: f.ppUsd, t: getTally(f.id), open: null
     }));
+  } else if (state.resTab === "stays") {
+    items = STAYS.map(stay => {
+      const tot = getStayCostForNights(stay, nights);
+      return { id: stay.id, kind: "stay", title: stay.name, sub: `${stay.categoryLabel} · ${stay.area} · ${tot != null ? `${fmt(tot / groupSize())} per person (${nights} nights)` : GROUP_RATE}`, priceUsd: tot != null ? tot / groupSize() : null, t: getTally(stay.id), open: () => openStaySheet(stay.id) };
+    });
+  } else if (state.resTab === "activities") {
+    const food = allFoodItems().map(r => ({
+      id: r.id, kind: "food", title: r.name,
+      sub: `Food · ${[r.area, r.tag].filter(Boolean).join(" · ")}`,
+      priceUsd: null, t: getTally(r.id), open: () => openExplorePickSheet(r)
+    }));
+    const xp = allExploreActivities().map(a => ({
+      id: a.id, kind: "activity", title: a.name,
+      sub: `Activity · ${[a.area, a.tag].filter(Boolean).join(" · ")}`,
+      priceUsd: null, t: getTally(a.id), open: () => openExplorePickSheet(a)
+    }));
+    const acts = getAllActivityItems();
+    const merged = [...food, ...xp, ...acts];
+    const seen = new Set();
+    items = merged.filter(it => {
+      if (seen.has(it.id)) return false;
+      seen.add(it.id);
+      return true;
+    });
   } else {
     items = STAYS.map(stay => {
       const tot = getStayCostForNights(stay, nights);
@@ -6224,6 +6348,8 @@ function renderResults() {
   }
 
   const votedInTab = items.filter(x => x.t.details.length > 0 || x.t.comments.length > 0).length;
+  // Never strand Votes on an empty "Voted only" filter when nothing is voted yet.
+  if (state.resVotedOnly && votedInTab === 0) state.resVotedOnly = false;
   const voBtn = document.getElementById("resVotedOnlyBtn");
   const nvBtn = document.getElementById("resNoVetoBtn");
   const rSel = document.getElementById("resSort");
@@ -6388,7 +6514,7 @@ async function copyGroupSummary() {
 /* ---------------- Tab (Splitwise-style demo expenses) ---------------- */
 function loadTabExpenses() {
   try {
-    const raw = JSON.parse(localStorage.getItem(tripStorageKey("tab_expenses")) || "null");
+    const raw = JSON.parse(readTripCache("tab_expenses") || "null");
     if (Array.isArray(raw) && raw.length) return raw;
   } catch {}
   return DEMO_EXPENSES.map(e => ({ ...e, splitIds: [...e.splitIds] }));
@@ -7454,7 +7580,7 @@ function pickPhotoForItem(item) {
 function pickVoteAttr(item) {
   return isFoodKind(item?.kind) ? "data-foodvote" : "data-xpvote";
 }
-function pickCardHtml(item, voteAttr) {
+function pickCardHtml(item, voteAttr, opts = {}) {
   const myVote = state.profileId ? state.votes[state.profileId]?.[item.id]?.vote : null;
   const guideLabel = guideBadgeForItem(item);
   const badgeLabel = guideLabel || item.tag || "";
@@ -7469,10 +7595,11 @@ function pickCardHtml(item, voteAttr) {
   const calAttr = scheduled ? `data-cal-badge="${esc(item.id)}"` : `data-add-cal="${esc(item.id)}"`;
   const photo = pickPhotoForItem(item);
   const attr = voteAttr || pickVoteAttr(item);
+  const imgLoading = opts.eager ? "eager" : "lazy";
   return `
     <article class="pick-card" data-pick-id="${esc(item.id)}">
       <div class="pick-card-media">
-        <img class="pick-card-photo" src="${esc(photo)}" alt="" loading="lazy" decoding="async" />
+        <img class="pick-card-photo" src="${esc(photo)}" alt="" loading="${imgLoading}" decoding="async" />
         ${badgeLabel ? `<span class="${badgeClass}">${esc(badgeLabel)}</span>` : ""}
       </div>
       <div class="pick-card-body">
@@ -7573,7 +7700,7 @@ function renderActGroupedAll() {
         <button type="button" class="act-group-see" data-act-see="${esc(g.id)}">${more ? "See all →" : "Open →"}</button>
       </div>
       <div class="act-group-grid">
-        ${shown.map(item => pickCardHtml(item)).join("")}
+        ${shown.map((item, idx) => pickCardHtml(item, null, { eager: idx < 2 })).join("")}
       </div>
     </section>`;
   }).join("")}</div>`;
@@ -7607,7 +7734,7 @@ function renderExploreActivities() {
       ? `${items.length} food & drink pick${items.length === 1 ? "" : "s"}`
       : `${items.length} ${label.toLowerCase()} pick${items.length === 1 ? "" : "s"}`;
   }
-  list.innerHTML = items.map(item => pickCardHtml(item)).join("")
+  list.innerHTML = items.map((item, idx) => pickCardHtml(item, null, { eager: idx < 2 })).join("")
     || `<div class="empty">No ${esc(label.toLowerCase())} picks yet.</div>`;
   wireExploreActList(list);
 }
@@ -8054,7 +8181,8 @@ try {
   });
 } catch {}
 document.getElementById("clearMapArea").addEventListener("click", () => { state.mapArea = false; renderStays(); renderMapFoot(); });
-setStaysView("list");
+// Early stays paint must never abort the rest of boot (chrome metrics, flights, votes hydrate).
+try { setStaysView("list"); } catch (err) { console.error("setStaysView boot failed", err); }
 if (planParam === "map") { state.staysView = "map"; }
 document.querySelectorAll("#planTabs .plan-tab").forEach(btn => {
   btn.addEventListener("click", () => { if (btn.dataset.plan !== state.planTab) setPlanTab(btn.dataset.plan); });
@@ -9376,9 +9504,15 @@ function flightEngineLinks(f) {
     const ch = Math.max(0, Math.round(collapseEl.getBoundingClientRect().height));
     document.documentElement.style.setProperty("--collapse-h", `${ch}px`);
     // Content padding always matches the full expanded shell (no reflow on scroll hide).
-    const full = Math.max(0, Math.round(header.getBoundingClientRect().height));
-    // When scroll-hidden, getBoundingClientRect still reports layout size (transform doesn't change layout box).
+    // Use the larger of layout height vs visible bottom so Explore filters never clip cards,
+    // and Plan/Votes/Tab (chrome = top bar only) never get a leftover ~100px gap.
+    const box = header.getBoundingClientRect();
+    const full = Math.max(0, Math.round(Math.max(box.height, box.bottom)));
     document.documentElement.style.setProperty("--plan-chrome-pad", `${full}px`);
+  }
+  function measureSoon() {
+    measure();
+    requestAnimationFrame(() => requestAnimationFrame(measure));
   }
 
   function setChromeHidden(next) {
@@ -9457,11 +9591,11 @@ function flightEngineLinks(f) {
     });
   }
 
-  window.__syncPlanChromeMetrics = measure;
+  window.__syncPlanChromeMetrics = measureSoon;
   window.addEventListener("scroll", onScroll, { passive: true });
-  window.addEventListener("resize", measure, { passive: true });
+  window.addEventListener("resize", measureSoon, { passive: true });
   if (typeof ResizeObserver !== "undefined") {
-    const ro = new ResizeObserver(() => measure());
+    const ro = new ResizeObserver(() => measureSoon());
     ro.observe(header);
     ro.observe(collapseEl);
   }
@@ -9474,7 +9608,7 @@ function flightEngineLinks(f) {
   // Restore dates open/collapsed from saved UI state (Explore-only strip/toggle)
   setDatesOpen(state.datesOpen !== false, { persist: false });
   syncPlanChromePin();
-  measure();
+  measureSoon();
   setChromeHidden(false);
 })();
 

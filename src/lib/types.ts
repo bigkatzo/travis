@@ -45,6 +45,8 @@ export interface TripMember {
   isLeader: boolean;
   joinedAt?: string | null;
   color: string;
+  /** Seat weight for equal-per-person splits (couples = 2). */
+  partySize?: number;
 }
 
 export interface Invite {

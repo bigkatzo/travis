@@ -33,7 +33,7 @@ import {
   COLORS,
 } from "./demo-data";
 import { extractTripFromText, buildFollowUpQuestions } from "./intake";
-import { equalSplits } from "./finance";
+import { weightedSplits } from "./finance";
 import { hashPin } from "./pin";
 import {
   isGuideImportIntent,
@@ -489,6 +489,7 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
             isLeader: false,
             joinedAt: new Date().toISOString(),
             color: COLORS[idx % COLORS.length],
+            partySize: 1,
           };
           update((prev) => ({
             ...prev,
@@ -544,6 +545,7 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
             isLeader: false,
             joinedAt: new Date().toISOString(),
             color: COLORS[idx % COLORS.length],
+            partySize: 1,
           };
         } else {
           joined = store.members.find((m) => m.id === memberId)!;
@@ -618,7 +620,17 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
 
       addExpense(tripId, input) {
         const amountMinor = Math.round(input.amount * 100);
-        const splits = equalSplits(input.splitMemberIds, amountMinor);
+        const tripMembers = store.members.filter((m) => m.tripId === tripId);
+        const splits = weightedSplits(
+          input.splitMemberIds.map((memberId) => ({
+            memberId,
+            weight: Math.max(
+              1,
+              tripMembers.find((m) => m.id === memberId)?.partySize ?? 1,
+            ),
+          })),
+          amountMinor,
+        );
         const expense: Expense = {
           id: `exp_${nanoid(8)}`,
           tripId,
@@ -739,25 +751,29 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         // sanitizeStore(prev) would re-render forever: this method lives in a
         // store-dependent memo, and AppHome's useEffect depends on it, which
         // starves Next.js soft navigation (Link / router.push never commit).
-        const madrid = store.trips.find((t) => t.id === "trip_demo_madrid");
+        const madrid = store.trips.find(
+          (t) => t.id === MADRID_DEMO.id || t.id === "trip_demo_madrid" || t.id === MADRID_DEMO.planTripId,
+        );
         if (madrid) {
-          // Patch legacy placeholder covers without re-seeding.
-          if (isPlaceholderCover(madrid.coverImageUrl)) {
-            update((prev) => ({
-              ...prev,
-              trips: prev.trips.map((t) =>
-                t.id === "trip_demo_madrid"
-                  ? { ...t, coverImageUrl: MADRID_WEDDING_COVER }
-                  : t,
-              ),
-            }));
+          // Patch legacy placeholder covers without re-seeding; force canonical id.
+          if (isPlaceholderCover(madrid.coverImageUrl) || madrid.id !== MADRID_DEMO.id) {
+            update((prev) =>
+              sanitizeStore({
+                ...prev,
+                trips: prev.trips.map((t) =>
+                  t.id === madrid.id
+                    ? { ...t, id: MADRID_DEMO.id, coverImageUrl: isPlaceholderCover(t.coverImageUrl) ? MADRID_WEDDING_COVER : t.coverImageUrl }
+                    : t,
+                ),
+              }),
+            );
           }
           return;
         }
         // Functional update so Strict Mode double-invoke cannot double-seed.
         update((prev) => {
-          if (prev.trips.some((t) => t.id === "trip_demo_madrid")) {
-            return prev;
+          if (prev.trips.some((t) => t.id === MADRID_DEMO.id || t.id === "trip_demo_madrid")) {
+            return sanitizeStore(prev);
           }
           const seed = seedDemoTrip(owner);
           return sanitizeStore({

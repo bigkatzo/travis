@@ -100,7 +100,7 @@ function readInviteState() {
   } catch { /* ignore */ }
   try {
     const demo = JSON.parse(localStorage.getItem(DEMO_V2_KEY) || "null");
-    const trip = demo?.trips?.find?.(t => t.id === "rafa-maia-madrid-2027" || t.id === "trip_demo_madrid") || demo?.trips?.[0];
+    const trip = demo?.trips?.find?.(t => t.id === "rafa-maia-madrid-2027" || t.id === "trip_demo_madrid" || t.id === "madrid-2027") || demo?.trips?.[0];
     if (trip) {
       if (typeof trip.invitePinEnabled === "boolean") pinEnabled = trip.invitePinEnabled;
       if (trip.invitePinPlain) pin = String(trip.invitePinPlain).replace(/\D/g, "").slice(0, 4);
@@ -128,7 +128,7 @@ function writeInviteState(state, shareCode) {
     const demo = JSON.parse(raw);
     if (!demo || !Array.isArray(demo.trips)) return;
     demo.trips = demo.trips.map(t => {
-      if (t.id && t.id !== "rafa-maia-madrid-2027" && t.id !== "trip_demo_madrid" && demo.trips.length > 1) return t;
+      if (t.id && t.id !== "rafa-maia-madrid-2027" && t.id !== "trip_demo_madrid" && t.id !== "madrid-2027" && demo.trips.length > 1) return t;
       return {
         ...t,
         shareCode: shareCode || SHARE_CODE,

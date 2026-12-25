@@ -12,7 +12,13 @@ import type {
   Note,
 } from "./types";
 import { MADRID_SHARE_CODE } from "./share-code";
+import {
+  canonicalizeMadridTripId,
+  MADRID_CANONICAL_TRIP_ID,
+  MADRID_TRIP_ID_ALIASES,
+} from "./trip-project";
 import { backfillTripShareCodes } from "./trip-project";
+import { weightedSplits } from "./finance";
 
 const COLORS = ["#19C76B", "#65B8F5", "#A58BF6", "#FF9B62", "#FFDA55", "#073B30", "#E85D75", "#2BBBAD"];
 
@@ -143,13 +149,116 @@ export function dedupeById<T extends { id: string }>(items: T[]): T[] {
   return out;
 }
 
+/** Collapse every Madrid alias into one trip row; merge child rows onto the canonical id. */
+function unifyMadridTrips(store: DemoStore): DemoStore {
+  const aliasSet = new Set(
+    [MADRID_CANONICAL_TRIP_ID, ...MADRID_TRIP_ID_ALIASES].map((s) => s.toLowerCase()),
+  );
+  const isMadridRow = (t: { id?: string; destination?: string; name?: string; shareCode?: string }) => {
+    if (t.id && aliasSet.has(String(t.id).toLowerCase())) return true;
+    if (t.id && canonicalizeMadridTripId(t.id) === MADRID_CANONICAL_TRIP_ID) return true;
+    if (/madrid/i.test(t.destination || "") && /rafa|maia|wedding/i.test(t.name || "")) return true;
+    if (t.shareCode && /mad-?9k4x7p2q|madr27/i.test(t.shareCode)) return true;
+    return false;
+  };
+
+  const madridRows = store.trips.filter(isMadridRow);
+  const others = store.trips.filter((t) => !isMadridRow(t));
+  let trips = others;
+  if (madridRows.length) {
+    const keeper =
+      madridRows.find((t) => t.id === MADRID_CANONICAL_TRIP_ID) || madridRows[0]!;
+    trips = [
+      ...others,
+      {
+        ...keeper,
+        id: MADRID_CANONICAL_TRIP_ID,
+        shareCode: MADRID_SHARE_CODE,
+        name: keeper.name || "Rafa & Maia · Madrid Wedding",
+        destination: keeper.destination || "Madrid, Spain",
+      },
+    ];
+  }
+
+  const remap = <T extends { tripId: string }>(rows: T[]) =>
+    rows.map((r) =>
+      aliasSet.has(String(r.tripId).toLowerCase()) ||
+      canonicalizeMadridTripId(r.tripId) === MADRID_CANONICAL_TRIP_ID
+        ? { ...r, tripId: MADRID_CANONICAL_TRIP_ID }
+        : r,
+    );
+
+  return {
+    ...store,
+    trips,
+    members: remap(store.members),
+    invites: remap(store.invites),
+    options: remap(store.options),
+    votes: remap(store.votes),
+    notes: remap(store.notes),
+    expenses: remap(store.expenses),
+    settlements: remap(store.settlements),
+    missions: remap(store.missions),
+    assistantMessages: remap(store.assistantMessages),
+    activity: remap(store.activity),
+  };
+}
+
+function inferPartySize(m: TripMember): number {
+  if (m.partySize != null && m.partySize >= 1) return Math.trunc(m.partySize);
+  if (/couple/i.test(m.role || "")) return 2;
+  if (/&| and /i.test(m.displayName || "")) return 2;
+  return 1;
+}
+
+/** Re-weight known Madrid seed expenses so couples pay for 2 seats (matches /plan Tab). */
+function reweightMadridSeedExpenses(
+  expenses: Expense[],
+  members: TripMember[],
+): Expense[] {
+  const byTrip = new Map<string, TripMember[]>();
+  for (const m of members) {
+    const list = byTrip.get(m.tripId) || [];
+    list.push(m);
+    byTrip.set(m.tripId, list);
+  }
+  const shareOf = (list: TripMember[]) =>
+    list.map((m) => ({ memberId: m.id, weight: inferPartySize(m) }));
+
+  return expenses.map((e) => {
+    if (canonicalizeMadridTripId(e.tripId) !== MADRID_CANONICAL_TRIP_ID) return e;
+    const tripMembers = byTrip.get(e.tripId) || [];
+    if (!tripMembers.length) return e;
+    if (e.id === "exp_madrid_1" || e.id === "exp_madrid_2") {
+      return {
+        ...e,
+        splits: weightedSplits(shareOf(tripMembers), e.amountMinor),
+      };
+    }
+    if (e.id === "exp_madrid_3") {
+      // Historic seed: first four roster seats (Arik, Batya, Adina, Eitan & Gabi).
+      const attendees = tripMembers.slice(0, 4);
+      if (attendees.length < 2) return e;
+      return {
+        ...e,
+        splits: weightedSplits(shareOf(attendees), e.amountMinor),
+      };
+    }
+    return e;
+  });
+}
+
 export function sanitizeStore(store: DemoStore): DemoStore {
-  const trips = dedupeById(store.trips).map((t) => {
+  const unified = unifyMadridTrips(store);
+  const trips = dedupeById(unified.trips).map((t) => {
     const url = t.coverImageUrl || "";
     const isPlaceholder =
       !url || url.includes("og-image") || url.endsWith(".svg") || url.includes("voyager");
     if (!isPlaceholder) return t;
-    if (t.id === "trip_demo_madrid" || /madrid/i.test(t.destination || "")) {
+    if (
+      canonicalizeMadridTripId(t.id) === MADRID_CANONICAL_TRIP_ID ||
+      /madrid/i.test(t.destination || "")
+    ) {
       return { ...t, coverImageUrl: "/images/trips/madrid-wedding-cover.jpg" };
     }
     return {
@@ -157,26 +266,31 @@ export function sanitizeStore(store: DemoStore): DemoStore {
       coverImageUrl: "/images/trips/destination-plaza.jpg",
     };
   });
+  const members = dedupeById(unified.members).map((m) => ({
+    ...m,
+    partySize: inferPartySize(m),
+  }));
+  const expenses = reweightMadridSeedExpenses(dedupeById(unified.expenses), members);
   return {
-    ...store,
+    ...unified,
     trips: backfillTripShareCodes(trips),
-    members: dedupeById(store.members),
-    invites: dedupeById(store.invites),
-    options: dedupeById(store.options),
-    votes: dedupeById(store.votes),
-    notes: dedupeById(store.notes),
-    preferences: dedupeById(store.preferences),
-    assistantMessages: dedupeById(store.assistantMessages),
-    expenses: dedupeById(store.expenses),
-    settlements: dedupeById(store.settlements),
-    missions: dedupeById(store.missions),
-    activity: dedupeById(store.activity),
+    members,
+    invites: dedupeById(unified.invites),
+    options: dedupeById(unified.options),
+    votes: dedupeById(unified.votes),
+    notes: dedupeById(unified.notes),
+    preferences: dedupeById(unified.preferences),
+    assistantMessages: dedupeById(unified.assistantMessages),
+    expenses,
+    settlements: dedupeById(unified.settlements),
+    missions: dedupeById(unified.missions),
+    activity: dedupeById(unified.activity),
   };
 }
 
 /** Seed Rafa & Maia Madrid wedding demo so reviewers can explore every Travis feature. */
 export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
-  const tripId = "trip_demo_madrid";
+  const tripId = MADRID_CANONICAL_TRIP_ID;
   const inviteToken = "demo-invite-madrid";
   const now = new Date().toISOString();
 
@@ -216,6 +330,7 @@ export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
       leader: true,
       photoUrl: "/plan/avatars/arik.jpg",
       profileKey: "Arik",
+      partySize: 1,
     },
     {
       name: "Batya",
@@ -225,6 +340,7 @@ export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
       photoUrl: "/plan/avatars/batya.jpg",
       profileKey: "Batya",
       joined: true,
+      partySize: 1,
     },
     {
       name: "Adina",
@@ -233,6 +349,7 @@ export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
       leader: false,
       photoUrl: "/plan/avatars/adina.jpg",
       profileKey: "Adina",
+      partySize: 1,
     },
     {
       name: "Eitan & Gabi",
@@ -242,6 +359,7 @@ export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
       photoUrl: "/plan/avatars/eitan-gabi.jpg",
       profileKey: "Eitan & Gabi",
       joined: true,
+      partySize: 2,
     },
     {
       name: "Noy & Sebas",
@@ -251,6 +369,7 @@ export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
       photoUrl: "/plan/avatars/noy-sebas.jpg",
       profileKey: "Noy & Sebas",
       joined: true,
+      partySize: 2,
     },
   ];
 
@@ -266,6 +385,7 @@ export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
     isLeader: n.leader,
     joinedAt: i === 0 || n.joined ? now : null,
     color: COLORS[i % COLORS.length],
+    partySize: n.partySize,
   }));
 
   const byKey: Record<string, TripMember> = {};
@@ -582,6 +702,9 @@ export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
     },
   ];
 
+  const partyShares = (list: TripMember[]) =>
+    list.map((m) => ({ memberId: m.id, weight: Math.max(1, m.partySize ?? 1) }));
+
   const expenses: Expense[] = [
     {
       id: "exp_madrid_1",
@@ -592,13 +715,11 @@ export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
       currency: "EUR",
       fxRateToTripCurrency: 1,
       tripAmountMinor: 42000,
-      expenseDate: "2026-12-20",
+      expenseDate: "2027-05-25",
       splitMethod: "equal",
       payers: [{ memberId: members[0].id, paidMinor: 42000 }],
-      splits: members.map((m) => ({
-        memberId: m.id,
-        owedMinor: Math.round(42000 / members.length),
-      })),
+      // 7 seats (couples ×2): 6000 / 6000 / 6000 / 12000 / 12000
+      splits: weightedSplits(partyShares(members), 42000),
       createdBy: members[0].id,
       createdAt: now,
     },
@@ -611,13 +732,11 @@ export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
       currency: "EUR",
       fxRateToTripCurrency: 1,
       tripAmountMinor: 21000,
-      expenseDate: "2026-12-22",
+      expenseDate: "2027-05-26",
       splitMethod: "equal",
       payers: [{ memberId: members[1].id, paidMinor: 21000 }],
-      splits: members.map((m) => ({
-        memberId: m.id,
-        owedMinor: Math.round(21000 / members.length),
-      })),
+      // 7 seats: 3000 / 3000 / 3000 / 6000 / 6000
+      splits: weightedSplits(partyShares(members), 21000),
       createdBy: members[1].id,
       createdAt: now,
     },
@@ -630,13 +749,11 @@ export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
       currency: "EUR",
       fxRateToTripCurrency: 1,
       tripAmountMinor: 9800,
-      expenseDate: "2026-12-23",
+      expenseDate: "2027-05-27",
       splitMethod: "equal",
       payers: [{ memberId: members[0].id, paidMinor: 9800 }],
-      splits: members.slice(0, 4).map((m) => ({
-        memberId: m.id,
-        owedMinor: 2450,
-      })),
+      // Arik + Batya + Adina + Eitan&Gabi (×2) = 5 seats → 1960 / 1960 / 1960 / 3920
+      splits: weightedSplits(partyShares(members.slice(0, 4)), 9800),
       createdBy: members[0].id,
       createdAt: now,
     },
