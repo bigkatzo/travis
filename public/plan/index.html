@@ -1042,8 +1042,9 @@
     .exp-divide-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
     .exp-select-all { background: none; border: 0; color: var(--travis-green); font-weight: 700; font-size: 13px; cursor: pointer; padding: 0; }
     .exp-people { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--card); }
-    .exp-person { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--border); background: transparent; cursor: pointer; color: var(--text); }
+    .exp-person { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; box-sizing: border-box; text-align: left; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--border); background: transparent; cursor: pointer; color: var(--text); font: inherit; }
     .exp-person:last-child { border-bottom: 0; }
+    .exp-person:focus-visible { outline: 2px solid color-mix(in srgb, var(--travis-green) 55%, transparent); outline-offset: -2px; }
     .exp-person.on { background: color-mix(in srgb, var(--travis-green) 6%, var(--card)); }
     .exp-person-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .exp-check { width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--border); display: grid; place-items: center; font-size: 12px; font-weight: 800; color: #fff; flex-shrink: 0; }
@@ -1051,14 +1052,47 @@
     .exp-person-av { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 800; color: #fff; overflow: hidden; flex-shrink: 0; }
     .exp-person-av img { width: 100%; height: 100%; object-fit: cover; }
     .exp-person-name { font-size: 14px; font-weight: 700; }
-    .exp-person-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-    .exp-share { font-weight: 800; font-variant-numeric: tabular-nums; font-size: 13px; }
-    .exp-couple { font-size: 11px; font-weight: 700; color: var(--muted); }
-    .exp-mini { width: 72px; border: 1px solid var(--border); border-radius: 10px; padding: 6px 8px; font-size: 13px; font-weight: 700; text-align: right; background: var(--background, var(--card)); color: var(--text); }
-    .exp-pct { width: 56px; }
-    .exp-pct-sym { font-size: 12px; font-weight: 700; color: var(--muted); }
-    .exp-stepper { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; font-size: 13px; }
-    .exp-stepper button { width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); cursor: pointer; font-weight: 800; color: var(--text); }
+    .exp-person-right { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; flex-shrink: 0; min-width: 0; }
+    .exp-share { font-weight: 800; font-variant-numeric: tabular-nums; font-size: 13px; white-space: nowrap; }
+    .exp-couple { font-size: 11px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+    .exp-exact-wrap, .exp-pct-wrap {
+      display: inline-flex; align-items: center; gap: 4px;
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 0 8px; background: var(--background, var(--card));
+      min-height: 32px;
+    }
+    .exp-exact-sym, .exp-pct-sym { font-size: 12px; font-weight: 800; color: var(--muted); flex-shrink: 0; }
+    .exp-mini {
+      width: 64px; border: 0; border-radius: 0; padding: 6px 0; margin: 0;
+      font-size: 13px; font-weight: 700; text-align: right;
+      background: transparent; color: var(--text); font-family: inherit;
+      -moz-appearance: textfield;
+    }
+    .exp-mini:focus { outline: none; }
+    .exp-exact-wrap:focus-within, .exp-pct-wrap:focus-within { border-color: var(--travis-green); box-shadow: 0 0 0 3px rgba(25,199,107,0.16); }
+    .exp-pct { width: 44px; }
+    .exp-stepper {
+      display: inline-flex; align-items: center; gap: 2px;
+      flex-shrink: 0; font-weight: 800; font-size: 13px;
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 2px; background: var(--background, var(--card));
+    }
+    .exp-stepper .exp-step-btn,
+    .exp-stepper button {
+      display: inline-grid; place-items: center;
+      width: 28px; height: 28px; margin: 0; padding: 0;
+      border-radius: 8px; border: 0; background: transparent;
+      cursor: pointer; font: inherit; font-weight: 800; line-height: 1; color: var(--text);
+      flex: 0 0 auto;
+    }
+    .exp-stepper .exp-step-btn:hover,
+    .exp-stepper button:hover { background: color-mix(in srgb, var(--travis-green) 12%, transparent); }
+    .exp-stepper .exp-step-btn:active,
+    .exp-stepper button:active { transform: scale(0.96); }
+    .exp-step-val {
+      min-width: 28px; text-align: center; font-variant-numeric: tabular-nums;
+      font-size: 12.5px; font-weight: 800; color: var(--text);
+    }
     .exp-live-hint { margin: 0; font-size: 13px; font-weight: 700; color: var(--muted); }
     .exp-live-hint.ok { color: var(--travis-green); }
     .exp-presets { display: flex; flex-direction: column; gap: 6px; }

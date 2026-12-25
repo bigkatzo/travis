@@ -7054,17 +7054,18 @@ function simplifyTabDebts(bal) {
 function profileLabel(id) {
   return getProfile(id)?.label || id;
 }
-function tabCurrencySym() {
-  return (FX[state.currency] || FX.USD).symbol;
+function tabCurrencySym(curr = state.currency) {
+  return (FX[curr] || FX.USD).symbol;
 }
-function amountRawToEurMinor(amtRaw) {
-  const usd = state.currency === "USD" ? amtRaw : amtRaw / ((FX[state.currency] || FX.USD).rate || 1);
+function amountRawToEurMinor(amtRaw, curr = state.currency) {
+  const code = FX[curr] ? curr : state.currency;
+  const usd = code === "USD" ? amtRaw : amtRaw / ((FX[code] || FX.USD).rate || 1);
   return Math.round(usd * (FX.EUR.rate || 0.9365) * 100);
 }
 
-function formatTabMoneyFromMajor(major) {
+function formatTabMoneyFromMajor(major, curr = state.currency) {
   // major is in display currency units
-  return tabCurrencySym() + (Number(major) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return tabCurrencySym(curr) + (Number(major) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function submitTabExpenseFromDraft(draft) {
@@ -7072,17 +7073,19 @@ function submitTabExpenseFromDraft(draft) {
   const amtRaw = Number(draft.amountMajor);
   const payerId = draft.payerId || PROFILES[0]?.id;
   const splitIds = (draft.splitIds || []).filter(id => getProfile(id));
+  const entryCurrency = FX[draft.currency] ? draft.currency : state.currency;
   if (!desc || !(amtRaw > 0) || !splitIds.length) {
     showToast("Add a name, amount, and at least one person");
     return false;
   }
-  const eurMinor = amountRawToEurMinor(amtRaw);
+  const eurMinor = amountRawToEurMinor(amtRaw, entryCurrency);
   const row = {
     id: "exp_local_" + Date.now(),
     description: desc,
     category: "general",
     amountMinor: eurMinor,
     currency: "EUR",
+    entryCurrency,
     expenseDate: new Date().toISOString().slice(0, 10),
     payerId,
     splitIds,
@@ -7108,9 +7111,11 @@ function openTabExpenseSheet() {
   const content = document.getElementById("sheetContent");
   if (!content) return;
   const me = state.profileId || PROFILES[0]?.id;
+  const initialCurrency = FX[state.currency] ? state.currency : (state.currencyOptions || defaultCurrencyOptions())[0] || "USD";
   const draft = {
     description: "",
     amountMajor: "",
+    currency: initialCurrency,
     payerId: me,
     splitMode: "equal",
     splitIds: PROFILES.map(p => p.id),
@@ -7119,10 +7124,13 @@ function openTabExpenseSheet() {
     percents: {},
   };
 
-  const sym = () => tabCurrencySym();
-  const currOpts = (state.currencyOptions || defaultCurrencyOptions()).map(code =>
-    `<button type="button" class="exp-curr-pill${code === state.currency ? " active" : ""}" data-exp-curr="${esc(code)}">${esc((FX[code] || {}).symbol || code)} ${esc(code)}</button>`
-  ).join("");
+  function draftSym() {
+    return tabCurrencySym(draft.currency);
+  }
+
+  function moneyLabel(major) {
+    return formatTabMoneyFromMajor(major, draft.currency);
+  }
 
   function selectedProfiles() {
     return PROFILES.filter(p => draft.splitIds.includes(p.id));
@@ -7131,19 +7139,19 @@ function openTabExpenseSheet() {
   function liveSharesPreview() {
     const amt = Number(draft.amountMajor) || 0;
     if (!(amt > 0) || !draft.splitIds.length) return [];
-    const eurMinor = amountRawToEurMinor(amt);
+    const eurMinor = amountRawToEurMinor(amt, draft.currency);
     const fake = {
       amountMinor: eurMinor,
       splitIds: draft.splitIds,
       splitMode: draft.splitMode,
-      exactMinors: Object.fromEntries(Object.entries(draft.exactMajors || {}).map(([id, maj]) => [id, amountRawToEurMinor(Number(maj) || 0)])),
+      exactMinors: Object.fromEntries(Object.entries(draft.exactMajors || {}).map(([id, maj]) => [id, amountRawToEurMinor(Number(maj) || 0, draft.currency)])),
       shareWeights: draft.shareWeights,
       percents: draft.percents,
     };
     return computeExpenseShares(fake).map(s => {
-      // convert eur minor back to display currency major for label
+      // convert eur minor back to the expense currency for the live preview
       const usd = (s.amountMinor / 100) / (FX.EUR.rate || 0.9365);
-      const major = state.currency === "USD" ? usd : usd * ((FX[state.currency] || FX.USD).rate || 1);
+      const major = draft.currency === "USD" ? usd : usd * ((FX[draft.currency] || FX.USD).rate || 1);
       return { id: s.id, major };
     });
   }
@@ -7169,12 +7177,29 @@ function openTabExpenseSheet() {
       const shares = liveSharesPreview();
       const otherShare = shares.find(s => s.id === other.id);
       if (draft.payerId === me) {
-        return `You paid, split equally · ${esc(other.label)} owes you ${formatTabMoneyFromMajor(otherShare?.major || 0)}`;
+        return `You paid, split equally · ${esc(other.label)} owes you ${esc(moneyLabel(otherShare?.major || 0))}`;
       }
       return `${esc(payerName)} paid, split equally`;
     }
     const modeLbl = { equal: "equally", exact: "by exact amounts", shares: "by shares", percent: "by %" }[draft.splitMode] || "equally";
     return `${esc(payerName)} paid · split ${modeLbl} among ${sel.length}`;
+  }
+
+  function bindPersonToggle(el) {
+    const toggle = e => {
+      if (e.target.closest("input, button, .exp-stepper, .exp-mini, .exp-exact-wrap, .exp-pct-wrap")) return;
+      const id = el.dataset.togglePerson;
+      if (draft.splitIds.includes(id)) draft.splitIds = draft.splitIds.filter(x => x !== id);
+      else draft.splitIds = [...draft.splitIds, id];
+      render();
+    };
+    el.addEventListener("click", toggle);
+    el.addEventListener("keydown", e => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      if (e.target !== el) return;
+      e.preventDefault();
+      toggle(e);
+    });
   }
 
   function render() {
@@ -7183,6 +7208,10 @@ function openTabExpenseSheet() {
     const rem = remainingExact();
     const pct = percentTotal();
     const allSelected = draft.splitIds.length === PROFILES.length;
+    const sym = draftSym();
+    const currOpts = (state.currencyOptions || defaultCurrencyOptions()).map(code =>
+      `<button type="button" class="exp-curr-pill${code === draft.currency ? " active" : ""}" data-exp-curr="${esc(code)}" aria-pressed="${code === draft.currency ? "true" : "false"}">${esc((FX[code] || {}).symbol || code)} ${esc(code)}</button>`
+    ).join("");
 
     content.innerHTML = `
       ${SHEET_TOP}
@@ -7227,26 +7256,29 @@ function openTabExpenseSheet() {
             const share = shareMap[p.id];
             let right = "";
             if (on && draft.splitMode === "equal") {
-              right = share != null ? `<span class="exp-share">${formatTabMoneyFromMajor(share)}</span>${couple ? `<span class="exp-couple">Couple · ${p.people}</span>` : ""}` : (couple ? `<span class="exp-couple">Couple · ${p.people}</span>` : "");
+              right = share != null
+                ? `<span class="exp-share">${esc(moneyLabel(share))}</span>${couple ? `<span class="exp-couple">Couple · ${p.people}</span>` : ""}`
+                : (couple ? `<span class="exp-couple">Couple · ${p.people}</span>` : "");
             } else if (on && draft.splitMode === "exact") {
-              right = `<input class="exp-mini" data-exact="${esc(p.id)}" type="text" inputmode="decimal" value="${esc(String(draft.exactMajors[p.id] ?? ""))}" placeholder="0.00" />`;
+              right = `<span class="exp-exact-wrap"><span class="exp-exact-sym" aria-hidden="true">${esc(sym)}</span><input class="exp-mini" data-exact="${esc(p.id)}" type="text" inputmode="decimal" value="${esc(String(draft.exactMajors[p.id] ?? ""))}" placeholder="0.00" aria-label="Exact amount for ${esc(p.label)}" /></span>`;
             } else if (on && draft.splitMode === "shares") {
-              right = `<span class="exp-stepper"><button type="button" data-share-dec="${esc(p.id)}" aria-label="Fewer shares">−</button><span>${draft.shareWeights[p.id] || 1}x</span><button type="button" data-share-inc="${esc(p.id)}" aria-label="More shares">+</button></span>`;
+              const w = draft.shareWeights[p.id] || 1;
+              right = `<span class="exp-stepper" role="group" aria-label="Shares for ${esc(p.label)}"><button type="button" class="exp-step-btn" data-share-dec="${esc(p.id)}" aria-label="Fewer shares">−</button><span class="exp-step-val">${w}x</span><button type="button" class="exp-step-btn" data-share-inc="${esc(p.id)}" aria-label="More shares">+</button></span>${share != null ? `<span class="exp-share">${esc(moneyLabel(share))}</span>` : ""}`;
             } else if (on && draft.splitMode === "percent") {
-              right = `<input class="exp-mini exp-pct" data-pct="${esc(p.id)}" type="text" inputmode="decimal" value="${esc(String(draft.percents[p.id] ?? ""))}" placeholder="0" /><span class="exp-pct-sym">%</span>`;
+              right = `<span class="exp-pct-wrap"><input class="exp-mini exp-pct" data-pct="${esc(p.id)}" type="text" inputmode="decimal" value="${esc(String(draft.percents[p.id] ?? ""))}" placeholder="0" aria-label="Percent for ${esc(p.label)}" /><span class="exp-pct-sym">%</span></span>`;
             }
-            return `<button type="button" class="exp-person${on ? " on" : ""}" data-toggle-person="${esc(p.id)}" aria-pressed="${on}">
+            return `<div class="exp-person${on ? " on" : ""}" role="button" tabindex="0" data-toggle-person="${esc(p.id)}" aria-pressed="${on}">
               <span class="exp-person-left">
                 <span class="exp-check" aria-hidden="true">${on ? "✓" : ""}</span>
                 <span class="exp-person-av" style="background:${p.color}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" />` : esc(p.initials)}</span>
                 <span class="exp-person-name">${esc(p.label)}</span>
               </span>
               <span class="exp-person-right">${right}</span>
-            </button>`;
+            </div>`;
           }).join("")}
         </div>
 
-        ${draft.splitMode === "exact" ? `<p class="exp-live-hint${Math.abs(rem) < 0.005 ? " ok" : ""}">${formatTabMoneyFromMajor(rem)} left</p>` : ""}
+        ${draft.splitMode === "exact" ? `<p class="exp-live-hint${Math.abs(rem) < 0.005 ? " ok" : ""}">${esc(moneyLabel(rem))} left</p>` : ""}
         ${draft.splitMode === "percent" ? `<p class="exp-live-hint${Math.abs(pct - 100) < 0.05 ? " ok" : ""}">${pct}% total</p>` : ""}
 
         ${selectedProfiles().length === 2 ? `
@@ -7271,9 +7303,9 @@ function openTabExpenseSheet() {
       if (a) { a.focus(); try { a.setSelectionRange(a.value.length, a.value.length); } catch {} }
     });
     content.querySelectorAll("[data-exp-curr]").forEach(b => b.addEventListener("click", () => {
-      state.currency = b.dataset.expCurr;
-      try { localStorage.setItem("travis_curr_" + (state.profileId || "anon"), state.currency); } catch {}
-      syncCurrencyUI?.();
+      const next = b.dataset.expCurr;
+      if (!FX[next] || next === draft.currency) return;
+      draft.currency = next;
       render();
     }));
     content.querySelectorAll("[data-payer]").forEach(b => b.addEventListener("click", () => { draft.payerId = b.dataset.payer; render(); }));
@@ -7282,13 +7314,7 @@ function openTabExpenseSheet() {
       draft.splitIds = allSelected ? [] : PROFILES.map(p => p.id);
       render();
     });
-    content.querySelectorAll("[data-toggle-person]").forEach(b => b.addEventListener("click", e => {
-      if (e.target.closest("input, .exp-stepper, .exp-mini")) return;
-      const id = b.dataset.togglePerson;
-      if (draft.splitIds.includes(id)) draft.splitIds = draft.splitIds.filter(x => x !== id);
-      else draft.splitIds = [...draft.splitIds, id];
-      render();
-    }));
+    content.querySelectorAll("[data-toggle-person]").forEach(bindPersonToggle);
     content.querySelectorAll("[data-exact]").forEach(inp => {
       inp.addEventListener("click", e => e.stopPropagation());
       inp.addEventListener("input", () => {
@@ -7296,7 +7322,7 @@ function openTabExpenseSheet() {
         const hint = content.querySelector(".exp-live-hint");
         if (hint) {
           const r = remainingExact();
-          hint.textContent = formatTabMoneyFromMajor(r) + " left";
+          hint.textContent = moneyLabel(r) + " left";
           hint.classList.toggle("ok", Math.abs(r) < 0.005);
         }
         syncSave();
@@ -7351,10 +7377,11 @@ function openTabExpenseSheet() {
       const ok = submitTabExpenseFromDraft({
         description: draft.description,
         amountMajor: Number(draft.amountMajor),
+        currency: draft.currency,
         payerId: draft.payerId,
         splitIds: draft.splitIds,
         splitMode: draft.splitMode,
-        exactMinors: Object.fromEntries(Object.entries(draft.exactMajors).map(([id, maj]) => [id, amountRawToEurMinor(Number(maj) || 0)])),
+        exactMinors: Object.fromEntries(Object.entries(draft.exactMajors).map(([id, maj]) => [id, amountRawToEurMinor(Number(maj) || 0, draft.currency)])),
         shareWeights: draft.shareWeights,
         percents: draft.percents,
       });
@@ -7368,7 +7395,6 @@ function openTabExpenseSheet() {
   function syncSave() {
     const btn = document.getElementById("tabAddBtn");
     const sum = document.getElementById("expSummary");
-    if (sum) sum.textContent = summaryLine().replace(/<[^>]+>/g, "");
     // summaryLine returns HTML-escaped entities via esc() - for textContent use plain
     if (sum) {
       const amt = Number(draft.amountMajor) || 0;
