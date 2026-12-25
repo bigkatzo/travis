@@ -2,6 +2,8 @@
  * Trip Switcher — quiet Madrid ⌄ control + minimal sheet/popover.
  * Reads trips from travis_demo_v2; always seeds the active /plan Madrid trip.
  */
+import { openJoinCodeModal } from "/plan/join-code.js";
+
 const DEMO_V2_KEY = "travis_demo_v2";
 /** Single canonical Madrid plan id — aliases collapsed so the switcher never lists 2 Madrids. */
 const MADRID_CANONICAL_ID = "rafa-maia-madrid-2027";
@@ -266,15 +268,12 @@ export function createTripSwitcherController(activeTrip) {
       });
     });
     panel.querySelectorAll("[data-trip-sw-join]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const raw = window.prompt("Enter trip code (e.g. mad-9k4x7p2q or MADR27)");
-        if (!raw) return;
-        let code = String(raw).trim();
-        if (code.includes("/")) code = code.split("/").filter(Boolean).pop() || code;
-        code = code.replace(/^t\//i, "").trim();
-        if (!code) return;
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        // Close switcher first so join modal is never nested.
         close();
-        window.location.href = "/t/" + encodeURIComponent(code);
+        window.setTimeout(() => openJoinCodeModal(), 180);
       });
     });
   }

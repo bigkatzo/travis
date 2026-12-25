@@ -213,37 +213,110 @@ export function shareUrlForCode(code: string, origin?: string): string {
   return `${base}/t/${normalized}`;
 }
 
+/** Query keys safe to forward when joining via a pasted `/t/` link. */
+export const SAFE_JOIN_QUERY_KEYS = ["tab"] as const;
+
+export type TripJoinParse = {
+  /** Canonical lowercase share code. */
+  code: string;
+  /** App path including safe query string, e.g. `/t/mad-9k4x7p2q?tab=votes`. */
+  href: string;
+};
+
+function pickSafeJoinQuery(search: string): string {
+  const raw = String(search || "").trim();
+  if (!raw) return "";
+  try {
+    const params = new URLSearchParams(raw.startsWith("?") ? raw.slice(1) : raw);
+    const out = new URLSearchParams();
+    for (const key of SAFE_JOIN_QUERY_KEYS) {
+      const v = params.get(key);
+      if (v) out.set(key, v);
+    }
+    const s = out.toString();
+    return s ? `?${s}` : "";
+  } catch {
+    return "";
+  }
+}
+
+function tripJoinResult(code: string, query = ""): TripJoinParse | null {
+  if (!code) return null;
+  return { code, href: `/t/${code}${query}` };
+}
+
 /**
- * Accept a raw code or Travis URL; returns canonical lowercase code.
+ * Accept a bare code, legacy code, or Travis `/t/` / `/join/` URL (with or without
+ * protocol, host, trailing slash, query, or surrounding chat text).
+ * Returns canonical code + href; preserves safe query params like `tab`.
  * Legacy `MADR27` resolves to `mad-9k4x7p2q`.
  */
-export function parseShareCodeInput(input: string): string | null {
+export function parseTripJoinInput(input: string): TripJoinParse | null {
   const raw = String(input || "").trim();
   if (!raw) return null;
 
-  const fromPath = raw.match(/(?:travis\.run)?\/(?:t|join)\/([A-Za-z0-9_-]+)/i);
-  if (fromPath?.[1]) {
-    const code = canonicalizeShareCode(fromPath[1]);
-    return code || null;
+  // `/t/<code>` or `/join/<code>` anywhere in pasted text (host optional).
+  // Examples: travis.run/t/mad-9k4x7p2q, https://localhost:3000/t/mad-9k4x7p2q?tab=votes
+  const pathMatch = raw.match(
+    /(?:https?:\/\/[^\s/]+)?\/(?:t|join)\/([A-Za-z0-9_-]+)\/?(?:(\?[^\s#]*)|(#[^\s]*))?/i,
+  );
+  if (pathMatch?.[1]) {
+    const code = canonicalizeShareCode(pathMatch[1]);
+    if (!code) return null;
+    return tripJoinResult(code, pickSafeJoinQuery(pathMatch[2] || ""));
+  }
+
+  // Host without leading scheme slash edge case: `travis.run/t/code` already matched above.
+  // Bare `t/code` (rare paste truncation).
+  const barePath = raw.match(/^(?:t|join)\/([A-Za-z0-9_-]+)\/?(?:(\?[^\s#]*))?$/i);
+  if (barePath?.[1]) {
+    const code = canonicalizeShareCode(barePath[1]);
+    if (!code) return null;
+    return tripJoinResult(code, pickSafeJoinQuery(barePath[2] || ""));
   }
 
   try {
-    if (/^https?:\/\//i.test(raw)) {
-      const url = new URL(raw);
-      const m = url.pathname.match(/^\/(?:t|join)\/([A-Za-z0-9_-]+)/i);
-      if (m?.[1]) return canonicalizeShareCode(m[1]) || null;
+    const candidate = /^https?:\/\//i.test(raw)
+      ? raw
+      : raw.includes("://")
+        ? raw
+        : "";
+    if (candidate) {
+      const url = new URL(candidate.split(/\s+/)[0] || candidate);
+      const m = url.pathname.match(/^\/(?:t|join)\/([A-Za-z0-9_-]+)\/?$/i);
+      if (m?.[1]) {
+        const code = canonicalizeShareCode(m[1]);
+        if (!code) return null;
+        return tripJoinResult(code, pickSafeJoinQuery(url.search));
+      }
       const invite = url.searchParams.get("invite");
-      if (invite && /madrid/i.test(invite)) return MADRID_SHARE_CODE;
+      if (invite && /madrid/i.test(invite)) {
+        return tripJoinResult(MADRID_SHARE_CODE, pickSafeJoinQuery(url.search));
+      }
     }
   } catch {
     /* not a URL */
   }
 
-  const code = canonicalizeShareCode(raw.replace(/^#/, ""));
+  // Strip wrapping quotes / punctuation from chat pastes of a bare code.
+  const stripped = raw
+    .replace(/^['"`([{<]+/, "")
+    .replace(/['"`)\]}>.,;:!?]+$/, "")
+    .replace(/^#/, "")
+    .trim();
+  const code = canonicalizeShareCode(stripped);
   if (!code) return null;
   const key = shareCodeMatchKey(code);
-  if (key.length >= 6 && key.length <= 20) return code;
+  if (key.length >= 6 && key.length <= 20) return tripJoinResult(code);
   return null;
+}
+
+/**
+ * Accept a raw code or Travis URL; returns canonical lowercase code.
+ * Legacy `MADR27` resolves to `mad-9k4x7p2q`.
+ */
+export function parseShareCodeInput(input: string): string | null {
+  return parseTripJoinInput(input)?.code ?? null;
 }
 
 export function isValidShareCodeFormat(code: string): boolean {
