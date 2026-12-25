@@ -17,6 +17,8 @@ export const OG_ALT =
 export const OG_SUBLINE =
   "Group trip planner for flights, stays, itineraries, and splitting expenses.";
 
+/** Active share card: light cream (`public/og-image.png`). Alternate flat green: `public/og-image-green.png`. */
+
 export const SITE_KEYWORDS = [
   "group travel planner",
   "multiplayer travel app",
