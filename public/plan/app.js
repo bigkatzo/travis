@@ -2518,9 +2518,20 @@ function applyRoster() {
   }
 }
 applyRoster();
-const groupSize = () => PROFILES.reduce((s, p) => s + (p.people || 1), 0) || 1;
+/** Traveler opted out for themselves (trip continues for everyone else). */
+function isTravelerDeclined(id) {
+  const trip = state.presence?.[id]?.trip;
+  return trip === "canceled" || trip === "declined";
+}
+function activeProfiles() {
+  return PROFILES.filter(p => !isTravelerDeclined(p.id));
+}
+const groupSize = () => activeProfiles().reduce((s, p) => s + (p.people || 1), 0) || 1;
 const majorityNeed = () => Math.floor(groupSize() / 2) + 1;
-const roomCount = () => PROFILES.filter(p => p.roomType !== "shared").length + Math.ceil(PROFILES.filter(p => p.roomType === "shared").length / 2);
+const roomCount = () => {
+  const active = activeProfiles();
+  return active.filter(p => p.roomType !== "shared").length + Math.ceil(active.filter(p => p.roomType === "shared").length / 2);
+};
 
 const getFlight = id => FLIGHTS.find(f => f.id === id);
 const getStay = id => STAYS.find(s => s.id === id);
@@ -2665,7 +2676,7 @@ function getTally(itemId) {
   const details = [];
   const comments = [];
   const times = [];
-  for (const p of PROFILES) {
+  for (const p of activeProfiles()) {
     const e = state.votes[p.id]?.[itemId];
     if (!e) continue;
     if (e.vote === "yes") yesPpl += p.people;
@@ -3237,8 +3248,7 @@ function travelerHasProposed(id) {
 }
 function travelerStatus(id) {
   const pr = state.presence?.[id] || {};
-  if (pr.trip === "canceled") return "canceled";
-  if (pr.trip === "booked") return "booked";
+  if (isTravelerDeclined(id)) return "canceled";
   if (travelerHasProposed(id)) return "proposed";
   if (travelerHasVote(id)) return "voting";
   if (pr.joinedAt) return "joined";
@@ -3304,9 +3314,10 @@ function tripCountdownStatus(nowISO = todayISODate()) {
   return { phase: "past", label, start, end, days: ago };
 }
 function homeCrewStats() {
-  const units = PROFILES.length;
+  const active = activeProfiles();
+  const units = active.length;
   const people = groupSize();
-  const couples = PROFILES.filter(p => (p.people || 1) >= 2 || p.roomType === "couple").length;
+  const couples = active.filter(p => (p.people || 1) >= 2 || p.roomType === "couple").length;
   const rooms = roomCount();
   const part = getParticipation();
   const pending = part.list.filter(p => !p.done).length;
@@ -3450,9 +3461,36 @@ function travelerFirstName(p) {
 }
 function travelerDotClass(st, voted) {
   if (st === "canceled") return "none";
-  if (voted || st === "booked" || st === "voting" || st === "proposed") return "voted";
+  if (voted || st === "voting" || st === "proposed") return "voted";
   if (st === "none") return "none";
   return "";
+}
+/** System-derived trip readiness from locked flight/stay picks (not a manual toggle). */
+function tripBookingReadiness() {
+  const r2Flight = typeof getRound2Summary === "function" ? getRound2Summary("flight") : null;
+  const r2Stay = typeof getRound2Summary === "function" ? getRound2Summary("stay") : null;
+  const leadFlt = typeof leadingCalendarFlight === "function" ? leadingCalendarFlight() : null;
+  const leadStay = typeof leadingCalendarStay === "function" ? leadingCalendarStay() : null;
+  const flightLocked = !!(r2Flight?.locked || leadFlt?.locked);
+  const stayLocked = !!(r2Stay?.locked || leadStay?.locked);
+  const bits = [];
+  bits.push(flightLocked ? "Flight locked" : "Flight open");
+  bits.push(stayLocked ? "Stay locked" : "Stay open");
+  let key = "planning";
+  let label = "Planning";
+  if (flightLocked && stayLocked) {
+    key = "ready";
+    label = "All set";
+  } else if (flightLocked || stayLocked) {
+    key = "partial";
+    label = "Partially booked";
+  }
+  const going = activeProfiles().length;
+  const declined = PROFILES.length - going;
+  if (declined > 0) {
+    bits.push(going === 1 ? "1 going" : going + " going");
+  }
+  return { key, label, detail: bits.join(" · "), flightLocked, stayLocked, going, declined };
 }
 function homeMoodPhoto(seed = "") {
   const pool = [PHOTOS.granVia, PHOTOS.plazaMayor, PHOTOS.sol, PHOTOS.palacio, PHOTOS.retiro, PHOTOS.alcala, PHOTOS.malasana, PHOTOS.centro];
@@ -3510,6 +3548,7 @@ function homePersonalTodos() {
     out.push({ title: "Pick profile", go: "picker" });
     return out;
   }
+  if (isTravelerDeclined(id)) return out;
   const votes = state.votes?.[id] || {};
   if (!FLIGHTS.some(f => votes[f.id]?.vote)) out.push({ title: "Vote on flights", go: "flights" });
   if (!STAYS.some(s => votes[s.id]?.vote)) out.push({ title: "Pick a stay", go: "stays" });
@@ -3526,34 +3565,61 @@ function shortActionTitle(a) {
   return String(a.title || "Open").split(/[·:—-]/)[0].trim().slice(0, 28) || "Open";
 }
 let tripStatusBusy = false;
+let leaveConfirmOpen = false;
 function myTripControlsHtml() {
+  const readiness = tripBookingReadiness();
   const me = getProfile(state.profileId);
-  if (!me) return "";
-  const trip = state.presence?.[me.id]?.trip || null;
   const dis = tripStatusBusy ? " disabled" : "";
-  let actions;
-  if (trip === "booked") {
-    actions = '<button class="tsum-btn" data-trip-status="" type="button"' + dis + '>Undo booked</button><button class="tsum-btn" data-trip-status="canceled" type="button"' + dis + '>Cancel</button>';
-  } else if (trip === "canceled") {
-    actions = '<button class="tsum-btn" data-trip-status="" type="button"' + dis + '>Undo cancel</button>';
-  } else {
-    actions = '<button class="tsum-btn primary" data-trip-status="booked" type="button"' + dis + '>Booked</button><button class="tsum-btn" data-trip-status="canceled" type="button"' + dis + '>Cancel</button>';
+  const readinessHtml =
+    '<div class="home-readiness" data-ready="' + esc(readiness.key) + '">' +
+      '<span class="home-readiness-label">' + esc(readiness.label) + "</span>" +
+      '<span class="home-readiness-detail">' + esc(readiness.detail) + "</span>" +
+    "</div>";
+  if (!me) {
+    return '<div class="home-status">' + readinessHtml + "</div>";
   }
-  return '<div class="home-status">' + actions + "</div>";
+  let personal;
+  if (isTravelerDeclined(me.id)) {
+    personal =
+      '<div class="home-leave">' +
+        '<p class="home-leave-note">You\'re not going</p>' +
+        '<button class="tsum-btn" data-leave-action="rejoin" type="button"' + dis + ">Rejoin trip</button>" +
+      "</div>";
+  } else if (leaveConfirmOpen) {
+    personal =
+      '<div class="home-leave is-confirm" role="group" aria-label="Confirm leaving the trip">' +
+        '<p class="home-leave-note">Leave this trip for yourself? The group keeps planning.</p>' +
+        '<div class="home-leave-actions">' +
+          '<button class="tsum-btn" data-leave-action="abort" type="button"' + dis + ">Keep going</button>" +
+          '<button class="tsum-btn danger" data-leave-action="confirm" type="button"' + dis + ">Can\'t make it</button>" +
+        "</div>" +
+      "</div>";
+  } else {
+    personal =
+      '<div class="home-leave">' +
+        '<button class="tsum-btn ghost" data-leave-action="ask" type="button"' + dis + ">Can\'t make it</button>" +
+      "</div>";
+  }
+  return '<div class="home-status">' + readinessHtml + personal + "</div>";
 }
 function homePeopleHtml() {
   const partById = Object.fromEntries(getParticipation().list.map(p => [p.id, p]));
   return '<div class="home-people" role="list" aria-label="Travelers">' + summaryTravelers().map(p => {
     const st = travelerStatus(p.id);
-    const voted = !!(partById[p.id]?.done || travelerHasVote(p.id));
+    const declined = st === "canceled";
+    const voted = !declined && !!(partById[p.id]?.done || travelerHasVote(p.id));
     const dot = travelerDotClass(st, voted);
     const name = travelerFirstName(p);
-    return '<button type="button" class="home-person' + (st === "canceled" ? " is-canceled" : "") + '" role="listitem" data-open-choices="' + esc(p.id) + '" aria-label="' + esc("View " + p.label + "'s choices") + '">' +
+    const aria = declined
+      ? p.label + " (not going)"
+      : "View " + p.label + "'s choices";
+    return '<button type="button" class="home-person' + (declined ? " is-canceled" : "") + '" role="listitem" data-open-choices="' + esc(p.id) + '" aria-label="' + esc(aria) + '">' +
       '<span class="home-person-av" style="background:' + esc(p.color || "#444") + '">' +
         (p.avatar ? '<img src="' + esc(p.avatar) + '" alt="" loading="lazy">' : esc(p.initials || name.slice(0, 2).toUpperCase())) +
         '<span class="home-person-dot' + (dot ? " " + dot : "") + '" aria-hidden="true"></span>' +
       "</span>" +
       '<span class="home-person-name">' + esc(name) + "</span>" +
+      (declined ? '<span class="home-person-out">Out</span>' : "") +
     "</button>";
   }).join("") + "</div>";
 }
@@ -3601,9 +3667,28 @@ function wireHomeSummary(root) {
     e.stopPropagation();
     shareTrip?.open();
   });
-  root.querySelectorAll("[data-trip-status]").forEach(b => b.addEventListener("click", e => {
+  root.querySelectorAll("[data-leave-action]").forEach(b => b.addEventListener("click", e => {
     e.stopPropagation();
-    setMyTripStatus(b.dataset.tripStatus || null);
+    const action = b.dataset.leaveAction;
+    if (action === "ask") {
+      leaveConfirmOpen = true;
+      renderSummaries();
+      return;
+    }
+    if (action === "abort") {
+      leaveConfirmOpen = false;
+      renderSummaries();
+      return;
+    }
+    if (action === "confirm") {
+      leaveConfirmOpen = false;
+      setMyTripStatus("canceled");
+      return;
+    }
+    if (action === "rejoin") {
+      leaveConfirmOpen = false;
+      setMyTripStatus(null);
+    }
   }));
   root.querySelectorAll("[data-home-jump]").forEach(b => b.addEventListener("click", e => {
     e.preventDefault();
@@ -3717,12 +3802,13 @@ async function setMyTripStatus(status) {
   tripStatusBusy = true;
   renderSummaries();
   try {
-    const j = await postPresence({ action: "presence", voter: id, joined: true, status });
+    const payload = { action: "presence", voter: id, joined: true, status: status == null || status === "" ? null : status };
+    const j = await postPresence(payload);
     applyServerState(j);
-    const trip = state.presence?.[id]?.trip || null;
-    showToast(trip === "booked" ? "Marked as booked" : trip === "canceled" ? "Marked as canceled" : "Trip status cleared", "check");
+    const declined = isTravelerDeclined(id);
+    showToast(declined ? "You're not going. You can rejoin anytime." : "You're back on the trip", "check");
   } catch {
-    showToast("Could not save your trip status. Try again.");
+    showToast("Could not update. Try again.");
   }
   tripStatusBusy = false;
   renderAll();
@@ -3793,6 +3879,7 @@ function saveLocalMyContact(pid, c) {
 function selectProfile(id, tile) {
   if (pickerBusy) return;
   state.profileId = id;
+  leaveConfirmOpen = false;
   state.myContact = loadLocalMyContact(id);
   if (id) localStorage.setItem("travis_profile", id);
   else localStorage.removeItem("travis_profile");
@@ -4740,6 +4827,12 @@ async function castVote(itemId, vote, comment, proposedTime) {
     showToast("Pick your profile first");
     return;
   }
+  if (isTravelerDeclined(state.profileId)) {
+    showToast("Rejoin the trip to vote");
+    if (state.nav === "home") renderSummaries();
+    else setNav("home");
+    return;
+  }
   const voter = state.profileId;
   if (!state.votes[voter]) state.votes[voter] = {};
   const prev = state.votes[voter][itemId] || {};
@@ -4906,6 +4999,7 @@ function getRound2Summary(kind) {
   const byItem = new Map();
   for (const [voter, entry] of Object.entries(cat.votes || {})) {
     if (!entry?.itemId) continue;
+    if (isTravelerDeclined(voter)) continue;
     const p = getProfile(voter);
     if (!p) continue;
     if (!byItem.has(entry.itemId)) byItem.set(entry.itemId, { itemId: entry.itemId, ppl: 0, voters: [], proposer: cat.proposers?.[entry.itemId] || voter });
@@ -4923,6 +5017,12 @@ async function castRound2(kind, itemId) {
   if (!state.profileId) {
     showPicker();
     showToast("Pick your profile first");
+    return;
+  }
+  if (isTravelerDeclined(state.profileId)) {
+    showToast("Rejoin the trip to vote");
+    if (state.nav === "home") renderSummaries();
+    else setNav("home");
     return;
   }
   const voter = state.profileId;
@@ -6050,7 +6150,7 @@ function openStaySheet(stayId) {
 /* ---------------- results ---------------- */
 function getParticipation() {
   let peopleVoted = 0;
-  const list = PROFILES.map(p => {
+  const list = activeProfiles().map(p => {
     const cnt = Object.values(state.votes[p.id] || {}).filter(v => v?.vote).length;
     if (cnt > 0) peopleVoted += p.people;
     return { ...p, done: cnt > 0, cnt };
@@ -7110,7 +7210,10 @@ function submitTabExpenseFromDraft(draft) {
 function openTabExpenseSheet() {
   const content = document.getElementById("sheetContent");
   if (!content) return;
-  const me = state.profileId || PROFILES[0]?.id;
+  const splitPool = activeProfiles();
+  const me = state.profileId && !isTravelerDeclined(state.profileId)
+    ? state.profileId
+    : (splitPool[0]?.id || PROFILES[0]?.id);
   const initialCurrency = FX[state.currency] ? state.currency : (state.currencyOptions || defaultCurrencyOptions())[0] || "USD";
   const draft = {
     description: "",
@@ -7118,9 +7221,9 @@ function openTabExpenseSheet() {
     currency: initialCurrency,
     payerId: me,
     splitMode: "equal",
-    splitIds: PROFILES.map(p => p.id),
+    splitIds: splitPool.map(p => p.id),
     exactMajors: {},
-    shareWeights: Object.fromEntries(PROFILES.map(p => [p.id, travelerShareWeight(p)])),
+    shareWeights: Object.fromEntries(splitPool.map(p => [p.id, travelerShareWeight(p)])),
     percents: {},
   };
 
@@ -7207,7 +7310,7 @@ function openTabExpenseSheet() {
     const shareMap = Object.fromEntries(shares.map(s => [s.id, s.major]));
     const rem = remainingExact();
     const pct = percentTotal();
-    const allSelected = draft.splitIds.length === PROFILES.length;
+    const allSelected = draft.splitIds.length === splitPool.length && splitPool.every(p => draft.splitIds.includes(p.id));
     const sym = draftSym();
     const currOpts = (state.currencyOptions || defaultCurrencyOptions()).map(code =>
       `<button type="button" class="exp-curr-pill${code === draft.currency ? " active" : ""}" data-exp-curr="${esc(code)}" aria-pressed="${code === draft.currency ? "true" : "false"}">${esc((FX[code] || {}).symbol || code)} ${esc(code)}</button>`
@@ -7231,7 +7334,7 @@ function openTabExpenseSheet() {
 
         <label class="exp-label">Paid by</label>
         <div class="exp-payer-row" role="listbox" aria-label="Paid by">
-          ${PROFILES.map(p => {
+          ${splitPool.map(p => {
             const you = p.id === me;
             const on = p.id === draft.payerId;
             return `<button type="button" class="exp-payer${on ? " active" : ""}" data-payer="${esc(p.id)}" aria-pressed="${on}">${you ? "You" : esc(p.label.split(" ")[0])}</button>`;
@@ -7250,7 +7353,7 @@ function openTabExpenseSheet() {
           <button type="button" class="exp-select-all" id="expSelectAll">${allSelected ? "Clear all" : "Select all"}</button>
         </div>
         <div class="exp-people" role="group" aria-label="Divide among">
-          ${PROFILES.map(p => {
+          ${splitPool.map(p => {
             const on = draft.splitIds.includes(p.id);
             const couple = (p.people || 1) > 1;
             const share = shareMap[p.id];
@@ -7311,7 +7414,7 @@ function openTabExpenseSheet() {
     content.querySelectorAll("[data-payer]").forEach(b => b.addEventListener("click", () => { draft.payerId = b.dataset.payer; render(); }));
     content.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => { draft.splitMode = b.dataset.mode; render(); }));
     document.getElementById("expSelectAll")?.addEventListener("click", () => {
-      draft.splitIds = allSelected ? [] : PROFILES.map(p => p.id);
+      draft.splitIds = allSelected ? [] : splitPool.map(p => p.id);
       render();
     });
     content.querySelectorAll("[data-toggle-person]").forEach(bindPersonToggle);

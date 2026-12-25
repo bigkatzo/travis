@@ -146,11 +146,19 @@ export async function POST(req: NextRequest) {
 
   if (action === "presence") {
     const prev = state.presence[voter] || {};
-    const status = body.status === "booked" || body.status === "canceled" ? body.status : null;
+    // Preserve trip when join-only (no status field). Declined travelers use "canceled".
+    // Legacy "booked" is ignored; booking readiness is derived from locked picks.
+    let trip = prev.trip ?? null;
+    if (Object.prototype.hasOwnProperty.call(body, "status")) {
+      const raw = body.status;
+      if (raw === "canceled" || raw === "declined") trip = "canceled";
+      else if (raw === null || raw === "") trip = null;
+      else trip = null;
+    }
     state.presence[voter] = {
       ...prev,
       joinedAt: body.joined ? new Date().toISOString() : prev.joinedAt,
-      trip: status,
+      trip,
       at: new Date().toISOString(),
     };
     save(state);
