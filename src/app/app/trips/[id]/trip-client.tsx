@@ -735,18 +735,18 @@ export default function TripPage() {
                 <h3 className="font-display font-bold">Add expense</h3>
                 <div className="ios-group">
                   <label className="ios-row">
-                    <span className="ios-label shrink-0">What</span>
+                    <span className="ios-label">What</span>
                     <input
-                      className="ios-control min-w-0 flex-1 text-right"
+                      className="ios-control min-w-0 flex-1"
                       placeholder="Required"
                       value={expDesc}
                       onChange={(e) => setExpDesc(e.target.value)}
                     />
                   </label>
                   <label className="ios-row">
-                    <span className="ios-label shrink-0">Amount</span>
+                    <span className="ios-label">Amount</span>
                     <input
-                      className="ios-control min-w-0 flex-1 text-right"
+                      className="ios-control ios-control-amount min-w-0 flex-1"
                       placeholder="0.00"
                       inputMode="decimal"
                       value={expAmount}

@@ -83,32 +83,30 @@ export function TripBlueprintCard({
 
         <div className="border-t border-[var(--border)]">
           <label className="ios-row">
-            <span className="ios-label shrink-0">Name</span>
+            <span className="ios-label">Name</span>
             <input
-              className="ios-control min-w-0 flex-1 text-right font-semibold"
+              className="ios-control min-w-0 flex-1 font-semibold"
               value={tripName}
               onChange={(e) => onTripNameChange(e.target.value)}
             />
           </label>
           {routeLabel ? (
             <div className="ios-row">
-              <span className="ios-label shrink-0">{routeRowLabel}</span>
-              <span className="min-w-0 flex-1 text-right text-[15px] font-semibold leading-snug">
-                {routeLabel}
-              </span>
+              <span className="ios-label">{routeRowLabel}</span>
+              <span className="ios-value leading-snug">{routeLabel}</span>
             </div>
           ) : null}
           <label className="ios-row">
-            <span className="ios-label shrink-0">When</span>
+            <span className="ios-label">When</span>
             <input
-              className="ios-control min-w-0 flex-1 text-right font-semibold"
+              className="ios-control min-w-0 flex-1 font-semibold"
               value={whenLabel}
               onChange={(e) => onWhenLabelChange(e.target.value)}
               placeholder="May 2027 · flexible"
             />
           </label>
           <div className="ios-row">
-            <span className="ios-label shrink-0">People</span>
+            <span className="ios-label">People</span>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -136,21 +134,17 @@ export function TripBlueprintCard({
             </div>
           </div>
           <div className="ios-row">
-            <span className="ios-label shrink-0">Stay</span>
-            <span className="min-w-0 flex-1 text-right text-[15px] font-semibold">
-              {stay}
-            </span>
+            <span className="ios-label">Stay</span>
+            <span className="ios-value">{stay}</span>
           </div>
           <div className="ios-row">
-            <span className="ios-label shrink-0">Focus</span>
-            <span className="min-w-0 flex-1 truncate text-right text-[15px] font-semibold">
-              {focus}
-            </span>
+            <span className="ios-label">Focus</span>
+            <span className="ios-value truncate">{focus}</span>
           </div>
           <label className="ios-row border-b-0">
-            <span className="ios-label shrink-0">PIN</span>
+            <span className="ios-label">PIN</span>
             <input
-              className="ios-control min-w-0 flex-1 text-right tracking-[0.28em]"
+              className="ios-control min-w-0 flex-1 tracking-[0.28em]"
               placeholder="Optional"
               inputMode="numeric"
               maxLength={8}
