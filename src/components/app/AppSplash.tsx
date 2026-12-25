@@ -1,21 +1,44 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
 import { useBodyScrollLock } from "@/lib/scroll-lock";
+import type { VoyagerExpression } from "@/lib/types";
+
+const GLANCE_CYCLE: VoyagerExpression[] = [
+  "idle",
+  "searching",
+  "idle",
+  "thinking",
+  "idle",
+  "searching",
+  "idle",
+];
 
 export function AppSplash({ onDone }: { onDone: () => void }) {
   const [show, setShow] = useState(true);
+  const [glance, setGlance] = useState(0);
+  const reduce = useReducedMotion();
   useBodyScrollLock(show);
 
   useEffect(() => {
     const t = setTimeout(() => {
       setShow(false);
       setTimeout(onDone, 350);
-    }, 2200);
+    }, 2400);
     return () => clearTimeout(t);
   }, [onDone]);
+
+  useEffect(() => {
+    if (!show || reduce) return;
+    const id = window.setInterval(() => {
+      setGlance((i) => (i + 1) % GLANCE_CYCLE.length);
+    }, 420);
+    return () => window.clearInterval(id);
+  }, [show, reduce]);
+
+  const expression = reduce ? "idle" : GLANCE_CYCLE[glance];
 
   return (
     <AnimatePresence>
@@ -23,31 +46,37 @@ export function AppSplash({ onDone }: { onDone: () => void }) {
         <motion.div
           className="fixed inset-0 z-50 flex flex-col items-center justify-center"
           data-scroll-lock="open"
-          style={{
-            background:
-              "linear-gradient(160deg, #073B30 0%, #0d5c48 50%, #19C76B 100%)",
-          }}
+          style={{ background: "#19C76B" }}
           initial={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.35 }}
         >
-          <Voyager size={120} expression="idle" pose="lift-off" />
-          <motion.h1
-            className="mt-5 font-display text-4xl font-extrabold text-white"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.25 }}
+          <motion.div
+            className="flex flex-col items-center"
+            animate={reduce ? { scale: 1 } : { scale: [1, 1.06, 1] }}
+            transition={
+              reduce
+                ? undefined
+                : {
+                    duration: 1.6,
+                    repeat: Infinity,
+                    ease: "easeInOut",
+                  }
+            }
           >
-            Travis
-          </motion.h1>
-          <motion.p
-            className="mt-2 text-[#FFDA55]"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.45 }}
-          >
-            Travel, made multiplayer.
-          </motion.p>
+            <Voyager
+              size={120}
+              expression={expression}
+              pose="hover"
+              color="#FFFFFF"
+              eyeColor="#19C76B"
+              animate={false}
+              label="Travis"
+            />
+            <h1 className="mt-5 font-display text-4xl font-extrabold tracking-tight text-white">
+              Travis
+            </h1>
+          </motion.div>
         </motion.div>
       )}
     </AnimatePresence>
