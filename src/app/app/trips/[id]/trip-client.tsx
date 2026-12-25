@@ -11,11 +11,13 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app/DeskRail";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
+import { ShareCodePanel } from "@/components/app/ShareCodePanel";
 import { Voyager, VoyagerFab } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
 import { computeBalances, simplifyDebts, formatMoney } from "@/lib/finance";
 import { useBodyScrollLock } from "@/lib/scroll-lock";
+import { shareUrlForCode } from "@/lib/share-code";
 import type { TripOption, VoteValue } from "@/lib/types";
 
 type Tab = "discover" | "plan" | "tab" | "crew";
@@ -163,6 +165,7 @@ export default function TripPage() {
   const [filter, setFilter] = useState<"all" | "flight" | "stay" | "activity">("all");
   const [actSub, setActSub] = useState<"all" | "food" | "do">("all");
   const [copied, setCopied] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [expDesc, setExpDesc] = useState("");
   const [expAmount, setExpAmount] = useState("");
   const [chatInput, setChatInput] = useState("");
@@ -232,10 +235,13 @@ export default function TripPage() {
     api.castVote(id, optionId, me.id, value);
   }
 
-  const inviteUrl =
-    typeof window !== "undefined" && invite
-      ? `${window.location.origin}/invite/${invite.token}`
-      : "";
+  const shareCode = trip.shareCode;
+  const shortShareUrl =
+    typeof window !== "undefined" && shareCode
+      ? shareUrlForCode(shareCode, window.location.origin)
+      : shareCode
+        ? shareUrlForCode(shareCode)
+        : "";
 
   const messages = me ? api.getAssistantMessages(id, me.id) : [];
   const missions = me ? api.getMissions(id, me.id) : [];
@@ -292,11 +298,12 @@ export default function TripPage() {
       label: "Invite",
       icon: "invite",
       onClick: () => {
-        if (inviteUrl) {
-          void navigator.clipboard.writeText(inviteUrl);
+        if (shortShareUrl) {
+          void navigator.clipboard.writeText(shortShareUrl);
           setCopied(true);
           window.setTimeout(() => setCopied(false), 1200);
         }
+        setShareOpen(true);
       },
     },
     {
@@ -374,35 +381,35 @@ export default function TripPage() {
           </Link>
         </div>
 
-        {isOwner && invite && (
-          <GlassCard className="mt-2 w-full space-y-2 p-4 lg:mt-4 lg:max-w-xl" surface="frosted">
-            <p className="text-xs font-bold uppercase tracking-wide text-[var(--travis-green)]">
-              Owner invite link
-            </p>
-            <div className="flex gap-2">
-              <input
-                readOnly
-                className="min-w-0 flex-1 truncate rounded-lg border border-[var(--border)] bg-[var(--card)]/80 px-2 py-1.5 text-xs"
-                value={inviteUrl}
-              />
-              <GlassButton
-                size="sm"
-                onClick={async () => {
-                  await navigator.clipboard.writeText(inviteUrl);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 1200);
-                }}
-              >
-                {copied ? "Copied" : "Copy"}
-              </GlassButton>
+        {(shareOpen || isOwner) && shareCode && (
+          <GlassCard className="mt-2 w-full space-y-3 p-4 lg:mt-4 lg:max-w-xl" surface="frosted">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold uppercase tracking-wide text-[var(--travis-green)]">
+                Share trip
+              </p>
+              {shareOpen && (
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-[var(--muted-foreground)]"
+                  onClick={() => setShareOpen(false)}
+                >
+                  Close
+                </button>
+              )}
             </div>
-            <button
-              type="button"
-              className="text-xs font-semibold text-[var(--sky)]"
-              onClick={() => api.rotateInvite(id)}
-            >
-              Rotate link
-            </button>
+            <ShareCodePanel shareCode={shareCode} tripName={trip.name} />
+            {isOwner && invite && (
+              <button
+                type="button"
+                className="text-xs font-semibold text-[var(--sky)]"
+                onClick={() => api.rotateInvite(id)}
+              >
+                Rotate legacy invite token
+              </button>
+            )}
+            {copied && (
+              <p className="text-xs font-semibold text-[var(--travis-green)]">Copied!</p>
+            )}
           </GlassCard>
         )}
       </header>

@@ -6,6 +6,8 @@
  * Currency defaults use city/country/currency; invite + splash are per-trip UI. */
 export const TRIP = {
   id: "rafa-maia-madrid-2027",
+  /** Canonical short join code (same as /app trip shareCode). */
+  shareCode: "MADR27",
   name: "Rafa & Maia · Madrid",
   location: "Madrid",
   dateLabel: "May 2027",

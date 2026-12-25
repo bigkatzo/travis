@@ -35,6 +35,15 @@ import {
 import { extractTripFromText, buildFollowUpQuestions } from "./intake";
 import { equalSplits } from "./finance";
 import { hashPin } from "./pin";
+import { generateShareCode } from "./share-code";
+import {
+  buildTripProject,
+  existingShareCodes,
+  findTripByShareCode,
+  isMadridShareCode,
+  MADRID_DEMO,
+  type TripProject,
+} from "./trip-project";
 
 /** Bumped so browsers with the old Cali seed pick up the Madrid wedding demo. */
 const STORAGE_KEY = "travis_demo_v2";
@@ -48,11 +57,19 @@ type StoreApi = {
   signOut: () => void;
   myTrips: () => Trip[];
   getTrip: (id: string) => Trip | undefined;
+  getTripByShareCode: (code: string) => Trip | undefined;
+  getTripProject: (tripId: string) => TripProject | null;
   getMembers: (tripId: string) => TripMember[];
   getOptions: (tripId: string, type?: TripOption["type"]) => TripOption[];
   getVotes: (tripId: string) => Vote[];
   getInvite: (tripId: string) => ReturnType<typeof inviteForTrip>;
   getInviteByToken: (token: string) => { invite: NonNullable<ReturnType<typeof inviteForTrip>>; trip: Trip } | null;
+  /** Join via short share code (creates/activates invite under the hood). */
+  joinTripByShareCode: (
+    code: string,
+    memberId: string | "new",
+    displayName?: string,
+  ) => TripMember;
   createTripFromIntake: (raw: string) => {
     trip: Trip;
     extracted: ReturnType<typeof extractTripFromText>;
@@ -193,6 +210,14 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         return store.trips.find((t) => t.id === id);
       },
 
+      getTripByShareCode(code) {
+        return findTripByShareCode(store.trips, code);
+      },
+
+      getTripProject(tripId) {
+        return buildTripProject(store, tripId);
+      },
+
       getMembers(tripId) {
         return store.members.filter((m) => m.tripId === tripId);
       },
@@ -223,8 +248,13 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         if (!store.currentUserId) throw new Error("Sign in first");
         const extracted = extractTripFromText(raw);
         const questions = buildFollowUpQuestions(extracted, raw);
+        const shareCode = generateShareCode({
+          label: extracted.destination || extracted.name,
+          existing: existingShareCodes(store.trips),
+        });
         const trip: Trip = {
           id: `trip_${nanoid(8)}`,
+          shareCode,
           ownerId: store.currentUserId,
           name: extracted.name,
           destination: extracted.destination,
@@ -451,6 +481,79 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
             ),
           }));
         }
+        return joined;
+      },
+
+      joinTripByShareCode(code, memberId, displayName) {
+        const trip = findTripByShareCode(store.trips, code);
+        if (!trip) {
+          if (isMadridShareCode(code)) {
+            throw new Error(`Open ${MADRID_DEMO.planPath} to join the Madrid demo`);
+          }
+          throw new Error("Trip code not found on this device");
+        }
+
+        const existingInvite = inviteForTrip(store, trip.id);
+        const token = existingInvite?.token || nanoid(12);
+        const tripId = trip.id;
+        let joined: TripMember;
+
+        if (memberId === "new") {
+          const idx = store.members.filter((m) => m.tripId === tripId).length;
+          joined = {
+            id: `mem_${nanoid(8)}`,
+            tripId,
+            userId: store.currentUserId,
+            slotLabel: `P${idx + 1}`,
+            displayName: displayName || currentUser?.displayName || "Traveler",
+            isLeader: false,
+            joinedAt: new Date().toISOString(),
+            color: COLORS[idx % COLORS.length],
+          };
+        } else {
+          joined = store.members.find((m) => m.id === memberId)!;
+          if (!joined) throw new Error("Seat not found");
+        }
+
+        update((prev) => {
+          let invites = prev.invites;
+          if (!existingInvite) {
+            invites = [
+              ...prev.invites.map((i) =>
+                i.tripId === tripId ? { ...i, active: false } : i,
+              ),
+              {
+                id: `inv_${nanoid(8)}`,
+                tripId,
+                token,
+                createdBy: prev.currentUserId || trip.ownerId,
+                uses: 1,
+                active: true,
+              },
+            ];
+          } else {
+            invites = prev.invites.map((i) =>
+              i.id === existingInvite.id ? { ...i, uses: i.uses + 1 } : i,
+            );
+          }
+
+          const members =
+            memberId === "new"
+              ? [...prev.members, joined]
+              : prev.members.map((m) =>
+                  m.id === memberId
+                    ? {
+                        ...m,
+                        userId: prev.currentUserId,
+                        joinedAt: new Date().toISOString(),
+                        displayName: displayName || m.displayName,
+                      }
+                    : m,
+                );
+
+          return { ...prev, members, invites };
+        });
+
         return joined;
       },
 

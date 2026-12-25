@@ -11,6 +11,8 @@ import type {
   Vote,
   Note,
 } from "./types";
+import { MADRID_SHARE_CODE } from "./share-code";
+import { backfillTripShareCodes } from "./trip-project";
 
 const COLORS = ["#19C76B", "#65B8F5", "#A58BF6", "#FF9B62", "#FFDA55", "#073B30", "#E85D75", "#2BBBAD"];
 
@@ -144,7 +146,7 @@ export function dedupeById<T extends { id: string }>(items: T[]): T[] {
 export function sanitizeStore(store: DemoStore): DemoStore {
   return {
     ...store,
-    trips: dedupeById(store.trips),
+    trips: backfillTripShareCodes(dedupeById(store.trips)),
     members: dedupeById(store.members),
     invites: dedupeById(store.invites),
     options: dedupeById(store.options),
@@ -167,6 +169,7 @@ export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
 
   const trip: Trip = {
     id: tripId,
+    shareCode: MADRID_SHARE_CODE,
     ownerId: owner.id,
     name: "Rafa & Maia · Madrid Wedding",
     destination: "Madrid, Spain",
