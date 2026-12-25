@@ -58,7 +58,7 @@ const BENEFITS = [
   {
     id: "meet-travis",
     title: "Meet Travis, your group's travel agent.",
-    body: "One agent in your chat — ready to take off.",
+    body: "",
     band: "purple" as const,
     destination: undefined,
     Mock: MeetTravisCard,
@@ -307,13 +307,15 @@ function BenefitSection({
             >
               {item.title}
             </h2>
-            <p
-              className={`mt-5 max-w-md text-lg leading-relaxed sm:text-xl ${bodyColor} ${
-                isPurple ? "font-medium tracking-tight" : ""
-              }`}
-            >
-              {item.body}
-            </p>
+            {item.body ? (
+              <p
+                className={`mt-5 max-w-md text-lg leading-relaxed sm:text-xl ${bodyColor} ${
+                  isPurple ? "font-medium tracking-tight" : ""
+                }`}
+              >
+                {item.body}
+              </p>
+            ) : null}
           </Reveal>
         </motion.div>
       </div>
