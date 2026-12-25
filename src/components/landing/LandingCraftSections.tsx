@@ -277,6 +277,50 @@ const VOTE_PICKS = [
   { name: "Botín · Sat", meta: "Dinner · 8pm", votes: "6/7" },
 ] as const;
 
+function WhatsAppIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden className={className}>
+      <path
+        fill="#25D366"
+        d="M12 2C6.48 2 2 6.48 2 12c0 1.76.46 3.41 1.26 4.84L2 22l5.33-1.4A9.93 9.93 0 0 0 12 22c5.52 0 10-4.48 10-10S17.52 2 12 2Z"
+      />
+      <path
+        fill="#fff"
+        d="M16.7 14.35c-.22-.11-1.3-.64-1.5-.71-.2-.08-.35-.11-.5.11-.14.22-.57.71-.7.86-.13.14-.26.16-.48.05-.22-.11-.93-.34-1.77-1.1-.65-.58-1.1-1.3-1.22-1.52-.13-.22-.01-.34.1-.45.1-.1.22-.26.33-.39.11-.13.15-.22.22-.37.07-.14.04-.27-.02-.38-.06-.11-.5-1.2-.68-1.64-.18-.43-.36-.37-.5-.38h-.42c-.15 0-.38.05-.58.27-.2.22-.76.74-.76 1.81s.78 2.1.89 2.25c.11.14 1.53 2.34 3.71 3.28 2.18.94 2.18.63 2.57.59.4-.04 1.28-.52 1.46-1.03.18-.5.18-.94.13-1.03-.05-.1-.2-.16-.42-.27Z"
+      />
+    </svg>
+  );
+}
+
+function SmsIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden className={className}>
+      <path
+        fill="#34C759"
+        d="M19.5 3.5h-15A2.5 2.5 0 0 0 2 6v9.2c0 1.38 1.12 2.5 2.5 2.5H8l3.2 3.55a1 1 0 0 0 1.6 0L16 17.7h3.5A2.5 2.5 0 0 0 22 15.2V6a2.5 2.5 0 0 0-2.5-2.5Z"
+      />
+    </svg>
+  );
+}
+
+function TelegramIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden className={className}>
+      <circle cx="12" cy="12" r="10" fill="#2AABEE" />
+      <path
+        fill="#fff"
+        d="M16.9 8.15c.12-.06.26 0 .3.13.1.4.9 4.55 1.24 6.72.14.9-.04 1.2-.6 1.24-.55.04-.96-.32-1.5-.64-.86-.51-1.35-.82-2.18-1.32-.97-.58-.34-1.1.22-1.68.14-.15 2.7-2.47 2.75-2.68.01-.03 0-.12-.08-.1-.12.04-1.95 1.24-3.64 2.4-.5.34-.95.5-1.4.49-.46-.01-1.35-.26-2.01-.48-.81-.26-1.45-.4-1.4-.85.03-.23.35-.47.97-.72 3.77-1.64 6.28-2.72 7.53-3.24.47-.2.93-.25 1.12-.26Z"
+      />
+    </svg>
+  );
+}
+
+const CHAT_CHANNELS = [
+  { id: "whatsapp", label: "WhatsApp", Icon: WhatsAppIcon },
+  { id: "sms", label: "SMS", Icon: SmsIcon },
+  { id: "telegram", label: "Telegram", Icon: TelegramIcon },
+] as const;
+
 /** Group chat drop-in — hero CTA scrolls here via #group-chat. */
 export function GroupChatSection() {
   const reduce = useReducedMotion();
@@ -301,6 +345,22 @@ export function GroupChatSection() {
           <p className="mt-4 text-base text-[#4B5563] sm:text-lg">
             Matched picks. Live votes. Synced to the trip.
           </p>
+          <ul
+            className="mt-5 flex flex-wrap items-center justify-center gap-2"
+            aria-label="Works in WhatsApp, SMS, and Telegram"
+          >
+            {CHAT_CHANNELS.map(({ id, label, Icon }) => (
+              <li
+                key={id}
+                className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.06] bg-white/90 px-3 py-1.5 shadow-[0_2px_10px_rgba(15,23,42,0.04)]"
+              >
+                <Icon className="size-[15px] shrink-0" />
+                <span className="text-[12px] font-semibold tracking-tight text-[#0B1215]">
+                  {label}
+                </span>
+              </li>
+            ))}
+          </ul>
         </motion.div>
 
         <motion.div
