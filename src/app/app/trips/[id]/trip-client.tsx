@@ -790,7 +790,7 @@ export default function TripPage() {
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">
                     {m.displayName}
-                    {m.isLeader ? " · Leader" : ""}
+                    {m.isLeader ? " · Captain" : ""}
                   </p>
                   <p className="truncate text-sm text-[var(--muted-foreground)]">
                     {[m.role || m.slotLabel, m.loreDescription].filter(Boolean).join(" · ")}

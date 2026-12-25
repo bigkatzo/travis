@@ -51,7 +51,7 @@ export default function CreateTripPage() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [freeText, setFreeText] = useState<Record<string, string>>({});
   const [travelers, setTravelerDrafts] = useState<TravelerDraft[]>([
-    { displayName: currentUser?.displayName || "", loreDescription: "Trip captain", role: "Leader" },
+    { displayName: currentUser?.displayName || "", loreDescription: "", role: "Captain" },
   ]);
   const [pin, setPin] = useState("");
   const [inviteToken, setInviteToken] = useState<string | null>(null);
@@ -97,8 +97,8 @@ export default function CreateTripPage() {
         next[0] = {
           ...next[0],
           displayName: currentUser.displayName,
-          loreDescription: next[0].loreDescription || "Trip captain",
-          role: next[0].role || "Leader",
+          loreDescription: next[0].loreDescription || "",
+          role: next[0].role || "Captain",
         };
       }
       while (next.length < Math.min(count, 12)) {
@@ -129,10 +129,10 @@ export default function CreateTripPage() {
     const seats = [...travelers];
     if (!seats[0]?.displayName.trim() && currentUser?.displayName) {
       seats[0] = {
-        ...(seats[0] || { loreDescription: "", role: "Leader" }),
+        ...(seats[0] || { loreDescription: "", role: "Captain" }),
         displayName: currentUser.displayName,
-        role: seats[0]?.role || "Leader",
-        loreDescription: seats[0]?.loreDescription || "Trip captain",
+        role: seats[0]?.role || "Captain",
+        loreDescription: seats[0]?.loreDescription || "",
       };
     }
     if (!seats.some((t) => t.displayName.trim())) return;
@@ -145,7 +145,7 @@ export default function CreateTripPage() {
       seats.map((t, i) => ({
         displayName: t.displayName.trim() || (i === 0 ? currentUser?.displayName || `P${i + 1}` : `P${i + 1}`),
         loreDescription: t.loreDescription.trim() || undefined,
-        role: t.role.trim() || (i === 0 ? "Leader" : undefined),
+        role: t.role.trim() || (i === 0 ? "Captain" : undefined),
       })),
     );
     setStep("building");

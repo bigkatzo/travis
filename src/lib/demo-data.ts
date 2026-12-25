@@ -195,8 +195,8 @@ export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
   const names = [
     {
       name: owner.displayName || "Arik",
-      lore: "Trip captain. Keeps flights, stays, and votes moving.",
-      role: "Leader",
+      lore: "Keeps flights, stays, and votes moving.",
+      role: "Captain",
       leader: true,
       photoUrl: "/plan/avatars/arik.jpg",
       profileKey: "Arik",
