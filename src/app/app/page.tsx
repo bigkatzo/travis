@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { AppSplash } from "@/components/app/AppSplash";
+import { useRouter, useSearchParams } from "next/navigation";
+import { AppSplash, TravisBrandSplash } from "@/components/app/AppSplash";
 import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app/DeskRail";
 import { JoinWithCode } from "@/components/app/JoinWithCode";
 import { Voyager } from "@/components/voyager/Voyager";
@@ -136,11 +136,15 @@ function TripCardSkeleton() {
   );
 }
 
-export default function AppHomePage() {
+function AppHomePage() {
   const router = useRouter();
-  const { ready, currentUser, myTrips, markSplashSeen, store, ensureSeedTrip, getMembers } =
+  const searchParams = useSearchParams();
+  const { ready, currentUser, myTrips, markSplashSeen, store, ensureSeedTrip, getMembers, getInviteByToken } =
     useDemoStore();
   const [splashDone, setSplashDone] = useState(false);
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [joinCode, setJoinCode] = useState("");
+  const [joinError, setJoinError] = useState("");
 
   const onSplashDone = useCallback(() => {
     markSplashSeen();
@@ -160,6 +164,34 @@ export default function AppHomePage() {
   useEffect(() => {
     if (currentUser) ensureSeedTrip();
   }, [currentUser, ensureSeedTrip]);
+
+  useEffect(() => {
+    if (!ready || !splashDone || !currentUser) return;
+    if (searchParams.get("new") === "1") {
+      router.replace("/app/create");
+      return;
+    }
+    if (searchParams.get("join") === "1") {
+      setJoinOpen(true);
+      router.replace("/app", { scroll: false });
+    }
+  }, [ready, splashDone, currentUser, searchParams, router]);
+
+  function submitJoinCode() {
+    const raw = joinCode.trim();
+    if (!raw) {
+      setJoinError("Enter an invite code");
+      return;
+    }
+    const token = raw.includes("/") ? raw.split("/").filter(Boolean).pop() || raw : raw;
+    const found = getInviteByToken(token);
+    if (!found) {
+      setJoinError("Code not found");
+      return;
+    }
+    setJoinOpen(false);
+    router.push(`/invite/${encodeURIComponent(token)}`);
+  }
 
   if (!ready) {
     return (
@@ -224,6 +256,53 @@ export default function AppHomePage() {
     <div className="travis-shell desk-rail-shell pb-24 pt-6 lg:pb-12 lg:pt-8">
       <DeskRail items={APP_RAIL_ITEMS} activeId="trips" links={APP_RAIL_LINKS} />
       <div className="app-desktop-frame px-4 sm:px-6 lg:px-8 xl:px-10">
+        {joinOpen && (
+          <div
+            className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-5"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Join with code"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setJoinOpen(false);
+            }}
+          >
+            <div className="w-full max-w-md rounded-t-[1.5rem] border border-[var(--border)] bg-[var(--card)] p-5 shadow-[var(--shadow-float)] sm:rounded-[1.5rem] sm:p-6">
+              <h2 className="font-display text-xl font-bold tracking-tight">Join with code</h2>
+              <input
+                autoFocus
+                value={joinCode}
+                onChange={(e) => {
+                  setJoinCode(e.target.value);
+                  setJoinError("");
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") submitJoinCode();
+                }}
+                placeholder="mad-9k4x7p2q or MADR27"
+                className="mt-4 h-12 w-full rounded-2xl border border-[var(--border)] bg-[var(--background)] px-4 text-[15px] outline-none focus:border-[var(--travis-green)]"
+              />
+              {joinError ? (
+                <p className="mt-2 text-sm text-[var(--red,#c13515)]">{joinError}</p>
+              ) : null}
+              <div className="mt-4 flex gap-3">
+                <button
+                  type="button"
+                  className="inline-flex h-11 flex-1 items-center justify-center rounded-2xl border border-[var(--border)] text-sm font-semibold"
+                  onClick={() => setJoinOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="inline-flex h-11 flex-1 items-center justify-center rounded-2xl bg-[#19C76B] text-sm font-bold text-white"
+                  onClick={submitJoinCode}
+                >
+                  Join
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         <header className="mb-6 flex items-center justify-between gap-2 lg:hidden">
           <div className="flex min-w-0 items-center gap-2">
             <Voyager size={40} expression="idle" />
@@ -307,5 +386,13 @@ export default function AppHomePage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function AppHomePageSuspense() {
+  return (
+    <Suspense fallback={<TravisBrandSplash className="min-h-dvh w-full" />}>
+      <AppHomePage />
+    </Suspense>
   );
 }

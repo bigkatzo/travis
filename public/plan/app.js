@@ -57,6 +57,7 @@ import {
   isScrollLockRestoring,
 } from "/plan/scroll-lock.js";
 import { createShareTripController } from "/plan/share.js";
+import { createTripSwitcherController } from "/plan/trip-switcher.js";
 
 /* ------------------------------------------------------------------
    Motion libraries (vendored in /vendor so the static deploy is self-contained)
@@ -7366,6 +7367,15 @@ const shareTrip = createShareTripController({
   SPRING,
 });
 
+const tripSwitcher = createTripSwitcherController(TRIP || {
+  id: "rafa-maia-madrid-2027",
+  name: "Rafa & Maia · Madrid",
+  location: "Madrid",
+  city: "Madrid",
+  dateLabel: "May 2027",
+  splash: { poster: "/plan/splash/madrid-group.jpg" },
+});
+
 /* ---------------- boot ---------------- */
 applyTripChrome();
 renderPicker();
@@ -7390,8 +7400,17 @@ document.getElementById("notiBellBtn")?.addEventListener("click", openNotiPanel)
 document.getElementById("notiCloseBtn")?.addEventListener("click", closeNotiPanel);
 document.getElementById("notiBackdrop")?.addEventListener("click", closeNotiPanel);
 document.addEventListener("keydown", e => { if (e.key === "Escape") { closeTravisAssistant(); closeNotiPanel(); } });
-document.getElementById("brandHome").addEventListener("click", () => setNav("home"));
-document.getElementById("brandHome").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setNav("home"); } });
+document.querySelectorAll("[data-trip-sw-trigger]").forEach(btn => {
+  btn.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (tripSwitcher.isOpen()) tripSwitcher.close();
+    else tripSwitcher.open(btn);
+  });
+});
+document.getElementById("tripSwBackdrop")?.addEventListener("click", e => {
+  if (e.target.id === "tripSwBackdrop") tripSwitcher.close();
+});
 document.querySelectorAll("[data-home-go]").forEach(b => b.addEventListener("click", () => setNav(b.dataset.homeGo)));
 document.querySelectorAll("[data-open-travis]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); openTravisAssistant(); }));
 document.getElementById("travisCloseBtn")?.addEventListener("click", closeTravisAssistant);
@@ -7416,7 +7435,10 @@ document.getElementById("shareBackdrop")?.addEventListener("click", e => {
 });
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  if (replaceTarget) { closeCurrencyReplace(); return; }
+  const replaceBd = document.getElementById("currReplaceBackdrop");
+  if (replaceBd && !replaceBd.classList.contains("hidden")) { closeCurrencyReplace(); return; }
+  if (typeof currencyPickerOpen !== "undefined" && currencyPickerOpen) { closeCurrencyPicker(); return; }
+  if (typeof tripSwitcher !== "undefined" && tripSwitcher.isOpen()) { tripSwitcher.close(); return; }
   if (shareTrip.isOpen()) { shareTrip.close(); return; }
   if (!document.getElementById("travisSheet")?.classList.contains("hidden")) closeTravisAssistant();
   else if (!document.getElementById("choicesBackdrop")?.classList.contains("hidden")) closeChoicesView();
@@ -7445,6 +7467,8 @@ document.addEventListener("click", e => {
 }, true);
 enableSheetDrag();
 shareTrip.enableDrag();
+tripSwitcher.enableDrag();
+tripSwitcher.syncTriggers();
 installOverlayScrollLockObserver();
 setupDecks();
 
@@ -7467,8 +7491,6 @@ document.querySelectorAll("[data-nav]").forEach(btn => {
       const short = el.getAttribute("data-label-short") || el.textContent;
       el.textContent = isExpanded() ? long : short;
     });
-    const brand = document.getElementById("deskRailBrand");
-    if (brand) brand.setAttribute("aria-label", isExpanded() ? "Travis" : "Expand navigation");
   }
   function setRailExpanded(on, { persist = true } = {}) {
     if (on) body.dataset.rail = "expanded";
@@ -7497,21 +7519,15 @@ document.querySelectorAll("[data-nav]").forEach(btn => {
     e.preventDefault();
     setRailExpanded(false);
   });
-  document.getElementById("deskRailBrand")?.addEventListener("click", e => {
-    e.preventDefault();
-    if (!mq.matches) return;
-    // Brand is the expand control when collapsed; when expanded it stays put (« collapses).
-    if (!isExpanded()) setRailExpanded(true);
-  });
-  // Hover the expand control (brand) to open the full sidebar
-  const brand = document.getElementById("deskRailBrand");
+  // Hover the rail head / trip switcher to open the full sidebar when collapsed
+  const railHead = document.querySelector(".desk-rail-head");
   let hoverTimer = null;
-  brand?.addEventListener("mouseenter", () => {
+  railHead?.addEventListener("mouseenter", () => {
     if (!mq.matches || isExpanded()) return;
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => setRailExpanded(true), 280);
   });
-  brand?.addEventListener("mouseleave", () => { clearTimeout(hoverTimer); });
+  railHead?.addEventListener("mouseleave", () => { clearTimeout(hoverTimer); });
 
   document.querySelectorAll("[data-rail-action]").forEach(btn => {
     btn.addEventListener("click", e => {
