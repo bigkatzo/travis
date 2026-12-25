@@ -6334,10 +6334,12 @@ function renderExploreActivities() {
   if (section === "all") {
     const total = activitySectionCount("all");
     if (meta) meta.textContent = `${total} picks · grouped by type`;
+    list.classList.add("pick-list--grouped");
     list.innerHTML = total ? renderActGroupedAll() : '<div class="empty">No activities yet.</div>';
     wireExploreActList(list);
     return;
   }
+  list.classList.remove("pick-list--grouped");
 
   const items = itemsForActivitySection(section);
   const label = ACTIVITY_SECTION_META[section]?.plural || section;

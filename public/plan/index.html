@@ -1348,7 +1348,17 @@
     @media (prefers-color-scheme: dark) {
       html:not([data-theme="light"]) .act-group-see { color: var(--travis-green); }
     }
-    .act-group-grid { display: flex; flex-direction: column; gap: 14px; }
+    .act-groups,
+    .act-group { width: 100%; min-width: 0; }
+    .act-group-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    @media (min-width: 700px) and (max-width: 1023px) {
+      .pick-list:not(.pick-list--grouped),
+      .act-group-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px 14px;
+      }
+    }
     .pick-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
     .pick-toolbar .page-sub { margin: 0; }
     .plan-head { margin: 0 0 12px; }
@@ -3600,12 +3610,25 @@
         gap: 28px 20px;
       }
 
-      /* Activities (incl. Food subsection): visual multi-column cards */
-      .pick-list,
+      /* Activities (incl. Food subsection): visual multi-column cards.
+         Grouped All view keeps the outer list as a single-column stack;
+         only the inner card grids use 3 columns. */
+      .pick-list--grouped {
+        display: flex;
+        flex-direction: column;
+        gap: 0;
+      }
+      .pick-list:not(.pick-list--grouped),
       .act-group-grid {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 20px 18px;
+      }
+      .act-groups,
+      .act-group {
+        width: 100%;
+        min-width: 0;
+        grid-column: 1 / -1;
       }
       .pick-card {
         border-radius: 20px;
