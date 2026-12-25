@@ -279,12 +279,99 @@ export interface Expense {
 
 export interface ExpenseSplit {
   id: string;
+  trip_id: string;
   expense_id: string;
   member_id: string;
   owed_minor: number;
   weight: number | null;
   created_at: string;
 }
+
+export type AgentJobKind =
+  | "cover_generate"
+  | "avatar_generate"
+  | "guide_import"
+  | "memory_ingest"
+  | "payment_sync";
+
+export type AgentJobStatus =
+  | "queued"
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "canceled"
+  | "dead";
+
+export interface AgentJob {
+  id: string;
+  trip_id: string | null;
+  user_id: string | null;
+  kind: AgentJobKind;
+  payload: Record<string, unknown>;
+  status: AgentJobStatus;
+  attempts: number;
+  idempotency_key: string;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+/** Stripe webhook dedupe row; event_id is the primary key. */
+export interface StripeWebhookEvent {
+  event_id: string;
+  event_type: string;
+  livemode: boolean;
+  payload: Record<string, unknown>;
+  processed_at: string;
+  payment_request_id: string | null;
+  trip_id: string | null;
+  created_at: string;
+}
+
+/**
+ * Day-1 HydraDB config for MemoryProvider.
+ * Namespaces: trip_<id> (group-chat temporal memory), user_<id> (cross-trip).
+ * Postgres agent_memories remains fallback/mirror when postgresMirror is true.
+ */
+export interface HydraDbMemoryConfig {
+  /** e.g. "trip_" → namespace trip_<uuid> */
+  trip_namespace_prefix: string;
+  /** e.g. "user_" → namespace user_<uuid> */
+  user_namespace_prefix: string;
+  /** Dual-write + recall fallback against Postgres agent_memories. */
+  postgres_mirror: boolean;
+  /** Optional HydraDB project / bucket identifier (wired when infra turns on). */
+  project_id?: string | null;
+  region?: string | null;
+}
+
+export function hydraTripNamespace(
+  tripId: string,
+  config: Pick<HydraDbMemoryConfig, "trip_namespace_prefix"> = {
+    trip_namespace_prefix: "trip_",
+  },
+): string {
+  return `${config.trip_namespace_prefix}${tripId}`;
+}
+
+export function hydraUserNamespace(
+  userId: string,
+  config: Pick<HydraDbMemoryConfig, "user_namespace_prefix"> = {
+    user_namespace_prefix: "user_",
+  },
+): string {
+  return `${config.user_namespace_prefix}${userId}`;
+}
+
+export const DEFAULT_HYDRA_DB_MEMORY_CONFIG: HydraDbMemoryConfig = {
+  trip_namespace_prefix: "trip_",
+  user_namespace_prefix: "user_",
+  postgres_mirror: true,
+  project_id: null,
+  region: null,
+};
 
 export interface SpendingPool {
   id: string;
@@ -852,15 +939,55 @@ export function createExpense(
 
 export function createExpenseSplit(
   input: Partial<ExpenseSplit> &
-    Pick<ExpenseSplit, "expense_id" | "member_id" | "owed_minor">,
+    Pick<ExpenseSplit, "trip_id" | "expense_id" | "member_id" | "owed_minor">,
 ): ExpenseSplit {
   return {
     id: input.id ?? newId(),
+    trip_id: input.trip_id,
     expense_id: input.expense_id,
     member_id: input.member_id,
     owed_minor: Math.trunc(input.owed_minor),
     weight: input.weight ?? null,
     created_at: input.created_at ?? nowIso(),
+  };
+}
+
+export function createAgentJob(
+  input: Partial<AgentJob> &
+    Pick<AgentJob, "kind" | "idempotency_key">,
+): AgentJob {
+  const ts = nowIso();
+  return {
+    id: input.id ?? newId(),
+    trip_id: input.trip_id ?? null,
+    user_id: input.user_id ?? null,
+    kind: input.kind,
+    payload: input.payload ?? {},
+    status: input.status ?? "queued",
+    attempts: input.attempts ?? 0,
+    idempotency_key: input.idempotency_key,
+    last_error: input.last_error ?? null,
+    created_at: input.created_at ?? ts,
+    updated_at: input.updated_at ?? ts,
+    started_at: input.started_at ?? null,
+    completed_at: input.completed_at ?? null,
+  };
+}
+
+export function createStripeWebhookEvent(
+  input: Partial<StripeWebhookEvent> &
+    Pick<StripeWebhookEvent, "event_id" | "event_type">,
+): StripeWebhookEvent {
+  const ts = nowIso();
+  return {
+    event_id: input.event_id,
+    event_type: input.event_type,
+    livemode: input.livemode ?? false,
+    payload: input.payload ?? {},
+    processed_at: input.processed_at ?? ts,
+    payment_request_id: input.payment_request_id ?? null,
+    trip_id: input.trip_id ?? null,
+    created_at: input.created_at ?? ts,
   };
 }
 
@@ -982,8 +1109,8 @@ export function claimGuestMember(
 
 // ---------------------------------------------------------------------------
 // Trip Intelligence: vendor-agnostic MemoryProvider
-// V1: Postgres `agent_memories` (see docs/architecture-schema.md).
-// Phase 2: HydraDB | Zep/Graphiti | Mem0 behind the same interface.
+// Day-1 primary: HydraDB (see HydraDbMemoryConfig).
+// Fallback/mirror: Postgres agent_memories. Optional later: Zep/Graphiti, Mem0.
 // ---------------------------------------------------------------------------
 
 export interface AgentMemoryIngestInput {
@@ -1011,7 +1138,7 @@ export interface AgentMemoryRecallQuery {
 
 /**
  * Vendor-agnostic agent memory port.
- * Implement V1 against Postgres `agent_memories`; Phase 2 adapters keep this shape.
+ * Day-1: HydraDB primary + optional Postgres mirror (postgres_mirror).
  */
 export interface MemoryProvider {
   ingest(input: AgentMemoryIngestInput): Promise<AgentMemory>;
@@ -1056,14 +1183,13 @@ export function createAgentMemory(
 
 /**
  * In-memory MemoryProvider for dry-run / tests.
- * Mirrors V1 Postgres semantics: active = superseded_by IS NULL;
+ * Mirrors HydraDB/Postgres semantics: active = superseded_by IS NULL;
  * supersede inserts replacement then links the prior row.
  *
- * Postgres V1 (when wiring):
- * - ingest  -> INSERT INTO agent_memories ... RETURNING *
- * - recall  -> SELECT ... WHERE superseded_by IS NULL AND scope filters
- *              ORDER BY confidence DESC, created_at DESC LIMIT n
- * - supersede -> BEGIN; ingest; UPDATE prior SET superseded_by = new.id; COMMIT
+ * Day-1 wiring:
+ * - HydraDB namespaces via hydraTripNamespace / hydraUserNamespace
+ * - Optional dual-write to agent_memories when postgres_mirror is true
+ * - recall prefers HydraDB, falls back to Postgres on outage
  */
 export class InMemoryMemoryProvider implements MemoryProvider {
   private readonly rows = new Map<string, AgentMemory>();

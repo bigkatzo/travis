@@ -1,8 +1,27 @@
 # Travis Core Architecture: Auth, Schema, Payments, AI Visuals, and Agent Memory
 
-Skull-only blueprint. No Supabase, Stripe, image-model, or memory-vendor runtime wiring yet. Domain contracts live in `src/lib/travis-schema.ts`; the production migration is `supabase/migrations/0001_travis_core.sql`. Wire env vars and SDKs only when external infra turns on.
+Skull-only blueprint. No runtime env vars or SDKs wired in this PR. Domain contracts live in `src/lib/travis-schema.ts`; the production migration is `supabase/migrations/0001_travis_core.sql`. Wire credentials only when external infra turns on.
 
 This document is the product source of truth for hybrid identity, universal trips across chat and app, agentic payments, AI-generated trip covers / traveler PFPs, and Trip Intelligence memory. Existing demo-mode tables in `supabase/schema.sql` remain for localStorage prototyping; the migration below is the path once Postgres is live.
+
+---
+
+## 0. Locked Production Stack (day-1)
+
+These choices are locked for launch. Contracts assume this topology; adapters may swap internals but not product APIs.
+
+| Layer | Locked choice | Role |
+| --- | --- | --- |
+| App / edge | **Next.js on Vercel** (`travis.run`) | App Router UI + API routes |
+| Data / auth | **Supabase** (Postgres, Auth + guest cookie, Realtime `trip:<id>` channels, Storage) | Canonical trip truth, RLS, live member sync, media |
+| LLM | **Vercel AI SDK + AI Gateway** | Agent tools, intake, guide import, structured extraction |
+| Memory | **HydraDB** behind `MemoryProvider` | S3-native multi-tenant namespaces `trip_<id>` and `user_<id>` for temporal group-chat + cross-trip memory; Postgres `agent_memories` is fallback/mirror |
+| Async work | **Vercel Workflows / Queues** | Durable `agent_jobs` execution (covers, avatars, memory ingest, payment sync) |
+| Payments | **Stripe Checkout + Connect** | Headless Checkout, Connect for merchants/hosts; webhook-first ledger |
+| Email | **Resend** | Magic links, payment receipts, trip digests |
+| Visuals | **Fal / AI Gateway** | Async trip covers + traveler PFPs via `visual_generation_jobs` / `agent_jobs` |
+
+Day-1 scale-proofing in SQL: `trip_id`-first composite indexes on every trip-scoped table, unique `idempotency_key` on payment/checkout mutations, `stripe_webhook_events` dedupe, and durable `agent_jobs` for queue workers. Target: O(1) per-trip isolation at 100k+ concurrent trips.
 
 ---
 
@@ -187,9 +206,18 @@ No image-model SDK or env wiring in this PR; contracts are ready for fal / AI Ga
 
 ## 5. Trip Intelligence and Agent Memory
 
-Travis remembers preferences, decisions, constraints, and context across chat and app so the agent does not re-ask what the crew already settled. Storage is vendor-agnostic behind `MemoryProvider` (`ingest`, `recall`, `supersede`) in `travis-schema.ts`.
+Travis remembers preferences, decisions, constraints, and context across chat and app so the agent does not re-ask what the crew already settled. All callers use `MemoryProvider` (`ingest`, `recall`, `supersede`) in `travis-schema.ts`.
 
-### `agent_memories` (V1 store)
+### Day-1: HydraDB primary, Postgres mirror
+
+| Store | Role |
+| --- | --- |
+| **HydraDB** | Primary. S3-native multi-tenant namespaces `trip_<id>` and `user_<id>` for temporal group-chat memory and cross-trip user memory (`HydraDbMemoryConfig`) |
+| **Postgres `agent_memories`** | Fallback + audit mirror. Dual-write on ingest/supersede; recall prefers HydraDB and falls back to Postgres if HydraDB is unavailable |
+
+Optional later adapters (Zep/Graphiti, Mem0) stay behind the same `MemoryProvider` surface without product API churn.
+
+### `agent_memories` (mirror / fallback)
 
 | Column | Purpose |
 | --- | --- |
@@ -204,29 +232,9 @@ Travis remembers preferences, decisions, constraints, and context across chat an
 
 Active memories are rows with `superseded_by IS NULL`. Supersede never deletes history: insert the new row, then set the old row's `superseded_by`.
 
-Optional **pgvector** slot is reserved in the migration comments (`embedding vector(1536)`). Enable the extension later for semantic recall without changing the `MemoryProvider` API.
-
-### V1 Postgres implementation (spec)
-
-When Supabase is on, implement `MemoryProvider` against `agent_memories`:
-
-1. **`ingest`**: `INSERT` with scope/kind/content/source_channel/confidence; return the row.
-2. **`recall`**: Select active rows filtered by scope keys + optional kind; order by `confidence DESC`, `created_at DESC`; limit N. After pgvector: also rank by embedding distance for a query string.
-3. **`supersede`**: Insert replacement via `ingest`, then `UPDATE` the prior id with `superseded_by = new.id` in one transaction.
+Optional **pgvector** slot is reserved in the migration comments (`embedding vector(1536)`).
 
 Channel webhooks and app actions both call the same provider so WhatsApp `"no red-eye flights"` and a web preference toggle land in one memory graph.
-
-### Phase 2 adapters (scale to 100k+ concurrent trips)
-
-Keep the same `MemoryProvider` surface. Swap the backend when Postgres full-text / vector indexes are no longer enough for multi-group concurrency:
-
-| Adapter | Fit |
-| --- | --- |
-| **HydraDB** | High-throughput multi-tenant memory with strong isolation across trip groups |
-| **Zep / Graphiti** | Temporal knowledge graphs for decision chains and "what changed" recall |
-| **Mem0** | Managed preference memory with built-in extraction pipelines |
-
-Phase 2 work is adapter-only: map `ingest` / `recall` / `supersede` to the vendor SDK, keep `agent_memories` as an export/audit mirror or retire it behind a dual-write window. No product API change for chat or `/app`.
 
 ---
 
@@ -248,9 +256,15 @@ Phase 2 work is adapter-only: map `ingest` / `recall` / `supersede` to the vendo
 | `payment_requests` | Checkout intents (split / sponsor / pool) |
 | `ledger_entries` | Immutable double-entry money truth |
 | `visual_generation_jobs` | Async trip cover + profile avatar generation |
-| `agent_memories` | Trip Intelligence preferences / decisions / constraints / context |
+| `agent_memories` | Trip Intelligence mirror/fallback (HydraDB is primary) |
+| `stripe_webhook_events` | Stripe event_id dedupe (never double-charge / double-credit) |
+| `agent_jobs` | Durable Vercel Workflows/Queues work units |
+
+Naming note: product "trip options" = `trip_items`; product "payment links" = `payment_requests`.
 
 RLS: authenticated Captains and members read/write trip-scoped rows (auth ownership still keyed by `trips.owner_id`). Profiles and user-scoped memories are self-scoped. Guest mutations are explicitly server-validated (cookie + service role); policies deny direct anon writes.
+
+Scale note: every trip-scoped table carries `trip_id`-first composite indexes so a single trip query never scans another trip's rows at 100k+ concurrency.
 
 ---
 
@@ -288,8 +302,9 @@ Next.js App Router handlers (contracts only; implement when infra is on).
 ### `POST /api/webhooks/stripe`
 
 - Verifies signature.
+- Inserts `stripe_webhook_events.event_id` first; duplicate `event_id` is a no-op (dedupe).
 - Handles `checkout.session.completed`, `payment_intent.succeeded`, `charge.refunded`.
-- Writes idempotent `ledger_entries` and updates `payment_requests` / pool balance.
+- Writes idempotent `ledger_entries` / `payment_requests` updates keyed by `idempotency_key`.
 
 ### `POST /api/channels/webhook`
 
@@ -334,12 +349,14 @@ Next.js App Router handlers (contracts only; implement when infra is on).
 ## 8. Wiring Checklist (later; not this PR)
 
 - [ ] Apply `supabase/migrations/0001_travis_core.sql`
-- [ ] Set `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` / service role
-- [ ] Set Stripe secret, webhook secret, Connect / Treasury flags
+- [ ] Set Supabase URL / anon / service role; enable Realtime `trip:<id>` + Storage
+- [ ] Set Stripe secret, webhook secret, Connect flags
+- [ ] Set Resend API key
+- [ ] Set AI Gateway + Fal credentials for agent + visuals
+- [ ] Configure HydraDB (`HydraDbMemoryConfig`) with Postgres `agent_memories` mirror
+- [ ] Wire Vercel Workflows/Queues consumers for `agent_jobs`
 - [ ] Implement the route handlers above against `travis-schema` types
 - [ ] Sign guest cookies with a server secret (`TRAVIS_GUEST_COOKIE_SECRET`)
 - [ ] Bind first WhatsApp / Telegram test chats via `channel_bindings`
-- [ ] Wire image generation provider + storage for `visual_generation_jobs`
-- [ ] Ship V1 Postgres `MemoryProvider`; later swap Phase 2 adapter (HydraDB / Zep-Graphiti / Mem0) without API churn
 
 Until then: demo mode and localStorage continue to power `/app` and `/plan`. These files are the skull they plug into.

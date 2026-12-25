@@ -148,7 +148,12 @@ create table if not exists public.trip_members (
   updated_at timestamptz not null default now()
 );
 
+-- trip_id-first composites for per-trip isolation at 100k+ concurrency
 create index if not exists trip_members_trip_idx on public.trip_members (trip_id);
+create index if not exists trip_members_trip_joined_idx
+  on public.trip_members (trip_id, joined_at desc);
+create index if not exists trip_members_trip_role_idx
+  on public.trip_members (trip_id, role);
 create index if not exists trip_members_user_idx on public.trip_members (user_id);
 create unique index if not exists trip_members_trip_user_uidx
   on public.trip_members (trip_id, user_id)
@@ -220,7 +225,7 @@ create trigger channel_bindings_set_updated_at
   for each row execute function public.set_updated_at();
 
 -- ---------------------------------------------------------------------------
--- trip_items (options to vote / book)
+-- trip_items (product name: trip options; vote / book candidates)
 -- ---------------------------------------------------------------------------
 create table if not exists public.trip_items (
   id uuid primary key default gen_random_uuid(),
@@ -246,7 +251,9 @@ create table if not exists public.trip_items (
 
 create index if not exists trip_items_trip_idx on public.trip_items (trip_id);
 create index if not exists trip_items_trip_type_idx on public.trip_items (trip_id, item_type);
-create index if not exists trip_items_status_idx on public.trip_items (status);
+create index if not exists trip_items_trip_status_idx on public.trip_items (trip_id, status);
+create index if not exists trip_items_trip_created_idx
+  on public.trip_items (trip_id, created_at desc);
 
 drop trigger if exists trip_items_set_updated_at on public.trip_items;
 create trigger trip_items_set_updated_at
@@ -269,6 +276,8 @@ create table if not exists public.votes (
 );
 
 create index if not exists votes_trip_idx on public.votes (trip_id);
+create index if not exists votes_trip_item_idx on public.votes (trip_id, item_id);
+create index if not exists votes_trip_member_idx on public.votes (trip_id, member_id);
 create index if not exists votes_item_idx on public.votes (item_id);
 create index if not exists votes_member_idx on public.votes (member_id);
 
@@ -291,6 +300,9 @@ create table if not exists public.item_notes (
 );
 
 create index if not exists item_notes_trip_idx on public.item_notes (trip_id);
+create index if not exists item_notes_trip_item_idx on public.item_notes (trip_id, item_id);
+create index if not exists item_notes_trip_member_idx
+  on public.item_notes (trip_id, member_id, created_at desc);
 create index if not exists item_notes_item_idx on public.item_notes (item_id);
 create index if not exists item_notes_member_idx on public.item_notes (member_id);
 
@@ -322,8 +334,10 @@ create table if not exists public.expenses (
 );
 
 create index if not exists expenses_trip_idx on public.expenses (trip_id);
+create index if not exists expenses_trip_date_idx
+  on public.expenses (trip_id, expense_date desc);
 create index if not exists expenses_trip_active_idx
-  on public.expenses (trip_id)
+  on public.expenses (trip_id, created_at desc)
   where deleted_at is null;
 
 drop trigger if exists expenses_set_updated_at on public.expenses;
@@ -333,6 +347,7 @@ create trigger expenses_set_updated_at
 
 create table if not exists public.expense_splits (
   id uuid primary key default gen_random_uuid(),
+  trip_id uuid not null references public.trips (id) on delete cascade,
   expense_id uuid not null references public.expenses (id) on delete cascade,
   member_id uuid not null references public.trip_members (id) on delete cascade,
   owed_minor bigint not null check (owed_minor >= 0),
@@ -341,6 +356,11 @@ create table if not exists public.expense_splits (
   unique (expense_id, member_id)
 );
 
+create index if not exists expense_splits_trip_idx on public.expense_splits (trip_id);
+create index if not exists expense_splits_trip_expense_idx
+  on public.expense_splits (trip_id, expense_id);
+create index if not exists expense_splits_trip_member_idx
+  on public.expense_splits (trip_id, member_id);
 create index if not exists expense_splits_expense_idx on public.expense_splits (expense_id);
 create index if not exists expense_splits_member_idx on public.expense_splits (member_id);
 
@@ -364,6 +384,8 @@ create unique index if not exists spending_pools_trip_currency_open_uidx
   on public.spending_pools (trip_id, currency)
   where status = 'open';
 create index if not exists spending_pools_trip_idx on public.spending_pools (trip_id);
+create index if not exists spending_pools_trip_status_idx
+  on public.spending_pools (trip_id, status);
 
 drop trigger if exists spending_pools_set_updated_at on public.spending_pools;
 create trigger spending_pools_set_updated_at
@@ -371,7 +393,7 @@ create trigger spending_pools_set_updated_at
   for each row execute function public.set_updated_at();
 
 -- ---------------------------------------------------------------------------
--- payment_requests (Checkout intents)
+-- payment_requests (product name: payment links / Checkout intents)
 -- ---------------------------------------------------------------------------
 create table if not exists public.payment_requests (
   id uuid primary key default gen_random_uuid(),
@@ -416,10 +438,14 @@ create table if not exists public.payment_requests (
 
 create unique index if not exists payment_requests_idempotency_uidx
   on public.payment_requests (idempotency_key);
+create unique index if not exists payment_requests_trip_idempotency_uidx
+  on public.payment_requests (trip_id, idempotency_key);
 create unique index if not exists payment_requests_stripe_session_uidx
   on public.payment_requests (stripe_checkout_session_id)
   where stripe_checkout_session_id is not null;
 create index if not exists payment_requests_trip_idx on public.payment_requests (trip_id);
+create index if not exists payment_requests_trip_status_idx
+  on public.payment_requests (trip_id, status, created_at desc);
 create index if not exists payment_requests_status_idx on public.payment_requests (status);
 create index if not exists payment_requests_pool_idx on public.payment_requests (pool_id);
 
@@ -467,7 +493,11 @@ create table if not exists public.ledger_entries (
 
 create unique index if not exists ledger_entries_idempotency_uidx
   on public.ledger_entries (idempotency_key);
+create unique index if not exists ledger_entries_trip_idempotency_uidx
+  on public.ledger_entries (trip_id, idempotency_key);
 create index if not exists ledger_entries_trip_idx on public.ledger_entries (trip_id);
+create index if not exists ledger_entries_trip_created_idx
+  on public.ledger_entries (trip_id, created_at desc);
 create index if not exists ledger_entries_payment_idx on public.ledger_entries (payment_request_id);
 create index if not exists ledger_entries_pool_idx on public.ledger_entries (pool_id);
 create index if not exists ledger_entries_created_idx on public.ledger_entries (created_at);
@@ -517,6 +547,9 @@ create table if not exists public.visual_generation_jobs (
 
 create index if not exists visual_generation_jobs_trip_idx
   on public.visual_generation_jobs (trip_id)
+  where trip_id is not null;
+create index if not exists visual_generation_jobs_trip_status_idx
+  on public.visual_generation_jobs (trip_id, status, created_at desc)
   where trip_id is not null;
 create index if not exists visual_generation_jobs_user_idx
   on public.visual_generation_jobs (user_id)
@@ -572,6 +605,9 @@ create index if not exists agent_memories_user_active_idx
 create index if not exists agent_memories_trip_active_idx
   on public.agent_memories (trip_id, kind, created_at desc)
   where scope = 'trip' and superseded_by is null;
+create index if not exists agent_memories_trip_idx
+  on public.agent_memories (trip_id, created_at desc)
+  where trip_id is not null;
 create index if not exists agent_memories_source_channel_idx
   on public.agent_memories (source_channel);
 create index if not exists agent_memories_superseded_by_idx
@@ -581,6 +617,74 @@ create index if not exists agent_memories_superseded_by_idx
 drop trigger if exists agent_memories_set_updated_at on public.agent_memories;
 create trigger agent_memories_set_updated_at
   before update on public.agent_memories
+  for each row execute function public.set_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- stripe_webhook_events (dedupe; retries never double-charge / double-credit)
+-- ---------------------------------------------------------------------------
+create table if not exists public.stripe_webhook_events (
+  event_id text primary key,
+  event_type text not null,
+  livemode boolean not null default false,
+  payload jsonb not null default '{}'::jsonb,
+  processed_at timestamptz not null default now(),
+  payment_request_id uuid references public.payment_requests (id) on delete set null,
+  trip_id uuid references public.trips (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists stripe_webhook_events_type_idx
+  on public.stripe_webhook_events (event_type, processed_at desc);
+create index if not exists stripe_webhook_events_trip_idx
+  on public.stripe_webhook_events (trip_id, processed_at desc)
+  where trip_id is not null;
+
+-- ---------------------------------------------------------------------------
+-- agent_jobs (durable Vercel Workflows / Queues execution)
+-- ---------------------------------------------------------------------------
+create table if not exists public.agent_jobs (
+  id uuid primary key default gen_random_uuid(),
+  trip_id uuid references public.trips (id) on delete cascade,
+  user_id uuid references auth.users (id) on delete set null,
+  kind text not null
+    check (kind in (
+      'cover_generate',
+      'avatar_generate',
+      'guide_import',
+      'memory_ingest',
+      'payment_sync'
+    )),
+  payload jsonb not null default '{}'::jsonb,
+  status text not null default 'queued'
+    check (status in (
+      'queued', 'running', 'succeeded', 'failed', 'canceled', 'dead'
+    )),
+  attempts int not null default 0 check (attempts >= 0),
+  idempotency_key text not null,
+  last_error text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  started_at timestamptz,
+  completed_at timestamptz
+);
+
+create unique index if not exists agent_jobs_idempotency_uidx
+  on public.agent_jobs (idempotency_key);
+create index if not exists agent_jobs_trip_idx
+  on public.agent_jobs (trip_id, created_at desc)
+  where trip_id is not null;
+create index if not exists agent_jobs_trip_status_idx
+  on public.agent_jobs (trip_id, status, created_at desc)
+  where trip_id is not null;
+create index if not exists agent_jobs_status_kind_idx
+  on public.agent_jobs (status, kind, created_at);
+create index if not exists agent_jobs_user_idx
+  on public.agent_jobs (user_id, created_at desc)
+  where user_id is not null;
+
+drop trigger if exists agent_jobs_set_updated_at on public.agent_jobs;
+create trigger agent_jobs_set_updated_at
+  before update on public.agent_jobs
   for each row execute function public.set_updated_at();
 
 -- ---------------------------------------------------------------------------
@@ -594,6 +698,8 @@ alter table public.trips enable row level security;
 alter table public.trip_members enable row level security;
 alter table public.visual_generation_jobs enable row level security;
 alter table public.agent_memories enable row level security;
+alter table public.stripe_webhook_events enable row level security;
+alter table public.agent_jobs enable row level security;
 alter table public.guest_sessions enable row level security;
 alter table public.channel_bindings enable row level security;
 alter table public.trip_items enable row level security;
@@ -763,4 +869,22 @@ create policy agent_memories_update on public.agent_memories
   for update using (
     (scope = 'user' and user_id = auth.uid())
     or (scope = 'trip' and trip_id is not null and public.is_trip_member(trip_id))
+  );
+
+-- stripe_webhook_events: no client access; service role / webhook handler only
+-- (RLS on, zero policies for authenticated/anon)
+
+-- agent_jobs: members can read trip jobs; inserts via server / workflows
+drop policy if exists agent_jobs_select on public.agent_jobs;
+create policy agent_jobs_select on public.agent_jobs
+  for select using (
+    user_id = auth.uid()
+    or (trip_id is not null and public.is_trip_member(trip_id))
+  );
+
+drop policy if exists agent_jobs_insert on public.agent_jobs;
+create policy agent_jobs_insert on public.agent_jobs
+  for insert with check (
+    user_id = auth.uid()
+    or (trip_id is not null and public.is_trip_member(trip_id))
   );
