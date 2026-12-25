@@ -989,13 +989,16 @@
       cursor: pointer; flex-shrink: 0; box-shadow: none;
     }
     .share-btn:active { filter: brightness(0.96); }
-    .part-strip { display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gutter)) 14px; padding: 2px var(--gutter) 2px; }
+    .part-strip { display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gutter)) 14px; padding: 4px var(--gutter) 6px; }
     .part-strip::-webkit-scrollbar { display: none; }
     .part { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 56px; flex-shrink: 0; }
-    .part-av { position: relative; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 13px; opacity: 0.38; border: 0; padding: 0; cursor: pointer; }
+    /* Outer wrapper stays overflow:visible so the voted check badge can sit on the rim. */
+    .part-av { position: relative; overflow: visible; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 13px; opacity: 0.38; border: 0; padding: 0; cursor: pointer; }
+    .part-av.has-photo { overflow: visible; }
+    .part-av img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; }
     .part.done .part-av { opacity: 1; }
-    .part-check { position: absolute; right: -3px; bottom: -2px; width: 16px; height: 16px; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; border: 2px solid #fff; }
-    .part-check svg { width: 8px; height: 8px; stroke-width: 3.5; }
+    .part-check { position: absolute; right: -3px; bottom: -2px; z-index: 1; width: 16px; height: 16px; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; line-height: 0; border: 2px solid var(--bg); box-sizing: border-box; }
+    .part-check svg { width: 8px; height: 8px; stroke-width: 3.5; display: block; }
     .part-name { font-size: 11px; font-weight: 600; color: var(--muted); text-align: center; line-height: 1.15; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .part.done .part-name { color: var(--text); }
     .part-sub { display: none; }
@@ -1824,7 +1827,7 @@
     .listing-site { font-size: 12.5px; }
     /* ---------- Voter avatars (Yes / Maybe) ---------- */
     .voter-avs { display: inline-flex; align-items: center; }
-    .voter-av { position: relative; width: 24px; height: 24px; border-radius: 50%; background: #ddd; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.18); display: inline-grid; place-items: center; font-size: 9px; font-weight: 800; color: #fff; margin-left: -6px; }
+    .voter-av { position: relative; overflow: visible; width: 24px; height: 24px; border-radius: 50%; background: #ddd; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.18); display: inline-grid; place-items: center; font-size: 9px; font-weight: 800; color: #fff; margin-left: -6px; }
     .voter-av:first-child { margin-left: 0; }
     .voter-av img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
     .voter-av.maybe img { opacity: 0.72; }
@@ -3057,7 +3060,6 @@
         .map-area-note { background: #252936; color: var(--text); }
         .f-logo-fallback { background: var(--surface-2); border-color: var(--border); color: var(--muted); }
         .photo-badge, .photo-tally { background: rgba(34, 37, 49, 0.94); color: var(--text); }
-        .part-check { border-color: var(--card); }
         .mpc-close, .gal-arrow { background: rgba(34, 37, 49, 0.94); color: var(--text); }
         .stay-map-area span { background: rgba(34, 37, 49, 0.94); color: var(--text); border-color: var(--border); }
         .travis-btn.ghost { background: var(--card-elevated); color: var(--text); }
@@ -3120,7 +3122,6 @@
       .map-area-note { background: #252936; color: var(--text); }
       .f-logo-fallback { background: var(--surface-2); border-color: var(--border); color: var(--muted); }
       .photo-badge, .photo-tally { background: rgba(34, 37, 49, 0.94); color: var(--text); }
-      .part-check { border-color: var(--card); }
       .mpc-close, .gal-arrow { background: rgba(34, 37, 49, 0.94); color: var(--text); }
       .stay-map-area span { background: rgba(34, 37, 49, 0.94); color: var(--text); border-color: var(--border); }
       .travis-btn.ghost { background: var(--card-elevated); color: var(--text); }
