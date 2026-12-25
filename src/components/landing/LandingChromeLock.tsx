@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { applyTheme, LANDING_CANVAS_COLOR, THEME_LIGHT_COLOR } from "@/lib/theme";
+import { applyTheme, LANDING_CANVAS_COLOR, LANDING_THEME_COLOR } from "@/lib/theme";
 
 function setThemeColor(color: string) {
   const nodes = document.querySelectorAll('meta[name="theme-color"]');
@@ -33,7 +33,7 @@ export function LandingChromeLock() {
       // Prefer light UA chrome while this route is mounted; data-theme stays
       // whatever ThemeSync resolved so /app and /plan keep working after nav.
       html.style.colorScheme = "light";
-      setThemeColor(THEME_LIGHT_COLOR);
+      setThemeColor(LANDING_THEME_COLOR);
     };
 
     lock();

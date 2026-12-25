@@ -7,6 +7,7 @@
   var KEY = "travis_theme";
   var LIGHT_COLOR = "#073B30";
   var DARK_COLOR = "#171921";
+  var LANDING_COLOR = "#CFE4FF";
 
   function readPref() {
     try {
@@ -42,7 +43,7 @@
 
   function syncThemeColor(resolved) {
     var color = isMarketingHome()
-      ? LIGHT_COLOR
+      ? LANDING_COLOR
       : resolved === "dark"
         ? DARK_COLOR
         : LIGHT_COLOR;

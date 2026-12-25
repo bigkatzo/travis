@@ -421,14 +421,14 @@ export function HeroProductPreview({ className }: { className?: string }) {
         animate={reduce ? undefined : { y: [0, -8, 0] }}
         transition={{ duration: 5.5, repeat: Infinity, ease: "easeInOut" }}
       >
-        <div className="rounded-2xl border border-white/15 bg-white/10 p-3 backdrop-blur-md">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[#FFDA55]">Stay vote</p>
-          <p className="mt-1 text-sm font-bold text-white">Casa Granada</p>
+        <div className="rounded-2xl border border-[#0B1324]/10 bg-white/80 p-3 shadow-[0_12px_32px_rgba(15,40,80,0.12)] backdrop-blur-md">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-[#1B3A6B]">Stay vote</p>
+          <p className="mt-1 text-sm font-bold text-[#0B1324]">Casa Granada</p>
           <div className="mt-2 flex gap-1">
             <span className="rounded-full bg-[var(--travis-green)] px-2 py-0.5 text-[10px] font-bold text-white">
               Yes 4
             </span>
-            <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold text-white/80">
+            <span className="rounded-full bg-[#0B1324]/08 px-2 py-0.5 text-[10px] font-bold text-[#0B1324]/70">
               Maybe 1
             </span>
           </div>
@@ -441,7 +441,7 @@ export function HeroProductPreview({ className }: { className?: string }) {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.9, delay: 0.15, ease: EASE }}
       >
-        <PhoneChrome className="shadow-[0_32px_80px_rgba(0,0,0,0.35)]">
+        <PhoneChrome className="shadow-[0_28px_64px_rgba(15,40,80,0.16),0_8px_24px_rgba(15,40,80,0.08)]">
           <div className="mb-3 flex items-center justify-between">
             <div>
               <p className="text-sm font-bold text-[var(--deep-forest)]">Weekend plan</p>

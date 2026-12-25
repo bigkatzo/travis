@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   motion,
   useInView,
@@ -24,6 +24,9 @@ import {
 } from "@/components/landing/ProductMocks";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
+const GET_BANNER_KEY = "travis_landing_get_banner_dismissed";
+/** Matches `landing-band-canvas` so the hero → purple ribbon → next band has zero seam. */
+const HERO_FADE_TO = "#F6F5EF";
 
 const VOICE = [
   "Add to the chat",
@@ -98,15 +101,17 @@ function CtaLink({
 }: {
   href: string;
   children: ReactNode;
-  variant?: "primary" | "on-dark" | "ghost-dark";
+  variant?: "primary" | "get-app" | "secondary" | "on-dark";
   className?: string;
 }) {
   const styles =
     variant === "primary"
-      ? "bg-[var(--travis-green)] text-white hover:brightness-105"
-      : variant === "on-dark"
-        ? "bg-white text-[var(--deep-forest)] shadow-[0_12px_32px_rgba(0,0,0,0.25)] hover:bg-[#F6F5EF]"
-        : "border border-white/35 bg-white/10 text-white backdrop-blur-md hover:bg-white/18";
+      ? "bg-[var(--travis-green)] text-white shadow-[0_6px_20px_rgba(25,199,107,0.28)] hover:brightness-105"
+      : variant === "get-app"
+        ? "bg-[var(--travis-green)] text-[#0B1215] shadow-[0_4px_18px_rgba(25,199,107,0.38)] hover:brightness-105"
+        : variant === "secondary"
+          ? "border border-black/[0.04] bg-white text-[#0B1215] shadow-[0_6px_20px_rgba(15,23,42,0.08)] hover:bg-white/95"
+          : "bg-white text-[var(--deep-forest)] shadow-[0_12px_32px_rgba(0,0,0,0.25)] hover:bg-[#F6F5EF]";
   return (
     <Link
       href={href}
@@ -114,6 +119,66 @@ function CtaLink({
     >
       {children}
     </Link>
+  );
+}
+
+function GetAppBanner() {
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(GET_BANNER_KEY) !== "1") setVisible(true);
+    } catch {
+      setVisible(true);
+    }
+  }, []);
+
+  if (!visible) return null;
+
+  const dismiss = () => {
+    setVisible(false);
+    try {
+      sessionStorage.setItem(GET_BANNER_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+  };
+
+  return (
+    <div className="sticky top-0 z-30 border-b border-black/[0.06] bg-[#D8E9FF]/80 backdrop-blur-md">
+      <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5 sm:gap-3.5 sm:px-8 sm:py-3">
+        <div
+          className="flex size-10 shrink-0 items-center justify-center rounded-[11px] bg-[var(--travis-green)] shadow-[0_2px_8px_rgba(25,199,107,0.35)] sm:size-11 sm:rounded-[12px]"
+          aria-hidden
+        >
+          <Voyager size={26} expression="idle" pose="hover" color="#FFFFFF" animate={false} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-display text-[13px] font-bold leading-tight tracking-tight text-[#0B1215] sm:text-sm">
+            Travis
+          </p>
+          <p className="truncate text-[11px] leading-tight text-[#4B5563] sm:text-xs">
+            Your group&apos;s travel agent
+          </p>
+        </div>
+        <Link
+          href="/app"
+          className="inline-flex h-8 shrink-0 items-center justify-center rounded-full bg-[var(--travis-green)] px-4 text-[13px] font-bold tracking-tight text-[#0B1215] shadow-[0_3px_12px_rgba(25,199,107,0.35)] hover:brightness-105 sm:h-9 sm:px-5"
+        >
+          Get
+        </Link>
+        <button
+          type="button"
+          onClick={dismiss}
+          aria-label="Dismiss download prompt"
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-[#0B1215]/55 transition hover:bg-black/[0.05] hover:text-[#0B1215]"
+        >
+          <span aria-hidden className="text-lg leading-none">
+            ×
+          </span>
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -150,7 +215,9 @@ function BenefitSection({
       ref={ref}
       id={item.id}
       data-benefit={item.id}
-      className={`relative flex min-h-[92dvh] items-center overflow-hidden px-5 py-16 sm:px-8 sm:py-24 ${bandClass}`}
+      className={`relative flex min-h-[92dvh] items-center overflow-hidden px-5 py-16 sm:px-8 sm:py-24 ${
+        index === 0 ? "-mt-8 pt-24 sm:-mt-10 sm:pt-32" : ""
+      } ${bandClass}`}
     >
       <HorizonGlow
         variant={
@@ -207,33 +274,26 @@ function Hero() {
       className="relative isolate min-h-[100dvh] overflow-hidden"
       style={{
         background:
-          "radial-gradient(ellipse 90% 70% at 85% -10%, rgba(25,199,107,0.45), transparent 50%), radial-gradient(ellipse 60% 50% at 0% 100%, rgba(101,184,245,0.18), transparent 45%), radial-gradient(ellipse 40% 35% at 55% 60%, rgba(255,218,85,0.06), transparent 50%), linear-gradient(165deg, #020f0c 0%, #041f19 28%, #073B30 58%, #0c5c47 100%)",
+          "radial-gradient(ellipse 95% 60% at 82% -12%, rgba(255,255,255,0.85), transparent 55%), radial-gradient(ellipse 55% 42% at 12% 12%, rgba(255,255,255,0.55), transparent 58%), radial-gradient(ellipse 40% 35% at 88% 48%, rgba(219,234,254,0.65), transparent 60%), linear-gradient(180deg, #CFE4FF 0%, #DBEAFE 26%, #E8F2FF 52%, #EEF6FF 72%, #F3F6F2 90%, #F6F5EF 100%)",
       }}
     >
-      <div className="landing-noise pointer-events-none absolute inset-0 opacity-40" aria-hidden />
+      <div className="landing-noise pointer-events-none absolute inset-0 opacity-[0.14]" aria-hidden />
 
       <motion.div style={{ y: drift }} className="pointer-events-none absolute inset-0" aria-hidden>
         <FlightTrail
           animateDraw
-          className="absolute left-[2%] top-[32%] hidden w-[min(400px,38vw)] opacity-30 lg:block xl:left-[4%] xl:top-[30%] xl:w-[min(420px,36vw)]"
-          tone="light"
-        />
-        <div
-          className="absolute inset-x-0 bottom-0 h-40 opacity-40"
-          style={{
-            background:
-              "linear-gradient(to top, rgba(2,15,12,0.55), transparent), radial-gradient(ellipse 80% 100% at 80% 100%, rgba(101,184,245,0.12), transparent 55%)",
-          }}
+          className="absolute left-[2%] top-[32%] hidden w-[min(400px,38vw)] opacity-20 lg:block xl:left-[4%] xl:top-[30%] xl:w-[min(420px,36vw)]"
+          tone="dark"
         />
       </motion.div>
 
-      <header className="relative z-10 flex items-center justify-between px-5 pt-5 sm:px-8 sm:pt-6">
-        <Link href="/" className="flex items-center gap-2.5 text-white">
+      <header className="relative z-10 flex items-center justify-between px-5 pt-4 sm:px-8 sm:pt-5">
+        <Link href="/" className="flex items-center gap-2.5 text-[#0B1215]">
           <Voyager size={34} expression="idle" pose="hover" color="#19C76B" />
           <span className="font-display text-lg font-bold tracking-tight">Travis</span>
         </Link>
-        <CtaLink href="/app" variant="ghost-dark" className="h-9 min-w-0 px-4 text-sm">
-          Open app
+        <CtaLink href="/app" variant="get-app" className="h-9 min-w-0 px-4 text-sm sm:px-5">
+          Try Now
         </CtaLink>
       </header>
 
@@ -248,7 +308,7 @@ function Hero() {
               initial={reduce ? false : { opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.42, delay: reduce ? 0 : 0.52, ease: EASE }}
-              className="font-display text-[clamp(3.5rem,12vw,7rem)] font-extrabold leading-[0.9] tracking-[-0.045em] text-white"
+              className="font-display text-[clamp(3.5rem,12vw,7rem)] font-extrabold leading-[0.9] tracking-[-0.045em] text-[#0B1215]"
             >
               Travis
             </motion.h1>
@@ -257,7 +317,7 @@ function Hero() {
             initial={reduce ? false : { opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4, delay: reduce ? 0 : 0.66, ease: EASE }}
-            className="mt-4 max-w-md font-display text-xl font-semibold tracking-tight text-[#FFDA55] sm:text-2xl"
+            className="mt-4 max-w-md font-display text-xl font-semibold tracking-tight text-[#374151] sm:text-2xl"
           >
             Travel, made multiplayer.
           </motion.p>
@@ -270,8 +330,8 @@ function Hero() {
             <CtaLink href="/app" variant="primary" className="min-w-[168px]">
               Start trip
             </CtaLink>
-            <CtaLink href="#group-chat" variant="ghost-dark" className="min-w-[140px]">
-              See how
+            <CtaLink href="#group-chat" variant="secondary" className="min-w-[168px]">
+              Add to your chat
             </CtaLink>
           </motion.div>
         </div>
@@ -286,8 +346,10 @@ function Hero() {
       </motion.div>
 
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-28"
-        style={{ background: "linear-gradient(to bottom, transparent, var(--canvas))" }}
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-24 sm:h-28"
+        style={{
+          background: `linear-gradient(to bottom, transparent 0%, ${HERO_FADE_TO} 100%)`,
+        }}
       />
     </section>
   );
@@ -299,27 +361,31 @@ export function LandingPage() {
   return (
     <div className="landing-root relative overflow-x-clip bg-[var(--canvas)]">
       <LandingChromeLock />
+      <GetAppBanner />
       <ScrollVoyager />
       <Hero />
 
-      <div className="relative z-10 overflow-x-clip py-5 sm:py-6">
-        <div className="-mx-6 w-[calc(100%+3rem)] -rotate-[1.5deg] border-y border-[#5B3CE8] bg-[#6D4AFF] py-4 text-white sm:py-5">
-          <div
-            className={`flex gap-10 whitespace-nowrap font-display text-xl font-extrabold italic leading-none tracking-[-0.03em] text-white sm:gap-12 sm:text-2xl lg:text-[28px] ${
-              reduce ? "" : "landing-marquee"
-            }`}
-          >
-            {[...VOICE, ...VOICE].map((line, i) => (
-              <span key={`${line}-${i}`} className="inline-flex items-center gap-10 sm:gap-12">
-                {line}
-                <span
-                  aria-hidden
-                  className="text-[0.85em] font-bold not-italic text-[rgba(255,255,255,0.42)]"
-                >
-                  ·
+      {/* Zero-height overlay: tilted ribbon sits on the continuous hero→canvas seam (no cream box). */}
+      <div className="relative z-20 h-0">
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 -translate-y-1/2 overflow-x-clip py-3 sm:py-4">
+          <div className="pointer-events-auto -mx-6 w-[calc(100%+3rem)] -rotate-[1.5deg] border-y border-[#5B3CE8] bg-[#6D4AFF] py-4 text-white sm:py-5">
+            <div
+              className={`flex gap-10 whitespace-nowrap font-display text-xl font-extrabold italic leading-none tracking-[-0.03em] text-white sm:gap-12 sm:text-2xl lg:text-[28px] ${
+                reduce ? "" : "landing-marquee"
+              }`}
+            >
+              {[...VOICE, ...VOICE].map((line, i) => (
+                <span key={`${line}-${i}`} className="inline-flex items-center gap-10 sm:gap-12">
+                  {line}
+                  <span
+                    aria-hidden
+                    className="text-[0.85em] font-bold not-italic text-[rgba(255,255,255,0.42)]"
+                  >
+                    ·
+                  </span>
                 </span>
-              </span>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
       </div>
