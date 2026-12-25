@@ -4296,6 +4296,81 @@ function enqueueVoteSave(task) {
   return run;
 }
 
+/** Soft post-vote sign-in nudge (signed-out guests after their 2nd vote). */
+const SIGNIN_NUDGE_KEY = "travis_plan_signin_nudge_dismissed";
+const DEMO_AUTH_KEY = "travis_demo_v2";
+
+function isTravisSignedIn() {
+  try {
+    const demo = JSON.parse(localStorage.getItem(DEMO_AUTH_KEY) || "null");
+    return !!(demo && demo.currentUserId);
+  } catch {
+    return false;
+  }
+}
+
+function isSignInNudgeDismissed() {
+  try {
+    return localStorage.getItem(SIGNIN_NUDGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function dismissSignInNudge(persist) {
+  const el = document.getElementById("signinNudge");
+  if (el) {
+    el.classList.remove("is-visible");
+    el.hidden = true;
+  }
+  if (persist) {
+    try { localStorage.setItem(SIGNIN_NUDGE_KEY, "1"); } catch {}
+  }
+}
+
+function countMyActiveVotes() {
+  if (!state.profileId) return 0;
+  const ballot = state.votes[state.profileId] || {};
+  let n = 0;
+  for (const entry of Object.values(ballot)) {
+    if (entry && entry.vote) n += 1;
+  }
+  return n;
+}
+
+function signInNudgeHref() {
+  const trip = state.tripId || (typeof TRIP !== "undefined" && TRIP.id) || "";
+  const next = trip ? `/plan?trip=${encodeURIComponent(trip)}` : "/plan";
+  return `/app/auth?next=${encodeURIComponent(next)}`;
+}
+
+function maybeShowSignInNudge() {
+  const el = document.getElementById("signinNudge");
+  if (!el) return;
+  if (isTravisSignedIn()) {
+    dismissSignInNudge(true);
+    return;
+  }
+  if (isSignInNudgeDismissed()) return;
+  if (countMyActiveVotes() < 2) return;
+
+  const cta = document.getElementById("signinNudgeCta");
+  if (cta) cta.setAttribute("href", signInNudgeHref());
+  el.hidden = false;
+  requestAnimationFrame(() => el.classList.add("is-visible"));
+}
+
+function wireSignInNudge() {
+  document.getElementById("signinNudgeDismiss")?.addEventListener("click", () => {
+    dismissSignInNudge(true);
+  });
+  document.getElementById("signinNudgeCta")?.addEventListener("click", () => {
+    // Persist so the banner never nags again after they tap Sign in.
+    try { localStorage.setItem(SIGNIN_NUDGE_KEY, "1"); } catch {}
+  });
+  if (isTravisSignedIn() || isSignInNudgeDismissed()) dismissSignInNudge(isTravisSignedIn());
+}
+
 async function castVote(itemId, vote, comment, proposedTime) {
   if (!state.profileId) {
     showPicker();
@@ -4338,6 +4413,8 @@ async function castVote(itemId, vote, comment, proposedTime) {
   localStorage.setItem(tripStorageKey("votes_cache"), JSON.stringify(state.votes));
   pendingConfirm = (vote !== undefined && nextVote) ? { itemId, vote: nextVote } : null;
   renderAll();
+  // Soft deferred sign-up: after a guest's 2nd cast vote.
+  if (vote !== undefined && nextVote && nextVote !== prevVote) maybeShowSignInNudge();
   if (proposedTime !== undefined) showToast(nextTime ? "Proposed " + nextTime : "Time cleared", "check");
   else if (vote !== undefined && !nextVote) showToast("Vote cleared");
 
@@ -7949,6 +8026,7 @@ renderPicker();
 renderDateStrip();
 loadCurrency(state.profileId);
 updateProfileBtn();
+wireSignInNudge();
 if (state.profileId) document.getElementById("pickerOverlay").classList.add("hidden");
 else showPicker();
 playSplash();

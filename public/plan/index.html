@@ -1554,6 +1554,88 @@
     .toast svg { width: 15px; height: 15px; flex-shrink: 0; }
     .toast > span { min-width: 0; }
 
+    /* Soft post-vote sign-in nudge (floats above the dock; no layout shift) */
+    .signin-nudge {
+      position: fixed;
+      z-index: 130;
+      left: 50%;
+      bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+      transform: translate3d(-50%, 8px, 0);
+      width: min(358px, calc(100vw - 24px));
+      box-sizing: border-box;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 8px 8px 14px;
+      border-radius: 999px;
+      background: var(--glass);
+      -webkit-backdrop-filter: saturate(180%) blur(22px);
+      backdrop-filter: saturate(180%) blur(22px);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--shadow-float);
+      color: var(--text);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s var(--ease-out), transform 0.22s var(--ease-out);
+    }
+    .signin-nudge.is-visible {
+      display: flex;
+      opacity: 1;
+      pointer-events: auto;
+      transform: translate3d(-50%, 0, 0);
+    }
+    .signin-nudge-copy {
+      flex: 1 1 auto;
+      min-width: 0;
+      font-size: 12.5px;
+      font-weight: 600;
+      line-height: 1.25;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .signin-nudge-cta {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: none;
+      background: var(--travis-green);
+      color: #04140c;
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 800;
+      text-decoration: none;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .signin-nudge-cta:active { transform: scale(0.97); }
+    .signin-nudge-dismiss {
+      flex: 0 0 auto;
+      width: 28px;
+      height: 28px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+    }
+    .signin-nudge-dismiss:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
+    @media (min-width: 1024px) {
+      .signin-nudge {
+        bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+        width: min(420px, calc(100vw - 32px));
+      }
+    }
+
 
     /* Phone: swipeable snap deck for packages & stays */
     .deck-nav { display: none; }
@@ -5098,6 +5180,13 @@
       </div>
       <div id="choicesBody" class="choices-body"></div>
     </div>
+  </div>
+
+  <!-- Soft post-vote sign-in nudge (signed-out guests after 2nd vote) -->
+  <div id="signinNudge" class="signin-nudge" role="status" aria-live="polite" hidden>
+    <span class="signin-nudge-copy">Save your votes &amp; get updates</span>
+    <a class="signin-nudge-cta" id="signinNudgeCta" href="/app/auth?next=/plan">Sign in</a>
+    <button type="button" class="signin-nudge-dismiss" id="signinNudgeDismiss" aria-label="Dismiss">×</button>
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
