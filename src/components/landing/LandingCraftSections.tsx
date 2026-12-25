@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
 import {
@@ -14,6 +20,9 @@ const EASE = [0.16, 1, 0.3, 1] as const;
 const REVEAL_VIEWPORT = { once: true, amount: 0.15 } as const;
 const BAND_PAD =
   "scroll-mt-[3.75rem] px-5 py-14 sm:px-8 sm:py-16 md:scroll-mt-[4.75rem] lg:py-20";
+/** Auto-advance prompt cards; manual tap pauses then resumes after idle. */
+const PROMPT_CYCLE_MS = 5200;
+const PROMPT_RESUME_MS = 10000;
 
 function CheckIcon({ className = "" }: { className?: string }) {
   return (
@@ -101,7 +110,30 @@ const PROMPTS = [
 export function TellTravisSection() {
   const reduce = useReducedMotion();
   const [active, setActive] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prompt = PROMPTS[active] ?? PROMPTS[0];
+
+  const selectPrompt = useCallback((index: number) => {
+    setActive(index);
+    setPaused(true);
+    if (resumeTimer.current) clearTimeout(resumeTimer.current);
+    resumeTimer.current = setTimeout(() => setPaused(false), PROMPT_RESUME_MS);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (resumeTimer.current) clearTimeout(resumeTimer.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (reduce || paused) return;
+    const id = window.setInterval(() => {
+      setActive((i) => (i + 1) % PROMPTS.length);
+    }, PROMPT_CYCLE_MS);
+    return () => window.clearInterval(id);
+  }, [reduce, paused]);
 
   return (
     <section
@@ -150,44 +182,53 @@ export function TellTravisSection() {
             Share dates, budget, or vibe in a private note. The shared trip stays current.
           </motion.p>
 
-          <div className="mt-7 flex flex-col gap-2.5">
+          <div
+            className="mt-7 flex flex-col gap-2.5"
+            role="radiogroup"
+            aria-label="Example prompts for Travis"
+          >
             {PROMPTS.map((p, i) => {
               const isActive = i === active;
               return (
-                <motion.button
+                <motion.div
                   key={p.id}
-                  type="button"
-                  onClick={() => setActive(i)}
                   initial={reduce ? false : { opacity: 0, y: 14 }}
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={REVEAL_VIEWPORT}
                   transition={{ duration: 0.45, delay: reduce ? 0 : 0.06 * i, ease: EASE }}
-                  className={`group flex w-full items-start gap-3 rounded-2xl border px-4 py-3.5 text-left transition ${
-                    isActive
-                      ? "border-[var(--travis-green)]/35 bg-white shadow-[0_10px_28px_rgba(15,23,42,0.08)]"
-                      : "border-transparent bg-white/50 hover:border-black/[0.06] hover:bg-white"
-                  }`}
                 >
-                  <span
-                    className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2 transition ${
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={isActive}
+                    onClick={() => selectPrompt(i)}
+                    className={`group flex min-h-[3.75rem] w-full items-start gap-3 rounded-2xl border px-4 py-3.5 text-left transition-[border-color,background-color,box-shadow,color] duration-150 ease-out ${
                       isActive
-                        ? "border-[var(--travis-green)] bg-[var(--travis-green)]"
-                        : "border-[#D1D5DB] bg-transparent"
-                    }`}
-                    aria-hidden
-                  >
-                    {isActive ? (
-                      <span className="size-1.5 rounded-full bg-white" />
-                    ) : null}
-                  </span>
-                  <span
-                    className={`font-display text-[15px] font-semibold leading-snug tracking-tight sm:text-base ${
-                      isActive ? "text-[#0B1215]" : "text-[#4B5563]"
+                        ? "border-[var(--travis-green)]/35 bg-white shadow-[0_10px_28px_rgba(15,23,42,0.08)]"
+                        : "border-transparent bg-white/50 hover:border-black/[0.06] hover:bg-white"
                     }`}
                   >
-                    &ldquo;{p.label}&rdquo;
-                  </span>
-                </motion.button>
+                    <span
+                      className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2 transition-[border-color,background-color] duration-150 ${
+                        isActive
+                          ? "border-[var(--travis-green)] bg-[var(--travis-green)]"
+                          : "border-[#D1D5DB] bg-transparent"
+                      }`}
+                      aria-hidden
+                    >
+                      {isActive ? (
+                        <span className="size-1.5 rounded-full bg-white" />
+                      ) : null}
+                    </span>
+                    <span
+                      className={`font-display text-[15px] font-semibold leading-snug tracking-tight sm:text-base ${
+                        isActive ? "text-[#0B1215]" : "text-[#4B5563]"
+                      }`}
+                    >
+                      &ldquo;{p.label}&rdquo;
+                    </span>
+                  </button>
+                </motion.div>
               );
             })}
           </div>
@@ -229,52 +270,55 @@ export function TellTravisSection() {
                 </div>
               </div>
 
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={prompt.id}
-                  initial={reduce ? false : { opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={reduce ? undefined : { opacity: 0, y: -8 }}
-                  transition={{ duration: 0.32, ease: EASE }}
-                  className="flex flex-col gap-3"
-                >
-                  <div className="flex justify-end">
-                    <div className="max-w-[88%] rounded-[18px] rounded-br-md bg-[#0B1215] px-3.5 py-2.5 text-[13px] font-medium leading-snug text-white">
-                      {prompt.label}
-                    </div>
-                  </div>
-
-                  <div className="flex items-end gap-2">
-                    <span className="mb-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-[var(--travis-green)]">
-                      <Voyager size={18} expression="idle" pose="hover" color="#FFFFFF" animate={false} />
-                    </span>
-                    <div className="max-w-[88%] rounded-[18px] rounded-bl-md bg-white px-3.5 py-2.5 text-[13px] font-medium leading-snug text-[#0B1215] shadow-[0_4px_14px_rgba(15,23,42,0.06)]">
-                      {prompt.reply}
-                    </div>
-                  </div>
-
-                  <div className="ml-9 overflow-hidden rounded-2xl border border-black/[0.06] bg-white shadow-[0_8px_24px_rgba(15,23,42,0.07)]">
-                    <div className="flex items-start justify-between gap-3 px-3.5 pb-2 pt-3.5">
-                      <div>
-                        <p className="font-display text-sm font-bold text-[#0B1215]">
-                          {prompt.card.airline}
-                        </p>
-                        <p className="mt-0.5 text-[12px] font-semibold text-[#0B1215]/80">
-                          {prompt.card.route}
-                        </p>
-                        <p className="mt-1 text-[11px] text-[#6B7280]">{prompt.card.meta}</p>
+              {/* Fixed height prevents preview card jump when prompt copy length changes */}
+              <div className="relative min-h-[218px] sm:min-h-[208px]">
+                <AnimatePresence initial={false}>
+                  <motion.div
+                    key={prompt.id}
+                    initial={reduce ? false : { opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={reduce ? undefined : { opacity: 0 }}
+                    transition={{ duration: 0.18, ease: "easeOut" }}
+                    className="absolute inset-x-0 top-0 flex flex-col gap-3"
+                  >
+                    <div className="flex justify-end">
+                      <div className="max-w-[88%] rounded-[18px] rounded-br-md bg-[#0B1215] px-3.5 py-2.5 text-[13px] font-medium leading-snug text-white">
+                        {prompt.label}
                       </div>
-                      <p className="font-display text-lg font-extrabold tracking-tight text-[#0B1215]">
-                        {prompt.card.price}
-                      </p>
                     </div>
-                    <div className="mx-3.5 mb-3.5 inline-flex items-center gap-1.5 rounded-full bg-[#E8F7EE] px-2.5 py-1 text-[11px] font-bold text-[var(--travis-green)]">
-                      <CheckIcon className="size-3.5" />
-                      {prompt.card.badge}
+
+                    <div className="flex items-end gap-2">
+                      <span className="mb-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-[var(--travis-green)]">
+                        <Voyager size={18} expression="idle" pose="hover" color="#FFFFFF" animate={false} />
+                      </span>
+                      <div className="max-w-[88%] rounded-[18px] rounded-bl-md bg-white px-3.5 py-2.5 text-[13px] font-medium leading-snug text-[#0B1215] shadow-[0_4px_14px_rgba(15,23,42,0.06)]">
+                        {prompt.reply}
+                      </div>
                     </div>
-                  </div>
-                </motion.div>
-              </AnimatePresence>
+
+                    <div className="ml-9 overflow-hidden rounded-2xl border border-black/[0.06] bg-white shadow-[0_8px_24px_rgba(15,23,42,0.07)]">
+                      <div className="flex items-start justify-between gap-3 px-3.5 pb-2 pt-3.5">
+                        <div>
+                          <p className="font-display text-sm font-bold text-[#0B1215]">
+                            {prompt.card.airline}
+                          </p>
+                          <p className="mt-0.5 text-[12px] font-semibold text-[#0B1215]/80">
+                            {prompt.card.route}
+                          </p>
+                          <p className="mt-1 text-[11px] text-[#6B7280]">{prompt.card.meta}</p>
+                        </div>
+                        <p className="font-display text-lg font-extrabold tracking-tight text-[#0B1215]">
+                          {prompt.card.price}
+                        </p>
+                      </div>
+                      <div className="mx-3.5 mb-3.5 inline-flex items-center gap-1.5 rounded-full bg-[#E8F7EE] px-2.5 py-1 text-[11px] font-bold text-[var(--travis-green)]">
+                        <CheckIcon className="size-3.5" />
+                        {prompt.card.badge}
+                      </div>
+                    </div>
+                  </motion.div>
+                </AnimatePresence>
+              </div>
             </div>
           </div>
         </motion.div>
@@ -525,6 +569,11 @@ function InlineChip({
   );
 }
 
+/** Punctuation glued to the preceding chip — pulls tight past chip margin/rotate. */
+function ChipPunctuation({ children }: { children: string }) {
+  return <span className="-ml-0.5 inline tracking-tight">{children}</span>;
+}
+
 /** Editorial statement with floating inline UI chips. */
 export function EveryoneHappySection() {
   const reduce = useReducedMotion();
@@ -544,26 +593,27 @@ export function EveryoneHappySection() {
       >
         <div className="font-display text-[clamp(1.65rem,4.2vw,2.65rem)] font-bold leading-[1.35] tracking-tight text-[#0B1215]">
           {"Everyone talks to "}
-          <InlineChip rotate={-4} className="!gap-1.5">
+          <InlineChip rotate={-4} className="!mr-0 !gap-1.5">
             <Voyager size={22} expression="idle" pose="hover" color="#19C76B" animate={false} />
             <span className="font-display text-sm font-bold tracking-tight text-[#0B1215] sm:text-[15px]">
               Travis
             </span>
           </InlineChip>
-          {": dates, must-haves, "}
+          <ChipPunctuation>:</ChipPunctuation>
+          {" dates, must-haves, "}
           <InlineChip rotate={3} className="!mr-0 !py-1">
             <span className="font-display text-[12px] font-bold tracking-tight text-[#0B1215] sm:text-[13px]">
               Budget · $180/nt
             </span>
           </InlineChip>
-          {". No herding cats. Travis balances the group "}
+          <ChipPunctuation>.</ChipPunctuation>
+          {" No herding cats. Travis balances the group. "}
           <InlineChip rotate={-2.5} className="!mr-0 !gap-1 bg-[#E8F7EE] !border-[var(--travis-green)]/20">
             <CheckIcon className="size-3.5 text-[var(--travis-green)]" />
             <span className="font-display text-[12px] font-bold tracking-tight text-[var(--travis-green)] sm:text-[13px]">
               7/7 happy · Booked
             </span>
           </InlineChip>
-          {"."}
         </div>
       </motion.div>
     </section>
