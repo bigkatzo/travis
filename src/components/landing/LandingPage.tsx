@@ -369,25 +369,27 @@ export function LandingPage() {
       <ScrollVoyager />
       <Hero />
 
-      {/* Transparent seam: angled ribbon straddles hero → first band with no cream box behind it */}
-      <div className="relative z-20 -mt-10 -mb-10 overflow-x-clip bg-transparent py-5 sm:-mt-12 sm:-mb-12 sm:py-6">
-        <div className="-mx-6 w-[calc(100%+3rem)] -rotate-[1.5deg] border-y border-[#5B3CE8] bg-[#6D4AFF] py-4 text-white sm:py-5">
-          <div
-            className={`flex gap-10 whitespace-nowrap font-display text-xl font-extrabold italic leading-none tracking-[-0.03em] text-white sm:gap-12 sm:text-2xl lg:text-[28px] ${
-              reduce ? "" : "landing-marquee"
-            }`}
-          >
-            {[...VOICE, ...VOICE].map((line, i) => (
-              <span key={`${line}-${i}`} className="inline-flex items-center gap-10 sm:gap-12">
-                {line}
-                <span
-                  aria-hidden
-                  className="text-[0.85em] font-bold not-italic text-[rgba(255,255,255,0.42)]"
-                >
-                  ·
+      {/* Zero-height overlay: tilted ribbon sits on the continuous hero→canvas seam (no cream box). */}
+      <div className="relative z-20 h-0">
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 -translate-y-1/2 overflow-x-clip py-5 sm:py-6">
+          <div className="pointer-events-auto -mx-6 w-[calc(100%+3rem)] -rotate-[1.5deg] border-y border-[#5B3CE8] bg-[#6D4AFF] py-4 text-white sm:py-5">
+            <div
+              className={`flex gap-10 whitespace-nowrap font-display text-xl font-extrabold italic leading-none tracking-[-0.03em] text-white sm:gap-12 sm:text-2xl lg:text-[28px] ${
+                reduce ? "" : "landing-marquee"
+              }`}
+            >
+              {[...VOICE, ...VOICE].map((line, i) => (
+                <span key={`${line}-${i}`} className="inline-flex items-center gap-10 sm:gap-12">
+                  {line}
+                  <span
+                    aria-hidden
+                    className="text-[0.85em] font-bold not-italic text-[rgba(255,255,255,0.42)]"
+                  >
+                    ·
+                  </span>
                 </span>
-              </span>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
       </div>
