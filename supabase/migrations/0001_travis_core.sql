@@ -1,4 +1,4 @@
--- Travis core schema (Auth + Universal Trips + Headless Agentic Payments + AI Visuals)
+-- Travis core schema (Auth + Universal Trips + Payments + AI Visuals + Agent Memory)
 -- Idempotent. Apply when Supabase/Postgres is connected.
 -- Domain contracts: src/lib/travis-schema.ts
 -- Architecture: docs/architecture-schema.md
@@ -532,6 +532,58 @@ create trigger visual_generation_jobs_set_updated_at
   for each row execute function public.set_updated_at();
 
 -- ---------------------------------------------------------------------------
+-- agent_memories (Trip Intelligence; vendor-agnostic MemoryProvider storage)
+-- ---------------------------------------------------------------------------
+create table if not exists public.agent_memories (
+  id uuid primary key default gen_random_uuid(),
+  scope text not null check (scope in ('user', 'trip')),
+  user_id uuid references auth.users (id) on delete cascade,
+  trip_id uuid references public.trips (id) on delete cascade,
+  kind text not null
+    check (kind in ('preference', 'decision', 'constraint', 'context')),
+  content text not null,
+  source_channel text not null
+    check (source_channel in ('app', 'whatsapp', 'telegram', 'web')),
+  confidence numeric not null default 1.0
+    check (confidence >= 0 and confidence <= 1),
+  superseded_by uuid references public.agent_memories (id) on delete set null,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint agent_memories_scope_user check (
+    scope <> 'user' or user_id is not null
+  ),
+  constraint agent_memories_scope_trip check (
+    scope <> 'trip' or trip_id is not null
+  ),
+  constraint agent_memories_not_self_supersede check (
+    superseded_by is null or superseded_by <> id
+  )
+  -- Optional pgvector slot (Phase 1.5). Enable when extension is installed:
+  --   create extension if not exists vector;
+  --   alter table public.agent_memories add column if not exists embedding vector(1536);
+  --   create index agent_memories_embedding_ivfflat
+  --     on public.agent_memories using ivfflat (embedding vector_cosine_ops);
+);
+
+create index if not exists agent_memories_user_active_idx
+  on public.agent_memories (user_id, kind, created_at desc)
+  where scope = 'user' and superseded_by is null;
+create index if not exists agent_memories_trip_active_idx
+  on public.agent_memories (trip_id, kind, created_at desc)
+  where scope = 'trip' and superseded_by is null;
+create index if not exists agent_memories_source_channel_idx
+  on public.agent_memories (source_channel);
+create index if not exists agent_memories_superseded_by_idx
+  on public.agent_memories (superseded_by)
+  where superseded_by is not null;
+
+drop trigger if exists agent_memories_set_updated_at on public.agent_memories;
+create trigger agent_memories_set_updated_at
+  before update on public.agent_memories
+  for each row execute function public.set_updated_at();
+
+-- ---------------------------------------------------------------------------
 -- Row Level Security
 -- NOTE: Guest join/vote/pay mutations must go through Next.js route handlers
 -- that verify the signed guest cookie and use the service role. Anon clients
@@ -541,6 +593,7 @@ alter table public.profiles enable row level security;
 alter table public.trips enable row level security;
 alter table public.trip_members enable row level security;
 alter table public.visual_generation_jobs enable row level security;
+alter table public.agent_memories enable row level security;
 alter table public.guest_sessions enable row level security;
 alter table public.channel_bindings enable row level security;
 alter table public.trip_items enable row level security;
@@ -688,4 +741,26 @@ create policy visual_jobs_insert_self on public.visual_generation_jobs
   for insert with check (
     user_id = auth.uid()
     or (trip_id is not null and public.is_trip_member(trip_id))
+  );
+
+-- agent_memories: own user-scoped rows + trip members for trip-scoped rows
+drop policy if exists agent_memories_select on public.agent_memories;
+create policy agent_memories_select on public.agent_memories
+  for select using (
+    (scope = 'user' and user_id = auth.uid())
+    or (scope = 'trip' and trip_id is not null and public.is_trip_member(trip_id))
+  );
+
+drop policy if exists agent_memories_insert on public.agent_memories;
+create policy agent_memories_insert on public.agent_memories
+  for insert with check (
+    (scope = 'user' and user_id = auth.uid())
+    or (scope = 'trip' and trip_id is not null and public.is_trip_member(trip_id))
+  );
+
+drop policy if exists agent_memories_update on public.agent_memories;
+create policy agent_memories_update on public.agent_memories
+  for update using (
+    (scope = 'user' and user_id = auth.uid())
+    or (scope = 'trip' and trip_id is not null and public.is_trip_member(trip_id))
   );

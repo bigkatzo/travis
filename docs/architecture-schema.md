@@ -1,8 +1,8 @@
-# Travis Core Architecture: Auth, Schema, Headless Agentic Payments, and AI Visuals
+# Travis Core Architecture: Auth, Schema, Payments, AI Visuals, and Agent Memory
 
-Skull-only blueprint. No Supabase, Stripe, or image-model runtime wiring yet. Domain contracts live in `src/lib/travis-schema.ts`; the production migration is `supabase/migrations/0001_travis_core.sql`. Wire env vars and SDKs only when external infra turns on.
+Skull-only blueprint. No Supabase, Stripe, image-model, or memory-vendor runtime wiring yet. Domain contracts live in `src/lib/travis-schema.ts`; the production migration is `supabase/migrations/0001_travis_core.sql`. Wire env vars and SDKs only when external infra turns on.
 
-This document is the product source of truth for hybrid identity, universal trips across chat and app, agentic payments, and AI-generated trip covers / traveler PFPs. Existing demo-mode tables in `supabase/schema.sql` remain for localStorage prototyping; the migration below is the path once Postgres is live.
+This document is the product source of truth for hybrid identity, universal trips across chat and app, agentic payments, AI-generated trip covers / traveler PFPs, and Trip Intelligence memory. Existing demo-mode tables in `supabase/schema.sql` remain for localStorage prototyping; the migration below is the path once Postgres is live.
 
 ---
 
@@ -185,7 +185,52 @@ No image-model SDK or env wiring in this PR; contracts are ready for fal / AI Ga
 
 ---
 
-## 5. Data Model (migration `0001_travis_core.sql`)
+## 5. Trip Intelligence and Agent Memory
+
+Travis remembers preferences, decisions, constraints, and context across chat and app so the agent does not re-ask what the crew already settled. Storage is vendor-agnostic behind `MemoryProvider` (`ingest`, `recall`, `supersede`) in `travis-schema.ts`.
+
+### `agent_memories` (V1 store)
+
+| Column | Purpose |
+| --- | --- |
+| `scope` | `user` (cross-trip) or `trip` (this project only) |
+| `user_id` / `trip_id` | Subject keys (required by scope) |
+| `kind` | `preference` \| `decision` \| `constraint` \| `context` |
+| `content` | Natural-language or structured summary text |
+| `source_channel` | `app` \| `whatsapp` \| `telegram` \| `web` |
+| `confidence` | 0..1 extraction confidence |
+| `superseded_by` | Self-FK for temporal updates (old row points at replacement) |
+| `created_at` | Insert time |
+
+Active memories are rows with `superseded_by IS NULL`. Supersede never deletes history: insert the new row, then set the old row's `superseded_by`.
+
+Optional **pgvector** slot is reserved in the migration comments (`embedding vector(1536)`). Enable the extension later for semantic recall without changing the `MemoryProvider` API.
+
+### V1 Postgres implementation (spec)
+
+When Supabase is on, implement `MemoryProvider` against `agent_memories`:
+
+1. **`ingest`**: `INSERT` with scope/kind/content/source_channel/confidence; return the row.
+2. **`recall`**: Select active rows filtered by scope keys + optional kind; order by `confidence DESC`, `created_at DESC`; limit N. After pgvector: also rank by embedding distance for a query string.
+3. **`supersede`**: Insert replacement via `ingest`, then `UPDATE` the prior id with `superseded_by = new.id` in one transaction.
+
+Channel webhooks and app actions both call the same provider so WhatsApp `"no red-eye flights"` and a web preference toggle land in one memory graph.
+
+### Phase 2 adapters (scale to 100k+ concurrent trips)
+
+Keep the same `MemoryProvider` surface. Swap the backend when Postgres full-text / vector indexes are no longer enough for multi-group concurrency:
+
+| Adapter | Fit |
+| --- | --- |
+| **HydraDB** | High-throughput multi-tenant memory with strong isolation across trip groups |
+| **Zep / Graphiti** | Temporal knowledge graphs for decision chains and "what changed" recall |
+| **Mem0** | Managed preference memory with built-in extraction pipelines |
+
+Phase 2 work is adapter-only: map `ingest` / `recall` / `supersede` to the vendor SDK, keep `agent_memories` as an export/audit mirror or retire it behind a dual-write window. No product API change for chat or `/app`.
+
+---
+
+## 6. Data Model (migration `0001_travis_core.sql`)
 
 | Table | Responsibility |
 | --- | --- |
@@ -203,12 +248,13 @@ No image-model SDK or env wiring in this PR; contracts are ready for fal / AI Ga
 | `payment_requests` | Checkout intents (split / sponsor / pool) |
 | `ledger_entries` | Immutable double-entry money truth |
 | `visual_generation_jobs` | Async trip cover + profile avatar generation |
+| `agent_memories` | Trip Intelligence preferences / decisions / constraints / context |
 
-RLS: authenticated Captains and members read/write trip-scoped rows (auth ownership still keyed by `trips.owner_id`). Profiles are self-scoped. Guest mutations are explicitly server-validated (cookie + service role); policies deny direct anon writes.
+RLS: authenticated Captains and members read/write trip-scoped rows (auth ownership still keyed by `trips.owner_id`). Profiles and user-scoped memories are self-scoped. Guest mutations are explicitly server-validated (cookie + service role); policies deny direct anon writes.
 
 ---
 
-## 6. API Route Map
+## 7. API Route Map
 
 Next.js App Router handlers (contracts only; implement when infra is on).
 
@@ -265,9 +311,27 @@ Next.js App Router handlers (contracts only; implement when infra is on).
 - Body: multipart image + `{ kind, tripId? }`.
 - Sets `cover_source` / `avatar_source = upload` and skips the AI job queue.
 
+### `POST /api/memories/ingest`
+
+- Auth or trip member / guest cookie for trip-scoped memories.
+- Body: `{ scope, userId?, tripId?, kind, content, sourceChannel, confidence? }`.
+- Calls `MemoryProvider.ingest`; returns the memory row.
+
+### `POST /api/memories/recall`
+
+- Auth required for user scope; trip membership for trip scope.
+- Body: `{ scope, userId?, tripId?, kinds?, limit?, query? }`.
+- Calls `MemoryProvider.recall` (active rows only).
+
+### `POST /api/memories/supersede`
+
+- Auth / membership as above.
+- Body: `{ memoryId, ...ingest fields }`.
+- Calls `MemoryProvider.supersede` for temporal updates.
+
 ---
 
-## 7. Wiring Checklist (later; not this PR)
+## 8. Wiring Checklist (later; not this PR)
 
 - [ ] Apply `supabase/migrations/0001_travis_core.sql`
 - [ ] Set `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` / service role
@@ -276,5 +340,6 @@ Next.js App Router handlers (contracts only; implement when infra is on).
 - [ ] Sign guest cookies with a server secret (`TRAVIS_GUEST_COOKIE_SECRET`)
 - [ ] Bind first WhatsApp / Telegram test chats via `channel_bindings`
 - [ ] Wire image generation provider + storage for `visual_generation_jobs`
+- [ ] Ship V1 Postgres `MemoryProvider`; later swap Phase 2 adapter (HydraDB / Zep-Graphiti / Mem0) without API churn
 
 Until then: demo mode and localStorage continue to power `/app` and `/plan`. These files are the skull they plug into.

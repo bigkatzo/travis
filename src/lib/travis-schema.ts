@@ -87,6 +87,20 @@ export type LedgerEntryType =
   | "refund"
   | "adjustment";
 
+export type AgentMemoryScope = "user" | "trip";
+
+export type AgentMemoryKind =
+  | "preference"
+  | "decision"
+  | "constraint"
+  | "context";
+
+export type AgentMemorySourceChannel =
+  | "app"
+  | "whatsapp"
+  | "telegram"
+  | "web";
+
 // ---------------------------------------------------------------------------
 // Row interfaces (snake_case fields match Postgres column names for wiring)
 // ---------------------------------------------------------------------------
@@ -159,6 +173,26 @@ export interface VisualGenerationJob {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+}
+
+export interface AgentMemory {
+  id: string;
+  scope: AgentMemoryScope;
+  user_id: string | null;
+  trip_id: string | null;
+  kind: AgentMemoryKind;
+  content: string;
+  source_channel: AgentMemorySourceChannel;
+  confidence: number;
+  superseded_by: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  /**
+   * Optional pgvector embedding (Phase 1.5). Not stored until the
+   * `vector` extension + `embedding` column are enabled in Postgres.
+   */
+  embedding?: number[] | null;
 }
 
 export interface GuestSession {
@@ -944,4 +978,152 @@ export function claimGuestMember(
       updated_at: claimedAt,
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Trip Intelligence: vendor-agnostic MemoryProvider
+// V1: Postgres `agent_memories` (see docs/architecture-schema.md).
+// Phase 2: HydraDB | Zep/Graphiti | Mem0 behind the same interface.
+// ---------------------------------------------------------------------------
+
+export interface AgentMemoryIngestInput {
+  scope: AgentMemoryScope;
+  user_id?: string | null;
+  trip_id?: string | null;
+  kind: AgentMemoryKind;
+  content: string;
+  source_channel: AgentMemorySourceChannel;
+  confidence?: number;
+  metadata?: Record<string, unknown>;
+  embedding?: number[] | null;
+}
+
+export interface AgentMemoryRecallQuery {
+  scope: AgentMemoryScope;
+  user_id?: string | null;
+  trip_id?: string | null;
+  kinds?: AgentMemoryKind[];
+  /** Free-text hint for future semantic / FTS ranking. */
+  query?: string | null;
+  limit?: number;
+  include_superseded?: boolean;
+}
+
+/**
+ * Vendor-agnostic agent memory port.
+ * Implement V1 against Postgres `agent_memories`; Phase 2 adapters keep this shape.
+ */
+export interface MemoryProvider {
+  ingest(input: AgentMemoryIngestInput): Promise<AgentMemory>;
+  recall(query: AgentMemoryRecallQuery): Promise<AgentMemory[]>;
+  supersede(
+    memoryId: string,
+    replacement: AgentMemoryIngestInput,
+  ): Promise<AgentMemory>;
+}
+
+export function createAgentMemory(
+  input: Partial<AgentMemory> &
+    Pick<AgentMemory, "scope" | "kind" | "content" | "source_channel">,
+): AgentMemory {
+  const ts = nowIso();
+  if (input.scope === "user" && !input.user_id) {
+    throw new Error("user_id is required for user-scoped memories");
+  }
+  if (input.scope === "trip" && !input.trip_id) {
+    throw new Error("trip_id is required for trip-scoped memories");
+  }
+  const confidence = input.confidence ?? 1;
+  if (confidence < 0 || confidence > 1) {
+    throw new Error("confidence must be between 0 and 1");
+  }
+  return {
+    id: input.id ?? newId(),
+    scope: input.scope,
+    user_id: input.user_id ?? null,
+    trip_id: input.trip_id ?? null,
+    kind: input.kind,
+    content: input.content,
+    source_channel: input.source_channel,
+    confidence,
+    superseded_by: input.superseded_by ?? null,
+    metadata: input.metadata ?? {},
+    created_at: input.created_at ?? ts,
+    updated_at: input.updated_at ?? ts,
+    embedding: input.embedding ?? null,
+  };
+}
+
+/**
+ * In-memory MemoryProvider for dry-run / tests.
+ * Mirrors V1 Postgres semantics: active = superseded_by IS NULL;
+ * supersede inserts replacement then links the prior row.
+ *
+ * Postgres V1 (when wiring):
+ * - ingest  -> INSERT INTO agent_memories ... RETURNING *
+ * - recall  -> SELECT ... WHERE superseded_by IS NULL AND scope filters
+ *              ORDER BY confidence DESC, created_at DESC LIMIT n
+ * - supersede -> BEGIN; ingest; UPDATE prior SET superseded_by = new.id; COMMIT
+ */
+export class InMemoryMemoryProvider implements MemoryProvider {
+  private readonly rows = new Map<string, AgentMemory>();
+
+  async ingest(input: AgentMemoryIngestInput): Promise<AgentMemory> {
+    const row = createAgentMemory({
+      scope: input.scope,
+      user_id: input.user_id,
+      trip_id: input.trip_id,
+      kind: input.kind,
+      content: input.content,
+      source_channel: input.source_channel,
+      confidence: input.confidence,
+      metadata: input.metadata,
+      embedding: input.embedding,
+    });
+    this.rows.set(row.id, row);
+    return row;
+  }
+
+  async recall(query: AgentMemoryRecallQuery): Promise<AgentMemory[]> {
+    const limit = Math.max(1, query.limit ?? 20);
+    const kinds = query.kinds?.length ? new Set(query.kinds) : null;
+    const needle = query.query?.trim().toLowerCase() ?? "";
+
+    const matches = [...this.rows.values()].filter((row) => {
+      if (row.scope !== query.scope) return false;
+      if (!query.include_superseded && row.superseded_by) return false;
+      if (query.scope === "user" && row.user_id !== query.user_id) return false;
+      if (query.scope === "trip" && row.trip_id !== query.trip_id) return false;
+      if (kinds && !kinds.has(row.kind)) return false;
+      if (needle && !row.content.toLowerCase().includes(needle)) return false;
+      return true;
+    });
+
+    matches.sort((a, b) => {
+      if (b.confidence !== a.confidence) return b.confidence - a.confidence;
+      return b.created_at.localeCompare(a.created_at);
+    });
+    return matches.slice(0, limit);
+  }
+
+  async supersede(
+    memoryId: string,
+    replacement: AgentMemoryIngestInput,
+  ): Promise<AgentMemory> {
+    const prior = this.rows.get(memoryId);
+    if (!prior) {
+      throw new Error(`memory not found: ${memoryId}`);
+    }
+    if (prior.superseded_by) {
+      throw new Error(`memory already superseded: ${memoryId}`);
+    }
+    const next = await this.ingest(replacement);
+    const ts = nowIso();
+    this.rows.set(memoryId, {
+      ...prior,
+      superseded_by: next.id,
+      updated_at: ts,
+    });
+    return next;
+  }
 }
