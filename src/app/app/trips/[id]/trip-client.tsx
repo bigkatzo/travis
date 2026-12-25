@@ -17,6 +17,7 @@ import { useDemoStore } from "@/lib/demo-store";
 import { computeBalances, simplifyDebts, formatMoney } from "@/lib/finance";
 import { useBodyScrollLock } from "@/lib/scroll-lock";
 import type { TripOption, VoteValue } from "@/lib/types";
+import { guideBadgeFromOption } from "@/lib/guide-import";
 
 type Tab = "discover" | "plan" | "tab" | "crew";
 
@@ -161,7 +162,7 @@ export default function TripPage() {
   const [tab, setTab] = useState<Tab>("discover");
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [filter, setFilter] = useState<"all" | "flight" | "stay" | "activity">("all");
-  const [actSub, setActSub] = useState<"all" | "food" | "do">("all");
+  const [actSub, setActSub] = useState<"all" | "food" | "do" | "guides">("all");
   const [copied, setCopied] = useState(false);
   const [expDesc, setExpDesc] = useState("");
   const [expAmount, setExpAmount] = useState("");
@@ -185,6 +186,12 @@ export default function TripPage() {
   const filtered = options.filter((o) => {
     if (filter === "all") return true;
     if (filter === "activity") {
+      if (actSub === "guides") {
+        return (
+          (o.type === "restaurant" || o.type === "activity") &&
+          !!guideBadgeFromOption(o)
+        );
+      }
       if (actSub === "food") return o.type === "restaurant";
       if (actSub === "do") return o.type === "activity";
       return o.type === "restaurant" || o.type === "activity";
@@ -458,6 +465,7 @@ export default function TripPage() {
                     ["all", "All"],
                     ["food", "Food"],
                     ["do", "Experiences"],
+                    ["guides", "From guides"],
                   ] as const
                 ).map(([k, label]) => (
                   <button
@@ -491,6 +499,11 @@ export default function TripPage() {
                       <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted-foreground)]">
                         {opt.type}
                       </p>
+                      {guideBadgeFromOption(opt) ? (
+                        <span className="mt-1 inline-flex max-w-full truncate rounded-full border border-[color-mix(in_srgb,var(--travis-green)_35%,transparent)] bg-[color-mix(in_srgb,var(--travis-green)_14%,transparent)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--deep-forest)]">
+                          {guideBadgeFromOption(opt)}
+                        </span>
+                      ) : null}
                       <h3 className="font-display font-bold">{opt.title}</h3>
                       {opt.subtitle && (
                         <p className="text-sm text-[var(--muted-foreground)]">{opt.subtitle}</p>
@@ -902,10 +915,22 @@ export default function TripPage() {
               style={{ WebkitOverflowScrolling: "touch" }}
             >
               {messages.length === 0 && (
-                <p className="text-sm text-[var(--muted-foreground)]">
-                  Tell me hard no&apos;s, must-dos, or ask for options. Demo replies are local —
-                  plug in an AI key for live search.
-                </p>
+                <div className="space-y-3">
+                  <p className="text-sm text-[var(--muted-foreground)]">
+                    Tell me hard no&apos;s, must-dos, or paste a guide URL to import spots. Demo replies are local.
+                  </p>
+                  <button
+                    type="button"
+                    className="rounded-full border border-[color-mix(in_srgb,var(--travis-green)_40%,var(--border))] bg-[color-mix(in_srgb,var(--travis-green)_10%,var(--card))] px-3 py-1.5 text-xs font-bold text-[var(--deep-forest)]"
+                    onClick={() =>
+                      setChatInput(
+                        "add these to the list https://www.instagram.com/madridfoodies/",
+                      )
+                    }
+                  >
+                    Add spots from a guide URL
+                  </button>
+                </div>
               )}
               {messages.map((m) => (
                 <div

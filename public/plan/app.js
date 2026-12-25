@@ -1,5 +1,16 @@
 var FLIGHT_MONTHS = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
-import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS, TRIP, PHOTOS } from "/plan/data.js";
+import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS as BASE_STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS, TRIP, PHOTOS } from "/plan/data.js";
+import {
+  loadGuideImports,
+  saveGuideImports,
+  isGuideImportIntent,
+  detectGuideTarget,
+  scanGuideInput,
+  guideBadgeForItem,
+  isGuideSourced,
+} from "/plan/guide-import.js";
+/** Live stay catalog: seed stays + guide imports (mutated via syncGuideStays). */
+let STAYS = BASE_STAYS.slice();
 import {
   CURRENCY_CATALOG,
   MAX_CURRENCY_OPTIONS,
@@ -46,13 +57,15 @@ import { createShareTripController } from "/plan/share.js";
    - Ola (franciscop/ola): smooth number interpolation for prices / currency
 ------------------------------------------------------------------- */
 /* ================= Plan: calendar, activities, map, picks ================= */
-const HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C1 8.4 3.1 5 6.5 5c2 0 3.6 1 4.5 2.5C11.9 6 13.5 5 15.5 5c3.4 0 5.5 3.4 4.1 6.8C19.5 16.4 12 21 12 21Z"/></svg>';
+const GUIDE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h6"/></svg>';
 const RING_SVG = '<svg viewBox="0 0 24 24" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="14" r="6"/><path d="m9 4 3 4 3-4"/></svg>';
-const COUPLE_BADGE = '<span class="pick-badge couple">' + HEART_SVG + 'Hosts’s pick</span>';
 const WEDDING_BADGE = '<span class="pick-badge wedding on-photo">' + RING_SVG + 'Group pick</span>';
 const WEDDING_BADGE_INLINE = '<span class="pick-badge wedding">' + RING_SVG + 'Group pick</span>';
 
-function isOfficial(item) { return !!item && !!item.couple; }
+function isOfficial(item) { return isGuideSourced(item); }
+function guidePickBadge(label) {
+  return '<span class="pick-badge guide">' + GUIDE_SVG + esc(label || "From guide") + "</span>";
+}
 function linStars(n) {
   if (!n) return "";
   const label = n === 3 ? "worth the flight" : n === 2 ? "worth a detour" : "worth a stop";
@@ -182,7 +195,13 @@ function createActivityAndSchedule({ title, date, start, durationMin, place, not
 }
 
 function allExploreActivities() {
+  const imported = ((state.guideImports && state.guideImports.activities) || []).map(a => ({
+    ...a,
+    section: a.section || "entertainment",
+    fromGuide: true,
+  }));
   return [
+    ...imported,
     ...(EXPLORE_ACTIVITIES || []),
     ...(state.customActivities || []),
   ];
@@ -677,7 +696,7 @@ function getSlotItems(slot) {
       slotId: slot.id,
       optId,
       name: pickName(it),
-      meta: isRoute ? "Route · Hosts" : [it.area, it.tag].filter(Boolean).join(" · "),
+      meta: isRoute ? "Route · Guide" : [it.area, it.tag].filter(Boolean).join(" · "),
       note: isRoute ? it.note : [it.note, it.order].filter(Boolean).join(" "),
       official: isOfficial(it),
       linStars: it.linStars || 0,
@@ -803,7 +822,7 @@ function renderActivities() {
       const avs = voterAvatars(id, "act-avs");
       const noAvs = noVoterAvatars(id);
       return '<div class="act-card ' + (item.official ? "official" : "") + '">' +
-        (item.official ? '<div class="act-badges">' + COUPLE_BADGE + (item.linStars ? linStars(item.linStars) : "") + "</div>" : "") +
+        (item.official ? '<div class="act-badges">' + guidePickBadge(guideBadgeForItem(item) || "From guide") + (item.linStars ? linStars(item.linStars) : "") + "</div>" : "") +
         (proposer ? '<div class="act-by">' + smallAvHtml(proposer, "act-by-av") + 'Proposed by ' + esc(proposer.label) + '</div>' : (item.proposedBy ? '<div class="act-by">Proposed by ' + esc(item.proposedBy) + '</div>' : '')) +
         '<div class="act-top"><div><div class="act-name">' + esc(item.name) + '</div><div class="act-meta">' + esc(item.meta) + "</div></div></div>" +
         (item.note ? '<div class="act-note">' + esc(item.note) + "</div>" : "") +
@@ -860,27 +879,28 @@ function renderActivities() {
 }
 
 /* ---------- Picks ---------- */
-const REC_FILTERS = [["all", "All"], ["couple", "Hosts"], ["eat", "Eat"], ["drink", "Drink & coffee"], ["routes", "Things to do"]];
+const REC_FILTERS = [["all", "All"], ["guides", "From guides"], ["eat", "Eat"], ["drink", "Drink & coffee"], ["routes", "Things to do"]];
 function recMatches(r, f) {
   if (f === "all") return true;
-  if (f === "couple") return !!r.couple;
+  if (f === "guides" || f === "couple") return isGuideSourced(r);
   if (f === "eat") return r.kind === "eat";
   if (f === "drink") return r.kind === "drink" || r.kind === "coffee" || r.kind === "bar";
   return false;
 }
 function curatorLinks(r) {
   return (r.curators || [])
-    .filter(c => c.url && !(r.couple && c.name === "Hosts"))
+    .filter(c => c.url && !(r.couple && /^(Hosts|Maia)/i.test(c.name || "")))
     .map(c =>
       '<a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.name) + (c.label && !/^Hosts/.test(c.name) ? " · " + esc(c.label) : "") + " ↗</a>")
     .join("");
 }
 function recCard(r) {
-  const official = !!r.couple;
+  const official = isGuideSourced(r);
   const links = curatorLinks(r);
   const note = [r.note, r.order].filter(Boolean).join(" ");
+  const gBadge = official ? guidePickBadge(guideBadgeForItem(r) || "From guide") : "";
   return '<article class="rec-card ' + (official ? "official" : "") + '">' +
-    '<div class="rec-badges">' + (official ? COUPLE_BADGE : "") + (official && r.linStars ? linStars(r.linStars) : "") + (official && r.num ? '<span class="rec-num">#' + r.num + "</span>" : "") + "</div>" +
+    '<div class="rec-badges">' + gBadge + (official && r.linStars ? linStars(r.linStars) : "") + (official && r.num ? '<span class="rec-num">#' + r.num + "</span>" : "") + "</div>" +
     '<div class="rec-name"><span>' + esc(r.name) + "</span></div>" +
     '<div class="rec-meta">' + esc([r.area, r.tag, official && r.linStars ? linLabel(r.linStars) : ""].filter(Boolean).join(" · ")) + "</div>" +
     (note ? '<div class="rec-note">' + esc(note) + "</div>" : "") +
@@ -888,22 +908,22 @@ function recCard(r) {
     "</article>";
 }
 function routeCard(rt, i) {
-  return '<article class="rec-card route-card official"><div class="rec-badges">' + COUPLE_BADGE + '<span class="rec-num">' + (i + 1) + "</span></div>" +
+  return '<article class="rec-card route-card official"><div class="rec-badges">' + guidePickBadge("From guide") + '<span class="rec-num">' + (i + 1) + "</span></div>" +
     '<div class="rec-name"><span>' + esc(rt.title) + "</span></div>" + (rt.note ? '<div class="rec-note">' + esc(rt.note) + "</div>" : "") + "</article>";
 }
 function renderPicks() {
   const el = document.getElementById("plan-picks");
-  const f = state.recFilter;
+  const f = state.recFilter === "couple" ? "guides" : state.recFilter;
   const pills = '<div class="pill-group" id="recPills" style="margin-bottom:6px">' + REC_FILTERS.map(([k, l]) => '<button class="cat-pill ' + (f === k ? "active" : "") + '" data-recf="' + k + '" type="button">' + esc(l) + "</button>").join("") + "</div>";
   let body = "";
   if (f === "routes") {
     body = '<div class="rec-grid">' + COUPLE_ROUTES.map(routeCard).join("") + "</div>";
   } else {
-    const couple = RECOMMENDATIONS.filter(r => r.couple && recMatches(r, f)).sort((a, b) => a.num - b.num);
-    const others = RECOMMENDATIONS.filter(r => !r.couple && recMatches(r, f));
-    if (couple.length) body += '<div class="rec-group">Group favorites</div><div class="rec-grid">' + couple.map(recCard).join("") + "</div>";
-    if (f === "all" || f === "couple") body += '<div class="rec-group">Routes to try</div><div class="rec-grid">' + COUPLE_ROUTES.map(routeCard).join("") + "</div>";
-    if (others.length && f !== "couple") body += '<div class="rec-group">More picks</div><div class="rec-grid">' + others.map(recCard).join("") + "</div>";
+    const guideRecs = allFoodAndGuideRecs().filter(r => isGuideSourced(r) && recMatches(r, f === "guides" ? "all" : f)).sort((a, b) => (a.num || 99) - (b.num || 99));
+    const others = allFoodAndGuideRecs().filter(r => !isGuideSourced(r) && recMatches(r, f));
+    if (guideRecs.length) body += '<div class="rec-group">From guides</div><div class="rec-grid">' + guideRecs.map(recCard).join("") + "</div>";
+    if (f === "all" || f === "guides") body += '<div class="rec-group">Routes to try</div><div class="rec-grid">' + COUPLE_ROUTES.map(routeCard).join("") + "</div>";
+    if (others.length && f !== "guides") body += '<div class="rec-group">More picks</div><div class="rec-grid">' + others.map(recCard).join("") + "</div>";
   }
   el.innerHTML = pills + body;
   el.querySelectorAll("[data-recf]").forEach(b => b.addEventListener("click", () => { state.recFilter = b.dataset.recf; renderPicks(); }));
@@ -939,6 +959,7 @@ const stayById = id => STAYS.find(s => s.id === id);
 
 function stayPassesFilters(st) {
   if (state.stayCat === "confirmed" && !st.confirmed) return false;
+  if (state.stayCat === "guides") return !!(st.fromGuide || st.guideBadge);
   if (state.stayCat !== "all" && state.stayCat !== "confirmed" && st.category !== state.stayCat) return false;
   if (state.stayVotedOnly && getTally(st.id).details.length === 0) return false;
   return stayInSelectedAreas(st);
@@ -957,7 +978,7 @@ function renderMapShell() {
   el.innerHTML =
     '<div class="map-areas" id="mapAreaChips" role="group" aria-label="Areas"></div>' +
     '<div class="map-legend compact">' +
-    '<button type="button" data-layer="picks"><i class="lg-pick"></i>Picks <small><b class="lg-gold"></b>Hosts</small></button>' +
+    '<button type="button" data-layer="picks"><i class="lg-pick"></i>Picks <small><b class="lg-gold"></b>Guides</small></button>' +
     '<button type="button" data-layer="sights"><i class="lg-sight"></i>Sights</button>' +
     '<button type="button" id="mapVenueBtn"><i class="lg-venue"></i>Meetup spot</button></div>' +
     '<div class="map-box"><div id="tripMap"></div>' + (isTouch ? '<div class="touch-hint" id="touchHint" aria-hidden="true">Use two fingers to move the map</div>' : "") +
@@ -1020,7 +1041,7 @@ function applyMapLayers() {
 }
 function renderMapChips() {
   const chips = document.getElementById("mapAreaChips");
-  if (chips) chips.innerHTML = areaPillHtml(STAYS.filter(s => state.stayCat === "all" || (state.stayCat === "confirmed" ? s.confirmed : s.category === state.stayCat)));
+  if (chips) chips.innerHTML = areaPillHtml(STAYS.filter(s => state.stayCat === "all" || (state.stayCat === "confirmed" ? s.confirmed : state.stayCat === "guides" ? (s.fromGuide || s.guideBadge) : s.category === state.stayCat)));
   renderMapFoot();
 }
 function visibleStayCount() {
@@ -1126,8 +1147,8 @@ function refreshMapData(refit) {
   for (const r of RECOMMENDATIONS) {
     if (r.lat == null || r.lng == null) continue;
     const m = L.marker([r.lat, r.lng], { icon: plainIcon(L, r.couple ? "pick" : "curator", "", r.couple ? 13 : 10), zIndexOffset: r.couple ? 20 : 10, title: r.name, opacity: 0.9 });
-    const src = (r.curators || []).filter(c => !(r.couple && c.name === "Hosts")).map(c => esc(c.name)).join(", ");
-    m.bindPopup((r.couple ? '<div class="mp-badges">' + COUPLE_BADGE + (r.linStars ? " " + linStars(r.linStars) : "") + "</div>" : "") +
+    const src = (r.curators || []).filter(c => !(r.couple && /^(Hosts|Maia)/i.test(c.name || ""))).map(c => esc(c.name)).join(", ");
+    m.bindPopup((isGuideSourced(r) ? '<div class="mp-badges">' + guidePickBadge(guideBadgeForItem(r) || "From guide") + (r.linStars ? " " + linStars(r.linStars) : "") + "</div>" : "") +
       '<div class="mp-title">' + esc(r.name) + '</div><div class="mp-sub">' + esc([r.area, r.tag].filter(Boolean).join(" · ")) + (src ? " · " + src : "") + "</div>",
       { maxWidth: 220, minWidth: 140, autoPanPadding: [18, 18] });
     if (r.couple) coupleMarkers.push(m); else mapGroups.picks.addLayer(m);
@@ -1593,6 +1614,7 @@ const state = {
   exploreTab: "flights",
   actSection: "all",
   foodFilter: "all",
+  guideImports: { version: 1, food: [], activities: [], stays: [] },
   mapLayers: { stays: true, picks: false, sights: false },
   staysView: "list",
   mapArea: false,
@@ -1619,11 +1641,32 @@ const state = {
   customActivities: [],
 };
 
+function syncGuideStays() {
+  STAYS = BASE_STAYS.concat((state.guideImports && state.guideImports.stays) || []);
+}
+
+function hydrateGuideImports() {
+  state.guideImports = loadGuideImports();
+  syncGuideStays();
+}
+
+function persistGuideImports() {
+  saveGuideImports(state.guideImports || { food: [], activities: [], stays: [] });
+  syncGuideStays();
+}
+
+function allFoodAndGuideRecs() {
+  const imported = (state.guideImports && state.guideImports.food) || [];
+  const seen = new Set(imported.map(r => r.id));
+  return [...imported, ...RECOMMENDATIONS.filter(r => !seen.has(r.id))];
+}
+
 const NAVS = ["explore", "plan", "results", "tab"];
 const VIEWS = ["home", ...NAVS];
 const EXPLORE_TABS = ["flights", "stays", "activities"];
 const PLAN_TABS = ["calendar", "activities", "picks"];
 const TRAVIS_CHIPS = [
+  "Add spots from a guide URL",
   "Cheapest nonstop flight",
   "Best stay for 7 near Chueca",
   "What's leading the vote?",
@@ -1781,7 +1824,7 @@ function areaPillHtml(stays) {
 function renderAreaPills() {
   const el = document.getElementById("stayHoodPills");
   if (!el) return;
-  const base = STAYS.filter(s => state.stayCat === "all" || (state.stayCat === "confirmed" ? s.confirmed : s.category === state.stayCat));
+  const base = STAYS.filter(s => state.stayCat === "all" || (state.stayCat === "confirmed" ? s.confirmed : state.stayCat === "guides" ? (s.fromGuide || s.guideBadge) : s.category === state.stayCat));
   const btn = document.getElementById("openMapBtn");
   el.innerHTML = areaPillHtml(base);
   if (btn) el.appendChild(btn);
@@ -4371,6 +4414,7 @@ function renderStaysInner() {
   });
 
   if (state.stayCat === "confirmed") list = list.filter(x => x.stay.confirmed);
+  else if (state.stayCat === "guides") list = list.filter(x => x.stay.fromGuide || x.stay.guideBadge);
   else if (state.stayCat !== "all") list = list.filter(x => x.stay.category === state.stayCat);
   list = list.filter(x => stayInSelectedAreas(x.stay));
   if (state.mapArea) list = list.filter(x => stayInMapBounds(x.stay));
@@ -4430,6 +4474,7 @@ function renderStaysInner() {
         <div class="card-photo-wrap">
           ${galleryHtml(stay, "card")}
           ${statusBadge ? `<span class="photo-badge ${isConf ? "confirmed" : ""}">${esc(statusBadge)}</span>` : ""}
+          ${stay.fromGuide || stay.guideBadge ? `<span class="stay-guide-badge">${esc(stay.guideBadge || "From guide")}</span>` : ""}
           ${isWedding ? WEDDING_BADGE : ""}
           ${tallyPill(t)}
           ${voterAvatars(stay.id, "on-photo")}
@@ -6014,6 +6059,7 @@ function renderTravisMsgs() {
     closeTravisAssistant();
     setNav("results");
   }));
+  el.querySelectorAll("[data-chip]").forEach(b => b.addEventListener("click", () => sendTravisMessage(b.dataset.chip)));
   el.scrollTop = el.scrollHeight;
 }
 
@@ -6137,8 +6183,129 @@ function replyWedding() {
     return `<div class="opt"><div class="opt-title">${esc(ev.title || "Event")}</div><div class="opt-sub">${esc(when)}${ev.place ? " · " + esc(ev.place) : ""}${ev.note ? " · " + esc(ev.note) : ""}</div></div>`;
   }).join("");
 }
+function guideSpotPrevHtml(spot, target) {
+  const jump = target === "stays"
+    ? `data-jump-stay="${esc(spot.id)}"`
+    : isFoodKind(spot.kind)
+      ? `data-jump-food="${esc(spot.id)}"`
+      : `data-jump-activity="${esc(spot.id)}"`;
+  return travisPrevHtml({
+    jumpAttr: jump,
+    thumb: spot.photo || "",
+    kicker: spot.name,
+    tag: spot.guideBadge || "From guide",
+    sub: [spot.area, spot.tag || spot.kind].filter(Boolean).join(" · "),
+  });
+}
+
+function commitGuideImport(scan) {
+  if (!scan || !scan.spots || !scan.spots.length) return [];
+  const gi = state.guideImports || { food: [], activities: [], stays: [] };
+  const added = [];
+  const stamp = Date.now();
+  for (let i = 0; i < scan.spots.length; i++) {
+    const raw = scan.spots[i];
+    const asStay = scan.target === "stays" || raw.kind === "stay";
+    const asFood = !asStay && (isFoodKind(raw.kind) || !raw.kind || raw.kind === "eat" || raw.kind === "drink" || raw.kind === "coffee" || raw.kind === "bar");
+    const id = raw.id || nextId(asStay ? "stay-guide" : asFood ? "rec-guide" : "xp-guide");
+    if (asStay) {
+      const stay = {
+        id,
+        name: raw.name,
+        category: raw.category || "hotel",
+        categoryLabel: raw.categoryLabel || raw.tag || "Stay",
+        area: raw.area || "",
+        hood: raw.hood || raw.area || "",
+        zone: "preferred",
+        rating: raw.rating || "",
+        reviews: raw.reviews || "",
+        photo: raw.photo || "",
+        photos: raw.photo ? [raw.photo] : [],
+        photoCredit: raw.guideBadge || "Guide import",
+        confirmed: false,
+        statusLabel: raw.statusLabel || "Guide pick",
+        nightlyTotalUsd: raw.nightlyTotalUsd ?? null,
+        sevenNightUsd: raw.sevenNightUsd ?? null,
+        setup: raw.setup || "Imported from a guide",
+        vinuelas: raw.vinuelas || "",
+        note: raw.note || "",
+        fromGuide: true,
+        guideBadge: raw.guideBadge || scan.badge || "From guide",
+        guideSourceUrl: scan.sourceUrl || "",
+        lat: raw.lat,
+        lng: raw.lng,
+      };
+      if (!gi.stays.some(s => s.name === stay.name)) {
+        gi.stays = [stay, ...gi.stays].slice(0, 40);
+        added.push(stay);
+      }
+    } else if (asFood) {
+      const food = {
+        id,
+        name: raw.name,
+        kind: raw.kind || "eat",
+        area: raw.area || "",
+        tag: raw.tag || "Guide pick",
+        photo: raw.photo || "",
+        note: raw.note || "",
+        fromGuide: true,
+        guideBadge: raw.guideBadge || scan.badge || "From guide",
+        guideSourceUrl: scan.sourceUrl || "",
+        couple: false,
+        importedAt: stamp,
+      };
+      if (!gi.food.some(s => s.name === food.name && s.guideBadge === food.guideBadge)) {
+        gi.food = [food, ...gi.food].slice(0, 80);
+        added.push(food);
+      }
+    } else {
+      const act = {
+        id,
+        name: raw.name,
+        area: raw.area || "",
+        tag: raw.tag || "Guide pick",
+        section: raw.section || "entertainment",
+        photo: raw.photo || "",
+        note: raw.note || "",
+        fromGuide: true,
+        guideBadge: raw.guideBadge || scan.badge || "From guide",
+        guideSourceUrl: scan.sourceUrl || "",
+        couple: false,
+        importedAt: stamp,
+      };
+      if (!gi.activities.some(s => s.name === act.name)) {
+        gi.activities = [act, ...gi.activities].slice(0, 80);
+        added.push(act);
+      }
+    }
+  }
+  state.guideImports = gi;
+  persistGuideImports();
+  renderAll();
+  return added;
+}
+
+function replyGuideImport(text) {
+  const target = detectGuideTarget(text);
+  const scan = scanGuideInput(text, { target });
+  if (scan.needsInput) {
+    return `<p class="travis-intro">Paste an Instagram, TikTok, blog, or Maps list URL — or a plain list of spots — and I’ll scan it into Activities or Stays.</p>
+      <p class="travis-hint">Try: <button type="button" class="travis-chip-inline" data-chip="add these to the list https://www.instagram.com/madridfoodies/">IG · @madridfoodies</button> or <button type="button" class="travis-chip-inline" data-chip="scan this guide and add to activities https://www.eater.com/maps/best-madrid-restaurants-38">Blog · Eater Madrid 38</button></p>`;
+  }
+  const added = commitGuideImport(scan);
+  if (!added.length) {
+    return `<p class="travis-intro">Those spots are already on your trip.</p>`;
+  }
+  const where = scan.target === "stays" ? "Stays" : "Activities";
+  const filterHint = scan.target === "stays" ? "" : ` Filter <strong>From guides</strong> to see them.`;
+  return `<p class="travis-intro">Added <strong>${added.length}</strong> pick${added.length === 1 ? "" : "s"} to ${where} <span class="travis-guide-pill">${esc(scan.badge || "From guide")}</span></p>
+    <div class="travis-prevs">${added.slice(0, 6).map(s => guideSpotPrevHtml(s, scan.target)).join("")}</div>
+    <p class="travis-hint">They’re live in Explore now.${filterHint}</p>`;
+}
+
 function travisReply(text) {
   const q = String(text || "").toLowerCase();
+  if (isGuideImportIntent(text)) return replyGuideImport(text);
   if (/cheap|nonstop|flight/.test(q) && !/stay|hotel|apartment/.test(q)) return replyCheapestNonstop();
   if (/chueca|stay|hotel|apartment|best stay/.test(q)) return replyChuecaStay();
   if (/food|restaurant|eat|dinner|lunch|tapas/.test(q)) return replyFoodPicks();
@@ -6147,15 +6314,25 @@ function travisReply(text) {
   if (/constraint|hard no|must-do|must do/.test(q)) return replyConstraint(text);
   if (/wedding|schedule|viñuelas|vinuelas|ceremony/.test(q)) return replyWedding();
   if (/currency|shekel|euro|dollar|₪|€|\$/.test(q)) {
-    return `Prices show in <strong>${esc(state.currency)}</strong> right now. Use the header currency switcher, or Profile → Currency to edit options — everything converts live.`;
+    return `Prices show in <strong>${esc(state.currency)}</strong> right now. Use the header currency switcher, or Profile → Currency to edit options. Everything converts live.`;
   }
-  // Default: mix of cheap nonstop + top stay
-  return `I can dig into flights, stays, votes, the wedding schedule, or save a constraint. Try a chip — or ask “cheapest nonstop” / “Chueca stay” / “what's leading?”.`;
+  return `I can dig into flights, stays, votes, import a guide, or save a constraint. Try a chip, or ask “cheapest nonstop” / “Chueca stay” / “what's leading?”.`;
 }
 function sendTravisMessage(text) {
   const msg = String(text || "").trim();
   if (!msg) return;
   travisThread.push({ role: "user", text: msg });
+  const willScan = isGuideImportIntent(msg) && !scanGuideInput(msg, { target: detectGuideTarget(msg) }).needsInput;
+  if (willScan) {
+    travisThread.push({ role: "bot", html: `<p class="travis-scanning"><span class="travis-scan-dot" aria-hidden="true"></span>Travis is scanning your guide…</p>` });
+    renderTravisMsgs();
+    window.setTimeout(() => {
+      const last = travisThread[travisThread.length - 1];
+      if (last && last.role === "bot") last.html = travisReply(msg);
+      renderTravisMsgs();
+    }, 700);
+    return;
+  }
   travisThread.push({ role: "bot", html: travisReply(msg) });
   renderTravisMsgs();
 }
@@ -6167,16 +6344,16 @@ try {
 
 function foodMatches(r, f) {
   if (f === "all") return true;
-  if (f === "hosts") return !!r.couple;
+  if (f === "guides" || f === "hosts") return isGuideSourced(r);
   if (f === "eat") return r.kind === "eat";
   if (f === "drink") return r.kind === "drink" || r.kind === "coffee" || r.kind === "bar";
   return true;
 }
 function allFoodItems() {
-  return RECOMMENDATIONS
+  return allFoodAndGuideRecs()
     .filter(r => isFoodKind(r.kind))
     .slice()
-    .sort((a, b) => Number(!!b.couple) - Number(!!a.couple) || (a.num || 99) - (b.num || 99) || a.name.localeCompare(b.name));
+    .sort((a, b) => Number(isGuideSourced(b)) - Number(isGuideSourced(a)) || (a.num || 99) - (b.num || 99) || a.name.localeCompare(b.name));
 }
 function exploreFoodItems() {
   return allFoodItems().filter(r => foodMatches(r, state.foodFilter));
@@ -6203,8 +6380,9 @@ function pickVoteAttr(item) {
 }
 function pickCardHtml(item, voteAttr) {
   const myVote = state.profileId ? state.votes[state.profileId]?.[item.id]?.vote : null;
-  const badgeLabel = item.couple ? "Hosts" : (item.tag || "");
-  const badgeClass = item.couple ? "pick-card-badge host" : "pick-card-badge";
+  const guideLabel = guideBadgeForItem(item);
+  const badgeLabel = guideLabel || item.tag || "";
+  const badgeClass = guideLabel ? "pick-card-badge guide" : "pick-card-badge";
   const meta = [item.area, item.tag].filter(Boolean).join(" · ");
   const note = item.note || item.order || "";
   const scheduled = findEntryBySource(state.calEntries, item.id);
@@ -6808,7 +6986,10 @@ window.addEventListener("resize", () => { syncCurrencyUI(false); syncSegThumb(fa
 if (document.fonts?.ready) document.fonts.ready.then(() => { syncCurrencyUI(false); syncSegThumb(false); });
 
 hydrateCalendar();
+hydrateGuideImports();
 applySavedUiState();
+if (state.foodFilter === "hosts") state.foodFilter = "guides";
+if (state.recFilter === "couple") state.recFilter = "guides";
 if (state.calDay && typeof state.calDay === "string" && !/^\d{4}-\d{2}-\d{2}$/.test(state.calDay)) state.calDay = null;
 syncFilterControls();
 setNav(state.nav);
@@ -7168,7 +7349,7 @@ function openActivitySheet(itemId) {
       </div>
       ${CLOSE_BTN}
     </div>
-    ${item.official ? `<div style="margin:6px 0">${COUPLE_BADGE}</div>` : ""}
+    ${item.official ? `<div style="margin:6px 0">${guidePickBadge(guideBadgeForItem(item) || "From guide")}</div>` : ""}
     ${proposer ? `<div class="act-by">${smallAvHtml(proposer, "act-by-av")}Proposed by ${esc(proposer.label)}</div>` : ""}
     ${item.meta ? `<div class="sheet-sec"><div>${esc(item.meta)}</div></div>` : ""}
     ${item.note ? `<div class="sheet-sec"><div class="muted">${esc(item.note)}</div></div>` : ""}

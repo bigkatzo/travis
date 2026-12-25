@@ -35,6 +35,12 @@ import {
 import { extractTripFromText, buildFollowUpQuestions } from "./intake";
 import { equalSplits } from "./finance";
 import { hashPin } from "./pin";
+import {
+  isGuideImportIntent,
+  detectGuideTarget,
+  scanGuideInput,
+  spotsToTripOptions,
+} from "./guide-import";
 
 /** Bumped so browsers with the old Cali seed pick up the Madrid wedding demo. */
 const STORAGE_KEY = "travis_demo_v2";
@@ -544,7 +550,7 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         };
         const tripOptions = store.options.filter((o) => o.tripId === tripId);
         const tripVotes = store.votes.filter((v) => v.tripId === tripId);
-        const reply = craftAssistantReply(content, tripOptions, tripVotes);
+        const reply = craftAssistantReply(content, tripOptions, tripVotes, tripId);
         const assistantMsg: AssistantMessage = {
           id: `am_${nanoid(8)}`,
           tripId,
@@ -568,8 +574,12 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
               },
             ];
           }
+          const nextOptions = reply.newOptions?.length
+            ? [...prev.options, ...reply.newOptions]
+            : prev.options;
           return {
             ...prev,
+            options: nextOptions,
             assistantMessages: [...prev.assistantMessages, userMsg, assistantMsg],
             preferences,
           };
@@ -667,9 +677,11 @@ function craftAssistantReply(
   content: string,
   options: TripOption[] = [],
   votes: Vote[] = [],
+  tripId = "",
 ): {
   text: string;
   previews?: AssistantPreview[];
+  newOptions?: TripOption[];
   preference?: {
     kind: "must" | "preference" | "dealbreaker";
     category: string;
@@ -679,6 +691,29 @@ function craftAssistantReply(
   };
 } {
   const lower = content.toLowerCase();
+  if (isGuideImportIntent(content)) {
+    const target = detectGuideTarget(content);
+    const scan = scanGuideInput(content, { target });
+    if (scan.needsInput) {
+      return {
+        text: "Paste an Instagram, TikTok, blog, or Maps list URL and I'll scan spots into Activities or Stays. Try “add these to the list https://www.instagram.com/madridfoodies/”.",
+      };
+    }
+    const created = spotsToTripOptions(tripId, scan.spots, scan.target);
+    const where = scan.target === "stays" ? "Stays" : "Activities";
+    return {
+      text: `Added ${created.length} picks to ${where} · ${scan.badge}. They're live in Discover with a From guides source badge.`,
+      newOptions: created,
+      previews: created.map((o) => ({
+        optionId: o.id,
+        kind: o.type,
+        title: o.title,
+        subtitle: o.subtitle,
+        tag: scan.badge,
+        imageUrl: o.imageUrl,
+      })),
+    };
+  }
   if (/saturday|no travel|can't fly|cannot fly/.test(lower)) {
     return {
       text: "Got it. I'll mark that as a hard no for you. Want me to tell the group anonymously (\"1 traveler can't travel that day\"), or keep it private?",

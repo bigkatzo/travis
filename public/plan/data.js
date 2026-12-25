@@ -2862,7 +2862,7 @@ export const EXPLORE_ACTIVITIES = [
   { id: "xp-tourist", name: "Classic tourist loop", area: "Centro", tag: "Walk", section: "entertainment", photo: PHOTOS.madridStreet, note: "Plaza Mayor, San Miguel, Sol, Gran Vía", couple: true }
 ];
 
-// Curated recommendations. couple: true = from Maia & Rafael's wedding site (The MaiaLin Guide / What to Do)
+// Curated recommendations. couple: true = guide-sourced picks (legacy field; UI shows From guide badges)
 export const RECOMMENDATIONS = [
   { "id": "rec-mr-el-senor-martin", "name": "El Señor Martín", "kind": "eat", "area": "Salesas", "tag": "Seafood", "photo": PHOTOS.seafood, "note": "Seafood, cooked simply.", "order": "Order a whole fish (the red snapper, if they have it).", "couple": true, "linStars": 3, "num": 1, "lat": 40.42609, "lng": -3.69388, "maps": "https://www.google.com/maps/search/?api=1&query=40.42609,-3.69388", "curators": [
       { "name": "Maia & Rafa", "label": "3 Lin Stars", "url": "" }

@@ -765,6 +765,41 @@
       padding: 8px 12px; border-radius: var(--pill); cursor: pointer; white-space: nowrap;
     }
     .travis-chip:active { background: rgba(25, 199, 107, 0.14); }
+    .travis-chip-inline {
+      display: inline-flex; align-items: center; margin: 2px 4px 2px 0; padding: 5px 10px;
+      border-radius: 999px; border: 1px solid color-mix(in srgb, var(--travis-green) 40%, var(--border));
+      background: color-mix(in srgb, var(--travis-green) 10%, var(--card)); color: var(--deep-forest);
+      font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .travis-hint { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+    .travis-guide-pill {
+      display: inline-flex; align-items: center; margin-left: 6px; padding: 2px 8px;
+      border-radius: 999px; font-size: 11px; font-weight: 800;
+      background: color-mix(in srgb, var(--travis-green) 16%, transparent);
+      color: var(--deep-forest); border: 1px solid color-mix(in srgb, var(--travis-green) 35%, transparent);
+      vertical-align: middle;
+    }
+    .travis-scanning {
+      display: flex; align-items: center; gap: 10px; margin: 0; font-weight: 700; color: var(--deep-forest);
+    }
+    .travis-scan-dot {
+      width: 10px; height: 10px; border-radius: 50%; background: var(--travis-green);
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--travis-green) 55%, transparent);
+      animation: travis-scan-pulse 1.1s ease-out infinite;
+    }
+    @keyframes travis-scan-pulse {
+      0% { transform: scale(0.85); box-shadow: 0 0 0 0 color-mix(in srgb, var(--travis-green) 45%, transparent); }
+      70% { transform: scale(1); box-shadow: 0 0 0 10px transparent; }
+      100% { transform: scale(0.85); box-shadow: 0 0 0 0 transparent; }
+    }
+    .photo-badge.guide, .stay-guide-badge {
+      position: absolute; left: 10px; top: 10px; z-index: 2;
+      font-size: 11px; font-weight: 800; padding: 5px 9px; border-radius: var(--pill);
+      background: color-mix(in srgb, var(--travis-green) 16%, rgba(255,255,255,0.92));
+      color: var(--deep-forest); border: 1px solid color-mix(in srgb, var(--travis-green) 35%, transparent);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      max-width: calc(100% - 20px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
     .travis-compose {
       display: flex; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--glass-border);
       flex-shrink: 0; touch-action: none;
@@ -1292,7 +1327,14 @@
       color: var(--deep-forest); backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px); box-shadow: 0 1px 4px rgba(0,0,0,0.12);
     }
-    .pick-card-badge.host { background: #1f1a17; color: #f6e7c8; }
+    .pick-card-badge.guide {
+      background: color-mix(in srgb, var(--travis-green) 16%, rgba(255,255,255,0.92));
+      color: var(--deep-forest);
+      border: 1px solid color-mix(in srgb, var(--travis-green) 35%, transparent);
+      max-width: calc(100% - 20px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     .pick-card-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
     .pick-card-head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
     .pick-card-copy { flex: 1; min-width: 0; }
@@ -1378,8 +1420,14 @@
     /* Badges: official picks + wedding hotel */
     .pick-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.01em; line-height: 1; padding: 4px 8px 4px 6px; border-radius: 999px; white-space: nowrap; }
     .pick-badge svg { width: 11px; height: 11px; flex-shrink: 0; }
-    .pick-badge.couple { background: #1f1a17; color: #f6e7c8; }
-    .pick-badge.couple svg { fill: #d9b36a; }
+    .pick-badge.couple,
+    .pick-badge.guide {
+      background: color-mix(in srgb, var(--travis-green) 14%, var(--card));
+      color: var(--deep-forest);
+      border: 1px solid color-mix(in srgb, var(--travis-green) 32%, transparent);
+    }
+    .pick-badge.guide svg { stroke: var(--travis-green); fill: none; }
+    .pick-badge.couple svg { fill: var(--travis-green); stroke: none; }
     .pick-badge.wedding { background: var(--card); color: #1f1a17; box-shadow: 0 1px 4px rgba(0,0,0,0.18); }
     .pick-badge.wedding svg { stroke: #b8892f; fill: none; }
     .pick-badge.on-photo { position: absolute; left: 10px; bottom: 10px; z-index: 2; }
@@ -4085,6 +4133,7 @@
         <div class="filter-row">
           <div class="pill-group" id="stayCatPills">
             <button class="cat-pill active" data-scat="all" type="button">All</button>
+            <button class="cat-pill" data-scat="guides" type="button">From guides</button>
             <button class="cat-pill pill-accent" id="stayMostVotedBtn" type="button" aria-pressed="false">Most voted</button>
             <button class="cat-pill pill-accent" id="stayVotedOnlyBtn" type="button" aria-pressed="false">Voted</button>
             <button class="cat-pill" data-scat="apartment" type="button">4BR flat</button>
@@ -4120,7 +4169,7 @@
         <div class="filter-row hidden" id="actFoodSubFilters">
           <div class="pill-group" id="foodFilterPills" role="group" aria-label="Food filters">
             <button class="cat-pill active" data-foodf="all" type="button">All</button>
-            <button class="cat-pill" data-foodf="hosts" type="button">Hosts</button>
+            <button class="cat-pill" data-foodf="guides" type="button">From guides</button>
             <button class="cat-pill" data-foodf="eat" type="button">Eat</button>
             <button class="cat-pill" data-foodf="drink" type="button">Drink &amp; coffee</button>
           </div>
@@ -4283,7 +4332,7 @@
     <div id="travisMsgs" class="travis-msgs" aria-live="polite"></div>
     <div class="travis-chips" id="travisChips" role="group" aria-label="Quick prompts"></div>
     <form class="travis-compose" id="travisCompose">
-      <input id="travisInput" type="text" autocomplete="off" placeholder="Ask about flights, stays, votes…" aria-label="Message Travis" />
+      <input id="travisInput" type="text" autocomplete="off" placeholder="Ask Travis, or paste a guide URL…" aria-label="Message Travis" />
       <button type="submit">Send</button>
     </form>
   </aside>
