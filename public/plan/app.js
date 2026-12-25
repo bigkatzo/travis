@@ -1822,11 +1822,15 @@ function showToast(msg, icon) {
   el.innerHTML = (icon ? ICON[icon] : "") + `<span>${esc(msg)}</span>`;
   clearTimeout(toastTimer);
   el.classList.add("show");
-  if (M) anim(el, { opacity: [0, 1], y: [14, 0], scale: [0.96, 1] }, SPRING);
-  else el.style.opacity = 1;
+  // Keep x at -50% while animating y/scale so left:50% centering never clips on mobile.
+  if (M) anim(el, { opacity: [0, 1], x: "-50%", y: [14, 0], scale: [0.96, 1] }, SPRING);
+  else {
+    el.style.opacity = 1;
+    el.style.transform = "translateX(-50%)";
+  }
   toastTimer = setTimeout(() => {
     if (M) {
-      const a = anim(el, { opacity: 0, y: 8 }, { duration: 0.18 });
+      const a = anim(el, { opacity: 0, x: "-50%", y: 8 }, { duration: 0.18 });
       if (a?.finished) a.finished.then(() => el.classList.remove("show")).catch(() => {});
       else el.classList.remove("show");
     } else { el.style.opacity = 0; el.classList.remove("show"); }

@@ -198,11 +198,34 @@ async function runViewport(browser, { width, height, label, screenshotEdit }) {
     const off = page.locator('#currEditPanel .curr-edit-row:not(.on)').first();
     if (await off.count()) {
       await off.click();
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(350);
       const afterCount = await page.evaluate(
         () => document.querySelectorAll("#currEditPanel .curr-edit-row.on").length
       );
       if (afterCount > 3) errors.push(`${label}: max-3 cap failed (${afterCount})`);
+      // Max-3 toast must stay fully on-screen (centered, wrapping).
+      const toastBox = await page.evaluate(() => {
+        const t = document.getElementById("toast");
+        if (!t || !t.classList.contains("show")) return { missing: true };
+        const r = t.getBoundingClientRect();
+        return {
+          left: r.left,
+          right: r.right,
+          width: r.width,
+          vw: window.innerWidth,
+          clipsLeft: r.left < -1,
+          clipsRight: r.right > window.innerWidth + 1,
+          text: t.textContent || "",
+        };
+      });
+      if (toastBox.missing) errors.push(`${label}: max-3 toast not shown`);
+      else {
+        if (toastBox.clipsRight) errors.push(`${label}: toast clips right (${toastBox.right}>${toastBox.vw})`);
+        if (toastBox.clipsLeft) errors.push(`${label}: toast clips left (${toastBox.left})`);
+        if (toastBox.width > toastBox.vw - 24) {
+          errors.push(`${label}: toast wider than viewport padding (${toastBox.width} vs ${toastBox.vw})`);
+        }
+      }
     }
   } else {
     // Add until 3
