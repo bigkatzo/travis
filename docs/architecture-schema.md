@@ -14,7 +14,7 @@ These choices are locked for launch. Contracts assume this topology; adapters ma
 | --- | --- | --- |
 | App / edge | **Next.js on Vercel** (`travis.run`) | App Router UI + API routes |
 | Data / auth | **Supabase** (Postgres, Auth + guest cookie, Realtime `trip:<id>` channels, Storage) | Canonical trip truth, RLS, live member sync, media |
-| LLM | **Vercel AI SDK + AI Gateway** | Agent tools, intake, guide import, structured extraction |
+| LLM | **Vercel AI SDK + AI Gateway** (cost-first interchangeable router) | Agent tools, intake, guide import, structured extraction; never locked to one provider |
 | Memory | **HydraDB** behind `MemoryProvider` | S3-native multi-tenant namespaces `trip_<id>` and `user_<id>` for temporal group-chat + cross-trip memory; Postgres `agent_memories` is fallback/mirror |
 | Async work | **Vercel Workflows / Queues** | Durable `agent_jobs` execution (covers, avatars, memory ingest, payment sync) |
 | Payments | **Stripe Checkout + Connect** | Headless Checkout, Connect for merchants/hosts; webhook-first ledger |
@@ -22,6 +22,27 @@ These choices are locked for launch. Contracts assume this topology; adapters ma
 | Visuals | **Fal / AI Gateway** | Async trip covers + traveler PFPs via `visual_generation_jobs` / `agent_jobs` |
 
 Day-1 scale-proofing in SQL: `trip_id`-first composite indexes on every trip-scoped table, unique `idempotency_key` on payment/checkout mutations, `stripe_webhook_events` dedupe, and durable `agent_jobs` for queue workers. Target: O(1) per-trip isolation at 100k+ concurrent trips.
+
+### Cost-First Interchangeable Model Router
+
+Models are fully interchangeable via **Vercel AI SDK + AI Gateway**. Product code depends on `ModelTier` and `ModelRouteConfig` (`travis-schema.ts`), never on a hard-coded provider model id. Swap Anthropic / OpenAI / Google / etc. by editing gateway routes without changing agent tools.
+
+Route by **task complexity**, defaulting to inexpensive intelligence:
+
+| Tier | Share of calls | Use for |
+| --- | --- | --- |
+| `cheap_fast` | ~85 to 90% | Chat triage, memory extraction, guide parsing, cover prompt drafting, quick Q&A |
+| `balanced` | minority | Multi-turn trip edits, split / payment intent parsing |
+| `reasoning` | rare | Complex multi-day itinerary optimization, multi-step booking flows |
+
+Rules:
+
+1. Prefer `cheap_fast` unless the task clearly needs more.
+2. Escalate to `balanced` or `reasoning` only when the cheaper tier fails validation or the tool declares a higher tier.
+3. Every gateway model id is a config string (`ModelRouteConfig.tiers[tier].gateway_model`), so providers stay interchangeable.
+4. Visual generation (Fal) is separate from this text router; cover *prompts* still use `cheap_fast`.
+
+Helper: `resolveModelTier(task)` maps known agent tasks to a tier so chat, workflows, and API routes stay consistent.
 
 ---
 

@@ -101,6 +101,118 @@ export type AgentMemorySourceChannel =
   | "telegram"
   | "web";
 
+/**
+ * Cost-first interchangeable model tiers (Vercel AI SDK + AI Gateway).
+ * Never hard-lock product code to a single provider model id.
+ */
+export type ModelTier = "cheap_fast" | "balanced" | "reasoning";
+
+/** Known agent / workflow tasks used by resolveModelTier(). */
+export type ModelRouteTask =
+  | "chat_triage"
+  | "memory_extraction"
+  | "guide_parsing"
+  | "cover_prompt"
+  | "quick_qa"
+  | "trip_multi_turn_edit"
+  | "split_parsing"
+  | "itinerary_optimization"
+  | "multi_step_booking";
+
+export interface ModelTierBinding {
+  /** AI Gateway model id, e.g. "anthropic/claude-haiku" (fully swappable). */
+  gateway_model: string;
+  /** Optional human label for dashboards / cost reports. */
+  label?: string;
+  /** Soft cost hint in USD per 1M input tokens (informational only). */
+  approx_input_usd_per_mtok?: number | null;
+}
+
+/**
+ * Gateway route map: tiers point at interchangeable provider models.
+ * Swap providers by editing this config, not call sites.
+ */
+export interface ModelRouteConfig {
+  /** Default when a task is unknown: always prefer inexpensive intelligence. */
+  default_tier: ModelTier;
+  tiers: Record<ModelTier, ModelTierBinding>;
+  /** Optional overrides: task -> tier. */
+  task_tiers?: Partial<Record<ModelRouteTask, ModelTier>>;
+}
+
+/** Day-1 defaults: ~85-90% of calls should resolve to cheap_fast. */
+export const DEFAULT_MODEL_ROUTE_CONFIG: ModelRouteConfig = {
+  default_tier: "cheap_fast",
+  tiers: {
+    cheap_fast: {
+      gateway_model: "gateway/cheap-fast",
+      label: "Cheap fast (triage / extract / prompts)",
+      approx_input_usd_per_mtok: null,
+    },
+    balanced: {
+      gateway_model: "gateway/balanced",
+      label: "Balanced (multi-turn edits / splits)",
+      approx_input_usd_per_mtok: null,
+    },
+    reasoning: {
+      gateway_model: "gateway/reasoning",
+      label: "Reasoning (itinerary / multi-step booking)",
+      approx_input_usd_per_mtok: null,
+    },
+  },
+  task_tiers: {
+    chat_triage: "cheap_fast",
+    memory_extraction: "cheap_fast",
+    guide_parsing: "cheap_fast",
+    cover_prompt: "cheap_fast",
+    quick_qa: "cheap_fast",
+    trip_multi_turn_edit: "balanced",
+    split_parsing: "balanced",
+    itinerary_optimization: "reasoning",
+    multi_step_booking: "reasoning",
+  },
+};
+
+const CHEAP_FAST_TASKS: ReadonlySet<ModelRouteTask> = new Set([
+  "chat_triage",
+  "memory_extraction",
+  "guide_parsing",
+  "cover_prompt",
+  "quick_qa",
+]);
+
+const BALANCED_TASKS: ReadonlySet<ModelRouteTask> = new Set([
+  "trip_multi_turn_edit",
+  "split_parsing",
+]);
+
+const REASONING_TASKS: ReadonlySet<ModelRouteTask> = new Set([
+  "itinerary_optimization",
+  "multi_step_booking",
+]);
+
+/** Map a task to its cost-first ModelTier (config overrides win). */
+export function resolveModelTier(
+  task: ModelRouteTask,
+  config: ModelRouteConfig = DEFAULT_MODEL_ROUTE_CONFIG,
+): ModelTier {
+  const override = config.task_tiers?.[task];
+  if (override) return override;
+  if (REASONING_TASKS.has(task)) return "reasoning";
+  if (BALANCED_TASKS.has(task)) return "balanced";
+  if (CHEAP_FAST_TASKS.has(task)) return "cheap_fast";
+  return config.default_tier;
+}
+
+/** Resolve the interchangeable AI Gateway model id for a task. */
+export function resolveGatewayModel(
+  task: ModelRouteTask,
+  config: ModelRouteConfig = DEFAULT_MODEL_ROUTE_CONFIG,
+): string {
+  const tier = resolveModelTier(task, config);
+  return config.tiers[tier].gateway_model;
+}
+
 // ---------------------------------------------------------------------------
 // Row interfaces (snake_case fields match Postgres column names for wiring)
 // ---------------------------------------------------------------------------
