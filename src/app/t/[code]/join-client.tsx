@@ -14,6 +14,7 @@ import {
   shareUrlForCode,
 } from "@/lib/share-code";
 import { isMadridShareCode, MADRID_DEMO } from "@/lib/trip-project";
+import { MADRID_WEDDING_COVER, resolveTripCover } from "@/lib/trip-covers";
 import type { Trip, TripMember } from "@/lib/types";
 
 type Phase = "card" | "auth" | "picker" | "done";
@@ -85,9 +86,56 @@ function madridFallbackTrip(): Trip {
     groupSize: 7,
     currency: "EUR",
     status: "planning",
+    coverImageUrl: MADRID_WEDDING_COVER,
     invitePinEnabled: false,
     createdAt: new Date().toISOString(),
   };
+}
+
+/** Invite card hero: trip cover photo + readable scrim; gradient only when no cover. */
+function InviteHero({
+  trip,
+  eyebrow = "Join trip",
+}: {
+  trip: Trip;
+  eyebrow?: string;
+}) {
+  const coverSrc = resolveTripCover({
+    coverImageUrl: trip.coverImageUrl,
+    destination: trip.destination,
+  });
+  const dateLine = formatTripRange(trip.startDate, trip.endDate);
+
+  return (
+    <div className="relative flex min-h-[168px] flex-col justify-end overflow-hidden px-5 pb-5 pt-6 text-white">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={coverSrc}
+        alt=""
+        className="absolute inset-0 h-full w-full object-cover"
+      />
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "linear-gradient(180deg, rgba(7,59,48,0.35) 0%, rgba(7,59,48,0.55) 45%, rgba(7,59,48,0.82) 100%)",
+        }}
+        aria-hidden
+      />
+      <div className="relative z-10">
+        <p className="text-xs font-bold uppercase tracking-[0.16em] text-white/80">
+          {eyebrow}
+        </p>
+        <h1 className="mt-1 max-w-[18rem] font-display text-2xl font-extrabold leading-tight tracking-tight drop-shadow-sm">
+          {trip.name}
+        </h1>
+        <p className="mt-1 text-sm font-medium text-white/90 drop-shadow-sm">
+          {trip.destination}
+          {dateLine ? ` · ${dateLine}` : ""}
+        </p>
+      </div>
+    </div>
+  );
 }
 
 const MADRID_AVATARS = [
@@ -172,7 +220,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
     );
   }
 
-  /** Code not on this device (and not the known Madrid demo). */
+  /** Code not on this device (and not the known Madrid trip). */
   if (!trip) {
     return (
       <div className="travis-shell grid min-h-dvh place-items-center px-5 py-10">
@@ -240,9 +288,6 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
     );
   }
 
-  const dateLine =
-    formatTripRange(trip.startDate, trip.endDate) ||
-    (madrid ? MADRID_DEMO.dateLabel : null);
   const shareHint = shareUrlForCode(trip.shareCode || code);
 
   function goJoin() {
@@ -398,27 +443,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
         className="w-full max-w-sm"
       >
         <GlassCard className="overflow-hidden p-0 shadow-[var(--shadow-float)]" surface="frosted">
-          <div
-            className="relative flex min-h-[168px] flex-col justify-end px-5 pb-5 pt-6 text-white"
-            style={{
-              background:
-                "linear-gradient(155deg, #073B30 0%, #0d5c48 42%, #19C76B 100%)",
-            }}
-          >
-            <div className="absolute right-4 top-4">
-              <Voyager size={52} expression="idle" pose="hover" color="#FFDA55" />
-            </div>
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-white/65">
-              Join trip
-            </p>
-            <h1 className="mt-1 max-w-[16rem] font-display text-2xl font-extrabold leading-tight tracking-tight">
-              {trip.name}
-            </h1>
-            <p className="mt-1 text-sm font-medium text-white/85">
-              {trip.destination}
-              {dateLine ? ` · ${dateLine}` : ""}
-            </p>
-          </div>
+          <InviteHero trip={trip} />
 
           <div className="space-y-4 p-5">
             <div className="flex items-center justify-between gap-3">

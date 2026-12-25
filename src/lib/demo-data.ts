@@ -288,7 +288,7 @@ export function sanitizeStore(store: DemoStore): DemoStore {
   };
 }
 
-/** Seed Rafa & Maia Madrid wedding demo so reviewers can explore every Travis feature. */
+/** Seed Rafa & Maia Madrid wedding as the default trip project for signed-in users. */
 export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
   const tripId = MADRID_CANONICAL_TRIP_ID;
   const inviteToken = "demo-invite-madrid";
@@ -796,7 +796,7 @@ export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
       memberId: members[0].id,
       role: "assistant",
       content:
-        "Hey — I'm Travis. This demo is Rafa & Maia's Madrid wedding trip: flights TLV↔MAD, Chamberí stays, Toledo, and the wedding at Castillo de Viñuelas. Vote, leave notes, and try the Tab — nothing here hits a production vote store.",
+        "Hey, I'm Travis. This is Rafa & Maia's Madrid wedding trip: flights TLV↔MAD, Chamberí stays, Toledo, and the wedding at Castillo de Viñuelas. Vote, leave notes, and try the Tab anytime.",
       createdAt: now,
     },
   ];
