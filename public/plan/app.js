@@ -17,7 +17,12 @@ import {
   findEntryById,
   catalogItems,
   resolveCatalogItem,
-  visibleTripDays,
+  computeAdaptiveDays,
+  dayRole,
+  shiftIso,
+  normalizeIsoDate,
+  parseLooseDate,
+  uniqueSortedIsos,
   defaultScheduleSlot,
   nextId,
   timeRangeLabel,
@@ -31,6 +36,9 @@ import {
   entryStartsInHour,
   isHourCovered,
   minutesToTime,
+  timelineHourBounds,
+  parseDurationToMinutes,
+  normalizeClockLabel,
 } from "/plan/calendar.js";
 import {
   getBodyScrollLockCount,
@@ -77,11 +85,12 @@ function monthLabel(iso) {
   return MONTH_SHORT[m - 1] || "";
 }
 
-/* ---------- Calendar (day-by-day + hourly, Activity ↔ Calendar sync) ---------- */
+/* ---------- Calendar (adaptive day-by-day + hourly, Activity ↔ Calendar sync) ---------- */
 function persistCalendar() {
   saveCalendarStore({
     entries: state.calEntries || [],
     customActivities: state.customActivities || [],
+    extraDates: state.extraDates || [],
   });
 }
 
@@ -89,12 +98,244 @@ function hydrateCalendar() {
   const store = loadCalendarStore();
   state.calEntries = store.entries;
   state.customActivities = store.customActivities;
+  state.extraDates = store.extraDates || [];
   if (!state.calDay) state.calDay = null;
+}
+
+function leadingCalendarFlight() {
+  const r2 = typeof getRound2Summary === "function" ? getRound2Summary("flight") : null;
+  if (r2?.locked?.itemId) {
+    const f = getFlight(r2.locked.itemId);
+    if (f) return { flight: f, locked: true };
+  }
+  const top = FLIGHTS.map(f => ({ f, t: getTally(f.id) }))
+    .sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.f.ppUsd - b.f.ppUsd)[0];
+  if (top && top.t.yesPpl > 0) return { flight: top.f, locked: false };
+  return null;
+}
+
+function leadingCalendarStay() {
+  const r2 = typeof getRound2Summary === "function" ? getRound2Summary("stay") : null;
+  if (r2?.locked?.itemId) {
+    const s = getStay(r2.locked.itemId);
+    if (s) return { stay: s, locked: true };
+  }
+  const nights = typeof getSelectedNights === "function" ? getSelectedNights() : 7;
+  const top = STAYS.map(s => ({ s, tot: getStayCostForNights(s, nights), t: getTally(s.id) }))
+    .sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || ((a.tot ?? Infinity) - (b.tot ?? Infinity)))[0];
+  if (top && top.t.yesPpl > 0) return { stay: top.s, locked: false };
+  return null;
+}
+
+function travelAnchorEntries() {
+  const { arrive, depart } = tripRange();
+  const out = [];
+  const leadFlt = leadingCalendarFlight();
+  if (leadFlt?.flight) {
+    const f = leadFlt.flight;
+    const dates = typeof flightDatesIso === "function" ? flightDatesIso(f) : null;
+    const outDate = dates?.out || arrive;
+    const retDate = dates?.ret || depart;
+    const outStart = normalizeClockLabel(f.outDep, "10:00");
+    const retStart = normalizeClockLabel(f.retDep, "18:00");
+    const outDur = parseDurationToMinutes(f.outDur, 180);
+    const retDur = parseDurationToMinutes(f.retDur, 180);
+    const tag = leadFlt.locked ? "Locked" : "Top vote";
+    if (outDate) {
+      out.push({
+        id: "sys-flight-out-" + f.id,
+        date: outDate,
+        start: outStart,
+        durationMin: outDur,
+        title: "Outbound · " + (f.airline || "Flight"),
+        place: "TLV → MAD",
+        notes: [f.outDep && f.outArr ? f.outDep + "–" + f.outArr : "", tag].filter(Boolean).join(" · "),
+        category: "travel",
+        sourceId: "sys-flight-out-" + f.id,
+        locked: true,
+        kind: "flight-out",
+      });
+    }
+    if (retDate) {
+      out.push({
+        id: "sys-flight-ret-" + f.id,
+        date: retDate,
+        start: retStart,
+        durationMin: retDur,
+        title: "Return · " + (f.airline || "Flight"),
+        place: "MAD → TLV",
+        notes: [f.retDep && f.retArr ? f.retDep + "–" + f.retArr : "", f.retDateNote || "", tag].filter(Boolean).join(" · "),
+        category: "travel",
+        sourceId: "sys-flight-ret-" + f.id,
+        locked: true,
+        kind: "flight-ret",
+      });
+    }
+  }
+
+  const leadStay = leadingCalendarStay();
+  if (leadStay?.stay) {
+    const s = leadStay.stay;
+    const flt = leadingCalendarFlight()?.flight;
+    const dates = flt && typeof flightDatesIso === "function" ? flightDatesIso(flt) : null;
+    const checkIn = dates?.out || arrive;
+    const checkOut = dates?.ret || depart;
+    const tag = leadStay.locked ? "Locked" : "Top vote";
+    if (checkIn) {
+      out.push({
+        id: "sys-stay-in-" + s.id,
+        date: checkIn,
+        start: "15:00",
+        durationMin: 60,
+        title: "Check-in · " + (s.name || "Stay"),
+        place: s.area || "Madrid",
+        notes: tag,
+        category: "stay",
+        sourceId: "sys-stay-in-" + s.id,
+        locked: true,
+        kind: "stay-in",
+      });
+    }
+    if (checkOut && checkOut !== checkIn) {
+      out.push({
+        id: "sys-stay-out-" + s.id,
+        date: checkOut,
+        start: "11:00",
+        durationMin: 60,
+        title: "Check-out · " + (s.name || "Stay"),
+        place: s.area || "Madrid",
+        notes: tag,
+        category: "stay",
+        sourceId: "sys-stay-out-" + s.id,
+        locked: true,
+        kind: "stay-out",
+      });
+    }
+  }
+  return out;
+}
+
+function calendarSystemEntries() {
+  return travelAnchorEntries();
+}
+
+function calEntriesForDate(date) {
+  return entriesForDate(state.calEntries, date, calendarSystemEntries());
 }
 
 function tripDaysVisible() {
   const { arrive, depart, all } = tripRange();
-  return visibleTripDays(arrive, depart, all);
+  const system = calendarSystemEntries();
+  const entryDates = [
+    ...(state.calEntries || []).map(e => e.date),
+    ...system.map(e => e.date),
+    ...(WEDDING_EVENTS || []).map(e => e.date),
+  ];
+  return computeAdaptiveDays({
+    coreArrive: arrive,
+    coreDepart: depart,
+    all,
+    anchorDates: system.map(e => e.date),
+    entryDates,
+    extraDates: state.extraDates || [],
+  });
+}
+
+function coreTripBounds() {
+  const { arrive, depart } = tripRange();
+  return { arrive, depart };
+}
+
+function isRemovableExtraDay(date) {
+  const iso = normalizeIsoDate(date);
+  if (!iso) return false;
+  if (!(state.extraDates || []).includes(iso)) return false;
+  if ((state.calEntries || []).some(e => e.date === iso)) return false;
+  const { arrive, depart, all } = tripRange();
+  if (!all && iso >= arrive && iso <= depart) return false;
+  const still = computeAdaptiveDays({
+    coreArrive: arrive,
+    coreDepart: depart,
+    all,
+    anchorDates: calendarSystemEntries().map(e => e.date),
+    entryDates: [
+      ...(state.calEntries || []).map(e => e.date),
+      ...(WEDDING_EVENTS || []).map(e => e.date),
+    ],
+    extraDates: (state.extraDates || []).filter(d => d !== iso),
+  });
+  return !still.some(d => d.date === iso);
+}
+
+function addExtraCalendarDate(iso, { silent } = {}) {
+  const date = normalizeIsoDate(iso);
+  if (!date) {
+    if (!silent) showToast("Pick a valid date");
+    return null;
+  }
+  const list = uniqueSortedIsos([...(state.extraDates || []), date]);
+  state.extraDates = list;
+  persistCalendar();
+  if (!silent) showToast("Day added", "check");
+  renderAll();
+  return date;
+}
+
+function removeExtraCalendarDate(iso) {
+  const date = normalizeIsoDate(iso);
+  if (!date || !isRemovableExtraDay(date)) {
+    showToast("That day is still needed by the trip");
+    return false;
+  }
+  state.extraDates = (state.extraDates || []).filter(d => d !== date);
+  persistCalendar();
+  if (state.calDay === date) state.calDay = null;
+  showToast("Day removed", "check");
+  renderAll();
+  return true;
+}
+
+function addAdjacentPreTripDay() {
+  const days = tripDaysVisible();
+  const first = days[0]?.date || coreTripBounds().arrive;
+  const next = shiftIso(first, -1);
+  return addExtraCalendarDate(next);
+}
+
+function addAdjacentPostTripDay() {
+  const days = tripDaysVisible();
+  const last = days[days.length - 1]?.date || coreTripBounds().depart;
+  const next = shiftIso(last, 1);
+  return addExtraCalendarDate(next);
+}
+
+/** Client helper used by Travis chat + calendar UI for pre/post dates and custom items. */
+function travisAddToAdaptiveCalendar({ date, title, start, notes, place, category, ensureDay }) {
+  const iso = normalizeIsoDate(date) || parseLooseDate(date);
+  if (!iso) return { ok: false, error: "Could not read that date" };
+  const { arrive, depart } = coreTripBounds();
+  const role = dayRole(iso, arrive, depart);
+  if (ensureDay !== false && (role === "pre" || role === "post")) {
+    addExtraCalendarDate(iso, { silent: true });
+  }
+  if (title) {
+    const when = {
+      date: iso,
+      start: normalizeClockLabel(start, category === "food" ? "20:00" : "19:00"),
+      durationMin: category === "food" ? 90 : DEFAULT_DURATION_MIN,
+    };
+    createActivityAndSchedule({
+      title: String(title).trim(),
+      place: place || "",
+      notes: notes || "",
+      category: category || "Activity",
+      ...when,
+    });
+    return { ok: true, date: iso, role, entryTitle: String(title).trim() };
+  }
+  addExtraCalendarDate(iso, { silent: true });
+  renderAll();
+  return { ok: true, date: iso, role };
 }
 
 function openCalDay(date) {
@@ -188,6 +429,27 @@ function allExploreActivities() {
   ];
 }
 
+function calPreviewClass(entry) {
+  if (entry.category === "travel" || entry.kind === "flight-out" || entry.kind === "flight-ret") return "travel";
+  if (entry.category === "stay" || entry.kind === "stay-in" || entry.kind === "stay-out") return "stay";
+  if (entry.locked || entry.category === "wedding") return "wedding";
+  return "";
+}
+
+function calBlockClass(entry) {
+  if (entry.category === "travel" || entry.kind === "flight-out" || entry.kind === "flight-ret") return "travel";
+  if (entry.category === "stay" || entry.kind === "stay-in" || entry.kind === "stay-out") return "stay";
+  if (entry.locked || entry.category === "wedding") return "wedding";
+  return "user";
+}
+
+function calLockLabel(entry) {
+  if (entry.category === "travel") return "Flight";
+  if (entry.category === "stay") return "Stay";
+  if (entry.locked || entry.category === "wedding") return "Wedding";
+  return "";
+}
+
 function renderCalendar() {
   const el = document.getElementById("plan-calendar");
   if (!el) return;
@@ -200,46 +462,74 @@ function renderCalendar() {
   }
 
   if (state.calDay) {
-    el.innerHTML = renderCalDayView(state.calDay, days, all ? "All trip dates" : w.label);
+    el.innerHTML = renderCalDayView(state.calDay, days, all ? "Adaptive · all dates" : w.label);
     wireCalDayView(el, days);
     return;
   }
 
   const cards = days.map(day => {
     const meta = dayMeta(day.date);
-    const items = entriesForDate(state.calEntries, day.date);
+    const items = calEntriesForDate(day.date);
+    const role = day.role || dayRole(day.date, arrive, depart);
     const isArrival = !all && day.date === arrive;
     const isDeparture = !all && day.date === depart;
     const previews = items.slice(0, 3).map(e =>
-      '<div class="cal-preview ' + (e.locked ? "wedding" : "") + '">' +
+      '<div class="cal-preview ' + calPreviewClass(e) + '">' +
         '<span class="cal-preview-t">' + esc(timeRangeLabel(e)) + "</span>" +
         '<span class="cal-preview-n">' + esc(e.title) + "</span>" +
       "</div>"
     ).join("");
     const more = items.length > 3 ? '<div class="cal-preview-more">+' + (items.length - 3) + " more</div>" : "";
-      const tag = isArrival ? '<span class="tag">Arrive</span>' : isDeparture ? '<span class="tag">Depart</span>' : "";
+    let tag = "";
+    if (role === "pre") tag = '<span class="tag pre">Pre-trip</span>';
+    else if (role === "post") tag = '<span class="tag post">Post-trip</span>';
+    else if (isArrival) tag = '<span class="tag">Arrive</span>';
+    else if (isDeparture) tag = '<span class="tag">Depart</span>';
+    const removable = isRemovableExtraDay(day.date);
     return (
-      '<button type="button" class="cal-day-card" data-open-day="' + esc(day.date) + '" aria-label="' + esc(meta.label) + (items.length ? ", " + items.length + " items" : ", open") + '">' +
-        '<div class="cal-day-card-left">' +
-          '<div class="dw">' + esc(meta.dow) + "</div>" +
-          '<div class="dn">' + meta.day + "</div>" +
-          '<div class="dm">' + esc(meta.month) + "</div>" +
-          tag +
-        "</div>" +
-        '<div class="cal-day-card-body">' +
-          '<div class="cal-day-card-top">' +
-            '<span class="cal-count-badge">' + items.length + "</span>" +
+      '<div class="cal-day-card-wrap' + (role !== "core" ? " is-" + role : "") + '">' +
+        '<button type="button" class="cal-day-card" data-open-day="' + esc(day.date) + '" aria-label="' + esc(meta.label) + (items.length ? ", " + items.length + " items" : ", open") + '">' +
+          '<div class="cal-day-card-left">' +
+            '<div class="dw">' + esc(meta.dow) + "</div>" +
+            '<div class="dn">' + meta.day + "</div>" +
+            '<div class="dm">' + esc(meta.month) + "</div>" +
+            tag +
           "</div>" +
-          '<div class="cal-previews">' + previews + more + "</div>" +
-        "</div>" +
-        '<span class="cal-day-card-go" aria-hidden="true">›</span>' +
-      "</button>"
+          '<div class="cal-day-card-body">' +
+            '<div class="cal-day-card-top">' +
+              '<span class="cal-count-badge">' + items.length + "</span>" +
+            "</div>" +
+            '<div class="cal-previews">' + previews + more + "</div>" +
+          "</div>" +
+          '<span class="cal-day-card-go" aria-hidden="true">›</span>' +
+        "</button>" +
+        (removable
+          ? '<button type="button" class="cal-day-remove" data-remove-day="' + esc(day.date) + '" aria-label="Remove ' + esc(meta.label) + '">Remove day</button>'
+          : "") +
+      "</div>"
     );
   }).join("");
 
+  const preCtrl =
+    '<div class="cal-edge-ctrl pre">' +
+      '<button type="button" class="cal-edge-btn" data-add-pre-day>+ Pre-trip day</button>' +
+      '<label class="cal-edge-pick"><span class="sr-only">Custom pre-trip date</span>' +
+        '<input type="date" class="cal-edge-date" data-pre-date min="2027-05-01" max="' + esc(shiftIso(arrive, -1) || "2027-05-26") + '" />' +
+      "</label>" +
+    "</div>";
+  const postCtrl =
+    '<div class="cal-edge-ctrl post">' +
+      '<button type="button" class="cal-edge-btn" data-add-post-day>+ Post-trip day</button>' +
+      '<label class="cal-edge-pick"><span class="sr-only">Custom post-trip date</span>' +
+        '<input type="date" class="cal-edge-date" data-post-date min="' + esc(shiftIso(depart, 1) || "2027-06-01") + '" max="2027-06-30" />' +
+      "</label>" +
+    "</div>";
+
   const status = typeof tripCountdownStatus === "function" ? tripCountdownStatus() : { label: "Upcoming", phase: "upcoming" };
   const dayCount = days.length;
-  const entryCount = (state.calEntries || []).length;
+  const entryCount = (state.calEntries || []).length + calendarSystemEntries().length;
+  const preCount = days.filter(d => d.role === "pre").length;
+  const postCount = days.filter(d => d.role === "post").length;
   const votedPpl = PROFILES.filter(p => Object.keys(state.votes?.[p.id] || {}).length > 0).length;
   const side =
     '<aside class="plan-side-card" aria-label="Trip overview">' +
@@ -253,22 +543,44 @@ function renderCalendar() {
       "</div>" +
       '<div class="plan-side-dates">' +
         "<div><span>Window</span><strong>" + esc(all ? "All dates" : w.label) + "</strong></div>" +
-        (arrive ? "<div><span>Arrive</span><strong>" + esc(arrive) + "</strong></div>" : "") +
-        (depart ? "<div><span>Depart</span><strong>" + esc(depart) + "</strong></div>" : "") +
+        (arrive ? "<div><span>Arrive</span><strong>" + esc(dayMeta(arrive).label) + "</strong></div>" : "") +
+        (depart ? "<div><span>Depart</span><strong>" + esc(dayMeta(depart).label) + "</strong></div>" : "") +
+        (preCount ? "<div><span>Pre-trip</span><strong>" + preCount + "</strong></div>" : "") +
+        (postCount ? "<div><span>Post-trip</span><strong>" + postCount + "</strong></div>" : "") +
       "</div>" +
     "</aside>";
 
   el.innerHTML =
     '<div class="plan-desktop">' +
       '<div class="plan-desktop-main">' +
-        '<div class="plan-head"><p>' + esc(all ? "All trip dates" : w.label) + "</p></div>" +
+        '<div class="plan-head"><p>' + esc(all ? "Adaptive calendar · all dates" : "Adaptive · " + w.label) + "</p></div>" +
+        preCtrl +
         '<div class="cal-day-list">' + cards + "</div>" +
+        postCtrl +
       "</div>" +
       side +
     "</div>";
 
   el.querySelectorAll("[data-open-day]").forEach(btn => {
     btn.addEventListener("click", () => openCalDay(btn.dataset.openDay));
+  });
+  el.querySelectorAll("[data-remove-day]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      removeExtraCalendarDate(btn.dataset.removeDay);
+    });
+  });
+  el.querySelector("[data-add-pre-day]")?.addEventListener("click", () => addAdjacentPreTripDay());
+  el.querySelector("[data-add-post-day]")?.addEventListener("click", () => addAdjacentPostTripDay());
+  el.querySelector("[data-pre-date]")?.addEventListener("change", e => {
+    const v = e.target.value;
+    if (v) addExtraCalendarDate(v);
+    e.target.value = "";
+  });
+  el.querySelector("[data-post-date]")?.addEventListener("change", e => {
+    const v = e.target.value;
+    if (v) addExtraCalendarDate(v);
+    e.target.value = "";
   });
 }
 
@@ -277,9 +589,13 @@ function renderCalDayView(date, days, rangeLabel) {
   const idx = days.findIndex(d => d.date === date);
   const prev = idx > 0 ? days[idx - 1].date : null;
   const next = idx >= 0 && idx < days.length - 1 ? days[idx + 1].date : null;
-  const items = entriesForDate(state.calEntries, date);
+  const items = calEntriesForDate(date);
+  const { arrive, depart } = tripRange();
+  const role = dayRole(date, arrive, depart);
+  const roleLabel = role === "pre" ? "Pre-trip" : role === "post" ? "Post-trip" : rangeLabel;
+  const bounds = timelineHourBounds(items, HOUR_START, HOUR_END);
   const hours = [];
-  for (let h = HOUR_START; h <= HOUR_END; h++) {
+  for (let h = bounds.start; h <= bounds.end; h++) {
     const label = minutesToTime(h * 60);
     const starting = items.filter(e => entryStartsInHour(e, h));
     const covered = items.some(e => isHourCovered(e, h) && !entryStartsInHour(e, h));
@@ -287,12 +603,13 @@ function renderCalDayView(date, days, rangeLabel) {
     if (starting.length) {
       body = starting.map(e => {
         const sub = [e.place, e.notes].filter(Boolean).join(" · ");
+        const lock = calLockLabel(e);
         return (
-          '<button type="button" class="cal-block ' + (e.locked ? "wedding" : "user") + '" data-cal-entry="' + esc(e.id) + '">' +
+          '<button type="button" class="cal-block ' + calBlockClass(e) + '" data-cal-entry="' + esc(e.id) + '"' + (e.locked ? ' data-cal-locked="1"' : "") + ">" +
             '<div class="cal-block-time">' + esc(timeRangeLabel(e)) + "</div>" +
             '<div class="cal-block-title">' + esc(e.title) + "</div>" +
             (sub ? '<div class="cal-block-sub">' + esc(sub) + "</div>" : "") +
-            (e.locked ? '<span class="cal-block-lock">Wedding</span>' : "") +
+            (lock ? '<span class="cal-block-lock">' + esc(lock) + "</span>" : "") +
           "</button>"
         );
       }).join("");
@@ -312,19 +629,29 @@ function renderCalDayView(date, days, rangeLabel) {
     );
   }
 
+  const removeBtn = isRemovableExtraDay(date)
+    ? '<button type="button" class="cal-day-remove inline" data-remove-day="' + esc(date) + '">Remove day</button>'
+    : "";
+
   return (
     '<div class="cal-day-view">' +
       '<div class="cal-day-toolbar">' +
         '<button type="button" class="cal-back-btn" data-cal-back>← Days</button>' +
         '<div class="cal-day-nav">' +
           '<button type="button" class="cal-nav-btn" data-cal-prev ' + (prev ? "" : "disabled") + ' aria-label="Previous day">‹</button>' +
-          '<div class="cal-day-nav-label"><strong>' + esc(meta.label) + "</strong><span>" + esc(rangeLabel) + "</span></div>" +
+          '<div class="cal-day-nav-label"><strong>' + esc(meta.label) + "</strong><span>" +
+            (role !== "core" ? '<span class="cal-role-pill ' + role + '">' + esc(role === "pre" ? "Pre-trip" : "Post-trip") + "</span> " : "") +
+            esc(roleLabel) +
+          "</span></div>" +
           '<button type="button" class="cal-nav-btn" data-cal-next ' + (next ? "" : "disabled") + ' aria-label="Next day">›</button>' +
         "</div>" +
       "</div>" +
       '<div class="cal-day-summary">' +
         '<span>' + items.length + " scheduled</span>" +
-        '<button type="button" class="cal-add-top" data-add-at="' + esc(date) + '" data-hour="14:00">+ Add activity</button>' +
+        '<div class="cal-day-summary-actions">' +
+          removeBtn +
+          '<button type="button" class="cal-add-top" data-add-at="' + esc(date) + '" data-hour="14:00">+ Add activity</button>' +
+        "</div>" +
       "</div>" +
       '<div class="cal-timeline">' + hours.join("") + "</div>" +
     "</div>"
@@ -345,6 +672,9 @@ function wireCalDayView(el, days) {
   });
   el.querySelectorAll("[data-cal-entry]").forEach(btn => {
     btn.addEventListener("click", () => openCalEntrySheet(btn.dataset.calEntry));
+  });
+  el.querySelectorAll("[data-remove-day]").forEach(btn => {
+    btn.addEventListener("click", () => removeExtraCalendarDate(btn.dataset.removeDay));
   });
 }
 
@@ -527,7 +857,7 @@ function openAddActivitySheet({ date, start }) {
 }
 
 function openCalEntrySheet(entryId) {
-  const entry = findEntryById(state.calEntries, entryId);
+  const entry = findEntryById(state.calEntries, entryId, calendarSystemEntries());
   if (!entry) return;
   const days = tripDaysVisible();
   const meta = dayMeta(entry.date);
@@ -535,6 +865,11 @@ function openCalEntrySheet(entryId) {
   openSheetStayId = null;
 
   if (entry.locked) {
+    const anchorHint = entry.category === "travel"
+      ? "Flight block from the leading / locked pick. Voting a different flight adapts this day."
+      : entry.category === "stay"
+        ? "Stay check-in / check-out from the leading / locked pick."
+        : "Wedding / trip anchor. Always on the calendar.";
     content.innerHTML =
       '<div class="sheet-grab"></div>' +
       '<div class="sheet-head"><div><div class="sheet-title">' + esc(entry.title) + "</div>" +
@@ -542,7 +877,7 @@ function openCalEntrySheet(entryId) {
         '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
       (entry.place ? '<div class="sheet-sec"><h4>Place</h4><p class="muted">' + esc(entry.place) + "</p></div>" : "") +
       (entry.notes ? '<div class="sheet-sec"><h4>Notes</h4><p class="muted">' + esc(entry.notes) + "</p></div>" : "") +
-      '<div class="sheet-sec"><p class="muted">Wedding / trip anchor — always on the calendar.</p></div>' +
+      '<div class="sheet-sec"><p class="muted">' + esc(anchorHint) + "</p></div>" +
       '<div class="cal-sheet-actions"><button type="button" class="propose-cancel" data-close-sheet>Close</button></div>';
     content.querySelectorAll("[data-close-sheet]").forEach(b => b.addEventListener("click", closeSheet));
     showSheet();
@@ -1617,6 +1952,7 @@ const state = {
   calDay: null,
   calEntries: [],
   customActivities: [],
+  extraDates: [],
 };
 
 const NAVS = ["explore", "plan", "results", "tab"];
@@ -1627,6 +1963,8 @@ const TRAVIS_CHIPS = [
   "Cheapest nonstop flight",
   "Best stay for 7 near Chueca",
   "What's leading the vote?",
+  "Add a pre-trip dinner on May 25",
+  "Add post-trip Barcelona day on June 2",
   "Add a constraint",
 ];
 const planParam = new URLSearchParams(location.search).get("plan");
@@ -6014,6 +6352,10 @@ function renderTravisMsgs() {
     closeTravisAssistant();
     setNav("results");
   }));
+  el.querySelectorAll("[data-jump-calendar]").forEach(b => b.addEventListener("click", () => {
+    closeTravisAssistant();
+    openCalDay(b.dataset.jumpCalendar || null);
+  }));
   el.scrollTop = el.scrollHeight;
 }
 
@@ -6137,8 +6479,85 @@ function replyWedding() {
     return `<div class="opt"><div class="opt-title">${esc(ev.title || "Event")}</div><div class="opt-sub">${esc(when)}${ev.place ? " · " + esc(ev.place) : ""}${ev.note ? " · " + esc(ev.note) : ""}</div></div>`;
   }).join("");
 }
+function replyAdaptiveCalendar(text) {
+  const raw = String(text || "").trim();
+  const q = raw.toLowerCase();
+  const wantsPre = /pre[\s-]?trip/.test(q);
+  const wantsPost = /post[\s-]?trip/.test(q);
+  const wantsAdd = /\badd\b|\bschedule\b|\bput\b/.test(q);
+  if (!wantsAdd && !wantsPre && !wantsPost) return null;
+
+  const date = parseLooseDate(raw);
+  if (!date && (wantsPre || wantsPost) && !/may|jun|june|\d{4}-\d{2}-\d{2}|\d{1,2}/.test(q)) {
+    // Adjacent day when no date named
+    const added = wantsPre ? addAdjacentPreTripDay() : addAdjacentPostTripDay();
+    if (!added) return `I couldn't extend the calendar just now.`;
+    const meta = dayMeta(added);
+    return `Added a <strong>${wantsPre ? "pre-trip" : "post-trip"}</strong> day on <strong>${esc(meta.label)}</strong>. It's on Plan → Calendar.` +
+      `<div class="opt-actions"><button type="button" data-jump-calendar="${esc(added)}">Open calendar</button></div>`;
+  }
+  if (!date) return null;
+
+  // Title heuristics: "dinner", "brunch", named activity after add/on
+  let title = "";
+  const dinner = /\b(dinner|lunch|brunch|breakfast|tapas|drinks?|coffee)\b/i.exec(raw);
+  const named = /(?:add(?:\s+a|\s+an)?\s+)(.+?)(?:\s+on\s+|\s+for\s+)/i.exec(raw);
+  if (named) {
+    title = named[1]
+      .replace(/^(pre[\s-]?trip|post[\s-]?trip)\s+/i, "")
+      .replace(/\b(day|night|evening|morning|afternoon)\b/gi, "")
+      .trim();
+  }
+  if (!title && dinner) {
+    const place = /\b(barcelona|toledo|madrid|chueca|malasaña|malasana)\b/i.exec(raw);
+    title = dinner[1].charAt(0).toUpperCase() + dinner[1].slice(1).toLowerCase() +
+      (place ? " in " + place[1].replace(/^./, c => c.toUpperCase()) : "");
+  }
+  if (!title && /barcelona/i.test(q)) title = "Barcelona day";
+  if (!title && (wantsPre || wantsPost) && /\bday\b/.test(q)) {
+    title = wantsPost ? "Post-trip day" : "Pre-trip day";
+    // day-only: just ensure the date, no forced activity title beyond label
+    if (/^(pre|post)[\s-]?trip day$/i.test(title)) title = wantsPost && /barcelona/i.test(q) ? "Barcelona day" : "";
+  }
+
+  let start = null;
+  const timeMatch = raw.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/) || raw.match(/\b(\d{1,2})\s*(am|pm)\b/i);
+  if (timeMatch) {
+    if (timeMatch[2] && /am|pm/i.test(timeMatch[2])) {
+      let h = Number(timeMatch[1]) % 12;
+      if (/pm/i.test(timeMatch[2])) h += 12;
+      start = String(h).padStart(2, "0") + ":00";
+    } else {
+      start = String(timeMatch[1]).padStart(2, "0") + ":" + timeMatch[2];
+    }
+  }
+
+  const category = dinner ? "food" : "Activity";
+  const result = travisAddToAdaptiveCalendar({
+    date,
+    title: title || null,
+    start,
+    notes: wantsPre ? "Pre-trip" : wantsPost ? "Post-trip" : "",
+    place: /barcelona/i.test(q) ? "Barcelona" : "",
+    category,
+    ensureDay: true,
+  });
+  if (!result.ok) return `I couldn't add that: ${esc(result.error || "unknown error")}.`;
+  const meta = dayMeta(result.date);
+  const roleBit = result.role === "pre" ? "pre-trip" : result.role === "post" ? "post-trip" : "trip";
+  if (result.entryTitle) {
+    return `Done. Added <strong>${esc(result.entryTitle)}</strong> on <strong>${esc(meta.label)}</strong> (${esc(roleBit)}) to the adaptive calendar.` +
+      `<div class="opt-actions"><button type="button" data-jump-calendar="${esc(result.date)}">Open day</button></div>`;
+  }
+  return `Done. Added a <strong>${esc(roleBit)}</strong> day on <strong>${esc(meta.label)}</strong>.` +
+    `<div class="opt-actions"><button type="button" data-jump-calendar="${esc(result.date)}">Open calendar</button></div>`;
+}
+
 function travisReply(text) {
   const q = String(text || "").toLowerCase();
+  // Calendar / pre-post intents first so "add dinner" and "pre-trip flight day" don't fall through.
+  const cal = replyAdaptiveCalendar(text);
+  if (cal) return cal;
   if (/cheap|nonstop|flight/.test(q) && !/stay|hotel|apartment/.test(q)) return replyCheapestNonstop();
   if (/chueca|stay|hotel|apartment|best stay/.test(q)) return replyChuecaStay();
   if (/food|restaurant|eat|dinner|lunch|tapas/.test(q)) return replyFoodPicks();
@@ -6147,10 +6566,9 @@ function travisReply(text) {
   if (/constraint|hard no|must-do|must do/.test(q)) return replyConstraint(text);
   if (/wedding|schedule|viñuelas|vinuelas|ceremony/.test(q)) return replyWedding();
   if (/currency|shekel|euro|dollar|₪|€|\$/.test(q)) {
-    return `Prices show in <strong>${esc(state.currency)}</strong> right now. Use the header currency switcher, or Profile → Currency to edit options — everything converts live.`;
+    return `Prices show in <strong>${esc(state.currency)}</strong> right now. Use the header currency switcher, or Profile → Currency to edit options. Everything converts live.`;
   }
-  // Default: mix of cheap nonstop + top stay
-  return `I can dig into flights, stays, votes, the wedding schedule, or save a constraint. Try a chip — or ask “cheapest nonstop” / “Chueca stay” / “what's leading?”.`;
+  return `I can dig into flights, stays, votes, the wedding schedule, pre/post-trip days, or save a constraint. Try a chip, or ask “cheapest nonstop” / “add a pre-trip dinner on May 25”.`;
 }
 function sendTravisMessage(text) {
   const msg = String(text || "").trim();
