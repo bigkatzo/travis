@@ -18,6 +18,7 @@ export const OVERLAY_OPEN_SELECTOR = [
   "#sheetBackdrop:not(.hidden)",
   "#shareBackdrop:not(.hidden)",
   "#tripSwBackdrop:not(.hidden)",
+  "#joinCodeBackdrop:not(.hidden)",
   "#currReplaceBackdrop:not(.hidden)",
   "#travisSheet:not(.hidden)",
   "#notiPanel:not(.hidden)",

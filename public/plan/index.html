@@ -697,6 +697,119 @@
       border: 1px solid var(--border);
     }
     .trip-sw-backdrop.is-desktop-pop .trip-sw-grab { display: none; }
+    .join-code-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 940;
+      background: rgba(0,0,0,0.4);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 0;
+    }
+    .join-code-backdrop.hidden { display: none; }
+    @media (min-width: 640px) {
+      .join-code-backdrop {
+        align-items: center;
+        padding: 20px;
+      }
+    }
+    .join-code-sheet {
+      width: 100%;
+      max-width: 360px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px 20px 0 0;
+      padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+      box-shadow: var(--shadow-float);
+      color: var(--text);
+    }
+    @media (min-width: 640px) {
+      .join-code-sheet {
+        border-radius: 20px;
+        padding: 20px;
+      }
+    }
+    html[data-theme="dark"] .join-code-sheet {
+      background: var(--surface);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .join-code-sheet {
+        background: var(--surface);
+      }
+    }
+    .join-code-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .join-code-title {
+      margin: 0;
+      padding-top: 2px;
+      font-size: 13.5px;
+      font-weight: 650;
+      line-height: 1.35;
+      color: var(--muted);
+    }
+    .join-code-close {
+      width: 32px;
+      height: 32px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .join-code-close:hover,
+    .join-code-close:focus-visible {
+      background: var(--surface-2);
+      color: var(--text);
+      outline: none;
+    }
+    .join-code-input {
+      margin-top: 12px;
+      width: 100%;
+      height: 44px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--input-bg, var(--bg));
+      color: var(--text);
+      padding: 0 16px;
+      font-size: 14px;
+      font-weight: 650;
+      outline: none;
+    }
+    .join-code-input::placeholder { color: var(--muted); font-weight: 560; }
+    .join-code-input:focus {
+      border-color: #19C76B;
+      box-shadow: 0 0 0 3px rgba(25, 199, 107, 0.35);
+    }
+    .join-code-error {
+      margin: 6px 0 0;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--red, #c13515);
+    }
+    .join-code-error.hidden { display: none; }
+    .join-code-submit {
+      margin-top: 12px;
+      width: 100%;
+      height: 44px;
+      border: 0;
+      border-radius: 14px;
+      background: #19C76B;
+      color: #071A12;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      letter-spacing: -0.01em;
+    }
+    .join-code-submit:hover { filter: brightness(1.05); }
+    .join-code-submit:active { transform: scale(0.985); }
     .trip-sw-rail {
       display: none;
     }
@@ -5323,6 +5436,31 @@
   <!-- Trip Switcher sheet / desktop popover -->
   <div id="tripSwBackdrop" class="trip-sw-backdrop hidden" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Your trips">
     <div class="trip-sw-panel" id="tripSwPanel" data-scroll-lock-scroll></div>
+  </div>
+
+  <!-- Join with code modal (opened from trip switcher; never nested with it) -->
+  <div id="joinCodeBackdrop" class="join-code-backdrop hidden" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="joinCodeTitle">
+    <div class="join-code-sheet" id="joinCodeSheet" data-scroll-lock-scroll>
+      <div class="join-code-head">
+        <p class="join-code-title" id="joinCodeTitle">Paste a code or travis.run/t/… link</p>
+        <button type="button" class="join-code-close" id="joinCodeClose" aria-label="Close">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <input
+        type="text"
+        id="joinCodeInput"
+        class="join-code-input"
+        placeholder="mad-9k4x7p2q"
+        autocomplete="off"
+        autocapitalize="off"
+        autocorrect="off"
+        spellcheck="false"
+        inputmode="text"
+      />
+      <p class="join-code-error hidden" id="joinCodeError" role="alert"></p>
+      <button type="button" class="join-code-submit" id="joinCodeSubmit">Join trip</button>
+    </div>
   </div>
 
   <!-- Long-press currency picker (1–3 header options) -->

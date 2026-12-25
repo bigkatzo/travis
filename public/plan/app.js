@@ -62,6 +62,7 @@ import {
 import { installPullToRefresh } from "/plan/pull-to-refresh.js";
 import { createShareTripController } from "/plan/share.js";
 import { createTripSwitcherController } from "/plan/trip-switcher.js";
+import { closeJoinCodeModal, isJoinCodeOpen } from "/plan/join-code.js";
 
 /* ------------------------------------------------------------------
    Motion libraries (vendored in /vendor so the static deploy is self-contained)
@@ -8341,6 +8342,7 @@ document.addEventListener("keydown", e => {
   if (replaceBd && !replaceBd.classList.contains("hidden")) { closeCurrencyReplace(); return; }
   if (typeof currencyPickerOpen !== "undefined" && currencyPickerOpen) { closeCurrencyPicker(); return; }
   if (typeof tripSwitcher !== "undefined" && tripSwitcher.isOpen()) { tripSwitcher.close(); return; }
+  if (isJoinCodeOpen()) { closeJoinCodeModal(); return; }
   if (shareTrip.isOpen()) { shareTrip.close(); return; }
   if (!document.getElementById("travisSheet")?.classList.contains("hidden")) closeTravisAssistant();
   else if (!document.getElementById("choicesBackdrop")?.classList.contains("hidden")) closeChoicesView();
