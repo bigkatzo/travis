@@ -47,11 +47,31 @@ function cors(res: NextResponse) {
   return res;
 }
 
+const MADRID_CANONICAL = "rafa-maia-madrid-2027";
+const MADRID_ALIASES = new Set([
+  "rafa-maia-madrid-2027",
+  "trip_demo_madrid",
+  "madrid-2027",
+  "mad-9k4x7p2q",
+  "madr27",
+]);
+
+function canonicalizeTripId(raw: string): string {
+  const id = raw.slice(0, 80);
+  if (MADRID_ALIASES.has(id) || MADRID_ALIASES.has(id.toLowerCase())) {
+    return MADRID_CANONICAL;
+  }
+  return id;
+}
+
 function tripIdOf(req: NextRequest, body?: Record<string, unknown>) {
-  const q = req.nextUrl.searchParams.get("trip");
-  if (q) return q.slice(0, 80);
-  if (body && typeof body.tripId === "string") return body.tripId.slice(0, 80);
-  return "rafa-maia-madrid-2027";
+  const q =
+    req.nextUrl.searchParams.get("trip") ||
+    req.nextUrl.searchParams.get("tripId");
+  if (q) return canonicalizeTripId(q);
+  if (body && typeof body.tripId === "string") return canonicalizeTripId(body.tripId);
+  if (body && typeof body.trip === "string") return canonicalizeTripId(body.trip);
+  return MADRID_CANONICAL;
 }
 
 export async function OPTIONS() {

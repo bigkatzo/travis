@@ -12,11 +12,14 @@ const nextConfig: NextConfig = {
       },
     },
   },
-  async redirects() {
-    return [
-      { source: "/plan", destination: "/plan/index.html", permanent: false },
-      { source: "/plan/", destination: "/plan/index.html", permanent: false },
-    ];
+  // beforeFiles so /plan wins over the public/plan directory trailing-slash hop.
+  async rewrites() {
+    return {
+      beforeFiles: [
+        { source: "/plan", destination: "/plan/index.html" },
+        { source: "/plan/", destination: "/plan/index.html" },
+      ],
+    };
   },
 };
 

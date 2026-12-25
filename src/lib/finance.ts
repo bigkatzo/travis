@@ -82,6 +82,46 @@ export function equalSplits(
   });
 }
 
+/**
+ * Equal-per-person splits: couples (weight 2) owe twice a solo seat.
+ * Matches `/plan` Tab `travelerShareWeight` behavior.
+ */
+export function weightedSplits(
+  shares: Array<{ memberId: string; weight?: number }>,
+  amountMinor: number,
+): Array<{ memberId: string; owedMinor: number }> {
+  if (shares.length === 0) return [];
+  const weights = shares.map((s) => ({
+    memberId: s.memberId,
+    weight: Math.max(1, Math.trunc(s.weight ?? 1)),
+  }));
+  const totalWeight = weights.reduce((sum, s) => sum + s.weight, 0);
+  if (totalWeight <= 0) return equalSplits(shares.map((s) => s.memberId), amountMinor);
+
+  const exact = weights.map((s) => ({
+    memberId: s.memberId,
+    exact: (amountMinor * s.weight) / totalWeight,
+  }));
+  const floors = exact.map((s) => ({
+    memberId: s.memberId,
+    owedMinor: Math.floor(s.exact),
+    frac: s.exact - Math.floor(s.exact),
+  }));
+  let remainder = amountMinor - floors.reduce((sum, s) => sum + s.owedMinor, 0);
+  floors
+    .slice()
+    .sort((a, b) => b.frac - a.frac)
+    .forEach((row) => {
+      if (remainder <= 0) return;
+      const target = floors.find((f) => f.memberId === row.memberId);
+      if (target) {
+        target.owedMinor += 1;
+        remainder -= 1;
+      }
+    });
+  return floors.map(({ memberId, owedMinor }) => ({ memberId, owedMinor }));
+}
+
 export function formatMoney(minor: number, currency: string): string {
   const amount = minor / 100;
   try {

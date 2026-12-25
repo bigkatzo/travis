@@ -54,7 +54,11 @@ function TripCard({
   });
   return (
     <Link
-      href={`/plan?trip=${encodeURIComponent(trip.id)}`}
+      href={`/plan?trip=${encodeURIComponent(
+        trip.id === "trip_demo_madrid" || trip.id === "madrid-2027"
+          ? "rafa-maia-madrid-2027"
+          : trip.id,
+      )}`}
       className="group flex flex-col overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)] transition hover:-translate-y-0.5 hover:bg-[color-mix(in_srgb,var(--muted)_22%,var(--card))] hover:shadow-[var(--shadow-float)]"
     >
       <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">

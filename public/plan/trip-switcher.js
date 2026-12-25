@@ -3,7 +3,54 @@
  * Reads trips from travis_demo_v2; always seeds the active /plan Madrid trip.
  */
 const DEMO_V2_KEY = "travis_demo_v2";
-const ACTIVE_PLAN_IDS = new Set(["rafa-maia-madrid-2027", "trip_demo_madrid"]);
+/** Single canonical Madrid plan id — aliases collapsed so the switcher never lists 2 Madrids. */
+const MADRID_CANONICAL_ID = "rafa-maia-madrid-2027";
+const ACTIVE_PLAN_IDS = new Set([
+  MADRID_CANONICAL_ID,
+  "trip_demo_madrid",
+  "madrid-2027",
+  "mad-9k4x7p2q",
+]);
+
+function isMadridStoreTrip(t) {
+  if (!t || !t.id) return false;
+  if (ACTIVE_PLAN_IDS.has(t.id)) return true;
+  if (/madrid/i.test(t.destination || "") && /rafa|maia|wedding/i.test(t.name || "")) return true;
+  if (t.shareCode && /mad-?9k4x7p2q|madr27/i.test(String(t.shareCode))) return true;
+  return false;
+}
+
+/** Dedupe travis_demo_v2 so only one Madrid row survives under the canonical id. */
+function dedupeMadridInDemoStore() {
+  try {
+    const raw = localStorage.getItem(DEMO_V2_KEY);
+    if (!raw) return;
+    const demo = JSON.parse(raw);
+    if (!demo || !Array.isArray(demo.trips)) return;
+    const madrid = demo.trips.filter(isMadridStoreTrip);
+    if (madrid.length <= 1 && madrid[0]?.id === MADRID_CANONICAL_ID) return;
+    if (!madrid.length) return;
+    const keeper = madrid.find((t) => t.id === MADRID_CANONICAL_ID) || madrid[0];
+    const others = demo.trips.filter((t) => !isMadridStoreTrip(t));
+    demo.trips = [...others, { ...keeper, id: MADRID_CANONICAL_ID, shareCode: keeper.shareCode || "mad-9k4x7p2q" }];
+    const remap = (rows) =>
+      (rows || []).map((r) =>
+        r && ACTIVE_PLAN_IDS.has(r.tripId) ? { ...r, tripId: MADRID_CANONICAL_ID } : r,
+      );
+    demo.members = remap(demo.members);
+    demo.invites = remap(demo.invites);
+    demo.options = remap(demo.options);
+    demo.votes = remap(demo.votes);
+    demo.notes = remap(demo.notes);
+    demo.expenses = remap(demo.expenses);
+    demo.settlements = remap(demo.settlements);
+    demo.missions = remap(demo.missions);
+    demo.assistantMessages = remap(demo.assistantMessages);
+    demo.activity = remap(demo.activity);
+    localStorage.setItem(DEMO_V2_KEY, JSON.stringify(demo));
+  } catch {}
+}
+dedupeMadridInDemoStore();
 
 const CHEVRON = `<svg class="trip-sw-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
 const CHECK = `<svg class="trip-sw-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>`;
@@ -64,7 +111,7 @@ function readStoreTrips() {
 
 function buildTripList(activeTrip) {
   const madrid = {
-    id: activeTrip.id || "rafa-maia-madrid-2027",
+    id: MADRID_CANONICAL_ID,
     shortName: activeTrip.location || activeTrip.city || "Madrid",
     title: activeTrip.name || "Rafa & Maia · Madrid",
     dates: activeTrip.dateLabel || "May 2027",
@@ -74,11 +121,11 @@ function buildTripList(activeTrip) {
     active: true,
   };
 
-  const seen = new Set([madrid.id, ...ACTIVE_PLAN_IDS]);
+  const seen = new Set([MADRID_CANONICAL_ID, ...ACTIVE_PLAN_IDS]);
   const others = [];
 
   for (const t of readStoreTrips()) {
-    if (seen.has(t.id) || ACTIVE_PLAN_IDS.has(t.id)) continue;
+    if (seen.has(t.id) || isMadridStoreTrip(t)) continue;
     seen.add(t.id);
     others.push({
       id: t.id,
