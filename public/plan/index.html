@@ -2638,19 +2638,53 @@
       color: color-mix(in srgb, var(--splash-title-color, #1a120c) 72%, transparent);
       animation: splashKicker 1s cubic-bezier(.2,.8,.2,1) 0.85s forwards;
     }
-    .splash-hint {
-      position: absolute; z-index: 2; left: 0; right: 0; bottom: max(28px, env(safe-area-inset-bottom));
-      text-align: center;
-      font-size: 12px; font-weight: 600;
-      letter-spacing: 0.08em; text-transform: uppercase;
-      color: color-mix(in srgb, var(--splash-title-color, #1a120c) 55%, transparent);
-      opacity: 0;
-      animation: splashKicker 0.8s ease 1.4s forwards;
+    /* Minimal Travis mark + tap cue — stays quiet so trip art remains the star */
+    .splash-footer {
+      position: absolute; z-index: 2;
+      left: 0; right: 0;
+      bottom: max(22px, env(safe-area-inset-bottom));
+      display: flex; flex-direction: column; align-items: center; gap: 12px;
       pointer-events: none;
+      padding: 0 16px;
+    }
+    .splash-brand {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 5px 11px 5px 6px;
+      border-radius: 999px;
+      background: rgba(4, 20, 12, 0.38);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(14px) saturate(1.25);
+      -webkit-backdrop-filter: blur(14px) saturate(1.25);
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.14);
+      opacity: 0;
+      animation: splashFooterIn 0.85s ease 1.15s forwards;
+    }
+    .splash-brand img {
+      width: 18px; height: 18px; display: block; flex-shrink: 0;
+    }
+    .splash-brand-word {
+      font-size: 12px; font-weight: 700;
+      letter-spacing: 0.01em;
+      line-height: 1;
+      color: #f7faf8;
+      text-transform: lowercase;
+    }
+    .splash-hint {
+      text-align: center;
+      font-size: 11px; font-weight: 600;
+      letter-spacing: 0.14em; text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.78);
+      text-shadow: 0 1px 10px rgba(0, 0, 0, 0.35);
+      opacity: 0;
+      animation: splashFooterIn 0.8s ease 1.4s forwards;
     }
     @keyframes splashKicker {
       from { opacity: 0; transform: translateY(16px) scale(0.92); letter-spacing: 0.22em; }
       to { opacity: 1; transform: translateY(0) scale(1); letter-spacing: -0.04em; }
+    }
+    @keyframes splashFooterIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
     }
     @keyframes splashRm {
       from { opacity: 0; transform: translateY(26px) scale(0.7); filter: blur(8px); }
@@ -2664,7 +2698,7 @@
     .splash.leaving { animation: splashOut 0.42s ease forwards; pointer-events: none; }
     @keyframes splashOut { to { opacity: 0; transform: scale(1.02); } }
     @media (prefers-reduced-motion: reduce) {
-      .splash-badge, .splash-kicker, .splash-rm, .splash-tagline, .splash-hint { animation: none; opacity: 1; }
+      .splash-badge, .splash-kicker, .splash-rm, .splash-tagline, .splash-brand, .splash-hint { animation: none; opacity: 1; }
       .splash.leaving { animation: splashOut 0.2s ease forwards; }
       .splash-stage video { animation: none !important; }
     }
@@ -2911,7 +2945,13 @@
         <div class="splash-rm" id="splashTitle">R&amp;M</div>
         <div class="splash-tagline" id="splashTagline">Wedding weekend</div>
       </div>
-      <div class="splash-hint" id="splashHint">Tap to continue</div>
+      <div class="splash-footer" aria-hidden="true">
+        <div class="splash-brand">
+          <img src="/brand/mascot/expressions/idle.svg" width="18" height="18" alt="" />
+          <span class="splash-brand-word">travis</span>
+        </div>
+        <div class="splash-hint" id="splashHint">Tap to continue</div>
+      </div>
     </div>
   </div>
   <script>
