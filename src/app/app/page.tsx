@@ -202,6 +202,14 @@ function AppHomePage() {
     }
   }, [ready, splashDone, currentUser, searchParams, router]);
 
+  // Skip the redundant Travis / Sign in / Back gate; go straight to auth.
+  useEffect(() => {
+    if (!ready || !splashDone || currentUser) return;
+    const qs = searchParams.toString();
+    const nextPath = qs ? `/app?${qs}` : "/app";
+    router.replace(`/app/auth?next=${encodeURIComponent(nextPath)}`);
+  }, [ready, splashDone, currentUser, searchParams, router]);
+
   function submitJoinCode() {
     const raw = joinCode.trim();
     if (!raw) {
@@ -235,41 +243,7 @@ function AppHomePage() {
   }
 
   if (!currentUser) {
-    return (
-      <div className="app-signin-shell relative flex min-h-dvh flex-col items-center justify-center overflow-hidden px-5 py-10">
-        <div className="landing-noise pointer-events-none absolute inset-0 opacity-35" aria-hidden />
-        <div
-          className="pointer-events-none absolute -right-16 top-16 h-56 w-56 rounded-full opacity-40 blur-3xl"
-          style={{ background: "rgba(25,199,107,0.35)" }}
-          aria-hidden
-        />
-        <div
-          className="pointer-events-none absolute -left-12 bottom-24 h-48 w-48 rounded-full opacity-35 blur-3xl"
-          style={{ background: "rgba(101,184,245,0.3)" }}
-          aria-hidden
-        />
-        <div className="app-signin-card relative z-10 w-full max-w-[380px] overflow-hidden rounded-[2rem] border border-[var(--glass-border)] bg-[var(--glass)] p-8 shadow-[var(--shadow-float)] backdrop-blur-xl">
-          <div className="flex flex-col items-center">
-            <Voyager size={88} expression="idle" pose="hover" />
-            <h1 className="mt-4 font-display text-3xl font-bold tracking-tight text-[var(--foreground)]">
-              Travis
-            </h1>
-            <div className="mt-8 flex w-full flex-col gap-3">
-              <button
-                type="button"
-                className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
-                onClick={() => router.push("/app/auth")}
-              >
-                Sign in
-              </button>
-              <GlassButton asChild size="lg" surface="frosted" className="w-full rounded-2xl">
-                <Link href="/">Back</Link>
-              </GlassButton>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+    return <TravisBrandSplash className="min-h-dvh w-full" />;
   }
 
   const trips = myTrips();

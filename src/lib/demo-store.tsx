@@ -648,10 +648,126 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
 
       joinTripByShareCode(code, memberId, displayName) {
         const trip = findTripByShareCode(store.trips, code);
+        if (!trip && isMadridShareCode(code)) {
+          // Seed + join in one write so signed-out / first-visit Madrid joins work.
+          const SEED_OWNER_ID = "user_demo_seed";
+          const owner =
+            store.profiles.find((p) => p.id === store.currentUserId) ||
+            store.profiles.find((p) => p.id === SEED_OWNER_ID) ||
+            ({
+              id: SEED_OWNER_ID,
+              displayName: "Arik",
+              homeCurrency: "USD",
+              createdAt: new Date().toISOString(),
+            } satisfies Profile);
+
+          let joined: TripMember | null = null;
+          update((prev) => {
+            let next = prev;
+            if (!prev.trips.some((t) => t.id === MADRID_DEMO.id || t.id === "trip_demo_madrid")) {
+              const profiles = prev.profiles.some((p) => p.id === owner.id)
+                ? prev.profiles
+                : [...prev.profiles, owner];
+              const seed = seedDemoTrip(owner);
+              next = {
+                ...prev,
+                profiles,
+                trips: [...prev.trips, ...(seed.trips || [])],
+                members: [...prev.members, ...(seed.members || [])],
+                invites: [...prev.invites, ...(seed.invites || [])],
+                options: [...prev.options, ...(seed.options || [])],
+                votes: [...prev.votes, ...(seed.votes || [])],
+                notes: [...prev.notes, ...(seed.notes || [])],
+                expenses: [...prev.expenses, ...(seed.expenses || [])],
+                missions: [...prev.missions, ...(seed.missions || [])],
+                assistantMessages: [
+                  ...prev.assistantMessages,
+                  ...(seed.assistantMessages || []),
+                ],
+                activity: [...prev.activity, ...(seed.activity || [])],
+              };
+            }
+
+            const seededTrip = findTripByShareCode(next.trips, code);
+            if (!seededTrip) return sanitizeStore(next);
+
+            const existingInvite = inviteForTrip(next, seededTrip.id);
+            const token = existingInvite?.token || nanoid(12);
+            const tripId = seededTrip.id;
+            const label =
+              displayName ||
+              currentUser?.displayName ||
+              "Traveler";
+
+            // If the signed-in user became captain via seed, treat as already joined.
+            const already = next.members.find(
+              (m) => m.tripId === tripId && m.userId && m.userId === next.currentUserId,
+            );
+            if (already && next.currentUserId) {
+              joined = already;
+              return sanitizeStore(next);
+            }
+
+            let invites = next.invites;
+            if (!existingInvite) {
+              invites = [
+                ...next.invites.map((i) =>
+                  i.tripId === tripId ? { ...i, active: false } : i,
+                ),
+                {
+                  id: `inv_${nanoid(8)}`,
+                  tripId,
+                  token,
+                  createdBy: next.currentUserId || seededTrip.ownerId,
+                  uses: 1,
+                  active: true,
+                },
+              ];
+            } else {
+              invites = next.invites.map((i) =>
+                i.id === existingInvite.id ? { ...i, uses: i.uses + 1 } : i,
+              );
+            }
+
+            if (memberId === "new") {
+              const idx = next.members.filter((m) => m.tripId === tripId).length;
+              joined = {
+                id: `mem_${nanoid(8)}`,
+                tripId,
+                userId: next.currentUserId,
+                slotLabel: `P${idx + 1}`,
+                displayName: label,
+                isLeader: false,
+                joinedAt: new Date().toISOString(),
+                color: COLORS[idx % COLORS.length],
+                partySize: 1,
+              };
+              return sanitizeStore({
+                ...next,
+                members: [...next.members, joined],
+                invites,
+              });
+            }
+
+            const seat = next.members.find((m) => m.id === memberId);
+            if (!seat) return sanitizeStore(next);
+            joined = {
+              ...seat,
+              userId: next.currentUserId,
+              joinedAt: new Date().toISOString(),
+              displayName: displayName || seat.displayName,
+            };
+            return sanitizeStore({
+              ...next,
+              members: next.members.map((m) => (m.id === memberId ? joined! : m)),
+              invites,
+            });
+          });
+
+          if (!joined) throw new Error("Could not join Madrid trip");
+          return joined;
+        }
         if (!trip) {
-          if (isMadridShareCode(code)) {
-            throw new Error(`Open ${MADRID_DEMO.planPath} to join the Madrid demo`);
-          }
           throw new Error("Trip code not found on this device");
         }
 
@@ -874,9 +990,20 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
       },
 
       ensureSeedTrip() {
-        if (!store.currentUserId) return;
-        const owner = store.profiles.find((p) => p.id === store.currentUserId);
-        if (!owner) return;
+        // Signed-in users seed as captain. Signed-out guests get a stable seed
+        // owner so /t join can still offer Madrid seats without a mandatory auth gate.
+        const SEED_OWNER_ID = "user_demo_seed";
+        let owner = store.profiles.find((p) => p.id === store.currentUserId);
+        if (!owner) {
+          owner =
+            store.profiles.find((p) => p.id === SEED_OWNER_ID) ||
+            ({
+              id: SEED_OWNER_ID,
+              displayName: "Arik",
+              homeCurrency: "USD",
+              createdAt: new Date().toISOString(),
+            } satisfies Profile);
+        }
         // Already seeded — do not call update. Returning a new object from
         // sanitizeStore(prev) would re-render forever: this method lives in a
         // store-dependent memo, and AppHome's useEffect depends on it, which
@@ -905,9 +1032,13 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
           if (prev.trips.some((t) => t.id === MADRID_DEMO.id || t.id === "trip_demo_madrid")) {
             return sanitizeStore(prev);
           }
-          const seed = seedDemoTrip(owner);
+          const profiles = prev.profiles.some((p) => p.id === owner!.id)
+            ? prev.profiles
+            : [...prev.profiles, owner!];
+          const seed = seedDemoTrip(owner!);
           return sanitizeStore({
             ...prev,
+            profiles,
             trips: [...prev.trips, ...(seed.trips || [])],
             members: [...prev.members, ...(seed.members || [])],
             invites: [...prev.invites, ...(seed.invites || [])],

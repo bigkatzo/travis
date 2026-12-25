@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
+import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { Voyager } from "@/components/voyager/Voyager";
 import {
   TravisChatBubble,
@@ -155,6 +156,7 @@ export default function CreateTripPage() {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
   const {
+    ready,
     currentUser,
     createTripFromIntake,
     setTravelers,
@@ -164,6 +166,12 @@ export default function CreateTripPage() {
     finalizeTrip,
     setInvitePin,
   } = useDemoStore();
+
+  // Skip the redundant Sign in gate; go straight to the real auth screen.
+  useEffect(() => {
+    if (!ready || currentUser) return;
+    router.replace("/app/auth?next=/app/create");
+  }, [ready, currentUser, router]);
 
   const reactId = useId().replace(/:/g, "");
   const [draftTripId] = useState(() => `draft_intake_${reactId || "x"}`);
@@ -387,24 +395,8 @@ export default function CreateTripPage() {
     }, 900);
   }
 
-  if (!currentUser) {
-    return (
-      <div className="app-signin-shell grid min-h-dvh place-items-center px-5 py-10">
-        <div className="w-full max-w-[380px] text-center">
-          <Voyager size={64} expression="waiting" className="mx-auto" />
-          <h1 className="mt-4 font-display text-2xl font-bold tracking-tight">
-            Sign in
-          </h1>
-          <button
-            type="button"
-            className="mt-6 flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
-            onClick={() => router.push("/app/auth?next=/app/create")}
-          >
-            Sign in
-          </button>
-        </div>
-      </div>
-    );
+  if (!ready || !currentUser) {
+    return <TravisBrandSplash className="min-h-dvh w-full" />;
   }
 
   const lastAssistant = [...messages]
