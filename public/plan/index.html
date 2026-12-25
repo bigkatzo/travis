@@ -972,6 +972,9 @@
     .f-leg-ico { font-size: 13px; line-height: 1; }
     .f-avs-row { margin-top: 2px; }
     .fcard .vote-row { background: var(--surface-2); }
+    .f-price-desk { display: none; }
+    .f-legs { display: flex; flex-direction: column; gap: 0; }
+    .f-actions { display: flex; flex-direction: column; gap: 8px; }
 
 
     .empty { padding: 40px 20px; text-align: center; background: var(--surface); border-radius: var(--r-lg); color: var(--muted); font-size: 14px; }
@@ -3320,8 +3323,12 @@
       .pin-tabs-row,
       .date-strip,
       .main {
-        max-width: min(var(--desktop-max, 1280px), calc(100vw - var(--desk-offset, 100px) - 28px)) !important;
+        max-width: min(1440px, calc(100vw - var(--desk-offset, 100px) - 48px)) !important;
+        width: 100%;
+        margin-right: auto;
         box-sizing: border-box;
+        padding-left: 32px;
+        padding-right: 40px;
       }
       .desktop-nav { display: none !important; }
       .header .brand { display: none !important; }
@@ -3413,8 +3420,8 @@
 
     @media (min-width: 1024px) {
       :root {
-        --gutter: 28px;
-        --desktop-max: 1280px;
+        --gutter: 32px;
+        --desktop-max: 1440px;
       }
       .header-top,
       .pin-tabs-row,
@@ -3433,20 +3440,32 @@
       .pin-tabs-row { padding: 8px var(--gutter) 10px; }
       .explore-tabs, .plan-tabs { max-width: 560px; }
 
-      /* Flights: wide scannable cards */
+      /* Flights: full-width horizontal scannable rows */
       .flight-list {
-        grid-template-columns: 1fr;
-        gap: 14px;
-      }
-      @media (min-width: 1280px) {
-        .flight-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+        grid-template-columns: 1fr !important;
+        gap: 12px;
       }
       .fcard {
-        padding: 16px 18px 14px;
+        display: grid;
+        grid-template-columns: minmax(140px, 200px) minmax(0, 1fr) auto minmax(160px, 220px);
+        grid-template-areas:
+          "id legs price vote"
+          "id foot foot vote";
+        align-items: center;
+        column-gap: 20px;
+        row-gap: 8px;
+        padding: 16px 18px;
         border-radius: 20px;
       }
-      .fcard .vote-row { max-width: 320px; }
+      .fcard > .fcard-top { grid-area: id; flex-direction: column; align-items: flex-start; gap: 8px; }
+      .fcard > .fcard-top .f-price-col { display: none; }
+      .fcard > .f-legs { grid-area: legs; min-width: 0; }
+      .fcard > .f-price-desk { grid-area: price; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+      .fcard > .f-actions { grid-area: vote; display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; }
+      .fcard > .f-foot { grid-area: foot; }
+      .fcard .vote-row { max-width: none; width: 100%; }
       .f-price-pp { font-size: 22px; }
+      .f-leg + .f-leg { margin-top: 4px; padding-top: 6px; }
       .f-stop.direct {
         color: #04140c;
         background: var(--travis-green);
@@ -3462,7 +3481,7 @@
       }
       #explore-stays.map-mode .stays-workspace {
         display: grid;
-        grid-template-columns: minmax(0, 1.05fr) minmax(360px, 0.95fr);
+        grid-template-columns: minmax(0, 1.35fr) minmax(380px, 0.95fr);
         gap: 22px;
         align-items: start;
       }
@@ -3499,9 +3518,10 @@
       #explore-stays.map-mode .pick-toolbar { display: flex; }
       #explore-stays.map-mode .view-fab {
         left: auto;
-        right: 28px;
+        right: 100px;
         bottom: 28px;
         transform: none;
+        z-index: 120;
       }
       #explore-stays:not(.map-mode) .card-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -3511,11 +3531,8 @@
       /* Food & Activities: visual multi-column cards */
       .pick-list {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 16px;
-      }
-      @media (min-width: 1280px) {
-        .pick-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 20px 18px;
       }
       .pick-card {
         padding: 0;
@@ -3553,8 +3570,8 @@
       /* Plan: day list + sticky trip overview */
       .plan-desktop {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) 280px;
-        gap: 24px;
+        grid-template-columns: minmax(0, 1.85fr) minmax(280px, 0.95fr);
+        gap: 28px;
         align-items: start;
       }
       .plan-desktop-main { min-width: 0; }
@@ -3633,11 +3650,8 @@
       /* Votes: multi-column comparison board */
       .votes-board {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 18px;
-      }
-      @media (min-width: 1280px) {
-        .votes-board { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 20px;
       }
       .votes-col {
         min-width: 0;
@@ -3669,8 +3683,8 @@
       /* Tab: balances left, expenses right */
       .tab-desktop {
         display: grid;
-        grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
-        gap: 24px;
+        grid-template-columns: minmax(300px, 0.9fr) minmax(0, 1.4fr);
+        gap: 28px;
         align-items: start;
       }
       .tab-desktop-side {
@@ -3684,8 +3698,8 @@
 
       /* Home hub: wider visual composition */
       .home-shell {
-        max-width: 1080px;
-        gap: 22px;
+        max-width: none;
+        gap: 24px;
       }
       .home-hero {
         height: 400px;

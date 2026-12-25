@@ -157,7 +157,8 @@ export default function CreateTripPage() {
   }
 
   return (
-    <div className="travis-shell px-4 pb-16 pt-6 sm:px-6">
+    <div className="app-signin-shell min-h-dvh px-4 pb-16 pt-6 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-[560px] lg:pt-10">
       <button
         type="button"
         className="mb-4 text-sm font-semibold text-[var(--muted-foreground)]"
@@ -166,7 +167,7 @@ export default function CreateTripPage() {
         ← Back
       </button>
 
-      <div className="mb-6 flex items-center gap-3">
+      <div className="mb-6 flex items-center gap-3 lg:mb-8">
         <Voyager size={56} expression={expression} pose={step === "building" ? "cruise" : "hover"} />
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-[var(--travis-green)]">
@@ -176,7 +177,7 @@ export default function CreateTripPage() {
             {step === "building" && "Putting it together"}
             {step === "success" && "You're live"}
           </p>
-          <h1 className="font-display text-2xl font-bold">
+          <h1 className="font-display text-2xl font-bold lg:text-3xl">
             {step === "success" ? extracted?.name || "Your trip" : "Start a trip"}
           </h1>
         </div>
@@ -437,6 +438,7 @@ export default function CreateTripPage() {
           </GlassCard>
         </div>
       )}
+      </div>
     </div>
   );
 }

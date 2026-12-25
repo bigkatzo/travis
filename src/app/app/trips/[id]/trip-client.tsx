@@ -312,47 +312,64 @@ export default function TripPage() {
   return (
     <div className="travis-shell desk-rail-shell pb-28 pt-4 lg:pb-12 lg:pt-6">
       <DeskRail items={railItems} activeId={TAB_TO_RAIL[tab]} links={railLinks} />
-      <header className="px-4 sm:px-6 lg:px-8">
-        <Link href="/app" className="text-sm font-semibold text-[var(--muted-foreground)] lg:hidden">
-          ← Trips
-        </Link>
-        <div className="mt-2 flex items-start gap-3 lg:mt-0 lg:gap-4">
-          <div
-            className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl lg:hidden"
-            style={{
-              background: "linear-gradient(145deg, #19C76B, #073B30)",
-            }}
-          >
-            <Voyager size={36} expression="idle" color="#FFDA55" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-display text-xl font-bold leading-tight lg:text-3xl">{trip.name}</h1>
-              <span
-                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-tight ${
-                  countdown.phase === "active"
-                    ? "border-[color-mix(in_srgb,var(--travis-green)_35%,transparent)] bg-[var(--green-bg,#eaf7ec)] text-[var(--travis-green)]"
-                    : countdown.phase === "past"
-                      ? "border-[var(--border)] bg-[var(--surface)] text-[var(--muted-foreground)]"
-                      : "border-[color-mix(in_srgb,#65B8F5_30%,transparent)] bg-[color-mix(in_srgb,#65B8F5_14%,transparent)] text-[var(--deep-forest)]"
-                }`}
-              >
-                {countdown.label}
-              </span>
+      <div className="app-desktop-frame px-4 sm:px-6 lg:px-8 xl:px-10">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <Link href="/app" className="text-sm font-semibold text-[var(--muted-foreground)] lg:hidden">
+            ← Trips
+          </Link>
+          <div className="mt-2 flex items-start gap-3 lg:mt-0 lg:gap-4">
+            <div
+              className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl lg:hidden"
+              style={{
+                background: "linear-gradient(145deg, #19C76B, #073B30)",
+              }}
+            >
+              <Voyager size={36} expression="idle" color="#FFDA55" />
             </div>
-            <p className="text-sm text-[var(--muted-foreground)] lg:text-base">
-              {trip.destination}
-              {trip.startDate && trip.endDate
-                ? ` · ${formatTripRange(trip.startDate, trip.endDate)}`
-                : trip.vibe
-                  ? ` · ${trip.vibe}`
-                  : ""}
-            </p>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-display text-xl font-bold leading-tight lg:text-3xl">{trip.name}</h1>
+                <span
+                  className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-tight ${
+                    countdown.phase === "active"
+                      ? "border-[color-mix(in_srgb,var(--travis-green)_35%,transparent)] bg-[var(--green-bg,#eaf7ec)] text-[var(--travis-green)]"
+                      : countdown.phase === "past"
+                        ? "border-[var(--border)] bg-[var(--surface)] text-[var(--muted-foreground)]"
+                        : "border-[color-mix(in_srgb,#65B8F5_30%,transparent)] bg-[color-mix(in_srgb,#65B8F5_14%,transparent)] text-[var(--deep-forest)]"
+                  }`}
+                >
+                  {countdown.label}
+                </span>
+              </div>
+              <p className="text-sm text-[var(--muted-foreground)] lg:text-base">
+                {trip.destination}
+                {trip.startDate && trip.endDate
+                  ? ` · ${formatTripRange(trip.startDate, trip.endDate)}`
+                  : trip.vibe
+                    ? ` · ${trip.vibe}`
+                    : ""}
+              </p>
+            </div>
           </div>
+        </div>
+        <div className="hidden shrink-0 items-center gap-2 lg:flex">
+          <a
+            href="/plan/index.html"
+            className="inline-flex h-10 items-center rounded-full bg-[#19C76B] px-4 text-sm font-bold text-white transition hover:brightness-105"
+          >
+            Open planner
+          </a>
+          <Link
+            href="/app"
+            className="inline-flex h-10 items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-4 text-sm font-semibold"
+          >
+            All trips
+          </Link>
         </div>
 
         {isOwner && invite && (
-          <GlassCard className="mt-4 space-y-2 p-4 lg:max-w-xl" surface="frosted">
+          <GlassCard className="mt-2 w-full space-y-2 p-4 lg:mt-4 lg:max-w-xl" surface="frosted">
             <p className="text-xs font-bold uppercase tracking-wide text-[var(--travis-green)]">
               Owner invite link
             </p>
@@ -384,7 +401,7 @@ export default function TripPage() {
         )}
       </header>
 
-      <div className="mt-5 px-4 sm:px-6 lg:hidden">
+      <div className="mt-5 lg:hidden">
         <GlassTabs
           aria-label="Trip sections"
           options={[
@@ -399,7 +416,7 @@ export default function TripPage() {
         />
       </div>
 
-      <main className="mt-4 px-4 sm:px-6 lg:mt-6 lg:px-8">
+      <main className="mt-4 lg:mt-8">
         {tab === "discover" && (
           <div className="space-y-4">
             <div className="flex flex-wrap gap-2">
@@ -427,7 +444,7 @@ export default function TripPage() {
               ))}
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-5">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6 xl:grid-cols-3">
             {filtered.map((opt) => {
               const tally = voteTally(opt.id);
               return (
@@ -488,7 +505,7 @@ export default function TripPage() {
         )}
 
         {tab === "plan" && (
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-6">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.85fr)_minmax(280px,0.95fr)] lg:items-start lg:gap-8">
             <div className="space-y-4">
               <GlassCard className="p-5" surface="frosted">
                 <h3 className="font-display font-bold">Together, not tied together</h3>
@@ -645,7 +662,7 @@ export default function TripPage() {
         )}
 
         {tab === "tab" && (
-          <div className="grid gap-4 lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)] lg:items-start lg:gap-6">
+          <div className="grid gap-4 lg:grid-cols-[minmax(300px,0.9fr)_minmax(0,1.4fr)] lg:items-start lg:gap-8">
             <GlassCard className="p-5 lg:sticky lg:top-6" surface="frosted">
               <h3 className="font-display font-bold">Balances</h3>
               <ul className="mt-3 space-y-2">
@@ -749,7 +766,7 @@ export default function TripPage() {
         )}
 
         {tab === "crew" && (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 lg:gap-5 xl:grid-cols-4">
             {members.map((m) => (
               <GlassCard key={m.id} className="flex items-center gap-3 p-4" surface="frosted">
                 <div
@@ -776,6 +793,7 @@ export default function TripPage() {
           </div>
         )}
       </main>
+      </div>
 
       <nav className="bottom-nav">
         <div className="bottom-nav-inner">

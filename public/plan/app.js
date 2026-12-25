@@ -4253,9 +4253,14 @@ function renderFlights() {
           </div>
         </div>
 
-        <div>
+        <div class="f-legs">
           ${leg("Outbound", "out", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub)}
           ${leg("Return", "back", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub)}
+        </div>
+
+        <div class="f-price-desk" aria-hidden="true">
+          <div class="f-price-pp">${fmt(f.ppUsd)}</div>
+          <div class="f-price-grp">pp</div>
         </div>
 
         ${(() => {
@@ -4266,13 +4271,15 @@ function renderFlights() {
           </div>` : "";
         })()}
 
-        ${(() => {
-          const yAvs = voterAvatars(f.id, "f-avs");
-          const nAvs = noVoterAvatars(f.id);
-          return (yAvs || nAvs) ? '<div class="f-avs-row">' + yAvs + nAvs + '</div>' : "";
-        })()}
-        ${voteButtons(f.id, myVote, "data-fvote")}
-        ${flightEngineLinks(f)}
+        <div class="f-actions">
+          ${(() => {
+            const yAvs = voterAvatars(f.id, "f-avs");
+            const nAvs = noVoterAvatars(f.id);
+            return (yAvs || nAvs) ? '<div class="f-avs-row">' + yAvs + nAvs + '</div>' : "";
+          })()}
+          ${voteButtons(f.id, myVote, "data-fvote")}
+          ${flightEngineLinks(f)}
+        </div>
       </article>
     `;
   }).join("");
