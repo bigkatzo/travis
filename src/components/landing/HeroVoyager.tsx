@@ -5,9 +5,10 @@ import { motion, useReducedMotion } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
 
 /** Keep in sync with FlightTrail draw-in + CSS `--voyager-intro-delay`. */
-const VOYAGER_INTRO_DURATION = 1.2;
+const VOYAGER_INTRO_DURATION = 1.25;
 
-const EASE = [0.16, 1, 0.3, 1] as const;
+const LAND_EASE = [0.22, 1, 0.36, 1] as const;
+const SETTLE_EASE = [0.37, 0, 0.63, 1] as const;
 
 /**
  * Hero lockup Voyager — UFO fly-in on an outer wrapper, then a seamless
@@ -22,22 +23,29 @@ export function HeroVoyager() {
 
   return (
     <div className="relative mb-1 shrink-0 lg:mb-0 lg:translate-y-3" style={delayStyle}>
-      {/* Outer: one-shot fly-in only — settles at identity transform */}
+      {/* Outer: one-shot fly-in only — settles at identity with soft deceleration */}
       <motion.div
         className="relative z-10"
         style={{ transformOrigin: "50% 55%", willChange: "transform" }}
-        initial={
+        initial={reduce ? false : { opacity: 0 }}
+        animate={
           reduce
-            ? false
-            : { x: -72, y: -132, scale: 0.68, rotate: -30, opacity: 0 }
+            ? { x: 0, y: 0, scale: 1, rotate: 0, opacity: 1 }
+            : {
+                x: [-72, 10, 0],
+                y: [-132, -20, 0],
+                scale: [0.68, 1.03, 1],
+                rotate: [-28, 5, 0],
+                opacity: [0, 1, 1],
+              }
         }
-        animate={{ x: 0, y: 0, scale: 1, rotate: 0, opacity: 1 }}
         transition={
           reduce
             ? { duration: 0 }
             : {
                 duration: VOYAGER_INTRO_DURATION,
-                ease: EASE,
+                times: [0, 0.68, 1],
+                ease: [LAND_EASE, SETTLE_EASE],
               }
         }
       >
@@ -46,24 +54,18 @@ export function HeroVoyager() {
           aria-hidden
           className={
             reduce
-              ? "pointer-events-none absolute left-1/2 top-[86%] z-0 h-9 w-[90%] -translate-x-1/2 rounded-[100%] opacity-55"
-              : "voyager-ovni-glow pointer-events-none absolute left-1/2 top-[86%] z-0 h-9 w-[90%] rounded-[100%]"
+              ? "pointer-events-none absolute left-1/2 top-[86%] z-0 h-9 w-[92%] -translate-x-1/2 rounded-[100%] opacity-55"
+              : "voyager-ovni-glow pointer-events-none absolute left-1/2 top-[86%] z-0 h-9 w-[92%] rounded-[100%]"
           }
           style={{
             background:
-              "radial-gradient(ellipse at center, rgba(25,199,107,0.62) 0%, rgba(25,199,107,0.28) 38%, rgba(25,199,107,0.08) 58%, transparent 72%)",
-            filter: "blur(7px)",
+              "radial-gradient(ellipse at center, rgba(25,199,107,0.7) 0%, rgba(25,199,107,0.32) 36%, rgba(25,199,107,0.1) 56%, transparent 72%)",
+            filter: "blur(8px)",
           }}
         />
 
-        {/* Inner: continuous weightless hover — starts at identity after fly-in delay */}
-        <div
-          className={
-            reduce
-              ? "relative z-10"
-              : "voyager-ovni-hover relative z-10"
-          }
-        >
+        {/* Inner: continuous weightless hover — identity until intro delay, then sine float */}
+        <div className={reduce ? "relative z-10" : "voyager-ovni-hover relative z-10"}>
           <span className="inline-flex lg:hidden">
             <Voyager size={112} expression="idle" pose="lift-off" color="#19C76B" animate={false} />
           </span>

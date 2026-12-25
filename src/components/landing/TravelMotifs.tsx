@@ -5,7 +5,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/utils";
 
 /** Keep in sync with HeroVoyager fly-in duration. */
-const VOYAGER_INTRO_DURATION = 1.2;
+const VOYAGER_INTRO_DURATION = 1.25;
 
 type MotifProps = {
   className?: string;
