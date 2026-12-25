@@ -293,7 +293,7 @@ function Hero() {
           <span className="font-display text-lg font-bold tracking-tight">Travis</span>
         </Link>
         <CtaLink href="/app" variant="get-app" className="h-9 min-w-0 px-4 text-sm sm:px-5">
-          Get the app
+          Open app
         </CtaLink>
       </header>
 
