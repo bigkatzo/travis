@@ -47,7 +47,7 @@ async function main() {
   await mkdir(OUT, { recursive: true });
   const browser = await chromium.launch({ headless: true });
 
-  // Mobile restaurant modal (top + slots area)
+  // Mobile restaurant modal
   {
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 },
@@ -60,11 +60,14 @@ async function main() {
     await dismissChrome(page);
     await openExploreActivities(page, "food");
     await openFirstPick(page);
-    // Ensure map tiles / gallery settle
     await page.waitForTimeout(900);
+    await page.locator(".pick-reviews-link").waitFor({ state: "attached", timeout: 5000 });
+    await page.locator(".pick-reviews-link").evaluate(el => {
+      el.scrollIntoView({ block: "end", inline: "nearest" });
+    });
+    await page.waitForTimeout(350);
     await page.screenshot({ path: `${OUT}/modal-restaurant-mobile.png`, fullPage: false });
 
-    // Scroll to map / booking / notes
     await page.locator(".pick-sheet-scroll").evaluate(el => {
       el.scrollTop = el.scrollHeight;
     });
@@ -73,7 +76,7 @@ async function main() {
     await context.close();
   }
 
-  // Desktop activity modal
+  // Desktop activity modal — Museo del Prado (hero photo check)
   {
     const context = await browser.newContext({
       viewport: { width: 1440, height: 900 },
@@ -85,25 +88,23 @@ async function main() {
     await page.waitForTimeout(800);
     await dismissChrome(page);
     await openExploreActivities(page, "culture");
-    // If culture empty, fall back to all / outdoors
-    let cards = page.locator("#exploreActList .pick-card[data-pick-id]");
-    if ((await cards.count()) === 0) {
-      await page.locator('#actSectionPills [data-actsec="outdoors"]').click();
-      await page.waitForTimeout(300);
-      cards = page.locator("#exploreActList .pick-card[data-pick-id]");
-    }
-    if ((await cards.count()) === 0) {
+    let card = page.locator('#exploreActList .pick-card[data-pick-id="xp-prado"]');
+    if ((await card.count()) === 0) {
       await page.locator('#actSectionPills [data-actsec="all"]').click();
-      await page.waitForTimeout(400);
-      // Prefer an xp-* activity card over food
-      const xp = page.locator('#exploreActList .pick-card[data-pick-id^="xp-"]').first();
-      if (await xp.count()) await xp.click({ position: { x: 60, y: 50 } });
-      else await openFirstPick(page);
-    } else {
-      await cards.first().click({ position: { x: 60, y: 50 } });
+      await page.waitForTimeout(300);
+      card = page.locator('#exploreActList .pick-card[data-pick-id="xp-prado"]');
     }
+    if ((await card.count()) === 0) {
+      card = page.locator('#exploreActList .pick-card[data-pick-id^="xp-"]').first();
+    }
+    await card.first().waitFor({ state: "visible", timeout: 10000 });
+    await card.first().click({ position: { x: 60, y: 50 } });
     await page.locator(".sheet.pick-sheet").waitFor({ state: "visible", timeout: 8000 });
-    await page.waitForTimeout(1000);
+    await page.waitForTimeout(1100);
+    // Confirm Google reviews link exists; keep hero in frame for Prado photo check
+    await page.locator(".pick-reviews-link").waitFor({ state: "attached", timeout: 5000 });
+    await page.locator(".pick-sheet-scroll").evaluate(el => { el.scrollTop = 0; });
+    await page.waitForTimeout(350);
     await page.screenshot({ path: `${OUT}/modal-activity-desktop.png`, fullPage: false });
     await context.close();
   }

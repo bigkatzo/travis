@@ -4470,9 +4470,8 @@ function showSheet() {
   const scroll = sheet.querySelector(".pick-sheet-scroll");
   if (scroll) scroll.scrollTop = 0;
   if (M) {
-    const mobileBreak = sheet.classList.contains("pick-sheet") ? 768 : 640;
-    anim(bd, { backgroundColor: ["rgba(0,0,0,0)", sheet.classList.contains("pick-sheet") ? "rgba(18,22,34,0.48)" : "rgba(0,0,0,0.45)"] }, { duration: 0.25 });
-    if (window.innerWidth < mobileBreak) anim(sheet, { y: ["100%", "0%"] }, { type: "spring", stiffness: 380, damping: 38 });
+    anim(bd, { backgroundColor: ["rgba(0,0,0,0)", "rgba(0,0,0,0.45)"] }, { duration: 0.25 });
+    if (window.innerWidth < 640) anim(sheet, { y: ["100%", "0%"] }, { type: "spring", stiffness: 380, damping: 38 });
     else anim(sheet, { opacity: [0, 1], scale: [0.96, 1], y: [12, 0] }, SPRING);
   }
 }
@@ -4502,7 +4501,7 @@ function closeSheet() {
   if (!M) return done();
   sheetClosing = true;
   anim(bd, { backgroundColor: "rgba(0,0,0,0)" }, { duration: 0.22 });
-  const mobile = window.innerWidth < (sheet.classList.contains("pick-sheet") ? 768 : 640);
+  const mobile = window.innerWidth < 640;
   const a = mobile
     ? anim(sheet, { y: "100%" }, { duration: 0.24, ease: [0.4, 0, 1, 1] })
     : anim(sheet, { opacity: 0, scale: 0.97 }, { duration: 0.18 });
@@ -4519,12 +4518,15 @@ function enableSheetDrag() {
     const p = Math.min(1, Math.max(0, y / Math.max(280, sheet.offsetHeight)));
     bd.style.backgroundColor = `rgba(0,0,0,${(0.45 * (1 - p)).toFixed(3)})`;
   };
+  const sheetScrollTop = () => {
+    const inner = sheet.querySelector(".pick-sheet-scroll");
+    return inner ? inner.scrollTop : sheet.scrollTop;
+  };
   sheet.addEventListener("touchstart", e => {
-    const mobileBreak = sheet.classList.contains("pick-sheet") ? 768 : 640;
-    if (window.innerWidth >= mobileBreak || sheetClosing) return;
+    if (window.innerWidth >= 640 || sheetClosing) return;
     fromGal = !!e.target.closest("[data-gal]");
     const onGrab = e.target.closest(".sheet-grab, .sheet-head");
-    if (sheet.scrollTop > 0 && !onGrab) { startY = null; return; }
+    if (sheetScrollTop() > 0 && !onGrab) { startY = null; return; }
     startX = e.touches[0].clientX;
     startY = e.touches[0].clientY;
     lastY = startY; lastT = e.timeStamp; vy = 0;
@@ -4543,7 +4545,7 @@ function enableSheetDrag() {
       dragging = false;
       return;
     }
-    if (sheet.scrollTop > 0 && !e.target.closest(".sheet-grab, .sheet-head")) return;
+    if (sheetScrollTop() > 0 && !e.target.closest(".sheet-grab, .sheet-head")) return;
     const dt = e.timeStamp - lastT;
     if (dt > 0) vy = (y - lastY) / dt;
     lastY = y; lastT = e.timeStamp;
@@ -6989,7 +6991,8 @@ function pickDetailMeta(item) {
     : (4.3 + (h % 7) / 10);
   const reviews = 120 + (h % 1800);
   const tag = item.tag || (food ? "Food" : "Activity");
-  const category = item.couple ? "Hosts" : tag;
+  // Prefer cuisine/category tag; curated couple picks show a generic guide label (not Hosts).
+  const category = tag || (item.couple ? "From guide" : "Curated");
   const priceUsd = food
     ? (item.kind === "coffee" ? 9 + (h % 6)
       : item.kind === "drink" || item.kind === "bar" ? 14 + (h % 10)
@@ -7010,27 +7013,21 @@ function pickDetailMeta(item) {
     ? `${streets[h % streets.length]} · ${addrBase}, Madrid`
     : `${addrBase}, Madrid`;
   const highlightPool = food
-    ? ["Great for groups", "Book ahead", "Walk-in friendly", "Late kitchen", "Host pick", "Good for 7"]
-    : ["Great for groups", "Book ahead", "Go early", "Photo stop", "Host pick", "Easy meetup"];
+    ? ["Great for groups", "Book ahead on weekends", "Share plates work well", "Walk-in friendly off-peak", "From guide", "Good for a party of 7"]
+    : ["Great for groups", "Go early for lighter crowds", "Easy meetup point", "Photo stop built in", "Curated", "Simple to slot in"];
   const highlights = [highlightPool[h % highlightPool.length], highlightPool[(h + 2) % highlightPool.length], highlightPool[(h + 4) % highlightPool.length]]
     .filter((v, i, a) => a.indexOf(v) === i)
     .slice(0, 3);
-  const snippetPool = food
-    ? [
-      { text: "Perfect for our group of seven. Share plates, easy pacing.", by: "Arik" },
-      { text: "Book ahead for May weekends. Worth it.", by: "Batya" },
-      { text: "Short wait, strong picks, no fuss.", by: "Adina" },
-      { text: "Lively but still workable for a big table.", by: "Eitan" },
-    ]
-    : [
-      { text: "Easy meetup spot. Keep it early before dinner.", by: "Arik" },
-      { text: "Great with the whole group. Photo stop built in.", by: "Batya" },
-      { text: "Do this before the wedding rush hits.", by: "Noy" },
-      { text: "Simple plan, big payoff.", by: "Adina" },
-    ];
-  const snippets = [snippetPool[h % snippetPool.length], snippetPool[(h + 2) % snippetPool.length]];
-  const note = String(item.note || "").replace(/\u2014/g, "-").replace(/\s*—\s*/g, " - ").trim();
-  const order = String(item.order || "").replace(/\u2014/g, "-").replace(/\s*—\s*/g, " - ").trim();
+  const reviewBlurb = food
+    ? `Loved for ${tag.toLowerCase()} and easy group pacing - reserve May weekends if you can.`
+    : `Loved as a ${tag.toLowerCase()} stop with an easy meetup - go earlier for lighter crowds.`;
+  const cleanCopy = (s) => String(s || "")
+    .replace(/[\u2014\u2013\u2212]/g, "-")
+    .replace(/\s*-\s*/g, " - ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  const note = cleanCopy(item.note);
+  const order = cleanCopy(item.order);
   let desc = note;
   if (order && (!desc || desc.length < 40)) desc = desc ? `${desc} ${order}` : order;
   if (!desc) desc = food
@@ -7038,10 +7035,9 @@ function pickDetailMeta(item) {
     : `${item.name} around ${addrBase}. Easy to slot into the Madrid days.`;
   const sentences = desc.split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 2);
   desc = sentences.join(" ");
-  const maps = item.maps || (() => {
-    const c = pickCoords(item);
-    return `https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lng}`;
-  })();
+  const mapsQuery = encodeURIComponent(`${item.name} ${addrBase} Madrid`);
+  const maps = item.maps || `https://www.google.com/maps/search/?api=1&query=${mapsQuery}`;
+  const reviewsUrl = item.maps || `https://www.google.com/maps/search/?api=1&query=${mapsQuery}`;
   return {
     food,
     rating: Math.round(rating * 10) / 10,
@@ -7053,9 +7049,10 @@ function pickDetailMeta(item) {
     duration,
     address,
     highlights,
-    snippets,
+    reviewBlurb,
     desc,
     maps,
+    reviewsUrl,
     neighborhood: addrBase,
   };
 }
@@ -7071,26 +7068,6 @@ function pickGalleryHtml(item, photos) {
       '<div class="gal-dots" aria-hidden="true">' + photos.map((_, i) => '<span class="' + (i === 0 ? "on" : "") + '"></span>').join("") + "</div>" +
       '<div class="gal-count">1 / ' + n + "</div>" : "") +
     "</div>";
-}
-
-function pickNotesBlock(id) {
-  const notes = notesForItem(id);
-  return `<div class="sheet-sec notes-sec pick-notes" data-notes-for="${esc(id)}">
-    <h4>Group notes${notes.length ? ` (${notes.length})` : ""}</h4>
-    <div class="notes-list" data-notes-list>
-      ${notes.length ? notes.map(n => {
-        const p = getProfile(n.by);
-        const av = p ? `<div class="note-av" style="background:${p.color}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" loading="lazy" />` : esc(p.initials)}</div>` : `<div class="note-av" style="background:#6a6a6a">${esc(String(n.by).slice(0, 2).toUpperCase())}</div>`;
-        return `<div class="note-row${n.pending ? " pending" : ""}" data-note-id="${esc(n.id)}">${av}<div class="note-body"><div class="note-meta"><strong>${esc(p ? p.label : n.by)}</strong>${n.at ? ` <span class="note-time">· ${esc(noteTime(n.at))}</span>` : ""}</div><div class="note-text">${noteHtml(n.text)}</div></div></div>`;
-      }).join("") : '<div class="muted notes-empty">No notes yet.</div>'}
-    </div>
-    <div class="note-compose">
-      <div class="mention-menu hidden" data-mention-menu role="listbox"></div>
-      <input id="sheetComment" class="comment-box pick-note-input" type="text" maxlength="500" placeholder="Add a note as ${esc(getProfile(state.profileId)?.label || "you")}…" autocomplete="off" />
-      <button id="saveCommentBtn" class="save-comment-btn" type="button">Add</button>
-      <div class="note-compose-row"><span class="note-status" data-note-status></span></div>
-    </div>
-  </div>`;
 }
 
 async function renderPickModalMap(item) {
@@ -7121,6 +7098,7 @@ function openExplorePickSheet(item) {
   const meta = pickDetailMeta(item);
   const photos = explorePickPhotos(item);
   const myVote = state.profileId ? state.votes[state.profileId]?.[item.id]?.vote : null;
+  const t = getTally(item.id);
   const existing = findEntryBySource(state.calEntries, item.id);
   const slots = meta.food ? FOOD_SLOTS : ACTIVITY_SLOTS_UI;
   const defDay = existing?.date && PICK_CORE_DAYS.some(d => d.date === existing.date)
@@ -7131,58 +7109,76 @@ function openExplorePickSheet(item) {
   const content = document.getElementById("sheetContent");
   const bd = document.getElementById("sheetBackdrop");
   content.classList.add("pick-sheet");
-  bd.classList.add("pick-open");
+  const subBits = [
+    meta.category,
+    meta.neighborhood,
+    `★ ${meta.rating} (${meta.reviews.toLocaleString("en-US")})`,
+  ].filter(Boolean);
   content.innerHTML = `
     <div class="pick-sheet-scroll">
-      <div class="pick-sheet-grab" aria-hidden="true"></div>
-      <div class="pick-sheet-hero">
-        ${pickGalleryHtml(item, photos)}
-        <button class="pick-sheet-close" id="closeSheetBtn" type="button" aria-label="Close">${ICON.x}</button>
+      ${SHEET_TOP}
+      ${pickGalleryHtml(item, photos)}
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-title">${esc(item.name)}</div>
+          <div class="sheet-sub">${subBits.map(esc).join(" · ")}</div>
+        </div>
+        ${CLOSE_BTN}
       </div>
-      ${photos.length > 1 ? `<div class="pick-sheet-thumbs" data-pick-thumbs>${photos.map((u, i) => `<button type="button" class="pick-thumb${i === 0 ? " active" : ""}" data-pick-thumb="${i}" aria-label="Photo ${i + 1}"><img src="${esc(u)}" alt="" loading="lazy" decoding="async" data-fallback="${esc(photos[0])}" /></button>`).join("")}</div>` : ""}
-      <div class="pick-sheet-body">
-        <div class="pick-sheet-kicker">
-          <span class="pick-pill cat">${esc(meta.category)}</span>
-          <span class="pick-pill rating">★ ${meta.rating}</span>
-          <span class="pick-pill">${meta.priceUsd > 0 ? `~${fmt(meta.priceUsd)} pp` : "Free"}</span>
-        </div>
-        <h2 class="pick-sheet-title">${esc(item.name)}</h2>
-        <div class="pick-sheet-meta">${esc(meta.address)}${meta.hours ? ` · ${esc(meta.hours)}` : meta.duration ? ` · ${esc(meta.duration)}` : ""}</div>
-        <p class="pick-sheet-desc">${esc(meta.desc)}</p>
 
-        <div class="pick-sheet-sec">
-          <h4>Reviews</h4>
-          <div class="pick-review-sum">
-            <span class="pick-review-score">${meta.rating}</span>
-            <span class="pick-review-count">${meta.reviews.toLocaleString("en-US")} reviews</span>
-            <div class="pick-tags">${meta.highlights.map(x => `<span class="pick-tag">${esc(x)}</span>`).join("")}</div>
-          </div>
-          <div class="pick-snippets">${meta.snippets.map(s => `<blockquote class="pick-snippet">${esc(s.text)}<cite>${esc(s.by)}</cite></blockquote>`).join("")}</div>
+      <div class="split-grid">
+        <div class="split-box">
+          <div class="lbl">${meta.food ? "Typical spend" : "Entry"}</div>
+          <div class="val">${meta.priceUsd > 0 ? `~${fmt(meta.priceUsd)}` : "Free"}</div>
         </div>
-
-        <div class="pick-sheet-sec">
-          <h4>Map</h4>
-          <div class="pick-modal-map" id="pickModalMap" aria-label="Map showing ${esc(item.name)}"></div>
-          <a class="pick-maps-link" href="${esc(meta.maps)}" target="_blank" rel="noopener">Open in Maps ↗</a>
+        <div class="split-box">
+          <div class="lbl">${meta.hours ? "Hours" : "Duration"}</div>
+          <div class="val" style="font-size:15px">${esc(meta.hours || meta.duration || "Flexible")}</div>
         </div>
-
-        <div class="pick-sheet-sec">
-          <h4>Booking slots · party of 7</h4>
-          <div class="pick-day-row" data-pick-days>
-            ${PICK_CORE_DAYS.map(d => `<button type="button" class="pick-day-btn${d.date === defDay ? " active" : ""}" data-pick-day="${esc(d.date)}">${esc(d.label)}</button>`).join("")}
-          </div>
-          <div class="pick-slot-row" style="margin-top:10px" data-pick-slots>
-            ${slots.map(s => `<button type="button" class="pick-slot-btn${s === defTime ? " active" : ""}" data-pick-slot="${esc(s)}">${esc(s)}</button>`).join("")}
-          </div>
-          <div class="pick-slot-hint">${meta.food ? "Dinner slots for the Madrid core days." : "Daytime slots for the Madrid core days."}</div>
-        </div>
-
-        ${pickNotesBlock(item.id)}
       </div>
+
+      <div class="sheet-sec">
+        <h4>About</h4>
+        <div>${esc(meta.desc)}</div>
+        <div class="muted" style="margin-top:4px">${esc(meta.address)}</div>
+      </div>
+
+      <div class="sheet-sec">
+        <h4>Review summary</h4>
+        <div class="pick-review-line">${meta.rating} · ${meta.reviews.toLocaleString("en-US")} reviews</div>
+        <p class="pick-review-blurb">${esc(meta.reviewBlurb)}</p>
+        <ul class="pick-review-points">${meta.highlights.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+        <a class="pick-reviews-link" href="${esc(meta.reviewsUrl)}" target="_blank" rel="noopener">Read all reviews on Google ↗</a>
+      </div>
+
+      <div class="sheet-sec">
+        <h4>Location</h4>
+        <div class="stay-modal-map" id="pickModalMap" aria-label="Map showing ${esc(item.name)}"></div>
+        <div style="margin-top:8px"><a href="${esc(meta.maps)}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600">Open in Maps ↗</a></div>
+      </div>
+
+      <div class="sheet-sec">
+        <h4>Booking slots · party of 7</h4>
+        <div class="cal-sheet-section" style="margin:0">
+          <div class="cal-sheet-label">Day</div>
+          <div class="cal-chip-row" data-pick-days>
+            ${PICK_CORE_DAYS.map(d => `<button type="button" class="cal-chip${d.date === defDay ? " active" : ""}" data-pick-day="${esc(d.date)}">${esc(d.label)}</button>`).join("")}
+          </div>
+        </div>
+        <div class="cal-sheet-section" style="margin:12px 0 0">
+          <div class="cal-sheet-label">Time</div>
+          <div class="cal-chip-row" data-pick-slots>
+            ${slots.map(s => `<button type="button" class="cal-chip${s === defTime ? " active" : ""}" data-pick-slot="${esc(s)}">${esc(s)}</button>`).join("")}
+          </div>
+        </div>
+        <div class="muted" style="margin-top:8px">${meta.food ? "Dinner slots for the Madrid core days." : "Daytime slots for the Madrid core days."}</div>
+      </div>
+
+      ${commentsBlock(item.id, t)}
     </div>
     <div class="pick-sheet-foot" data-stop-prop>
       ${voteButtons(item.id, myVote, "data-sheetvote")}
-      <button type="button" class="pick-sheet-cta" id="pickSheetCta">${defTime ? `Add ${esc(defTime)} to Plan` : (meta.food ? "Request slot" : "Add to Plan")}</button>
+      <button type="button" class="pick-sheet-cta propose-submit" id="pickSheetCta">${defTime ? `Add ${esc(defTime)} to Plan` : (meta.food ? "Request slot" : "Add to Plan")}</button>
     </div>
   `;
   openSheetStayId = item.id;
@@ -7190,33 +7186,6 @@ function openExplorePickSheet(item) {
   wireGalleries(content);
   wireVotes(content, "data-sheetvote");
   wireSheetClose(item.id);
-
-  content.querySelectorAll("img").forEach(img => {
-    img.addEventListener("error", () => {
-      const fb = img.dataset.fallback;
-      if (fb && img.getAttribute("src") !== fb) { img.removeAttribute("data-fallback"); img.src = fb; }
-    });
-    if (img.complete && img.naturalWidth === 0) {
-      const fb = img.dataset.fallback;
-      if (fb && img.getAttribute("src") !== fb) img.src = fb;
-    }
-  });
-
-  const track = content.querySelector("[data-gal-track]");
-  content.querySelectorAll("[data-pick-thumb]").forEach(btn => {
-    btn.addEventListener("click", e => {
-      e.stopPropagation();
-      const i = Number(btn.dataset.pickThumb) || 0;
-      if (track) track.scrollTo({ left: i * track.clientWidth, behavior: "smooth" });
-      content.querySelectorAll("[data-pick-thumb]").forEach(b => b.classList.toggle("active", b === btn));
-    });
-  });
-  if (track) {
-    track.addEventListener("scroll", () => {
-      const i = galIndex(track);
-      content.querySelectorAll("[data-pick-thumb]").forEach((b, k) => b.classList.toggle("active", k === i));
-    }, { passive: true });
-  }
 
   content.querySelectorAll("[data-pick-day]").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -7251,11 +7220,6 @@ function openExplorePickSheet(item) {
     setNav("plan");
     setPlanTab("calendar");
     requestAnimationFrame(() => openCalDay(day));
-  });
-
-  const noteInput = document.getElementById("sheetComment");
-  noteInput?.addEventListener("keydown", e => {
-    if (e.key === "Enter") { e.preventDefault(); saveNote(item.id); }
   });
 
   renderPickModalMap(item);
