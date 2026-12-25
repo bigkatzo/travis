@@ -483,37 +483,21 @@ export function LandingPage() {
         className="relative flex min-h-[min(72dvh,780px)] flex-col items-center justify-center overflow-x-clip px-5 py-20 text-center sm:px-8 sm:py-24"
         style={{
           background:
-            "radial-gradient(ellipse 70% 55% at 50% 28%, rgba(216,233,255,0.72), transparent 62%), radial-gradient(ellipse 55% 45% at 78% 72%, rgba(232,247,238,0.65), transparent 58%), radial-gradient(ellipse 50% 40% at 18% 78%, rgba(207,228,255,0.4), transparent 55%), #F6F5EF",
+            "radial-gradient(ellipse 65% 50% at 50% 30%, rgba(232,247,238,0.55), transparent 60%), #FAF9F5",
         }}
       >
-        <div
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-28"
-          style={{
-            background:
-              "linear-gradient(to bottom, transparent 0%, rgba(11,18,21,0.06) 100%)",
-          }}
-          aria-hidden
-        />
-        <Reveal className="relative z-10 w-full max-w-xl">
-          <div className="rounded-[2rem] border border-white/70 bg-white/55 px-6 py-10 shadow-[0_24px_64px_rgba(15,23,42,0.08)] backdrop-blur-[2px] sm:px-10 sm:py-12">
-            <LandingBotGathering className="mb-2" />
-            <h2 className="mt-6 font-display text-[clamp(2.5rem,6vw,3.75rem)] font-bold leading-[1.05] tracking-tight text-[var(--deep-forest)]">
-              Start trip.
-            </h2>
-            <p className="mt-4 text-lg font-medium tracking-tight text-[#4B5563] sm:text-xl">
-              Try Travis on your next adventure.
-            </p>
-            <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-              <CtaLink href="/app" variant="primary" className="min-w-[168px]">
-                Start trip
-              </CtaLink>
-              <CtaLink href="#group-chat" variant="secondary" className="min-w-[168px]">
-                Add to your chat
-              </CtaLink>
-            </div>
-            <p className="mt-5 text-[13px] font-medium tracking-tight text-[#9CA3AF]">
-              Free to start · Works right in your group chat
-            </p>
+        <Reveal className="relative z-10 w-full max-w-lg">
+          <LandingBotGathering className="mb-2" />
+          <h2 className="mt-6 font-display text-[clamp(2.5rem,6vw,3.75rem)] font-bold leading-[1.05] tracking-tight text-[var(--deep-forest)]">
+            Start trip.
+          </h2>
+          <p className="mt-4 text-lg tracking-tight text-[#4B5563] sm:text-xl">
+            Try Travis on your next adventure.
+          </p>
+          <div className="mt-9 flex justify-center">
+            <CtaLink href="/app" variant="primary" className="min-w-[180px]">
+              Start trip
+            </CtaLink>
           </div>
         </Reveal>
       </section>
