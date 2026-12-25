@@ -273,6 +273,8 @@ export function catalogItems(customActivities = []) {
       kind: "activity",
       couple: false,
       custom: true,
+      fromGuide: !!a.fromGuide,
+      guideBadge: a.guideBadge || "",
     })),
   ];
   const food = (RECOMMENDATIONS || [])
@@ -285,6 +287,9 @@ export function catalogItems(customActivities = []) {
       note: r.note || "",
       kind: "food",
       couple: !!r.couple,
+      fromGuide: !!r.fromGuide,
+      guideBadge: r.guideBadge || "",
+      curators: r.curators || [],
     }));
   return { activities: acts, food, all: [...acts, ...food] };
 }
