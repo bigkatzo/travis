@@ -264,11 +264,15 @@ function BenefitSection({
       : "text-[var(--travis-green)]";
   const Mock = item.Mock;
 
+  const headerTheme: HeaderTheme =
+    item.band === "purple" || item.band === "forest" ? "dark" : "light";
+
   return (
     <section
       ref={ref}
       id={item.id}
       data-benefit={item.id}
+      data-header-theme={headerTheme}
       className={`relative flex min-h-[min(88dvh,920px)] items-center overflow-hidden px-5 py-16 sm:px-8 sm:py-20 lg:py-24 ${
         index === 0 ? "-mt-6 pt-20 sm:-mt-8 sm:pt-24" : ""
       } ${bandClass}`}
@@ -327,28 +331,103 @@ function BenefitSection({
   );
 }
 
+type HeaderTheme = "light" | "dark";
+
+const HEADER_PROBE_Y = 36;
+
+/** Read which tagged band sits behind the header midpoint. */
+function readHeaderTheme(): HeaderTheme {
+  const nodes = document.querySelectorAll<HTMLElement>("[data-header-theme]");
+  let theme: HeaderTheme = "light";
+  for (const el of nodes) {
+    const rect = el.getBoundingClientRect();
+    if (rect.top <= HEADER_PROBE_Y && rect.bottom > HEADER_PROBE_Y) {
+      const value = el.dataset.headerTheme;
+      if (value === "dark" || value === "light") theme = value;
+    }
+  }
+  return theme;
+}
+
 /**
- * Lives inside the hero so the sky always sits behind it.
- * Mobile: relative — scrolls away with the hero (Get banner is the only sticky bar).
- * Desktop: fixed overlay — hero sky stays flush at y = 0 with no blank strip.
+ * Mobile-only chrome inside the hero — scrolls away with the sky.
+ * Desktop uses DesktopLandingHeader (fixed outside overflow wrappers).
  */
-function LandingHeader() {
+function MobileLandingHeader() {
   return (
-    <header className="relative z-50 flex items-center justify-between bg-transparent px-5 pt-4 sm:px-8 sm:pt-5 md:fixed md:inset-x-0 md:top-0 md:z-50">
-      <Link href="/" className="flex items-center gap-2.5 text-[#0B1215] md:gap-3">
-        <span className="md:hidden">
-          <Voyager size={34} expression="idle" pose="hover" color="#19C76B" />
-        </span>
-        <span className="hidden md:inline-flex">
-          <Voyager size={40} expression="idle" pose="hover" color="#19C76B" />
-        </span>
-        <span className="font-display text-lg font-bold tracking-tight md:text-[24px]">
-          Travis
-        </span>
+    <header className="relative z-50 flex items-center justify-between bg-transparent px-5 pt-4 sm:px-8 sm:pt-5 md:hidden">
+      <Link href="/" className="flex items-center gap-2.5 text-[#042419]">
+        <Voyager size={34} expression="idle" pose="hover" color="#19C76B" />
+        <span className="font-display text-lg font-bold tracking-tight">Travis</span>
       </Link>
       <CtaLink href="/app" variant="get-app" className="h-9 min-w-0 px-4 text-sm sm:px-5">
         Try Now
       </CtaLink>
+    </header>
+  );
+}
+
+/**
+ * Desktop fixed chrome — pinned across the whole page, colors follow the band
+ * under the header (phantom-style light/dark switch).
+ */
+function DesktopLandingHeader() {
+  const [theme, setTheme] = useState<HeaderTheme>("light");
+  const themeRef = useRef<HeaderTheme>("light");
+
+  useEffect(() => {
+    let raf = 0;
+    const sync = () => {
+      raf = 0;
+      const next = readHeaderTheme();
+      if (next !== themeRef.current) {
+        themeRef.current = next;
+        setTheme(next);
+      }
+    };
+    const onScrollOrResize = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(sync);
+    };
+
+    sync();
+    window.addEventListener("scroll", onScrollOrResize, { passive: true });
+    window.addEventListener("resize", onScrollOrResize);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", onScrollOrResize);
+      window.removeEventListener("resize", onScrollOrResize);
+    };
+  }, []);
+
+  const dark = theme === "dark";
+
+  return (
+    <header
+      className="pointer-events-none fixed inset-x-0 top-0 z-50 hidden bg-transparent md:block"
+      data-header-active-theme={theme}
+      aria-label="Site"
+    >
+      <div className="pointer-events-auto flex items-center justify-between px-5 pt-5 sm:px-8">
+        <Link
+          href="/"
+          className={`flex items-center gap-3 transition-colors duration-200 ${
+            dark ? "text-white" : "text-[#042419]"
+          }`}
+        >
+          <Voyager size={40} expression="idle" pose="hover" color="#19C76B" />
+          <span className="font-display text-[24px] font-bold tracking-tight">Travis</span>
+        </Link>
+        <CtaLink
+          href="/app"
+          variant="get-app"
+          className={`h-9 min-w-0 px-5 text-sm transition-shadow duration-200 ${
+            dark ? "ring-2 ring-white/35 shadow-[0_4px_18px_rgba(25,199,107,0.45)]" : ""
+          }`}
+        >
+          Try Now
+        </CtaLink>
+      </div>
     </header>
   );
 }
@@ -367,13 +446,14 @@ function Hero() {
   return (
     <section
       ref={ref}
+      data-header-theme="light"
       className="relative isolate min-h-[100dvh] overflow-hidden"
       style={{
         background:
           "radial-gradient(ellipse 95% 60% at 82% -12%, rgba(255,255,255,0.85), transparent 55%), radial-gradient(ellipse 55% 42% at 12% 12%, rgba(255,255,255,0.55), transparent 58%), radial-gradient(ellipse 40% 35% at 88% 48%, rgba(219,234,254,0.65), transparent 60%), linear-gradient(180deg, #CFE4FF 0%, #DBEAFE 26%, #E8F2FF 52%, #EEF6FF 72%, #F3F6F2 90%, #F6F5EF 100%)",
       }}
     >
-      <LandingHeader />
+      <MobileLandingHeader />
       <div className="landing-noise pointer-events-none absolute inset-0 opacity-[0.14]" aria-hidden />
 
       <motion.div style={{ y: drift }} className="pointer-events-none absolute inset-0" aria-hidden>
@@ -446,8 +526,11 @@ export function LandingPage() {
   const reduce = useReducedMotion();
 
   return (
-    <div className="landing-root relative overflow-x-clip bg-[var(--canvas)]">
+    <>
       <LandingChromeLock />
+      {/* Outside overflow-x-clip so fixed positioning is never trapped. */}
+      <DesktopLandingHeader />
+      <div className="landing-root relative overflow-x-clip bg-[var(--canvas)]">
       <GetAppBanner />
       <ScrollVoyager />
       <Hero />
@@ -491,6 +574,7 @@ export function LandingPage() {
       <section
         id="start"
         data-benefit="closing"
+        data-header-theme="light"
         className="relative flex min-h-[min(72dvh,780px)] flex-col items-center justify-center overflow-x-clip px-5 py-20 text-center sm:px-8 sm:py-24"
         style={{
           background:
@@ -514,6 +598,7 @@ export function LandingPage() {
       </section>
 
       <DarkFooter />
-    </div>
+      </div>
+    </>
   );
 }

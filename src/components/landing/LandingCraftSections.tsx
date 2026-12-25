@@ -102,6 +102,7 @@ export function TellTravisSection() {
   return (
     <section
       id="tell-travis"
+      data-header-theme="light"
       className={`relative overflow-hidden px-5 py-16 sm:px-8 sm:py-20 lg:py-24 ${
         SHOW_DESTINATION_SILHOUETTES ? "bg-transparent" : ""
       }`}
@@ -341,6 +342,7 @@ export function GroupChatSection() {
   return (
     <section
       id="group-chat"
+      data-header-theme="light"
       className={`relative overflow-hidden px-5 py-16 sm:px-8 sm:py-20 lg:py-24 ${
         SHOW_DESTINATION_SILHOUETTES ? "bg-transparent" : ""
       }`}
@@ -523,6 +525,7 @@ export function EveryoneHappySection() {
   return (
     <section
       id="everyone-happy"
+      data-header-theme="light"
       className="relative overflow-hidden bg-white px-5 py-16 sm:px-8 sm:py-20 lg:py-24"
     >
       <motion.div
@@ -630,7 +633,10 @@ const FOOTER_COLS = [
 /** Dark consumer footer (#0B1215). Closing CTA lives on LandingPage with LandingBotGathering. */
 export function DarkFooter() {
   return (
-    <footer className="bg-[#0B1215] px-5 pb-10 pt-12 text-white sm:px-8 sm:pt-14">
+    <footer
+      data-header-theme="dark"
+      className="bg-[#0B1215] px-5 pb-10 pt-12 text-white sm:px-8 sm:pt-14"
+    >
       <div className="mx-auto max-w-6xl">
         <div className="flex flex-col gap-10 lg:flex-row lg:items-start lg:justify-between lg:gap-16">
           <div className="max-w-xs">
