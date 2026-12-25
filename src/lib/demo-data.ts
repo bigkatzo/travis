@@ -40,6 +40,7 @@ export function emptyStore(): DemoStore {
     settlements: [],
     missions: [],
     activity: [],
+    agentMemories: [],
   };
 }
 
@@ -285,6 +286,9 @@ export function sanitizeStore(store: DemoStore): DemoStore {
     settlements: dedupeById(unified.settlements),
     missions: dedupeById(unified.missions),
     activity: dedupeById(unified.activity),
+    agentMemories: Array.isArray(unified.agentMemories)
+      ? unified.agentMemories
+      : [],
   };
 }
 
