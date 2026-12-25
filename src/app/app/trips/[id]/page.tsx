@@ -1,12 +1,9 @@
 import { Suspense } from "react";
+import { TravisBrandSplash } from "@/components/app/AppSplash";
 import TripPage from "./trip-client";
 
 function Fallback() {
-  return (
-    <div className="grid min-h-dvh place-items-center text-[var(--deep-forest)]">
-      <p className="font-display font-bold">Loading trip…</p>
-    </div>
-  );
+  return <TravisBrandSplash className="min-h-dvh w-full" />;
 }
 
 export default function TripRoutePage() {

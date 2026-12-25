@@ -3,6 +3,7 @@
 import { Suspense, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { Voyager } from "@/components/voyager/Voyager";
 import { AppearanceControl } from "@/components/AppearanceControl";
 import { useDemoStore } from "@/lib/demo-store";
@@ -233,13 +234,7 @@ function AuthInner() {
 
 export default function AuthPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="app-signin-shell grid min-h-dvh place-items-center">
-          <Voyager size={64} expression="thinking" />
-        </div>
-      }
-    >
+    <Suspense fallback={<TravisBrandSplash className="min-h-dvh w-full" />}>
       <AuthInner />
     </Suspense>
   );

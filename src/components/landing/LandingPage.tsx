@@ -206,7 +206,7 @@ function GetAppBanner() {
           </p>
         </div>
         <Link
-          href="/app"
+          href="/get"
           className="inline-flex h-8 shrink-0 items-center justify-center rounded-full bg-[var(--travis-green)] px-4 text-[13px] font-bold tracking-tight text-[#0B1215] shadow-[0_3px_12px_rgba(25,199,107,0.35)] hover:brightness-105 sm:h-9 sm:px-5"
         >
           Get

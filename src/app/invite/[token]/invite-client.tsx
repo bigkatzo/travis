@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { motion } from "framer-motion";
+import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
@@ -34,11 +35,7 @@ export default function InviteJoinPage() {
   const [tries, setTries] = useState(0);
 
   if (!ready) {
-    return (
-      <div className="grid min-h-dvh place-items-center">
-        <Voyager size={72} expression="thinking" />
-      </div>
-    );
+    return <TravisBrandSplash className="min-h-dvh w-full" />;
   }
 
   if (!found) {

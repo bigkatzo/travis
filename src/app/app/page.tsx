@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AppSplash } from "@/components/app/AppSplash";
+import { AppSplash, TravisBrandSplash } from "@/components/app/AppSplash";
 import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app/DeskRail";
 import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton } from "@/components/liquid-glass";
@@ -148,11 +148,7 @@ export default function AppHomePage() {
   }, [currentUser, ensureSeedTrip]);
 
   if (!ready) {
-    return (
-      <div className="travis-shell grid min-h-dvh place-items-center">
-        <Voyager size={72} expression="thinking" />
-      </div>
-    );
+    return <TravisBrandSplash className="min-h-dvh w-full" />;
   }
 
   if (!splashDone) {
