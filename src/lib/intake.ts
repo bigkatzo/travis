@@ -16,7 +16,7 @@ export interface ExtractedTrip {
   flags?: string[];
 }
 
-/** Deterministic demo extractor — swap for AI Gateway when credentials exist. */
+/** Deterministic demo extractor. Swap for AI Gateway when credentials exist. */
 export function extractTripFromText(raw: string): ExtractedTrip {
   const text = raw.trim();
   const lower = text.toLowerCase();
@@ -42,8 +42,15 @@ export function extractTripFromText(raw: string): ExtractedTrip {
     text.match(/(?:of|for)\s+(?:our\s+friend\s+)?([A-Z][a-z]+)/)?.[1] ??
     text.match(/([A-Z][a-z]+)'s\s+(?:bachelor|birthday|wedding)/)?.[1];
 
-  const groupMatch = text.match(/\b(\d+)\b(?:\s*(?:people|friends|guys|of us|travelers))?/i);
-  const groupSize = groupMatch ? Math.min(24, Math.max(2, Number(groupMatch[1]))) : 6;
+  const groupMatch =
+    text.match(
+      /\b(\d{1,2})\s*(?:people|friends|guys|of us|travelers|pax)\b/i,
+    ) ||
+    text.match(/\b(?:group of|party of|crew of)\s*(\d{1,2})\b/i) ||
+    text.match(/\b(\d{1,2})\s*(?:of us)\b/i);
+  const groupSize = groupMatch
+    ? Math.min(24, Math.max(2, Number(groupMatch[1])))
+    : 6;
 
   const length =
     text.match(/(\d+)\s*[-–]\s*(\d+)\s*days?/i)?.[0] ??
@@ -141,7 +148,7 @@ export function buildFollowUpQuestions(
   if (extracted.fixedEvents?.length) {
     questions.push({
       id: "dates",
-      question: `Dates around ${extracted.fixedEvents[0].replace(/^.*?(\d+).*$/, "$1")} — how flexible?`,
+      question: `Dates around ${extracted.fixedEvents[0].replace(/^.*?(\d+).*$/, "$1")}. How flexible?`,
       options: ["Lock the weekend", "±2 days is fine", "Wide open"],
       allowFreeText: true,
     });
@@ -161,6 +168,7 @@ function matchDestination(lower: string): string | null {
   const known: Array<[RegExp, string]> = [
     [/cali(?:\s|,|$)|colombia/, "Cali, Colombia"],
     [/mexico city|cdmx/, "Mexico City, Mexico"],
+    [/madrid/, "Madrid, Spain"],
     [/tokyo/, "Tokyo, Japan"],
     [/lisbon|lisboa/, "Lisbon, Portugal"],
     [/barcelona/, "Barcelona, Spain"],

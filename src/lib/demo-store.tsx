@@ -93,6 +93,10 @@ type StoreApi = {
     }>,
   ) => void;
   setTripCover: (tripId: string, coverImageUrl: string) => void;
+  updateTripDetails: (
+    tripId: string,
+    patch: { name?: string; destination?: string; groupSize?: number },
+  ) => void;
   updateProfileAvatar: (avatarUrl: string | null) => void;
   finalizeTrip: (tripId: string, opts?: { pin?: string }) => { token: string };
   rotateInvite: (tripId: string) => string;
@@ -322,6 +326,26 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
           ...prev,
           trips: prev.trips.map((t) =>
             t.id === tripId ? { ...t, coverImageUrl } : t,
+          ),
+        }));
+      },
+
+      updateTripDetails(tripId, patch) {
+        update((prev) => ({
+          ...prev,
+          trips: prev.trips.map((t) =>
+            t.id === tripId
+              ? {
+                  ...t,
+                  ...(patch.name !== undefined ? { name: patch.name } : {}),
+                  ...(patch.destination !== undefined
+                    ? { destination: patch.destination }
+                    : {}),
+                  ...(patch.groupSize !== undefined
+                    ? { groupSize: patch.groupSize }
+                    : {}),
+                }
+              : t,
           ),
         }));
       },

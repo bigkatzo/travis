@@ -2,53 +2,76 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ShareCodePanel } from "@/components/app/ShareCodePanel";
+import { motion, useReducedMotion } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
-import { GlassButton, GlassCard } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
-import { shareUrlForCode } from "@/lib/share-code";
-import type { IntakeQuestion, VoyagerExpression } from "@/lib/types";
+import type { VoyagerExpression } from "@/lib/types";
 import type { ExtractedTrip } from "@/lib/intake";
 import {
   coverForDestination,
   pickGeneratedCover,
-  resolveTripCover,
 } from "@/lib/trip-covers";
 
-type Step =
-  | "intake"
-  | "quiz"
-  | "travelers"
-  | "cover"
-  | "building"
-  | "success";
-
-type TravelerDraft = {
-  displayName: string;
-  loreDescription: string;
-  role: string;
-};
+type Step = "intake" | "review" | "building";
 
 const SAMPLE =
-  "Family trip to Madrid for Rafa and Maia's wedding at Castillo de Viñuelas, late May 2027. Seven of us: Arik, Batya, Adina, Eitan & Gabi, Noy & Sebas. Need flights TLV–MAD, stays near Chamberí / Malasaña, a Toledo day trip, and group dinners. Mix of couples and shared rooms.";
+  "Family trip to Madrid for Rafa and Maia's wedding at Castillo de Viñuelas, late May 2027. 7 of us: Arik, Batya, Adina, Eitan & Gabi, Noy & Sebas. Need flights TLV-MAD, stays near Chamberí / Malasaña, a Toledo day trip, and group dinners. Mix of couples and shared rooms.";
 
-const STEP_LABEL: Record<Step, string> = {
-  intake: "New trip",
-  quiz: "Details",
-  travelers: "Travelers",
-  cover: "Trip cover",
-  building: "Building",
-  success: "Share",
-};
+const STARTERS = [
+  { label: "Madrid wedding · 7", prompt: SAMPLE },
+  {
+    label: "Lisbon long weekend",
+    prompt:
+      "Lisbon long weekend with 4 friends. Food, miradouros, and a day trip to Cascais.",
+  },
+  {
+    label: "Tokyo food trip",
+    prompt:
+      "Tokyo food trip for 4 in April. Ramen, sushi, and a Kamakura day trip.",
+  },
+] as const;
+
+function formatWhen(ex: ExtractedTrip | null): string {
+  if (!ex) return "";
+  const month = ex.monthHint
+    ? ex.monthHint.charAt(0).toUpperCase() + ex.monthHint.slice(1)
+    : "";
+  if (month && ex.yearHint) return `${month} ${ex.yearHint}`;
+  if (month) return month;
+  if (ex.lengthDays) return ex.lengthDays;
+  return "Dates TBD";
+}
+
+function SendArrow({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden
+    >
+      <path
+        d="M12 19V5M12 5l-6 6M12 5l6 6"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 export default function CreateTripPage() {
   const router = useRouter();
+  const reduceMotion = useReducedMotion();
   const {
     currentUser,
     createTripFromIntake,
-    saveQuizAnswers,
     setTravelers,
     setTripCover,
+    updateTripDetails,
     finalizeTrip,
     setInvitePin,
   } = useDemoStore();
@@ -57,51 +80,43 @@ export default function CreateTripPage() {
   const [raw, setRaw] = useState("");
   const [tripId, setTripId] = useState<string | null>(null);
   const [extracted, setExtracted] = useState<ExtractedTrip | null>(null);
-  const [questions, setQuestions] = useState<IntakeQuestion[]>([]);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [freeText, setFreeText] = useState<Record<string, string>>({});
-  const [travelers, setTravelerDrafts] = useState<TravelerDraft[]>([
-    { displayName: currentUser?.displayName || "", loreDescription: "", role: "Captain" },
-  ]);
+  const [tripName, setTripName] = useState("");
+  const [whenLabel, setWhenLabel] = useState("");
+  const [peopleCount, setPeopleCount] = useState(2);
   const [pin, setPin] = useState("");
   const [coverUrl, setCoverUrl] = useState("");
   const [coverGenerating, setCoverGenerating] = useState(false);
   const [coverUserPicked, setCoverUserPicked] = useState(false);
   const coverFileRef = useRef<HTMLInputElement>(null);
-  const [inviteToken, setInviteToken] = useState<string | null>(null);
-  const [shareCode, setShareCode] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [expression, setExpression] = useState<VoyagerExpression>("idle");
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [expression, setExpression] = useState<VoyagerExpression>("celebrating");
 
-  const inviteUrl = useMemo(() => {
-    if (shareCode) {
-      const origin = typeof window !== "undefined" ? window.location.origin : undefined;
-      return shareUrlForCode(shareCode, origin);
-    }
-    if (!inviteToken || typeof window === "undefined") return "";
-    return `${window.location.origin}/invite/${inviteToken}`;
-  }, [inviteToken, shareCode]);
+  const canSend = raw.trim().length >= 8;
 
-  const canContinueIntake = raw.trim().length >= 12;
-  const canContinueTravelers = travelers.some((t) => t.displayName.trim());
-
-  // Auto-generate a curated cover when the Trip cover step opens.
   useEffect(() => {
-    if (step !== "cover" || coverUserPicked) return;
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "0px";
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 52), 160)}px`;
+  }, [raw, step]);
+
+  useEffect(() => {
+    if (step !== "review" || coverUserPicked) return;
     let cancelled = false;
     setCoverGenerating(true);
     setCoverUrl("");
-    const seed = `${extracted?.destination || ""}:${extracted?.occasion || ""}:${travelers.map((t) => t.displayName).join(",")}`;
+    const seed = `${extracted?.destination || ""}:${extracted?.occasion || ""}:${peopleCount}`;
     const timer = window.setTimeout(() => {
       if (cancelled) return;
-      setCoverUrl(pickGeneratedCover(seed) || coverForDestination(extracted?.destination));
+      setCoverUrl(
+        pickGeneratedCover(seed) || coverForDestination(extracted?.destination),
+      );
       setCoverGenerating(false);
-    }, 750);
+    }, 520);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-    // Only re-run when entering the cover step.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
 
@@ -110,7 +125,9 @@ export default function CreateTripPage() {
       <div className="app-signin-shell grid min-h-dvh place-items-center px-5 py-10">
         <div className="w-full max-w-[380px] text-center">
           <Voyager size={64} expression="waiting" className="mx-auto" />
-          <h1 className="mt-4 font-display text-2xl font-bold tracking-tight">Sign in</h1>
+          <h1 className="mt-4 font-display text-2xl font-bold tracking-tight">
+            Sign in
+          </h1>
           <button
             type="button"
             className="mt-6 flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
@@ -123,90 +140,18 @@ export default function CreateTripPage() {
     );
   }
 
-  async function onIntakeNext() {
+  function onSend() {
+    if (!canSend) return;
     setExpression("thinking");
-    const { trip, extracted: ex, questions: qs } = createTripFromIntake(raw);
+    const { trip, extracted: ex } = createTripFromIntake(raw);
     setTripId(trip.id);
-    setShareCode(trip.shareCode);
     setExtracted(ex);
-    setQuestions(qs);
-    const count = Math.max(ex.groupSize, 2);
-    setTravelerDrafts((prev) => {
-      const next = [...prev];
-      if (next[0] && !next[0].displayName.trim() && currentUser?.displayName) {
-        next[0] = {
-          ...next[0],
-          displayName: currentUser.displayName,
-          loreDescription: next[0].loreDescription || "",
-          role: next[0].role || "Captain",
-        };
-      }
-      while (next.length < Math.min(count, 12)) {
-        next.push({
-          displayName: "",
-          loreDescription: "",
-          role: "",
-        });
-      }
-      return next.slice(0, count);
-    });
-    setStep(qs.length ? "quiz" : "travelers");
-    setExpression("found");
-  }
-
-  function onQuizNext() {
-    if (!tripId) return;
-    const merged: Record<string, string> = {};
-    for (const q of questions) {
-      merged[q.id] = freeText[q.id]?.trim() || answers[q.id] || "";
-    }
-    saveQuizAnswers(tripId, merged);
-    setStep("travelers");
-  }
-
-  function onTravelersNext() {
-    if (!tripId) return;
-    const seats = [...travelers];
-    if (!seats[0]?.displayName.trim() && currentUser?.displayName) {
-      seats[0] = {
-        ...(seats[0] || { loreDescription: "", role: "Captain" }),
-        displayName: currentUser.displayName,
-        role: seats[0]?.role || "Captain",
-        loreDescription: seats[0]?.loreDescription || "",
-      };
-    }
-    if (!seats.some((t) => t.displayName.trim())) return;
-    const target = Math.max(extracted?.groupSize || seats.length, seats.length, 2);
-    while (seats.length < Math.min(target, 12)) {
-      seats.push({ displayName: "", loreDescription: "", role: "" });
-    }
-    setTravelers(
-      tripId,
-      seats.map((t, i) => ({
-        displayName: t.displayName.trim() || (i === 0 ? currentUser?.displayName || `P${i + 1}` : `P${i + 1}`),
-        loreDescription: t.loreDescription.trim() || undefined,
-        role: t.role.trim() || (i === 0 ? "Captain" : undefined),
-      })),
-    );
-    // P2: skip Cover step — auto-assign cover and create immediately
+    setTripName(ex.name);
+    setWhenLabel(formatWhen(ex));
+    setPeopleCount(Math.max(2, Math.min(12, ex.groupSize || 2)));
     setCoverUserPicked(false);
-    const seed = `${tripId || ""}:${extracted?.destination || ""}:${Date.now()}`;
-    const finalCover = pickGeneratedCover(seed) || coverForDestination(extracted?.destination);
-    setCoverUrl(finalCover);
-    if (tripId) setTripCover(tripId, finalCover);
-    setStep("building");
-    setExpression("thinking");
-    window.setTimeout(() => {
-      if (!tripId) return;
-      setExpression("found");
-      const { token } = finalizeTrip(tripId, pin ? { pin } : undefined);
-      if (pin) void setInvitePin(tripId, pin);
-      setInviteToken(token);
-      setStep("success");
-      setExpression("celebrating");
-      // Land directly on the trip plan
-      router.push(`/plan?trip=${encodeURIComponent(tripId)}`);
-    }, 900);
+    setStep("review");
+    setExpression("found");
   }
 
   function onUploadCover(file: File | null) {
@@ -222,363 +167,312 @@ export default function CreateTripPage() {
     reader.readAsDataURL(file);
   }
 
-  function onCoverNext() {
+  function onCreateTrip() {
     if (!tripId) return;
+    const name = tripName.trim() || extracted?.name || "Trip";
+    updateTripDetails(tripId, {
+      name,
+      groupSize: peopleCount,
+    });
+    const seats = Array.from({ length: peopleCount }, (_, i) => ({
+      displayName:
+        i === 0 ? currentUser?.displayName || "You" : "",
+      role: i === 0 ? "Captain" : undefined,
+    }));
+    setTravelers(tripId, seats);
+
     const finalCover =
-      coverUrl ||
-      resolveTripCover({
-        coverImageUrl: null,
-        destination: extracted?.destination,
-      });
+      coverUrl || coverForDestination(extracted?.destination);
+    setCoverUrl(finalCover);
     setTripCover(tripId, finalCover);
+
     setStep("building");
     setExpression("thinking");
-    setTimeout(() => {
+    window.setTimeout(() => {
       setExpression("found");
-      const { token } = finalizeTrip(tripId, pin ? { pin } : undefined);
+      finalizeTrip(tripId, pin ? { pin } : undefined);
       if (pin) void setInvitePin(tripId, pin);
-      setInviteToken(token);
-      setStep("success");
       setExpression("celebrating");
-    }, 1800);
+      router.push(`/plan?trip=${encodeURIComponent(tripId)}`);
+    }, 900);
   }
 
+  const travisLine = useMemo(() => {
+    const dest = (extracted?.destination || "").split(",")[0];
+    return dest
+      ? `Love this trip. Here's your starting plan for ${dest}.`
+      : "Love this trip. Here's your starting plan.";
+  }, [extracted]);
+
+  const fade = reduceMotion
+    ? undefined
+    : { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 } };
+
+  const voyagerFloat = reduceMotion
+    ? undefined
+    : {
+        y: [0, -5, 0],
+        transition: {
+          duration: 2.4,
+          repeat: Infinity,
+          ease: "easeInOut" as const,
+        },
+      };
+
   return (
-    <div className="app-signin-shell min-h-dvh px-4 pb-16 pt-6 sm:px-6 lg:px-8">
-      <div className="mx-auto w-full max-w-[560px] lg:pt-10">
-      <button
-        type="button"
-        className="mb-4 text-sm font-semibold text-[var(--muted-foreground)]"
-        onClick={() => router.push("/app")}
-      >
-        ← Back
-      </button>
+    <div className="app-signin-shell min-h-dvh px-4 pb-10 pt-5 sm:px-6">
+      <div className="mx-auto flex w-full max-w-[440px] flex-col lg:max-w-[480px] lg:pt-8">
+        <button
+          type="button"
+          className="mb-6 self-start text-[15px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
+          onClick={() => {
+            if (step === "review") {
+              setStep("intake");
+              setExpression("celebrating");
+              return;
+            }
+            router.push("/app");
+          }}
+        >
+          ← Back
+        </button>
 
-      <div className="mb-6 flex items-center gap-3 lg:mb-8">
-        <Voyager size={56} expression={expression} pose={step === "building" ? "cruise" : "hover"} />
-        <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-[var(--travis-green)]">
-            {STEP_LABEL[step]}
-          </p>
-          <h1 className="font-display text-2xl font-bold lg:text-3xl">
-            {step === "success" ? extracted?.name || "Trip" : "New trip"}
-          </h1>
-        </div>
-      </div>
-
-      {step === "intake" && (
-        <div className="space-y-4">
-          <div className="ios-group">
-            <label className="ios-row ios-row-stack">
-              <span className="ios-label">Description</span>
-              <textarea
-                className="ios-control min-h-[160px] w-full resize-y"
-                value={raw}
-                onChange={(e) => setRaw(e.target.value)}
-                placeholder={SAMPLE}
-              />
-            </label>
-          </div>
-          <button
-            type="button"
-            className="text-xs font-semibold text-[var(--sky)] underline"
-            onClick={() => setRaw(SAMPLE)}
+        {step === "intake" && (
+          <motion.div
+            className="flex flex-1 flex-col"
+            {...(fade || {})}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
           >
-            Use Madrid sample
-          </button>
-          <GlassButton
-            size="lg"
-            material="tinted"
-            className="w-full bg-[var(--travis-green)] font-bold text-white"
-            disabled={!canContinueIntake}
-            onClick={() => void onIntakeNext()}
-          >
-            Continue
-          </GlassButton>
-        </div>
-      )}
-
-      {step === "quiz" && (
-        <div className="space-y-4">
-          {extracted && (
-            <GlassCard className="p-4" surface="frosted">
-              <p className="font-display text-lg font-bold">{extracted.name}</p>
-              <p className="text-sm text-[var(--muted-foreground)]">
-                {extracted.destination} · {extracted.groupSize} travelers · {extracted.vibe}
+            <div className="flex flex-col items-center pt-6 text-center sm:pt-10">
+              <motion.div
+                className="relative"
+                initial={reduceMotion ? false : { scale: 0.92, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <motion.div
+                  className="relative"
+                  animate={voyagerFloat}
+                >
+                  <div
+                    aria-hidden
+                    className="pointer-events-none absolute left-1/2 top-1/2 h-[5.5rem] w-[5.5rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[color-mix(in_srgb,#19C76B_22%,transparent)] blur-2xl"
+                  />
+                  <Voyager
+                    size={72}
+                    expression={
+                      expression === "idle" ? "celebrating" : expression
+                    }
+                    pose="hover"
+                  />
+                </motion.div>
+              </motion.div>
+              <h1 className="mt-5 font-display text-[2rem] font-bold tracking-tight text-[var(--foreground)] sm:text-[2.25rem]">
+                Where are we headed?
+              </h1>
+              <p className="mt-2 max-w-[20rem] text-[15px] font-medium leading-snug text-[var(--muted-foreground)]">
+                Tell me the place, dates, and who&apos;s coming. I&apos;ll put it
+                together.
               </p>
-            </GlassCard>
-          )}
-          {questions.map((q) => (
-            <div key={q.id} className="ios-group space-y-0">
-              <div className="ios-row ios-row-stack">
-                <p className="ios-label">{q.question}</p>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {q.options.map((opt) => (
-                    <button
-                      key={opt}
-                      type="button"
-                      onClick={() =>
-                        setAnswers((a) => ({ ...a, [q.id]: opt }))
-                      }
-                      className={`rounded-full px-3 py-1.5 text-sm font-semibold transition ${
-                        answers[q.id] === opt
-                          ? "bg-[var(--travis-green)] text-white"
-                          : "bg-[var(--muted)] text-[var(--foreground)]"
-                      }`}
-                    >
-                      {opt}
-                    </button>
-                  ))}
-                </div>
+            </div>
+
+            <div className="mt-8 w-full">
+              <div className="relative rounded-[1.75rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)] transition focus-within:border-[color-mix(in_srgb,var(--travis-green)_45%,var(--border))] focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--travis-green)_18%,transparent)]">
+                <textarea
+                  ref={textareaRef}
+                  className="block w-full resize-none bg-transparent px-5 pb-14 pt-4 text-[16px] leading-relaxed text-[var(--foreground)] outline-none placeholder:text-[color-mix(in_srgb,var(--muted-foreground)_75%,transparent)]"
+                  rows={2}
+                  value={raw}
+                  onChange={(e) => setRaw(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      onSend();
+                    }
+                  }}
+                  placeholder="Madrid in May for 7 friends..."
+                  aria-label="Trip idea"
+                />
+                <button
+                  type="button"
+                  aria-label="Send"
+                  disabled={!canSend}
+                  onClick={onSend}
+                  className={`absolute bottom-3 right-3 flex h-11 w-11 items-center justify-center rounded-full transition ${
+                    canSend
+                      ? "bg-[#19C76B] text-white shadow-[0_6px_16px_rgba(25,199,107,0.35)] hover:brightness-105 active:scale-95"
+                      : "bg-[var(--muted)] text-[color-mix(in_srgb,var(--muted-foreground)_55%,transparent)]"
+                  }`}
+                >
+                  <SendArrow />
+                </button>
               </div>
-              {q.allowFreeText && (
+
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {STARTERS.map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    onClick={() => {
+                      setRaw(chip.prompt);
+                      requestAnimationFrame(() => textareaRef.current?.focus());
+                    }}
+                    className="rounded-full border border-[var(--border)] bg-[var(--card)] px-3.5 py-2 text-[13px] font-semibold text-[var(--foreground)] transition hover:border-[color-mix(in_srgb,var(--travis-green)_40%,var(--border))] hover:bg-[color-mix(in_srgb,var(--travis-green)_8%,var(--card))] active:scale-[0.98]"
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </motion.div>
+        )}
+
+        {step === "review" && (
+          <motion.div
+            className="space-y-5"
+            {...(fade || {})}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <div className="flex items-start gap-3">
+              <motion.div
+                className="relative shrink-0"
+                animate={voyagerFloat}
+              >
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute left-1/2 top-1/2 h-12 w-12 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[color-mix(in_srgb,#19C76B_20%,transparent)] blur-xl"
+                />
+                <Voyager
+                  size={44}
+                  expression={expression === "found" ? "celebrating" : expression}
+                  pose="hover"
+                />
+              </motion.div>
+              <motion.div
+                className="mt-1 max-w-[85%] rounded-2xl rounded-tl-md bg-[var(--card)] px-4 py-3 text-[15px] font-medium leading-snug text-[var(--foreground)] shadow-[var(--shadow-soft)]"
+                initial={reduceMotion ? false : { opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.3, delay: 0.05 }}
+              >
+                {travisLine}
+              </motion.div>
+            </div>
+
+            <div className="overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)]">
+              <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
+                {coverGenerating || !coverUrl ? (
+                  <div className="absolute inset-0 animate-pulse bg-[color-mix(in_srgb,var(--muted)_70%,var(--card))]" />
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={coverUrl}
+                    alt=""
+                    className="h-full w-full object-cover"
+                  />
+                )}
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/55 via-black/15 to-transparent" />
+                <button
+                  type="button"
+                  className="absolute bottom-3 right-3 rounded-full bg-black/45 px-3 py-1.5 text-[12px] font-semibold text-white backdrop-blur-sm transition hover:bg-black/55"
+                  onClick={() => coverFileRef.current?.click()}
+                >
+                  Upload photo
+                </button>
+                <input
+                  ref={coverFileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    onUploadCover(e.target.files?.[0] || null);
+                    e.target.value = "";
+                  }}
+                />
+              </div>
+
+              <div className="border-t border-[var(--border)]">
                 <label className="ios-row">
-                  <span className="ios-label shrink-0">Other</span>
+                  <span className="ios-label shrink-0">Name</span>
                   <input
-                    className="ios-control min-w-0 flex-1 text-right"
+                    className="ios-control min-w-0 flex-1 text-right font-semibold"
+                    value={tripName}
+                    onChange={(e) => setTripName(e.target.value)}
+                  />
+                </label>
+                <label className="ios-row">
+                  <span className="ios-label shrink-0">When</span>
+                  <input
+                    className="ios-control min-w-0 flex-1 text-right font-semibold"
+                    value={whenLabel}
+                    onChange={(e) => setWhenLabel(e.target.value)}
+                    placeholder="May 2027"
+                  />
+                </label>
+                <div className="ios-row">
+                  <span className="ios-label shrink-0">People</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="Fewer people"
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--muted)] text-[15px] font-bold text-[var(--foreground)] transition active:scale-95 disabled:opacity-40"
+                      disabled={peopleCount <= 2}
+                      onClick={() =>
+                        setPeopleCount((n) => Math.max(2, n - 1))
+                      }
+                    >
+                      −
+                    </button>
+                    <span className="min-w-[1.5rem] text-center text-[15px] font-bold tabular-nums">
+                      {peopleCount}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="More people"
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--muted)] text-[15px] font-bold text-[var(--foreground)] transition active:scale-95 disabled:opacity-40"
+                      disabled={peopleCount >= 12}
+                      onClick={() =>
+                        setPeopleCount((n) => Math.min(12, n + 1))
+                      }
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+                <label className="ios-row border-b-0">
+                  <span className="ios-label shrink-0">PIN</span>
+                  <input
+                    className="ios-control min-w-0 flex-1 text-right tracking-[0.28em]"
                     placeholder="Optional"
-                    value={freeText[q.id] || ""}
+                    inputMode="numeric"
+                    maxLength={8}
+                    value={pin}
                     onChange={(e) =>
-                      setFreeText((f) => ({ ...f, [q.id]: e.target.value }))
+                      setPin(e.target.value.replace(/\D/g, ""))
                     }
                   />
                 </label>
-              )}
-            </div>
-          ))}
-          <GlassButton
-            size="lg"
-            material="tinted"
-            className="w-full bg-[var(--travis-green)] font-bold text-white"
-            onClick={onQuizNext}
-          >
-            Continue
-          </GlassButton>
-        </div>
-      )}
-
-      {step === "travelers" && (
-        <div className="space-y-4">
-          {travelers.map((t, i) => (
-            <div key={i} className="ios-group">
-              <div className="ios-row">
-                <span className="ios-label">
-                  P{i + 1}
-                  {i === 0 ? " · You" : ""}
-                </span>
               </div>
-              <label className="ios-row">
-                <span className="ios-label shrink-0">Name</span>
-                <input
-                  className="ios-control min-w-0 flex-1 text-right font-semibold"
-                  placeholder="Required"
-                  value={t.displayName}
-                  onChange={(e) => {
-                    const next = [...travelers];
-                    next[i] = { ...t, displayName: e.target.value };
-                    setTravelerDrafts(next);
-                  }}
-                />
-              </label>
-              <label className="ios-row">
-                <span className="ios-label shrink-0">Role</span>
-                <input
-                  className="ios-control min-w-0 flex-1 text-right"
-                  placeholder="Optional"
-                  value={t.role}
-                  onChange={(e) => {
-                    const next = [...travelers];
-                    next[i] = { ...t, role: e.target.value };
-                    setTravelerDrafts(next);
-                  }}
-                />
-              </label>
-              <label className="ios-row ios-row-stack">
-                <span className="ios-label">Notes</span>
-                <textarea
-                  className="ios-control w-full resize-none"
-                  placeholder="Optional"
-                  rows={2}
-                  value={t.loreDescription}
-                  onChange={(e) => {
-                    const next = [...travelers];
-                    next[i] = { ...t, loreDescription: e.target.value };
-                    setTravelerDrafts(next);
-                  }}
-                />
-              </label>
             </div>
-          ))}
-          <button
-            type="button"
-            className="text-sm font-semibold text-[var(--sky)]"
-            onClick={() =>
-              setTravelerDrafts((t) => [
-                ...t,
-                { displayName: "", loreDescription: "", role: "" },
-              ])
-            }
-          >
-            + Add traveler
-          </button>
 
-          <div className="ios-group">
-            <label className="ios-row">
-              <span className="ios-label shrink-0">Invite PIN</span>
-              <input
-                className="ios-control min-w-0 flex-1 text-right tracking-[0.3em]"
-                placeholder="Optional"
-                inputMode="numeric"
-                maxLength={8}
-                value={pin}
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-              />
-            </label>
+            <button
+              type="button"
+              disabled={coverGenerating || !tripName.trim()}
+              onClick={onCreateTrip}
+              className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] disabled:opacity-45"
+            >
+              Create trip
+            </button>
+          </motion.div>
+        )}
+
+        {step === "building" && (
+          <div className="flex min-h-[50vh] flex-col items-center justify-center text-center">
+            <Voyager size={96} expression="thinking" pose="cruise" />
+            <p className="mt-5 font-display text-xl font-bold tracking-tight">
+              Putting it together
+            </p>
           </div>
-
-          <GlassButton
-            size="lg"
-            material="tinted"
-            className="w-full bg-[var(--travis-green)] font-bold text-white"
-            disabled={!canContinueTravelers}
-            onClick={onTravelersNext}
-          >
-            Create trip
-          </GlassButton>
-        </div>
-      )}
-
-      {step === "cover" && (
-        <div className="space-y-4">
-          <div className="overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)]">
-            <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
-              {coverGenerating || !coverUrl ? (
-                <div className="absolute inset-0 animate-pulse bg-[color-mix(in_srgb,var(--muted)_70%,var(--card))]" />
-              ) : (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={coverUrl}
-                  alt=""
-                  className="h-full w-full object-cover"
-                />
-              )}
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/65 via-black/20 to-transparent" />
-              <p className="absolute bottom-3 left-4 right-4 truncate font-display text-lg font-bold text-white drop-shadow">
-                {(extracted?.destination || "Trip").split(",")[0]}
-              </p>
-            </div>
-            <div className="space-y-1 px-4 py-3">
-              <p className="font-display text-base font-bold tracking-tight">
-                {extracted?.name || "Trip"}
-              </p>
-              <p className="text-[13px] text-[var(--muted-foreground)]">
-                Travis creates a custom cover from your trip details
-              </p>
-              <button
-                type="button"
-                className="pt-1 text-[13px] font-semibold text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
-                onClick={() => coverFileRef.current?.click()}
-              >
-                Upload photo
-              </button>
-              <input
-                ref={coverFileRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  onUploadCover(e.target.files?.[0] || null);
-                  e.target.value = "";
-                }}
-              />
-            </div>
-          </div>
-
-          <GlassButton
-            size="lg"
-            material="tinted"
-            className="w-full bg-[var(--travis-green)] font-bold text-white"
-            disabled={coverGenerating || !coverUrl}
-            onClick={onCoverNext}
-          >
-            Create trip
-          </GlassButton>
-        </div>
-      )}
-
-      {step === "building" && (
-        <div className="flex min-h-[40vh] flex-col items-center justify-center text-center">
-          <Voyager size={100} expression="thinking" pose="cruise" />
-          <p className="mt-6 font-display text-xl font-bold">Building trip</p>
-        </div>
-      )}
-
-      {step === "success" && tripId && (
-        <div className="space-y-4">
-          <GlassCard className="overflow-hidden p-0" surface="frosted">
-            <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={
-                  coverUrl ||
-                  coverForDestination(extracted?.destination)
-                }
-                alt=""
-                className="h-full w-full object-cover"
-              />
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/65 via-black/25 to-transparent" />
-              <div className="absolute bottom-3 left-4 right-4 text-white">
-                <h2 className="font-display text-xl font-bold drop-shadow">
-                  {extracted?.name}
-                </h2>
-                <p className="text-sm text-white/90">{extracted?.destination}</p>
-              </div>
-            </div>
-            <div className="space-y-3 p-5">
-              <p className="text-sm font-semibold">Share with friends</p>
-              {shareCode ? (
-                <ShareCodePanel shareCode={shareCode} tripName={extracted?.name || "Trip"} />
-              ) : (
-                <div className="ios-group">
-                  <label className="ios-row">
-                    <span className="ios-label shrink-0">Invite link</span>
-                    <input
-                      readOnly
-                      className="ios-control min-w-0 flex-1 truncate text-right text-xs"
-                      value={inviteUrl}
-                    />
-                  </label>
-                </div>
-              )}
-              <div className="flex flex-wrap gap-2">
-                <GlassButton asChild size="sm" surface="frosted" className="flex-1">
-
-                  <a
-                    href={`https://wa.me/?text=${encodeURIComponent(`You're invited to ${extracted?.name}: ${inviteUrl}`)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    WhatsApp
-                  </a>
-                </GlassButton>
-              </div>
-              {pin ? (
-                <p className="text-center text-xs text-[var(--muted-foreground)]">
-                  PIN enabled. Friends will need it to join.
-                </p>
-              ) : null}
-              <GlassButton
-                size="lg"
-                material="tinted"
-                className="w-full bg-[var(--travis-green)] font-bold text-white"
-                onClick={() => router.push(`/plan?trip=${encodeURIComponent(tripId)}`)}
-              >
-                Open trip
-              </GlassButton>
-            </div>
-          </GlassCard>
-        </div>
-      )}
+        )}
       </div>
     </div>
   );
