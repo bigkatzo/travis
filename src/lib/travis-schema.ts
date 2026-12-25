@@ -1,6 +1,7 @@
 /**
  * Travis core domain contracts.
- * Mirrors supabase/migrations/0001_travis_core.sql.
+ * Mirrors supabase/migrations/0001_travis_core.sql
+ * plus additive 0002_pm_audit.sql (proposed_time, itinerary_items, split_mode, share_weight).
  * Pure types + helpers. No Supabase/Stripe client or env wiring.
  *
  * Architecture: docs/architecture-schema.md
@@ -59,6 +60,30 @@ export type ExpenseSplitMethod =
   | "percent"
   | "shares"
   | "party_size";
+
+/**
+ * PM split mode (`expenses.split_mode`). Same four values as the product UI.
+ * `party_size` on `split_method` maps to `shares` (weights from trip_members.party_size).
+ */
+export type ExpenseSplitMode = "equal" | "exact" | "shares" | "percent";
+
+export function splitModeFromMethod(
+  method: ExpenseSplitMethod | ExpenseSplitMode | string | null | undefined,
+): ExpenseSplitMode {
+  if (method === "exact" || method === "shares" || method === "percent") {
+    return method;
+  }
+  if (method === "party_size") return "shares";
+  return "equal";
+}
+
+export function splitMethodFromMode(
+  mode: ExpenseSplitMode,
+  preferPartySize = false,
+): ExpenseSplitMethod {
+  if (mode === "shares" && preferPartySize) return "party_size";
+  return mode;
+}
 
 export type SpendingPoolStatus = "open" | "frozen" | "closed";
 
@@ -357,8 +382,110 @@ export interface Vote {
   member_id: string;
   value: VoteValue;
   comment: string | null;
+  /**
+   * Optional proposed clock label (`20:00`) or ISO datetime for this ballot.
+   * Typically set on a yes vote for an activity. Cleared when value is not yes.
+   * Unvoting deletes the row (see unvote deletes; do not persist a null value).
+   */
+  proposed_time: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * Unvoting is a DELETE of the votes row for (item_id, member_id).
+ * Do not store value=null. Tallies immediately drop that member's party_size.
+ */
+export const VOTE_UNVOTE_SQL =
+  "delete from votes where item_id = $1 and member_id = $2";
+
+/**
+ * Couple / party weighting: each ballot counts as trip_members.party_size
+ * (default 1; a couple is typically 2). Ranking score:
+ *   yes_people * 2 + maybe_people - no_people
+ */
+export function votePeopleWeight(partySize: number | null | undefined): number {
+  const n = Math.trunc(partySize ?? 1);
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
+
+export function voteTallyScore(
+  yesPeople: number,
+  maybePeople: number,
+  noPeople: number,
+): number {
+  return yesPeople * 2 + maybePeople - noPeople;
+}
+
+/** Majority needed to lock a round-2 flight/stay (people-weighted). */
+export function majorityNeed(groupPeople: number): number {
+  const n = Math.max(0, Math.trunc(groupPeople));
+  return Math.floor(n / 2) + 1;
+}
+
+export type VoteLeadStatus = "empty" | "no-positive" | "tie" | "lead";
+
+export interface VoteLeadCandidate {
+  item_id: string;
+  score: number;
+  yes_people: number;
+  no_people: number;
+  price?: number | null;
+}
+
+/**
+ * Round-1 lead vs tie. Unique leader requires a strictly better
+ * (score, yes_people, no_people) tuple. Equal tuples are a tie: do not auto-pick.
+ */
+export function resolveVoteLead(candidates: VoteLeadCandidate[]): {
+  status: VoteLeadStatus;
+  leaders: VoteLeadCandidate[];
+} {
+  const voted = candidates.filter(
+    (c) => c.yes_people + c.no_people > 0 || c.score !== 0,
+  );
+  const positive = candidates.filter((c) => c.score > 0);
+  if (!positive.length) {
+    return { status: voted.length ? "no-positive" : "empty", leaders: [] };
+  }
+  const ranked = [...positive].sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (b.yes_people !== a.yes_people) return b.yes_people - a.yes_people;
+    if (a.no_people !== b.no_people) return a.no_people - b.no_people;
+    const ap = a.price ?? Number.POSITIVE_INFINITY;
+    const bp = b.price ?? Number.POSITIVE_INFINITY;
+    return ap - bp;
+  });
+  const top = ranked[0];
+  const tied = ranked.filter(
+    (c) =>
+      c.score === top.score &&
+      c.yes_people === top.yes_people &&
+      c.no_people === top.no_people,
+  );
+  if (tied.length > 1) return { status: "tie", leaders: tied };
+  return { status: "lead", leaders: [top] };
+}
+
+/** Round-2 lock: people-weighted votes for one item meet majorityNeed. */
+export function isRound2Locked(
+  itemPeople: number,
+  groupPeople: number,
+): boolean {
+  return itemPeople >= majorityNeed(groupPeople);
+}
+
+export interface ItineraryItem {
+  id: string;
+  trip_id: string;
+  option_id: string | null;
+  day_date: string;
+  slot_label: string | null;
+  sort_order: number;
+  /** Wedding / booked anchors and round-2 locks stay put when true. */
+  locked: boolean;
+  created_by: string | null;
+  created_at: string;
 }
 
 export interface ItemNote {
@@ -380,6 +507,8 @@ export interface Expense {
   currency: string;
   expense_date: string;
   split_method: ExpenseSplitMethod;
+  /** PM alias: equal|exact|shares|percent. party_size maps to shares. */
+  split_mode: ExpenseSplitMode;
   paid_by_member_id: string | null;
   created_by_member_id: string;
   receipt_url: string | null;
@@ -396,6 +525,8 @@ export interface ExpenseSplit {
   member_id: string;
   owed_minor: number;
   weight: number | null;
+  /** PM alias for weight (shares / percent / party_size). */
+  share_weight: number | null;
   created_at: string;
 }
 
@@ -1001,8 +1132,25 @@ export function createVote(
     member_id: input.member_id,
     value: input.value,
     comment: input.comment ?? null,
+    proposed_time: input.proposed_time ?? null,
     created_at: input.created_at ?? ts,
     updated_at: input.updated_at ?? ts,
+  };
+}
+
+export function createItineraryItem(
+  input: Partial<ItineraryItem> & Pick<ItineraryItem, "trip_id" | "day_date">,
+): ItineraryItem {
+  return {
+    id: input.id ?? newId(),
+    trip_id: input.trip_id,
+    option_id: input.option_id ?? null,
+    day_date: input.day_date,
+    slot_label: input.slot_label ?? null,
+    sort_order: input.sort_order ?? 0,
+    locked: input.locked ?? false,
+    created_by: input.created_by ?? null,
+    created_at: input.created_at ?? nowIso(),
   };
 }
 
@@ -1039,6 +1187,7 @@ export function createExpense(
     currency: input.currency.toUpperCase(),
     expense_date: input.expense_date ?? ts.slice(0, 10),
     split_method: input.split_method ?? "equal",
+    split_mode: input.split_mode ?? splitModeFromMethod(input.split_method ?? "equal"),
     paid_by_member_id: input.paid_by_member_id ?? null,
     created_by_member_id: input.created_by_member_id,
     receipt_url: input.receipt_url ?? null,
@@ -1059,7 +1208,8 @@ export function createExpenseSplit(
     expense_id: input.expense_id,
     member_id: input.member_id,
     owed_minor: Math.trunc(input.owed_minor),
-    weight: input.weight ?? null,
+    weight: input.weight ?? input.share_weight ?? null,
+    share_weight: input.share_weight ?? input.weight ?? null,
     created_at: input.created_at ?? nowIso(),
   };
 }

@@ -117,27 +117,37 @@ function hydrateCalendar() {
 }
 
 function leadingCalendarFlight() {
-  const r2 = typeof getRound2Summary === "function" ? getRound2Summary("flight") : null;
-  if (r2?.locked?.itemId) {
-    const f = getFlight(r2.locked.itemId);
-    if (f) return { flight: f, locked: true };
+  // Prefer captain/auto lock, else honest rankOptions lead (ties → no single leader).
+  const locks = state.locks || (typeof loadLocks === "function" ? loadLocks() : {});
+  for (const f of FLIGHTS) {
+    if (locks[f.id]) return { flight: f, locked: true };
   }
-  const top = FLIGHTS.map(f => ({ f, t: getTally(f.id) }))
-    .sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.f.ppUsd - b.f.ppUsd)[0];
-  if (top && top.t.yesPpl > 0) return { flight: top.f, locked: false };
-  return null;
+  const cands = FLIGHTS.map(f => ({ id: f.id, f, priceUsd: f.ppUsd, t: getTally(f.id) }));
+  const pick = typeof rankOptions === "function" ? rankOptions(cands) : null;
+  if (pick?.status === "lead" && pick.leaders[0]) {
+    const win = pick.leaders[0];
+    autoLockUncontested(win.id, win.t);
+    return { flight: win.f, locked: getItemLock(win.id) };
+  }
+  return null; // tie or empty — don't silently pick cheapest
 }
 
 function leadingCalendarStay() {
-  const r2 = typeof getRound2Summary === "function" ? getRound2Summary("stay") : null;
-  if (r2?.locked?.itemId) {
-    const s = getStay(r2.locked.itemId);
-    if (s) return { stay: s, locked: true };
-  }
+  const locks = state.locks || (typeof loadLocks === "function" ? loadLocks() : {});
   const nights = typeof getSelectedNights === "function" ? getSelectedNights() : 7;
-  const top = STAYS.map(s => ({ s, tot: getStayCostForNights(s, nights), t: getTally(s.id) }))
-    .sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || ((a.tot ?? Infinity) - (b.tot ?? Infinity)))[0];
-  if (top && top.t.yesPpl > 0) return { stay: top.s, locked: false };
+  for (const s of STAYS) {
+    if (locks[s.id]) return { stay: s, locked: true };
+  }
+  const cands = STAYS.map(s => {
+    const tot = getStayCostForNights(s, nights);
+    return { id: s.id, s, priceUsd: tot != null ? tot / groupSize() : null, t: getTally(s.id) };
+  });
+  const pick = typeof rankOptions === "function" ? rankOptions(cands) : null;
+  if (pick?.status === "lead" && pick.leaders[0]) {
+    const win = pick.leaders[0];
+    autoLockUncontested(win.id, win.t);
+    return { stay: win.s, locked: getItemLock(win.id) };
+  }
   return null;
 }
 
@@ -155,6 +165,7 @@ function travelAnchorEntries() {
     const outDur = parseDurationToMinutes(f.outDur, 180);
     const retDur = parseDurationToMinutes(f.retDur, 180);
     const tag = leadFlt.locked ? "Locked" : "Top vote";
+    const fltLocked = Boolean(leadFlt.locked);
     if (outDate) {
       out.push({
         id: "sys-flight-out-" + f.id,
@@ -166,7 +177,7 @@ function travelAnchorEntries() {
         notes: [f.outDep && f.outArr ? f.outDep + "–" + f.outArr : "", tag].filter(Boolean).join(" · "),
         category: "travel",
         sourceId: "sys-flight-out-" + f.id,
-        locked: true,
+        locked: fltLocked,
         kind: "flight-out",
       });
     }
@@ -181,7 +192,7 @@ function travelAnchorEntries() {
         notes: [f.retDep && f.retArr ? f.retDep + "–" + f.retArr : "", f.retDateNote || "", tag].filter(Boolean).join(" · "),
         category: "travel",
         sourceId: "sys-flight-ret-" + f.id,
-        locked: true,
+        locked: fltLocked,
         kind: "flight-ret",
       });
     }
@@ -195,6 +206,7 @@ function travelAnchorEntries() {
     const checkIn = dates?.out || arrive;
     const checkOut = dates?.ret || depart;
     const tag = leadStay.locked ? "Locked" : "Top vote";
+    const stayLocked = Boolean(leadStay.locked);
     if (checkIn) {
       out.push({
         id: "sys-stay-in-" + s.id,
@@ -206,7 +218,7 @@ function travelAnchorEntries() {
         notes: tag,
         category: "stay",
         sourceId: "sys-stay-in-" + s.id,
-        locked: true,
+        locked: stayLocked,
         kind: "stay-in",
       });
     }
@@ -221,7 +233,7 @@ function travelAnchorEntries() {
         notes: tag,
         category: "stay",
         sourceId: "sys-stay-out-" + s.id,
-        locked: true,
+        locked: stayLocked,
         kind: "stay-out",
       });
     }
@@ -1019,12 +1031,14 @@ const SLOT_TIME_PRESETS = {
 };
 
 function getSlotItems(slot) {
+  // Canonical vote IDs: catalog options vote as themselves (rec-*/route-*/xp-*).
+  // Slot is scheduling metadata only. User proposals keep a stable prop- id.
   const builtIn = slot.options.map(optId => {
     const it = findPick(optId);
     if (!it) return null;
     const isRoute = optId.startsWith("route-");
     return {
-      id: "act-" + slot.id + "-" + optId,
+      id: optId,
       slotId: slot.id,
       optId,
       name: pickName(it),
@@ -1039,7 +1053,7 @@ function getSlotItems(slot) {
   const userProps = (state.proposals || [])
     .filter(p => p.slotId === slot.id)
     .map(p => ({
-      id: "act-" + slot.id + "-" + p.id,
+      id: p.id,
       slotId: slot.id,
       optId: p.id,
       name: p.name,
@@ -1778,10 +1792,9 @@ function setPlanTab(tab) {
   renderPlan();
 }
 function renderPlan() {
-  if (state.planTab === "calendar") renderCalendar();
-  else if (state.planTab === "activities") renderActivities();
-  else if (state.planTab === "picks") renderPicks();
-  else if (state.planTab === "map") renderMap();
+  // P2: Plan is just the Calendar. Explore owns discovery; Activities/Picks tabs removed.
+  state.planTab = "calendar";
+  renderCalendar();
 }
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1819,9 +1832,20 @@ function migrateLegacyVotes(votes) {
   const dupTo = "stay-api-spacious-and-bright-apartment-in-plaza-m";
   for (const person of Object.keys(votes)) {
     const items = votes[person];
-    if (!items || typeof items !== "object" || !items[dupFrom]) continue;
-    if (!items[dupTo]) items[dupTo] = items[dupFrom];
-    delete items[dupFrom];
+    if (!items || typeof items !== "object") continue;
+    if (items[dupFrom]) {
+      if (!items[dupTo]) items[dupTo] = items[dupFrom];
+      delete items[dupFrom];
+    }
+    // Remap legacy slot-prefixed activity vote IDs → canonical option IDs.
+    // act-<slot>-<optId> (catalog) → <optId>; act-<slot>-prop-… → prop-…
+    for (const key of Object.keys(items)) {
+      const m = /^act-[^-]+-(.+)$/.exec(key);
+      if (!m) continue;
+      const canon = m[1];
+      if (!items[canon]) items[canon] = items[key];
+      delete items[key];
+    }
   }
   return votes;
 }
@@ -1933,7 +1957,21 @@ function syncFilterControls() {
   if (resSort) resSort.value = state.resSort;
 }
 
+
+function activeTripId() {
+  try {
+    const q = new URLSearchParams(location.search).get("trip");
+    if (q) return q;
+  } catch {}
+  return (typeof TRIP !== "undefined" && TRIP.id) || "rafa-maia-madrid-2027";
+}
+function tripStorageKey(name) {
+  return "travis_trip_" + activeTripId() + "_" + name;
+}
+
 const state = {
+  tripId: activeTripId(),
+  locks: {},
   profileId: renameLegacyProfile(new URLSearchParams(location.search).get("profile") || localStorage.getItem("travis_profile") || null) || null,
   currency: "USD",
   currencyOptions: null,
@@ -2007,7 +2045,7 @@ function allFoodAndGuideRecs() {
 const NAVS = ["explore", "plan", "results", "tab"];
 const VIEWS = ["home", ...NAVS];
 const EXPLORE_TABS = ["flights", "stays", "activities"];
-const PLAN_TABS = ["calendar", "activities", "picks"];
+const PLAN_TABS = ["calendar"];
 const TRAVIS_CHIPS = [
   "Add spots from a guide URL",
   "Cheapest nonstop flight",
@@ -2025,10 +2063,10 @@ const BASE_PROFILES = PROFILES.map(p => ({ ...p }));
 const ROOM_TYPES = { solo: { people: 1, tag: "Solo room" }, shared: { people: 1, tag: "Shared room" }, couple: { people: 2, tag: "Couple" } };
 const ROSTER_COLORS = ["#0F766E", "#BE185D", "#4338CA", "#B45309", "#0369A1", "#4D7C0F"];
 function loadRoster() {
-  try { const r = JSON.parse(localStorage.getItem("travis_roster_local") || "null"); if (r && typeof r === "object") return { types: r.types || {}, added: Array.isArray(r.added) ? r.added : [], edits: r.edits || {} }; } catch {}
+  try { const r = JSON.parse(localStorage.getItem(tripStorageKey("roster_local")) || "null"); if (r && typeof r === "object") return { types: r.types || {}, added: Array.isArray(r.added) ? r.added : [], edits: r.edits || {} }; } catch {}
   return { types: {}, added: [], edits: {} };
 }
-function saveRoster(r) { try { localStorage.setItem("travis_roster_local", JSON.stringify(r)); return true; } catch { showToast("Could not save on this device (storage full)"); return false; } }
+function saveRoster(r) { try { localStorage.setItem(tripStorageKey("roster_local"), JSON.stringify(r)); return true; } catch { showToast("Could not save on this device (storage full)"); return false; } }
 function applyRoster() {
   const r = loadRoster();
   PROFILES.length = 0;
@@ -3464,19 +3502,19 @@ function applyServerState(j) {
   if (j.votes) {
     state.votes = migrateLegacyVotes(j.votes);
     state.votesLoadOk = j.ok !== false;
-    localStorage.setItem("travis_votes_cache", JSON.stringify(state.votes));
+    localStorage.setItem(tripStorageKey("votes_cache"), JSON.stringify(state.votes));
   }
   if (Array.isArray(j.activity)) {
     state.activity = j.activity;
-    localStorage.setItem("travis_activity_cache", JSON.stringify(state.activity));
+    localStorage.setItem(tripStorageKey("activity_cache"), JSON.stringify(state.activity));
   }
   if (Array.isArray(j.proposals)) {
     state.proposals = j.proposals;
-    localStorage.setItem("travis_proposals_cache", JSON.stringify(state.proposals));
+    localStorage.setItem(tripStorageKey("proposals_cache"), JSON.stringify(state.proposals));
   }
   if (j.round2) {
     state.round2 = normalizeRound2Client(j.round2);
-    localStorage.setItem("travis_round2_cache", JSON.stringify(state.round2));
+    localStorage.setItem(tripStorageKey("round2_cache"), JSON.stringify(state.round2));
   }
   if (j.contactSaved && typeof j.contactSaved === "object") {
     state.contactSaved = j.contactSaved;
@@ -3484,11 +3522,11 @@ function applyServerState(j) {
   }
   if (j.presence && typeof j.presence === "object") {
     state.presence = j.presence;
-    try { localStorage.setItem("travis_presence_cache", JSON.stringify(state.presence)); } catch {}
+    try { localStorage.setItem(tripStorageKey("presence_cache"), JSON.stringify(state.presence)); } catch {}
   }
   if (j.notes && typeof j.notes === "object" && !Array.isArray(j.notes)) {
     state.notes = j.notes;
-    try { localStorage.setItem("travis_notes_cache", JSON.stringify(state.notes)); } catch {}
+    try { localStorage.setItem(tripStorageKey("notes_cache"), JSON.stringify(state.notes)); } catch {}
     refreshSheetNotes();
   }
   if (j.myContact && state.profileId) {
@@ -3499,19 +3537,19 @@ function applyServerState(j) {
 
 async function fetchVotes() {
   try {
-    const cached = localStorage.getItem("travis_votes_cache");
+    const cached = localStorage.getItem(tripStorageKey("votes_cache"));
     if (cached) state.votes = migrateLegacyVotes(JSON.parse(cached));
-    const actC = localStorage.getItem("travis_activity_cache");
+    const actC = localStorage.getItem(tripStorageKey("activity_cache"));
     if (actC) state.activity = JSON.parse(actC);
-    const propC = localStorage.getItem("travis_proposals_cache");
+    const propC = localStorage.getItem(tripStorageKey("proposals_cache"));
     if (propC) state.proposals = JSON.parse(propC);
-    const r2C = localStorage.getItem("travis_round2_cache");
+    const r2C = localStorage.getItem(tripStorageKey("round2_cache"));
     if (r2C) state.round2 = normalizeRound2Client(JSON.parse(r2C));
     const csC = localStorage.getItem("travis_contact_saved_cache");
     if (csC) state.contactSaved = JSON.parse(csC);
-    const prC = localStorage.getItem("travis_presence_cache");
+    const prC = localStorage.getItem(tripStorageKey("presence_cache"));
     if (prC) state.presence = JSON.parse(prC) || {};
-    const ntC = localStorage.getItem("travis_notes_cache");
+    const ntC = localStorage.getItem(tripStorageKey("notes_cache"));
     if (ntC) state.notes = JSON.parse(ntC) || {};
     if (state.profileId) state.myContact = loadLocalMyContact(state.profileId);
   } catch {}
@@ -3540,6 +3578,21 @@ async function fetchVotes() {
   } catch {
     // Leave votesLoadOk false unless a prior successful load already set it.
   }
+  // Shared calendar / expenses / roster / locks (localStorage remains cache)
+  try {
+    const tr = await fetch("/api/trip-state?trip=" + encodeURIComponent(activeTripId()), { cache: "no-store" });
+    const tj = tr.ok ? await tr.json().catch(() => null) : null;
+    if (tj?.ok) {
+      if (tj.locks && typeof tj.locks === "object") {
+        state.locks = { ...(state.locks || {}), ...tj.locks };
+        saveLocks(state.locks);
+      }
+      if (Array.isArray(tj.expenses) && tj.expenses.length) {
+        tabExpenses = tj.expenses;
+        saveTabExpenses(tabExpenses);
+      }
+    }
+  } catch {}
 }
 /* ---------------- voting ---------------- */
 let pendingConfirm = null;
@@ -3547,7 +3600,7 @@ let voteSaveChain = Promise.resolve();
 
 function pushLocalActivity(ev) {
   state.activity = [ev, ...(state.activity || [])].slice(0, 150);
-  try { localStorage.setItem("travis_activity_cache", JSON.stringify(state.activity)); } catch {}
+  try { localStorage.setItem(tripStorageKey("activity_cache"), JSON.stringify(state.activity)); } catch {}
 }
 
 function sleepMs(ms) {
@@ -4194,7 +4247,7 @@ async function castVote(itemId, vote, comment, proposedTime) {
     state.timePromptId = null;
   }
 
-  localStorage.setItem("travis_votes_cache", JSON.stringify(state.votes));
+  localStorage.setItem(tripStorageKey("votes_cache"), JSON.stringify(state.votes));
   pendingConfirm = (vote !== undefined && nextVote) ? { itemId, vote: nextVote } : null;
   renderAll();
   if (proposedTime !== undefined) showToast(nextTime ? "Proposed " + nextTime : "Time cleared", "check");
@@ -4235,7 +4288,7 @@ async function castVote(itemId, vote, comment, proposedTime) {
           at: prev.at || null
         };
       }
-      try { localStorage.setItem("travis_votes_cache", JSON.stringify(state.votes)); } catch {}
+      try { localStorage.setItem(tripStorageKey("votes_cache"), JSON.stringify(state.votes)); } catch {}
       pendingConfirm = null;
       showToast("Vote did not save. Try again.");
       renderAll();
@@ -4287,7 +4340,7 @@ async function proposeActivity(slotId, { name, area, note, proposedTime }) {
   const id = "prop-" + slug + "-" + Math.random().toString(36).slice(2, 6);
   const now = new Date().toISOString();
   const proposal = { id, slotId, name, area: area || "", note: note || "", by: voter, at: now };
-  const itemId = "act-" + slotId + "-" + id;
+  const itemId = id; // canonical proposal id (slot is metadata on the proposal)
 
   state.proposals = [proposal, ...(state.proposals || [])].slice(0, 100);
   if (!state.votes[voter]) state.votes[voter] = {};
@@ -4295,8 +4348,8 @@ async function proposeActivity(slotId, { name, area, note, proposedTime }) {
   pushLocalActivity({ voter, itemId, vote: "yes", prevVote: null, action: "propose", kind: "activity", name, slotId, proposedTime: proposedTime || "", comment: "", at: now });
   state.proposeSlotId = null;
 
-  localStorage.setItem("travis_proposals_cache", JSON.stringify(state.proposals));
-  localStorage.setItem("travis_votes_cache", JSON.stringify(state.votes));
+  localStorage.setItem(tripStorageKey("proposals_cache"), JSON.stringify(state.proposals));
+  localStorage.setItem(tripStorageKey("votes_cache"), JSON.stringify(state.votes));
   renderAll();
   showToast("Activity proposed", "check");
 
@@ -4362,7 +4415,7 @@ async function castRound2(kind, itemId) {
     pushLocalActivity({ voter, itemId: nextLocked, action: "r2-lock", kind, at: now });
   }
 
-  localStorage.setItem("travis_round2_cache", JSON.stringify(state.round2));
+  localStorage.setItem(tripStorageKey("round2_cache"), JSON.stringify(state.round2));
   renderAll();
   if (!itemId) showToast("Final pick cleared");
   else if (nextLocked && nextLocked !== prevLocked) showToast((kind === "flight" ? "Flight" : "Stay") + " locked by majority!", "check");
@@ -5310,7 +5363,7 @@ async function saveNote(id) {
   } catch {}
   if (btn) btn.disabled = false;
   if (ok) {
-    try { localStorage.setItem("travis_notes_cache", JSON.stringify(state.notes)); } catch {}
+    try { localStorage.setItem(tripStorageKey("notes_cache"), JSON.stringify(state.notes)); } catch {}
     if (status) status.textContent = "";
     const tagged = mentionsIn(text).filter(l => l !== getProfile(state.profileId)?.label);
     showToast(tagged.length ? "Note saved · tagged " + tagged.join(", ") : "Note saved", "check");
@@ -5488,9 +5541,9 @@ function getAllActivityItems() {
         priceUsd: null,
         t: getTally(item.id),
         open: () => {
-          setNav("plan");
-          setPlanTab("activities");
-          requestAnimationFrame(() => document.getElementById("slot-" + slot.id)?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" }));
+          setNav("explore");
+          setExploreTab("activities");
+          requestAnimationFrame(() => openExplorePickSheet(findPick(item.optId || item.id) || item));
         }
       });
     }
@@ -5548,41 +5601,68 @@ function relTime(iso) {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-function pickLeader(candidates) {
-  const positive = candidates.filter(c => c.t.details.length > 0 && c.t.score > 0);
+/** Shared ranking: require at least one Yes; never crown Maybe-only; show ties honestly (no price tie-break for leadership). */
+function rankOptions(candidates) {
+  const withVotes = candidates.filter(c => c.t && c.t.details && c.t.details.length > 0);
+  const positive = withVotes.filter(c => c.t.yesPpl > 0 && c.t.score > 0);
   if (!positive.length) {
-    const anyVoted = candidates.some(c => c.t.details.length > 0);
-    return { status: anyVoted ? "no-positive" : "empty", leaders: [] };
+    return { status: withVotes.length ? "no-positive" : "empty", leaders: [], ranked: [] };
   }
-  positive.sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.t.noPpl - b.t.noPpl || byPriceNullLast(a.priceUsd, b.priceUsd));
-  const top = positive[0];
-  const tied = positive.filter(c => c.t.score === top.t.score && c.t.yesPpl === top.t.yesPpl && c.t.noPpl === top.t.noPpl);
-  if (tied.length > 1) return { status: "tie", leaders: tied };
-  return { status: "lead", leaders: [top] };
+  // Sort for display only — leadership ties ignore price.
+  const ranked = [...positive].sort((a, b) =>
+    b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.t.noPpl - b.t.noPpl || byPriceNullLast(a.priceUsd, b.priceUsd)
+  );
+  const top = ranked[0];
+  const tied = ranked.filter(c => c.t.score === top.t.score && c.t.yesPpl === top.t.yesPpl && c.t.noPpl === top.t.noPpl);
+  if (tied.length > 1) return { status: "tie", leaders: tied, ranked };
+  return { status: "lead", leaders: [top], ranked };
+}
+function pickLeader(candidates) {
+  return rankOptions(candidates);
+}
+
+function isCaptainProfile(pid) {
+  if (!pid) return false;
+  // Plan demo: first roster member is Captain; React trips use isLeader/Captain role.
+  const p = getProfile(pid);
+  if (p && (p.role === "Captain" || p.isCaptain || p.isLeader)) return true;
+  return PROFILES[0] && PROFILES[0].id === pid;
+}
+
+function loadLocks() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(typeof tripStorageKey === "function" ? tripStorageKey("locks") : "travis_locks") || "{}");
+    return raw && typeof raw === "object" ? raw : {};
+  } catch { return {}; }
+}
+function saveLocks(locks) {
+  try {
+    const key = typeof tripStorageKey === "function" ? tripStorageKey("locks") : "travis_locks";
+    localStorage.setItem(key, JSON.stringify(locks || {}));
+  } catch {}
+}
+function getItemLock(itemId) {
+  return Boolean((state.locks || loadLocks())[itemId]);
+}
+function setItemLock(itemId, locked) {
+  if (!state.locks) state.locks = loadLocks();
+  if (locked) state.locks[itemId] = true;
+  else delete state.locks[itemId];
+  saveLocks(state.locks);
+}
+function autoLockUncontested(itemId, tally) {
+  if (!tally || getItemLock(itemId)) return;
+  if (tally.yesPpl >= majorityNeed() && tally.noPpl === 0) {
+    // Uncontested majority Yes with no opposing No → auto-lock
+    setItemLock(itemId, true);
+  }
 }
 
 function renderRoundBar(part, r2Flight, r2Stay) {
   const el = document.getElementById("roundBar");
   if (!el) return;
-  const bothLocked = Boolean(r2Flight.locked && r2Stay.locked);
-  const anyR2 = r2Flight.totalPpl > 0 || r2Stay.totalPpl > 0;
-  const step = bothLocked ? 3 : anyR2 ? 2 : 1;
-  el.innerHTML = `
-    <div class="round-bar" aria-label="Planning level">
-      <div class="round-step ${step === 1 ? "active" : "done"}">
-        <span class="round-step-num">Level 1</span>
-        <span class="round-step-lbl">Shortlist</span>
-      </div>
-      <div class="round-step ${step === 2 ? "active" : (step > 2 ? "done" : "")}">
-        <span class="round-step-num">Level 2</span>
-        <span class="round-step-lbl">Final round</span>
-      </div>
-      <div class="round-step ${step === 3 ? "active done" : ""}">
-        <span class="round-step-num">Level 3</span>
-        <span class="round-step-lbl">Locked plan</span>
-      </div>
-    </div>
-  `;
+  // P2: Drop Final round / Levels 1–3. Quiet captain lock hint only.
+  el.innerHTML = "";
 }
 
 function renderFinalSchedule(r2Flight, r2Stay) {
@@ -5821,7 +5901,7 @@ function renderFinalPicks(part) {
     ? "No votes yet"
     : part.peopleVoted < majorityNeed()
       ? `Early lead · ${part.peopleVoted} of ${groupSize()} voted`
-      : part.peopleVoted < 7
+      : part.peopleVoted < groupSize()
         ? `${part.peopleVoted} of ${groupSize()} voted`
         : `All ${groupSize()} voted`;
 
@@ -5854,7 +5934,18 @@ function renderFinalPicks(part) {
       `;
     }
     const win = pick.leaders[0];
-    const badgeTxt = part.peopleVoted < majorityNeed() ? "Early lead" : (win.t.noPpl > 0 ? `Leads (${win.t.noPpl} no)` : (win.t.yesPpl >= majorityNeed() ? "Leading pick" : "Leading"));
+    const locked = getItemLock(win.id);
+    autoLockUncontested(win.id, win.t);
+    const nowLocked = getItemLock(win.id);
+    const badgeTxt = nowLocked
+      ? "Locked"
+      : part.peopleVoted < majorityNeed()
+        ? "Early lead"
+        : (win.t.noPpl > 0 ? `Leads (${win.t.noPpl} no)` : (win.t.yesPpl >= majorityNeed() ? "Leading pick" : "Leading"));
+    const captain = isCaptainProfile(state.profileId);
+    const lockBtn = captain
+      ? `<button type="button" class="fp-cta" data-fp-lock="${esc(win.id)}" data-fp-lock-on="${nowLocked ? "0" : "1"}">${nowLocked ? "Unlock" : "Lock pick"}</button>`
+      : "";
     return `
       <div class="fp-item ${win.open ? "clickable" : ""}" ${win.open ? `data-fp-stay="${esc(win.id)}"` : ""}>
         <div class="fp-kicker-row"><span class="fp-kicker">${kicker}</span><span class="fp-muted">${badgeTxt}</span></div>
@@ -5864,6 +5955,7 @@ function renderFinalPicks(part) {
           <span class="fp-tally">${win.t.yesPpl}/${groupSize()} yes${win.t.maybePpl ? ` · ${win.t.maybePpl} maybe` : ""}${win.t.noPpl ? ` · ${win.t.noPpl} no` : ""}</span>
           ${voterAvatars(win.id)}
         </div>
+        ${lockBtn}
       </div>
     `;
   };
@@ -5887,7 +5979,7 @@ function renderFinalPicks(part) {
     <div class="fp-item">
       <div class="fp-kicker-row"><span class="fp-kicker">Activities</span><span class="fp-muted">Waiting</span></div>
       <div class="fp-sub">No activity votes yet.</div>
-      <button type="button" class="fp-cta" data-fp-nav="activities">Vote in Plan → Activities</button>
+      <button type="button" class="fp-cta" data-fp-nav="activities">Vote in Explore</button>
     </div>
   `;
 
@@ -5916,8 +6008,30 @@ function renderFinalPicks(part) {
   el.querySelectorAll("[data-fp-nav]").forEach(btn => {
     btn.addEventListener("click", () => {
       const target = btn.dataset.fpNav;
-      if (target === "activities") { setNav("plan"); setPlanTab("activities"); }
+      if (target === "activities") { setNav("explore"); setExploreTab("activities"); }
       else setNav(target);
+    });
+  });
+  el.querySelectorAll("[data-fp-lock]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      if (!isCaptainProfile(state.profileId)) {
+        showToast("Only the Captain can lock picks");
+        return;
+      }
+      const id = btn.dataset.fpLock;
+      const on = btn.dataset.fpLockOn === "1";
+      setItemLock(id, on);
+      try {
+        fetch("/api/trip-state?trip=" + encodeURIComponent(activeTripId()), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "locks", tripId: activeTripId(), locks: state.locks }),
+        }).catch(() => {});
+      } catch {}
+      renderResults();
+      renderCalendar?.();
+      showToast(on ? "Pick locked" : "Pick unlocked", "check");
     });
   });
 }
@@ -6061,7 +6175,9 @@ function renderResults() {
   const r2Flight = getRound2Summary("flight");
   const r2Stay = getRound2Summary("stay");
   renderFinalSchedule(r2Flight, r2Stay);
-  renderRound2Box(r2Flight, r2Stay);
+  // P2: Final round UI removed — captain locks winners instead.
+  const r2El = document.getElementById("round2Box");
+  if (r2El) r2El.innerHTML = "";
 
   let items = [];
   const nights = getSelectedNights();
@@ -6081,12 +6197,19 @@ function renderResults() {
       sub: `Food · ${[r.area, r.tag].filter(Boolean).join(" · ")}`,
       priceUsd: null, t: getTally(r.id), open: () => openExplorePickSheet(r)
     }));
-    const xp = (EXPLORE_ACTIVITIES || []).map(a => ({
+    const xp = allExploreActivities().map(a => ({
       id: a.id, kind: "activity", title: a.name,
       sub: `Activity · ${[a.area, a.tag].filter(Boolean).join(" · ")}`,
       priceUsd: null, t: getTally(a.id), open: () => openExplorePickSheet(a)
     }));
-    items = [...flights, ...stays, ...food, ...xp, ...acts];
+    // Deduplicate by id so slot calendar rows don't double-count Explore places
+    const merged = [...flights, ...stays, ...food, ...xp, ...acts];
+    const seen = new Set();
+    items = merged.filter(it => {
+      if (seen.has(it.id)) return false;
+      seen.add(it.id);
+      return true;
+    });
   } else if (state.resTab === "flights") {
     items = FLIGHTS.map(f => ({
       id: f.id, kind: "flight", title: `${f.airline} · ${f.dates}`,
@@ -6265,13 +6388,13 @@ async function copyGroupSummary() {
 /* ---------------- Tab (Splitwise-style demo expenses) ---------------- */
 function loadTabExpenses() {
   try {
-    const raw = JSON.parse(localStorage.getItem("travis_tab_expenses") || "null");
+    const raw = JSON.parse(localStorage.getItem(tripStorageKey("tab_expenses")) || "null");
     if (Array.isArray(raw) && raw.length) return raw;
   } catch {}
   return DEMO_EXPENSES.map(e => ({ ...e, splitIds: [...e.splitIds] }));
 }
 function saveTabExpenses(list) {
-  try { localStorage.setItem("travis_tab_expenses", JSON.stringify(list)); } catch {}
+  try { localStorage.setItem(tripStorageKey("tab_expenses"), JSON.stringify(list)); } catch {}
 }
 let tabExpenses = loadTabExpenses();
 
@@ -6282,16 +6405,58 @@ function eurMinorToUsd(minor) {
 function formatTabMoney(eurMinor) {
   return money(eurMinorToUsd(eurMinor));
 }
+function travelerShareWeight(p) {
+  return Math.max(1, Number(p?.people) || 1);
+}
+
+function computeExpenseShares(e) {
+  const mode = e.splitMode || "equal";
+  const ids = (e.splitIds || []).filter(id => getProfile(id));
+  if (!ids.length || !(e.amountMinor > 0)) return [];
+  const total = e.amountMinor;
+  if (mode === "exact" && e.exactMinors) {
+    return ids.map(id => ({ id, amountMinor: Math.round(Number(e.exactMinors[id]) || 0) }));
+  }
+  if (mode === "shares" && e.shareWeights) {
+    const weights = ids.map(id => ({ id, w: Math.max(0, Number(e.shareWeights[id]) || 0) }));
+    const sumW = weights.reduce((s, x) => s + x.w, 0) || 1;
+    let allocated = 0;
+    return weights.map((x, i) => {
+      const amt = i === weights.length - 1 ? total - allocated : Math.round(total * x.w / sumW);
+      allocated += amt;
+      return { id: x.id, amountMinor: amt };
+    });
+  }
+  if (mode === "percent" && e.percents) {
+    let allocated = 0;
+    return ids.map((id, i) => {
+      const pct = Number(e.percents[id]) || 0;
+      const amt = i === ids.length - 1 ? total - allocated : Math.round(total * pct / 100);
+      allocated += amt;
+      return { id, amountMinor: amt };
+    });
+  }
+  const weights = ids.map(id => ({ id, w: travelerShareWeight(getProfile(id)) }));
+  const sumW = weights.reduce((s, x) => s + x.w, 0) || 1;
+  let allocated = 0;
+  return weights.map((x, i) => {
+    const amt = i === weights.length - 1 ? total - allocated : Math.round(total * x.w / sumW);
+    allocated += amt;
+    return { id: x.id, amountMinor: amt };
+  });
+}
+
 function tabBalances() {
   const bal = {};
   for (const p of PROFILES) bal[p.id] = 0;
   for (const e of tabExpenses) {
     const payer = e.payerId;
-    const splits = (e.splitIds || []).filter(id => bal[id] != null);
-    if (!splits.length) continue;
-    const each = Math.round(e.amountMinor / splits.length);
+    const shares = computeExpenseShares(e);
+    if (!shares.length) continue;
     if (bal[payer] != null) bal[payer] += e.amountMinor;
-    for (const id of splits) bal[id] -= each;
+    for (const s of shares) {
+      if (bal[s.id] != null) bal[s.id] -= s.amountMinor;
+    }
   }
   return bal;
 }
@@ -6322,14 +6487,27 @@ function profileLabel(id) {
 function tabCurrencySym() {
   return (FX[state.currency] || FX.USD).symbol;
 }
-function submitTabExpense() {
-  const desc = (document.getElementById("tabDesc")?.value || "").trim();
-  const amtRaw = Number(String(document.getElementById("tabAmount")?.value || "").replace(/[^0-9.]/g, ""));
-  const payerId = document.getElementById("tabPayer")?.value || PROFILES[0]?.id;
-  if (!desc || !(amtRaw > 0)) { showToast("Add a description and amount"); return false; }
+function amountRawToEurMinor(amtRaw) {
   const usd = state.currency === "USD" ? amtRaw : amtRaw / ((FX[state.currency] || FX.USD).rate || 1);
-  const eurMinor = Math.round(usd * (FX.EUR.rate || 0.9365) * 100);
-  tabExpenses = [{
+  return Math.round(usd * (FX.EUR.rate || 0.9365) * 100);
+}
+
+function formatTabMoneyFromMajor(major) {
+  // major is in display currency units
+  return tabCurrencySym() + (Number(major) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function submitTabExpenseFromDraft(draft) {
+  const desc = String(draft.description || "").trim();
+  const amtRaw = Number(draft.amountMajor);
+  const payerId = draft.payerId || PROFILES[0]?.id;
+  const splitIds = (draft.splitIds || []).filter(id => getProfile(id));
+  if (!desc || !(amtRaw > 0) || !splitIds.length) {
+    showToast("Add a name, amount, and at least one person");
+    return false;
+  }
+  const eurMinor = amountRawToEurMinor(amtRaw);
+  const row = {
     id: "exp_local_" + Date.now(),
     description: desc,
     category: "general",
@@ -6337,47 +6515,309 @@ function submitTabExpense() {
     currency: "EUR",
     expenseDate: new Date().toISOString().slice(0, 10),
     payerId,
-    splitIds: PROFILES.map(p => p.id),
-  }, ...tabExpenses];
+    splitIds,
+    splitMode: draft.splitMode || "equal",
+  };
+  if (draft.splitMode === "exact") row.exactMinors = draft.exactMinors || {};
+  if (draft.splitMode === "shares") row.shareWeights = draft.shareWeights || {};
+  if (draft.splitMode === "percent") row.percents = draft.percents || {};
+  tabExpenses = [row, ...tabExpenses];
   saveTabExpenses(tabExpenses);
+  // Persist to shared trip-state store (best-effort)
+  try {
+    fetch("/api/trip-state?trip=" + encodeURIComponent(activeTripId()), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "expenses", tripId: activeTripId(), expenses: tabExpenses }),
+    }).catch(() => {});
+  } catch {}
   return true;
 }
+
 function openTabExpenseSheet() {
   const content = document.getElementById("sheetContent");
   if (!content) return;
-  content.innerHTML = `
-    ${SHEET_TOP}
-    <div class="sheet-head tab-expense-sheet">
-      <div><div class="sheet-title">Add expense</div></div>
-      ${CLOSE_BTN}
-    </div>
-    <div class="tab-expense-sheet">
-      <div class="ios-group">
-        <div class="ios-row"><input id="tabDesc" class="tab-field" type="text" placeholder="What was it?" maxlength="80" autocomplete="off" /></div>
-        <div class="ios-row"><input id="tabAmount" class="tab-field" type="text" inputmode="decimal" placeholder="Amount (${tabCurrencySym()})" autocomplete="off" /></div>
-        <div class="ios-row"><select id="tabPayer" class="tab-field" aria-label="Paid by">${PROFILES.map(p => `<option value="${esc(p.id)}" ${p.id === state.profileId ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select></div>
-      </div>
-      <button type="button" class="travis-btn" id="tabAddBtn" style="width:100%;margin-top:12px" disabled>Split equally</button>
-    </div>
-  `;
-  showSheet();
-  document.getElementById("closeSheetBtn")?.addEventListener("click", closeSheet);
-  const syncTabAdd = () => {
-    const desc = (document.getElementById("tabDesc")?.value || "").trim();
-    const amtRaw = Number(String(document.getElementById("tabAmount")?.value || "").replace(/[^0-9.]/g, ""));
-    const btn = document.getElementById("tabAddBtn");
-    if (btn) btn.disabled = !(desc && amtRaw > 0);
+  const me = state.profileId || PROFILES[0]?.id;
+  const draft = {
+    description: "",
+    amountMajor: "",
+    payerId: me,
+    splitMode: "equal",
+    splitIds: PROFILES.map(p => p.id),
+    exactMajors: {},
+    shareWeights: Object.fromEntries(PROFILES.map(p => [p.id, travelerShareWeight(p)])),
+    percents: {},
   };
-  document.getElementById("tabDesc")?.addEventListener("input", syncTabAdd);
-  document.getElementById("tabAmount")?.addEventListener("input", syncTabAdd);
-  document.getElementById("tabAddBtn")?.addEventListener("click", () => {
-    if (!submitTabExpense()) return;
-    closeSheet();
-    renderTab();
-    showToast("Expense added", "check");
-  });
+
+  const sym = () => tabCurrencySym();
+  const currOpts = (state.currencyOptions || defaultCurrencyOptions()).map(code =>
+    `<button type="button" class="exp-curr-pill${code === state.currency ? " active" : ""}" data-exp-curr="${esc(code)}">${esc((FX[code] || {}).symbol || code)} ${esc(code)}</button>`
+  ).join("");
+
+  function selectedProfiles() {
+    return PROFILES.filter(p => draft.splitIds.includes(p.id));
+  }
+
+  function liveSharesPreview() {
+    const amt = Number(draft.amountMajor) || 0;
+    if (!(amt > 0) || !draft.splitIds.length) return [];
+    const eurMinor = amountRawToEurMinor(amt);
+    const fake = {
+      amountMinor: eurMinor,
+      splitIds: draft.splitIds,
+      splitMode: draft.splitMode,
+      exactMinors: Object.fromEntries(Object.entries(draft.exactMajors || {}).map(([id, maj]) => [id, amountRawToEurMinor(Number(maj) || 0)])),
+      shareWeights: draft.shareWeights,
+      percents: draft.percents,
+    };
+    return computeExpenseShares(fake).map(s => {
+      // convert eur minor back to display currency major for label
+      const usd = (s.amountMinor / 100) / (FX.EUR.rate || 0.9365);
+      const major = state.currency === "USD" ? usd : usd * ((FX[state.currency] || FX.USD).rate || 1);
+      return { id: s.id, major };
+    });
+  }
+
+  function remainingExact() {
+    const amt = Number(draft.amountMajor) || 0;
+    const used = draft.splitIds.reduce((s, id) => s + (Number(draft.exactMajors[id]) || 0), 0);
+    return Math.round((amt - used) * 100) / 100;
+  }
+
+  function percentTotal() {
+    return draft.splitIds.reduce((s, id) => s + (Number(draft.percents[id]) || 0), 0);
+  }
+
+  function summaryLine() {
+    const amt = Number(draft.amountMajor) || 0;
+    const sel = selectedProfiles();
+    if (!(amt > 0) || !sel.length) return "Add a name and amount to preview the split";
+    const payer = getProfile(draft.payerId);
+    const payerName = draft.payerId === me ? "You" : (payer?.label || "Someone");
+    if (sel.length === 2 && draft.splitMode === "equal") {
+      const other = sel.find(p => p.id !== draft.payerId) || sel[0];
+      const shares = liveSharesPreview();
+      const otherShare = shares.find(s => s.id === other.id);
+      if (draft.payerId === me) {
+        return `You paid, split equally · ${esc(other.label)} owes you ${formatTabMoneyFromMajor(otherShare?.major || 0)}`;
+      }
+      return `${esc(payerName)} paid, split equally`;
+    }
+    const modeLbl = { equal: "equally", exact: "by exact amounts", shares: "by shares", percent: "by %" }[draft.splitMode] || "equally";
+    return `${esc(payerName)} paid · split ${modeLbl} among ${sel.length}`;
+  }
+
+  function render() {
+    const shares = liveSharesPreview();
+    const shareMap = Object.fromEntries(shares.map(s => [s.id, s.major]));
+    const rem = remainingExact();
+    const pct = percentTotal();
+    const allSelected = draft.splitIds.length === PROFILES.length;
+
+    content.innerHTML = `
+      ${SHEET_TOP}
+      <div class="sheet-head tab-expense-sheet">
+        <div><div class="sheet-title">Add an expense</div></div>
+        ${CLOSE_BTN}
+      </div>
+      <div class="tab-expense-sheet exp-sheet" data-scroll-lock-scroll>
+        <label class="exp-label">Expense name</label>
+        <input id="tabDesc" class="tab-field exp-name" type="text" placeholder="Tapas dinner at Juana La Loca" maxlength="80" autocomplete="off" value="${esc(draft.description)}" />
+
+        <label class="exp-label">Amount</label>
+        <div class="exp-amount-row">
+          <input id="tabAmount" class="tab-field exp-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${esc(String(draft.amountMajor))}" />
+          <div class="exp-curr-pills" role="group" aria-label="Currency">${currOpts}</div>
+        </div>
+
+        <label class="exp-label">Paid by</label>
+        <div class="exp-payer-row" role="listbox" aria-label="Paid by">
+          ${PROFILES.map(p => {
+            const you = p.id === me;
+            const on = p.id === draft.payerId;
+            return `<button type="button" class="exp-payer${on ? " active" : ""}" data-payer="${esc(p.id)}" aria-pressed="${on}">${you ? "You" : esc(p.label.split(" ")[0])}</button>`;
+          }).join("")}
+        </div>
+
+        <label class="exp-label">Split</label>
+        <div class="exp-mode-seg" role="tablist" aria-label="Split mode">
+          ${[["equal","Equally"],["exact","Exact"],["shares","Shares"],["percent","%"]].map(([m,l]) =>
+            `<button type="button" class="exp-mode${draft.splitMode === m ? " active" : ""}" data-mode="${m}" role="tab" aria-selected="${draft.splitMode === m}">${l}</button>`
+          ).join("")}
+        </div>
+
+        <div class="exp-divide-head">
+          <span class="exp-label" style="margin:0">Divide among</span>
+          <button type="button" class="exp-select-all" id="expSelectAll">${allSelected ? "Clear all" : "Select all"}</button>
+        </div>
+        <div class="exp-people" role="group" aria-label="Divide among">
+          ${PROFILES.map(p => {
+            const on = draft.splitIds.includes(p.id);
+            const couple = (p.people || 1) > 1;
+            const share = shareMap[p.id];
+            let right = "";
+            if (on && draft.splitMode === "equal") {
+              right = share != null ? `<span class="exp-share">${formatTabMoneyFromMajor(share)}</span>${couple ? `<span class="exp-couple">Couple · ${p.people}</span>` : ""}` : (couple ? `<span class="exp-couple">Couple · ${p.people}</span>` : "");
+            } else if (on && draft.splitMode === "exact") {
+              right = `<input class="exp-mini" data-exact="${esc(p.id)}" type="text" inputmode="decimal" value="${esc(String(draft.exactMajors[p.id] ?? ""))}" placeholder="0.00" />`;
+            } else if (on && draft.splitMode === "shares") {
+              right = `<span class="exp-stepper"><button type="button" data-share-dec="${esc(p.id)}" aria-label="Fewer shares">−</button><span>${draft.shareWeights[p.id] || 1}x</span><button type="button" data-share-inc="${esc(p.id)}" aria-label="More shares">+</button></span>`;
+            } else if (on && draft.splitMode === "percent") {
+              right = `<input class="exp-mini exp-pct" data-pct="${esc(p.id)}" type="text" inputmode="decimal" value="${esc(String(draft.percents[p.id] ?? ""))}" placeholder="0" /><span class="exp-pct-sym">%</span>`;
+            }
+            return `<button type="button" class="exp-person${on ? " on" : ""}" data-toggle-person="${esc(p.id)}" aria-pressed="${on}">
+              <span class="exp-person-left">
+                <span class="exp-check" aria-hidden="true">${on ? "✓" : ""}</span>
+                <span class="exp-person-av" style="background:${p.color}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" />` : esc(p.initials)}</span>
+                <span class="exp-person-name">${esc(p.label)}</span>
+              </span>
+              <span class="exp-person-right">${right}</span>
+            </button>`;
+          }).join("")}
+        </div>
+
+        ${draft.splitMode === "exact" ? `<p class="exp-live-hint${Math.abs(rem) < 0.005 ? " ok" : ""}">${formatTabMoneyFromMajor(rem)} left</p>` : ""}
+        ${draft.splitMode === "percent" ? `<p class="exp-live-hint${Math.abs(pct - 100) < 0.05 ? " ok" : ""}">${pct}% total</p>` : ""}
+
+        ${selectedProfiles().length === 2 ? `
+          <div class="exp-presets" role="group" aria-label="Quick 1-on-1">
+            <button type="button" class="exp-preset" data-preset="you-equal">You paid, split equally</button>
+            <button type="button" class="exp-preset" data-preset="you-owed">You are owed full amount</button>
+            <button type="button" class="exp-preset" data-preset="they-equal">They paid, split equally</button>
+          </div>
+        ` : ""}
+
+        <p class="exp-summary" id="expSummary">${summaryLine()}</p>
+        <button type="button" class="travis-btn exp-save" id="tabAddBtn" ${!(draft.description.trim() && Number(draft.amountMajor) > 0 && draft.splitIds.length) ? "disabled" : ""}>Save expense</button>
+      </div>
+    `;
+
+    document.getElementById("closeSheetBtn")?.addEventListener("click", closeSheet);
+    document.getElementById("tabDesc")?.addEventListener("input", e => { draft.description = e.target.value; syncSave(); });
+    document.getElementById("tabAmount")?.addEventListener("input", e => {
+      draft.amountMajor = e.target.value.replace(/[^0-9.]/g, "");
+      render();
+      const a = document.getElementById("tabAmount");
+      if (a) { a.focus(); try { a.setSelectionRange(a.value.length, a.value.length); } catch {} }
+    });
+    content.querySelectorAll("[data-exp-curr]").forEach(b => b.addEventListener("click", () => {
+      state.currency = b.dataset.expCurr;
+      try { localStorage.setItem("travis_curr_" + (state.profileId || "anon"), state.currency); } catch {}
+      syncCurrencyUI?.();
+      render();
+    }));
+    content.querySelectorAll("[data-payer]").forEach(b => b.addEventListener("click", () => { draft.payerId = b.dataset.payer; render(); }));
+    content.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => { draft.splitMode = b.dataset.mode; render(); }));
+    document.getElementById("expSelectAll")?.addEventListener("click", () => {
+      draft.splitIds = allSelected ? [] : PROFILES.map(p => p.id);
+      render();
+    });
+    content.querySelectorAll("[data-toggle-person]").forEach(b => b.addEventListener("click", e => {
+      if (e.target.closest("input, .exp-stepper, .exp-mini")) return;
+      const id = b.dataset.togglePerson;
+      if (draft.splitIds.includes(id)) draft.splitIds = draft.splitIds.filter(x => x !== id);
+      else draft.splitIds = [...draft.splitIds, id];
+      render();
+    }));
+    content.querySelectorAll("[data-exact]").forEach(inp => {
+      inp.addEventListener("click", e => e.stopPropagation());
+      inp.addEventListener("input", () => {
+        draft.exactMajors[inp.dataset.exact] = inp.value.replace(/[^0-9.]/g, "");
+        const hint = content.querySelector(".exp-live-hint");
+        if (hint) {
+          const r = remainingExact();
+          hint.textContent = formatTabMoneyFromMajor(r) + " left";
+          hint.classList.toggle("ok", Math.abs(r) < 0.005);
+        }
+        syncSave();
+      });
+    });
+    content.querySelectorAll("[data-pct]").forEach(inp => {
+      inp.addEventListener("click", e => e.stopPropagation());
+      inp.addEventListener("input", () => {
+        draft.percents[inp.dataset.pct] = inp.value.replace(/[^0-9.]/g, "");
+        const hint = content.querySelector(".exp-live-hint");
+        if (hint) {
+          const t = percentTotal();
+          hint.textContent = t + "% total";
+          hint.classList.toggle("ok", Math.abs(t - 100) < 0.05);
+        }
+        syncSave();
+      });
+    });
+    content.querySelectorAll("[data-share-inc]").forEach(b => b.addEventListener("click", e => {
+      e.stopPropagation();
+      const id = b.dataset.shareInc;
+      draft.shareWeights[id] = (Number(draft.shareWeights[id]) || 1) + 1;
+      render();
+    }));
+    content.querySelectorAll("[data-share-dec]").forEach(b => b.addEventListener("click", e => {
+      e.stopPropagation();
+      const id = b.dataset.shareDec;
+      draft.shareWeights[id] = Math.max(0, (Number(draft.shareWeights[id]) || 1) - 1);
+      render();
+    }));
+    content.querySelectorAll("[data-preset]").forEach(b => b.addEventListener("click", () => {
+      const sel = selectedProfiles();
+      if (sel.length !== 2) return;
+      const other = sel.find(p => p.id !== me) || sel[1];
+      if (b.dataset.preset === "you-equal") {
+        draft.payerId = me;
+        draft.splitMode = "equal";
+        draft.splitIds = [me, other.id];
+      } else if (b.dataset.preset === "you-owed") {
+        draft.payerId = me;
+        draft.splitMode = "exact";
+        draft.splitIds = [me, other.id];
+        draft.exactMajors = { [me]: "0", [other.id]: String(draft.amountMajor || "0") };
+      } else if (b.dataset.preset === "they-equal") {
+        draft.payerId = other.id;
+        draft.splitMode = "equal";
+        draft.splitIds = [me, other.id];
+      }
+      render();
+    }));
+    document.getElementById("tabAddBtn")?.addEventListener("click", () => {
+      const ok = submitTabExpenseFromDraft({
+        description: draft.description,
+        amountMajor: Number(draft.amountMajor),
+        payerId: draft.payerId,
+        splitIds: draft.splitIds,
+        splitMode: draft.splitMode,
+        exactMinors: Object.fromEntries(Object.entries(draft.exactMajors).map(([id, maj]) => [id, amountRawToEurMinor(Number(maj) || 0)])),
+        shareWeights: draft.shareWeights,
+        percents: draft.percents,
+      });
+      if (!ok) return;
+      closeSheet();
+      renderTab();
+      showToast("Expense saved", "check");
+    });
+  }
+
+  function syncSave() {
+    const btn = document.getElementById("tabAddBtn");
+    const sum = document.getElementById("expSummary");
+    if (sum) sum.textContent = summaryLine().replace(/<[^>]+>/g, "");
+    // summaryLine returns HTML-escaped entities via esc() - for textContent use plain
+    if (sum) {
+      const amt = Number(draft.amountMajor) || 0;
+      const sel = selectedProfiles();
+      if (!(amt > 0) || !sel.length) sum.textContent = "Add a name and amount to preview the split";
+      else {
+        const payer = getProfile(draft.payerId);
+        const payerName = draft.payerId === me ? "You" : (payer?.label || "Someone");
+        sum.textContent = `${payerName} paid · ${sel.length} people`;
+      }
+    }
+    if (btn) btn.disabled = !(draft.description.trim() && Number(draft.amountMajor) > 0 && draft.splitIds.length);
+  }
+
+  showSheet();
+  render();
   requestAnimationFrame(() => document.getElementById("tabDesc")?.focus());
 }
+
 function renderTab() {
   const sumEl = document.getElementById("tabSummary");
   const listEl = document.getElementById("tabExpenseList");
@@ -8753,6 +9193,7 @@ function renderSettings() {
       ${CLOSE_BTN}
     </div>
     <div class="set-row-btns">
+      <p class="set-note" id="setVotingAs">Voting as ${esc(p.label)}</p>
       <button type="button" class="fp-cta" id="setSwitch">Switch profile</button>
       <button type="button" class="roster-edit" id="setEditMe" aria-label="Edit my name and photo">${PENCIL_SVG}</button>
     </div>
@@ -8823,6 +9264,11 @@ function renderSettings() {
     closeSheet();
   });
   document.getElementById("setSwitch").addEventListener("click", () => {
+    const cur = getProfile(state.profileId);
+    const name = cur?.label || "this traveler";
+    // Guarded profile switch: confirm before leaving votes-as context
+    const ok = window.confirm(`Voting as ${name}. Switch to another traveler?`);
+    if (!ok) return;
     settingsOpen = false;
     currencyEditOpen = false;
     currencyEditQuery = "";

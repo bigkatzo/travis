@@ -54,7 +54,7 @@ function TripCard({
   });
   return (
     <Link
-      href={`/app/trips/${trip.id}`}
+      href={`/plan?trip=${encodeURIComponent(trip.id)}`}
       className="group flex flex-col overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)] transition hover:-translate-y-0.5 hover:bg-[color-mix(in_srgb,var(--muted)_22%,var(--card))] hover:shadow-[var(--shadow-float)]"
     >
       <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
@@ -139,7 +139,7 @@ function TripCardSkeleton() {
 function AppHomePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { ready, currentUser, myTrips, markSplashSeen, store, ensureSeedTrip, getMembers, getInviteByToken } =
+  const { ready, currentUser, myTrips, markSplashSeen, store, ensureSeedTrip, getMembers } =
     useDemoStore();
   const [splashDone, setSplashDone] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
@@ -180,17 +180,14 @@ function AppHomePage() {
   function submitJoinCode() {
     const raw = joinCode.trim();
     if (!raw) {
-      setJoinError("Enter an invite code");
+      setJoinError("Enter a trip code");
       return;
     }
-    const token = raw.includes("/") ? raw.split("/").filter(Boolean).pop() || raw : raw;
-    const found = getInviteByToken(token);
-    if (!found) {
-      setJoinError("Code not found");
-      return;
-    }
+    // Prefer PR #43 share codes (/t/<hash>); fall back to legacy invite tokens.
+    let token = raw.includes("/") ? raw.split("/").filter(Boolean).pop() || raw : raw;
+    token = token.replace(/^t\//i, "").trim();
     setJoinOpen(false);
-    router.push(`/invite/${encodeURIComponent(token)}`);
+    router.push(`/t/${encodeURIComponent(token)}`);
   }
 
   if (!ready) {

@@ -1,6 +1,6 @@
 # Travis Core Architecture: Auth, Schema, Payments, AI Visuals, and Agent Memory
 
-Skull-only blueprint. No runtime env vars or SDKs wired in this PR. Domain contracts live in `src/lib/travis-schema.ts`; the production migration is `supabase/migrations/0001_travis_core.sql`. Wire credentials only when external infra turns on.
+Skull-only blueprint. No runtime env vars or SDKs wired in this PR. Domain contracts live in `src/lib/travis-schema.ts`; the production migrations are `supabase/migrations/0001_travis_core.sql` then additive `supabase/migrations/0002_pm_audit.sql`. Wire credentials only when external infra turns on.
 
 This document is the product source of truth for hybrid identity, universal trips across chat and app, agentic payments, AI-generated trip covers / traveler PFPs, and Trip Intelligence memory. Existing demo-mode tables in `supabase/schema.sql` remain for localStorage prototyping; the migration below is the path once Postgres is live.
 
@@ -259,20 +259,21 @@ Channel webhooks and app actions both call the same provider so WhatsApp `"no re
 
 ---
 
-## 6. Data Model (migration `0001_travis_core.sql`)
+## 6. Data Model (migrations `0001_travis_core.sql` + `0002_pm_audit.sql`)
 
 | Table | Responsibility |
 | --- | --- |
 | `profiles` | Auth user display + cross-trip PFP (`avatar_source` / `avatar_prompt`) |
 | `trips` | Canonical project; `share_code`, covers (`cover_source` / `cover_status` / `cover_prompt`) |
-| `trip_members` | Slots; Captain / member / guest; guest PFP fields; `party_size` |
+| `trip_members` | Slots; Captain / member / guest; guest PFP fields; `party_size` (couple weighting) |
 | `guest_sessions` | Cookie-backed anonymous membership |
 | `channel_bindings` | WhatsApp / Telegram / iMessage thread map |
 | `trip_items` | Flights, stays, restaurants, activities, places to vote on |
-| `votes` | Per-member yes / maybe / no on items |
+| `votes` | Per-member yes / maybe / no on items; optional `proposed_time` |
+| `itinerary_items` | Ordered plan slots (`day_date`, `slot_label`, `sort_order`, `locked`) |
 | `item_notes` | Per-member notes on items |
-| `expenses` | Trip tab line items (`amount_minor`) |
-| `expense_splits` | Who owes what on an expense |
+| `expenses` | Trip tab line items (`amount_minor`); `split_method` + PM `split_mode` |
+| `expense_splits` | Who owes what on an expense; `weight` + PM `share_weight` |
 | `spending_pools` | Shared float for the trip |
 | `payment_requests` | Checkout intents (split / sponsor / pool) |
 | `ledger_entries` | Immutable double-entry money truth |
@@ -282,6 +283,34 @@ Channel webhooks and app actions both call the same provider so WhatsApp `"no re
 | `agent_jobs` | Durable Vercel Workflows/Queues work units |
 
 Naming note: product "trip options" = `trip_items`; product "payment links" = `payment_requests`.
+
+### Votes: unvote, couple weighting, proposed time
+
+- One ballot per `(item_id, member_id)` (`unique (item_id, member_id)`).
+- **Unvote:** `DELETE` the `votes` row. Do not keep a tombstone or empty `value`. Clearing a yes/maybe/no in the planner removes that member's ballot (and `proposed_time`) so tallies drop immediately.
+- Re-casting a different value is an `UPDATE` of the same row (`value`, `comment`, `proposed_time`, `updated_at`).
+- **`proposed_time`:** optional text on the vote (clock label such as `20:00`, or an ISO datetime). Used when a member votes yes on an activity and proposes a slot. Cleared when the vote is no longer yes, and removed with the row on unvote.
+- **Couple weighting:** tallies use `trip_members.party_size` (default 1; a couple is typically 2). Score for ranking is `yes_people * 2 + maybe_people - no_people`, where each count is the sum of `party_size` for members with that value. Round-2 majority uses the same people count: `floor(sum(party_size) / 2) + 1`.
+
+### Ties and locks
+
+- **Lead ranking (round 1):** sort by score, then yes-people, then fewer no-people, then price. A unique leader is a **lead**. If two or more options share the same score, yes-people, and no-people, the status is a **tie** and the UI must not auto-pick a winner.
+- **Round-2 lock:** a shortlisted flight or stay **locks** when its people-count (sum of `party_size`) is at least majority (`floor(group_people / 2) + 1`). Couples count as 2. Locked items drive calendar anchors.
+- **Itinerary lock:** `itinerary_items.locked = true` keeps a slot in place (wedding / booked anchors, or a round-2 lock written onto the plan). Members may reorder or remove unlocked slots only.
+- Captain override may unlock; clients must not silently break a lock because a later vote changed.
+
+### Expense splits: `split_mode` and `share_weight`
+
+`0001` stores `expenses.split_method` (`equal` \| `exact` \| `percent` \| `shares` \| `party_size`) and `expense_splits.weight`.
+
+PM names (added in `0002`):
+
+| Column | Values / role |
+| --- | --- |
+| `expenses.split_mode` | `equal` \| `exact` \| `shares` \| `percent`. Mirrors `split_method`. `party_size` is stored as `shares` (weights = `trip_members.party_size`). |
+| `expense_splits.share_weight` | Numeric weight for shares / percent / party-size. Mirrors `expense_splits.weight`. |
+
+Writers should set both columns until `split_method` / `weight` are retired.
 
 RLS: authenticated Captains and members read/write trip-scoped rows (auth ownership still keyed by `trips.owner_id`). Profiles and user-scoped memories are self-scoped. Guest mutations are explicitly server-validated (cookie + service role); policies deny direct anon writes.
 
@@ -370,6 +399,7 @@ Next.js App Router handlers (contracts only; implement when infra is on).
 ## 8. Wiring Checklist (later; not this PR)
 
 - [ ] Apply `supabase/migrations/0001_travis_core.sql`
+- [ ] Apply `supabase/migrations/0002_pm_audit.sql` (`proposed_time`, `itinerary_items`, `split_mode`, `share_weight`)
 - [ ] Set Supabase URL / anon / service role; enable Realtime `trip:<id>` + Storage
 - [ ] Set Stripe secret, webhook secret, Connect flags
 - [ ] Set Resend API key

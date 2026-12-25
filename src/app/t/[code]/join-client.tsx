@@ -256,7 +256,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
       return;
     }
     if (alreadyJoined) {
-      router.push(`/app/trips/${trip!.id}`);
+      router.push(`/plan?trip=${encodeURIComponent(trip!.id)}`);
       return;
     }
     setPhase("picker");
@@ -271,7 +271,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
         if (madrid) {
           window.location.href = MADRID_DEMO.planPath;
         } else {
-          router.push(`/app/trips/${trip!.id}`);
+          router.push(`/plan?trip=${encodeURIComponent(trip!.id)}`);
         }
       }, 700);
     } catch {
@@ -437,7 +437,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
                   className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
                   onClick={() => {
                     if (madrid) window.location.href = MADRID_DEMO.planPath;
-                    else router.push(`/app/trips/${trip.id}`);
+                    else router.push(`/plan?trip=${encodeURIComponent(trip.id)}`);
                   }}
                 >
                   Open trip

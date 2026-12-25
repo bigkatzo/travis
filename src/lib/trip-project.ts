@@ -41,7 +41,7 @@ export const MADRID_DEMO = {
   startDate: "2027-05-25",
   endDate: "2027-06-01",
   dateLabel: "May 2027",
-  planPath: "/plan/index.html",
+  planPath: "/plan?trip=rafa-maia-madrid-2027",
 } as const;
 
 /**

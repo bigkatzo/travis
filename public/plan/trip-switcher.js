@@ -125,7 +125,7 @@ function panelHtml(trips) {
     <div class="trip-sw-list" role="listbox" aria-label="Your trips">${rows}</div>
     <div class="trip-sw-actions">
       <a class="trip-sw-action" href="/app?new=1">${PLUS}<span>New trip</span></a>
-      <a class="trip-sw-action" href="/app?join=1">${KEY}<span>Join with code</span></a>
+      <button type="button" class="trip-sw-action" data-trip-sw-join>${KEY}<span>Join with code</span></button>
       <a class="trip-sw-action" href="/app">${GRID}<span>All trips</span></a>
     </div>`;
 }
@@ -216,6 +216,18 @@ export function createTripSwitcherController(activeTrip) {
           return;
         }
         close();
+      });
+    });
+    panel.querySelectorAll("[data-trip-sw-join]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const raw = window.prompt("Enter trip code (e.g. mad-9k4x7p2q or MADR27)");
+        if (!raw) return;
+        let code = String(raw).trim();
+        if (code.includes("/")) code = code.split("/").filter(Boolean).pop() || code;
+        code = code.replace(/^t\//i, "").trim();
+        if (!code) return;
+        close();
+        window.location.href = "/t/" + encodeURIComponent(code);
       });
     });
   }

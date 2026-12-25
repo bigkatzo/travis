@@ -188,9 +188,25 @@ export default function CreateTripPage() {
         role: t.role.trim() || (i === 0 ? "Captain" : undefined),
       })),
     );
+    // P2: skip Cover step — auto-assign cover and create immediately
     setCoverUserPicked(false);
-    setCoverUrl("");
-    setStep("cover");
+    const seed = `${tripId || ""}:${extracted?.destination || ""}:${Date.now()}`;
+    const finalCover = pickGeneratedCover(seed) || coverForDestination(extracted?.destination);
+    setCoverUrl(finalCover);
+    if (tripId) setTripCover(tripId, finalCover);
+    setStep("building");
+    setExpression("thinking");
+    window.setTimeout(() => {
+      if (!tripId) return;
+      setExpression("found");
+      const { token } = finalizeTrip(tripId, pin ? { pin } : undefined);
+      if (pin) void setInvitePin(tripId, pin);
+      setInviteToken(token);
+      setStep("success");
+      setExpression("celebrating");
+      // Land directly on the trip plan
+      router.push(`/plan?trip=${encodeURIComponent(tripId)}`);
+    }, 900);
   }
 
   function onUploadCover(file: File | null) {
@@ -427,7 +443,7 @@ export default function CreateTripPage() {
             disabled={!canContinueTravelers}
             onClick={onTravelersNext}
           >
-            Continue
+            Create trip
           </GlassButton>
         </div>
       )}
@@ -555,7 +571,7 @@ export default function CreateTripPage() {
                 size="lg"
                 material="tinted"
                 className="w-full bg-[var(--travis-green)] font-bold text-white"
-                onClick={() => router.push(`/app/trips/${tripId}`)}
+                onClick={() => router.push(`/plan?trip=${encodeURIComponent(tripId)}`)}
               >
                 Open trip
               </GlassButton>

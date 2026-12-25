@@ -1,10 +1,20 @@
+
+function calendarStorageKey() {
+  try {
+    const q = new URLSearchParams(location.search).get("trip");
+    const tid = q || (typeof TRIP !== "undefined" && TRIP.id) || "rafa-maia-madrid-2027";
+    return "travis_trip_" + tid + "_calendar_v1";
+  } catch {
+    return calendarStorageKey();
+  }
+}
 /**
  * Interactive trip calendar: day-by-day overview, hourly schedule,
  * adaptive date range, and Activity <-> Calendar two-way sync for /plan.
  */
 import { WEDDING_EVENTS, TRIP_DAYS, EXPLORE_ACTIVITIES, RECOMMENDATIONS } from "/plan/data.js";
 
-export const CAL_STORAGE_KEY = "travis_calendar_v1";
+export const CAL_STORAGE_KEY = calendarStorageKey();
 export const HOUR_START = 8;
 export const HOUR_END = 23;
 export const DEFAULT_DURATION_MIN = 60;

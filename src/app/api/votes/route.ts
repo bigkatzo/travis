@@ -178,7 +178,8 @@ export async function POST(req: NextRequest) {
       0,
       MAX_PROPOSALS,
     );
-    const itemId = `act-${slotId}-${id}`;
+    // Canonical vote id = proposal id (slot is metadata only; never act-<slot>-*)
+    const itemId = id;
     if (!state.votes[voter]) state.votes[voter] = {};
     state.votes[voter][itemId] = {
       vote: "yes",
