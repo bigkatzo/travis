@@ -1715,9 +1715,17 @@ function rollPrices(fromCurr) {
   const items = [...nodes].map(n => {
     const usd = Number(n.dataset.usd);
     const start = usd * from.rate, end = usd * to.rate;
-    return { n, end, ola: Math.abs(end - start) < 0.5 ? null : Ola({ v: start }, 420) };
+    return { n, start, end, ola: Math.abs(end - start) < 0.5 ? null : Ola({ v: start }, 420) };
   });
-  items.forEach(it => { if (it.ola) it.ola.v = it.end; });
+  // Paint start values synchronously so renderAll()'s final amounts don't flash before the first rAF.
+  for (const it of items) {
+    if (it.ola) {
+      it.n.innerHTML = symHtml + Math.round(it.start).toLocaleString("en-US");
+      it.ola.v = it.end;
+    } else {
+      it.n.innerHTML = symHtml + Math.round(it.end).toLocaleString("en-US");
+    }
+  }
   const t0 = performance.now();
   const step = now => {
     let moving = false;
@@ -1891,9 +1899,15 @@ function currencyOptionsEdited() {
 
 function moveThumb(container, thumb, activeBtn, animateIt = true) {
   if (!container || !thumb || !activeBtn) return;
-  const pad = parseFloat(getComputedStyle(container).paddingLeft) || 0;
-  const left = activeBtn.offsetLeft - pad;
-  thumb.style.width = activeBtn.offsetWidth + "px";
+  const width = activeBtn.offsetWidth;
+  if (!width) {
+    container.classList.remove("is-ready");
+    return;
+  }
+  // Thumb uses left:0; offsetLeft already includes the switcher's padding inset.
+  const left = activeBtn.offsetLeft;
+  thumb.style.width = Math.round(width) + "px";
+  container.classList.add("is-ready");
   if (M && animateIt) anim(thumb, { x: left }, SPRING);
   else thumb.style.transform = `translateX(${left}px)`;
 }
@@ -1904,24 +1918,47 @@ function renderHeaderCurrencySwitch() {
   const opts = sanitizeCurrencyList(state.currencyOptions || defaultCurrencyOptions());
   state.currencyOptions = opts;
   if (!opts.includes(state.currency)) state.currency = opts[0] || "USD";
+  switchEl.classList.remove("is-ready");
+  switchEl.dataset.count = String(opts.length || 1);
   switchEl.innerHTML =
     '<span class="curr-thumb" id="currThumb" aria-hidden="true"></span>' +
     opts.map(code =>
-      `<button class="curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" type="button" aria-label="${esc((FX[code]?.name || code) + ". Hold to replace")}">${currencyButtonHtml(code)}</button>`
+      `<button class="curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" type="button" aria-pressed="${code === state.currency ? "true" : "false"}" aria-label="${esc((FX[code]?.name || code) + ". Hold to replace")}">${currencyButtonHtml(code)}</button>`
     ).join("");
   switchEl.querySelectorAll(".curr-btn").forEach(btn => bindCurrencyPill(btn));
 }
 
 function syncCurrencyUI(animateIt = true) {
-  document.querySelectorAll(".curr-btn").forEach(b => b.classList.toggle("active", b.dataset.curr === state.currency));
+  document.querySelectorAll(".curr-btn").forEach(b => {
+    const on = b.dataset.curr === state.currency;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
   document.querySelectorAll(".set-curr-btn").forEach(b => {
     const on = b.dataset.curr === state.currency;
     b.classList.toggle("active", on);
     b.setAttribute("aria-pressed", on ? "true" : "false");
   });
   const switchEl = document.getElementById("currSwitch") || document.querySelector("header .curr-switch");
+  if (switchEl) switchEl.dataset.count = String((state.currencyOptions || []).length || 1);
   const active = switchEl?.querySelector(`.curr-btn[data-curr="${state.currency}"]`);
-  moveThumb(switchEl, document.getElementById("currThumb"), active, animateIt);
+  const thumb = document.getElementById("currThumb");
+  // Only spring when the thumb was already placed — rebuilds snap to avoid a 0→slot flash.
+  const doAnimate = !!(animateIt && switchEl?.classList.contains("is-ready") && active?.offsetWidth);
+  moveThumb(switchEl, thumb, active, doAnimate);
+  if (active && !active.offsetWidth) {
+    requestAnimationFrame(() => {
+      const again = switchEl?.querySelector(`.curr-btn[data-curr="${state.currency}"]`);
+      moveThumb(switchEl, document.getElementById("currThumb"), again, false);
+    });
+  }
+}
+
+function withPreservedScroll(fn) {
+  const y = window.scrollY || window.pageYOffset || 0;
+  const x = window.scrollX || window.pageXOffset || 0;
+  fn();
+  window.scrollTo(x, y);
 }
 
 function loadCurrency(pid) {
@@ -1948,12 +1985,18 @@ function saveCurrency(curr) {
     renderHeaderCurrencySwitch();
   }
   const prev = state.currency;
+  if (prev === curr) {
+    syncCurrencyUI(true);
+    return;
+  }
   state.currency = curr;
   try { localStorage.setItem(CURR_ACTIVE_KEY(state.profileId), curr); } catch {}
   syncCurrencyUI(true);
-  if (settingsOpen) renderSettings();
-  renderAll();
-  if (prev !== curr) rollPrices(prev);
+  withPreservedScroll(() => {
+    if (settingsOpen) renderSettings();
+    renderAll();
+    rollPrices(prev);
+  });
 }
 
 function setCurrencyOptions(list, { select } = {}) {
@@ -1963,10 +2006,12 @@ function setCurrencyOptions(list, { select } = {}) {
   else if (!next.includes(state.currency)) state.currency = next[0] || "USD";
   try { localStorage.setItem(CURR_ACTIVE_KEY(state.profileId), state.currency); } catch {}
   renderHeaderCurrencySwitch();
-  syncCurrencyUI(true);
-  if (settingsOpen) renderSettings();
-  renderAll();
-  if (prev !== state.currency) rollPrices(prev);
+  syncCurrencyUI(prev !== state.currency);
+  withPreservedScroll(() => {
+    if (settingsOpen) renderSettings();
+    renderAll();
+    if (prev !== state.currency) rollPrices(prev);
+  });
   fetchPrices(false);
 }
 
@@ -2060,6 +2105,8 @@ function renderSettingsCurrencySection() {
   `;
 }
 
+let currencyClickSuppressUntil = 0;
+
 function bindCurrencyPill(btn) {
   const code = btn?.dataset?.curr;
   if (!btn || !code || btn.dataset.holdBound === "1") return;
@@ -2071,16 +2118,24 @@ function bindCurrencyPill(btn) {
   const cancel = () => {
     if (timer) { clearTimeout(timer); timer = 0; }
   };
+  const suppressClick = () => {
+    longFired = true;
+    currencyClickSuppressUntil = performance.now() + 450;
+  };
   btn.addEventListener("pointerdown", (e) => {
     if (e.button != null && e.button !== 0) return;
     longFired = false;
     sx = e.clientX;
     sy = e.clientY;
     cancel();
-    try { btn.setPointerCapture(e.pointerId); } catch {}
+    // Avoid setPointerCapture on coarse pointers — iOS Safari can swallow the following click.
+    const coarse = window.matchMedia?.("(pointer: coarse)")?.matches;
+    if (!coarse) {
+      try { btn.setPointerCapture(e.pointerId); } catch {}
+    }
     timer = window.setTimeout(() => {
       timer = 0;
-      longFired = true;
+      suppressClick();
       openCurrencyReplace(code);
     }, LONG_PRESS_MS);
   });
@@ -2091,7 +2146,7 @@ function bindCurrencyPill(btn) {
   btn.addEventListener("pointerup", cancel);
   btn.addEventListener("pointercancel", cancel);
   btn.addEventListener("click", (e) => {
-    if (longFired) {
+    if (longFired || performance.now() < currencyClickSuppressUntil) {
       e.preventDefault();
       e.stopPropagation();
       longFired = false;
@@ -2103,7 +2158,7 @@ function bindCurrencyPill(btn) {
     e.preventDefault();
     e.stopPropagation();
     cancel();
-    longFired = true;
+    suppressClick();
     openCurrencyReplace(code);
   });
 }
@@ -2115,18 +2170,25 @@ function bindSettingsCurrency(root) {
     currencyEditOpen = !currencyEditOpen;
     if (!currencyEditOpen) currencyEditQuery = "";
     renderSettings();
+    if (currencyEditOpen) {
+      requestAnimationFrame(() => {
+        const panel = document.getElementById("currEditPanel");
+        panel?.scrollIntoView({ block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
+        document.getElementById("currEditSearch")?.focus({ preventScroll: true });
+      });
+    }
   });
   root.querySelector("#setCurrReset")?.addEventListener("click", () => resetCurrencyOptions());
   const search = root.querySelector("#currEditSearch");
   if (search) {
     search.addEventListener("input", () => {
       currencyEditQuery = search.value || "";
+      const caret = search.selectionStart ?? search.value.length;
       renderSettings();
       const again = document.getElementById("currEditSearch");
       if (again) {
-        again.focus();
-        const len = again.value.length;
-        try { again.setSelectionRange(len, len); } catch {}
+        again.focus({ preventScroll: true });
+        try { again.setSelectionRange(caret, caret); } catch {}
       }
     });
   }
@@ -6573,7 +6635,12 @@ document.getElementById("travisCompose")?.addEventListener("submit", e => {
   sendTravisMessage(text);
 });
 document.getElementById("sheetBackdrop").addEventListener("click", e => {
-  if (e.target.id === "sheetBackdrop") { settingsOpen = false; closeSheet(); }
+  if (e.target.id === "sheetBackdrop") {
+    settingsOpen = false;
+    currencyEditOpen = false;
+    currencyEditQuery = "";
+    closeSheet();
+  }
 });
 document.getElementById("shareBackdrop")?.addEventListener("click", e => {
   if (e.target.id === "shareBackdrop") shareTrip.close();
@@ -6588,7 +6655,16 @@ document.addEventListener("keydown", e => {
   if (shareTrip.isOpen()) { shareTrip.close(); return; }
   if (!document.getElementById("travisSheet")?.classList.contains("hidden")) closeTravisAssistant();
   else if (!document.getElementById("choicesBackdrop")?.classList.contains("hidden")) closeChoicesView();
-  else closeSheet();
+  else if (settingsOpen && currencyEditOpen) {
+    currencyEditOpen = false;
+    currencyEditQuery = "";
+    renderSettings();
+  } else {
+    settingsOpen = false;
+    currencyEditOpen = false;
+    currencyEditQuery = "";
+    closeSheet();
+  }
 });
 document.getElementById("choicesBackdrop")?.addEventListener("click", e => {
   if (e.target.id === "choicesBackdrop") closeChoicesView();
@@ -7544,8 +7620,19 @@ function renderSettings() {
       <button type="button" class="empty-btn" id="setAddTraveler">+ Add traveler</button>
     </div>
   `;
-  document.getElementById("closeSheetBtn").addEventListener("click", () => { settingsOpen = false; closeSheet(); });
-  document.getElementById("setSwitch").addEventListener("click", () => { settingsOpen = false; closeSheet(); setTimeout(showPicker, 260); });
+  document.getElementById("closeSheetBtn").addEventListener("click", () => {
+    settingsOpen = false;
+    currencyEditOpen = false;
+    currencyEditQuery = "";
+    closeSheet();
+  });
+  document.getElementById("setSwitch").addEventListener("click", () => {
+    settingsOpen = false;
+    currencyEditOpen = false;
+    currencyEditQuery = "";
+    closeSheet();
+    setTimeout(showPicker, 260);
+  });
   document.getElementById("setEditMe").addEventListener("click", () => openTravelerForm("edit", p.id, "settings"));
   document.getElementById("settingsContactForm").addEventListener("submit", e => {
     e.preventDefault();
