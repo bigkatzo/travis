@@ -131,62 +131,71 @@ export default function InviteJoinPage() {
 
   if (phase === "auth") {
     return (
-      <div className="travis-shell flex min-h-dvh flex-col justify-center px-5">
-        <Voyager size={64} expression="waiting" className="mx-auto" />
-        <h1 className="mt-4 text-center font-display text-2xl font-bold">
-          Sign in to join
-        </h1>
-        <GlassCard className="mt-6 space-y-3 p-5" surface="frosted">
-          <input
-            className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2.5 outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-            placeholder="Your name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <GlassButton
-            size="lg"
-            className="w-full font-bold"
-            disabled={!name.trim()}
-            onClick={() => {
-              signInDemo(name.trim());
-              if (trip.invitePinEnabled && trip.invitePinHash) setPhase("pin");
-              else setPhase("picker");
-            }}
-          >
-            Continue
-          </GlassButton>
-        </GlassCard>
+      <div className="app-signin-shell flex min-h-dvh flex-col items-center justify-center px-5 py-10">
+        <div className="w-full max-w-[380px]">
+          <Voyager size={64} expression="waiting" className="mx-auto" />
+          <h1 className="mt-4 text-center font-display text-2xl font-bold tracking-tight">
+            Sign in to join
+          </h1>
+          <p className="mt-2 text-center text-[15px] text-[var(--muted-foreground)]">
+            Plan trips together in one place.
+          </p>
+          <div className="mt-6 space-y-3">
+            <input
+              className="h-12 w-full rounded-2xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-[15px] outline-none focus:border-[var(--travis-green)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--travis-green)_35%,transparent)]"
+              placeholder="Your name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              autoComplete="name"
+            />
+            <button
+              type="button"
+              className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
+              onClick={() => {
+                signInDemo(name.trim() || "Traveler");
+                if (trip.invitePinEnabled && trip.invitePinHash) setPhase("pin");
+                else setPhase("picker");
+              }}
+            >
+              Continue
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
 
   if (phase === "pin") {
     return (
-      <div className="travis-shell flex min-h-dvh flex-col justify-center px-5">
-        <Voyager size={64} expression="concerned" className="mx-auto" />
-        <h1 className="mt-4 text-center font-display text-2xl font-bold">Enter PIN</h1>
-        <p className="mt-2 text-center text-sm text-[var(--muted-foreground)]">
-          This trip is PIN-protected by the owner.
-        </p>
-        <GlassCard className="mt-6 space-y-3 p-5" surface="frosted">
-          <input
-            className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-3 text-center text-2xl tracking-[0.4em] outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-            inputMode="numeric"
-            maxLength={8}
-            value={pin}
-            onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-            placeholder="····"
-          />
-          {pinError && <p className="text-center text-sm text-red-600">{pinError}</p>}
-          <GlassButton
-            size="lg"
-            className="w-full font-bold"
-            disabled={pin.length < 2}
-            onClick={() => void checkPin()}
-          >
-            Unlock
-          </GlassButton>
-        </GlassCard>
+      <div className="app-signin-shell flex min-h-dvh flex-col items-center justify-center px-5 py-10">
+        <div className="w-full max-w-[380px]">
+          <Voyager size={64} expression="concerned" className="mx-auto" />
+          <h1 className="mt-4 text-center font-display text-2xl font-bold tracking-tight">
+            Enter PIN
+          </h1>
+          <p className="mt-2 text-center text-sm text-[var(--muted-foreground)]">
+            This trip is PIN-protected by the owner.
+          </p>
+          <div className="mt-6 space-y-3">
+            <input
+              className="h-12 w-full rounded-2xl border border-[var(--border)] bg-[var(--card)] px-3 text-center text-2xl tracking-[0.4em] outline-none focus:border-[var(--travis-green)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--travis-green)_35%,transparent)]"
+              inputMode="numeric"
+              maxLength={8}
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+              placeholder="····"
+            />
+            {pinError && <p className="text-center text-sm text-red-600">{pinError}</p>}
+            <button
+              type="button"
+              className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-40"
+              disabled={pin.length < 2}
+              onClick={() => void checkPin()}
+            >
+              Unlock
+            </button>
+          </div>
+        </div>
       </div>
     );
   }

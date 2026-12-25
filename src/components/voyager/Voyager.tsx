@@ -220,11 +220,11 @@ export function VoyagerFab({
     <button
       type="button"
       onClick={onClick}
-      className="fixed bottom-24 right-4 z-40 md:bottom-8 flex flex-col items-center gap-1 rounded-full p-1 transition hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--travis-green)]"
+      className="voyager-fab fixed bottom-24 right-4 z-40 flex flex-col items-center gap-1 rounded-full p-1 transition hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--travis-green)] md:bottom-8 lg:bottom-7 lg:right-[22px]"
       aria-label="Open Travis assistant"
     >
       <Voyager size={64} expression={expression} pose="hover" />
-      <span className="rounded-full bg-[var(--deep-forest)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--canvas)]">
+      <span className="voyager-fab-label rounded-full bg-[var(--deep-forest)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--canvas)] lg:hidden">
         Travis
       </span>
     </button>

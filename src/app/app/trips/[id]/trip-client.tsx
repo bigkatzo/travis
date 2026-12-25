@@ -9,6 +9,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app/DeskRail";
 import { Voyager, VoyagerFab } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
@@ -17,6 +18,13 @@ import { useBodyScrollLock } from "@/lib/scroll-lock";
 import type { TripOption, VoteValue } from "@/lib/types";
 
 type Tab = "discover" | "plan" | "tab" | "crew";
+
+const TAB_TO_RAIL: Record<Tab, string> = {
+  discover: "explore",
+  plan: "plan",
+  tab: "tab",
+  crew: "votes",
+};
 
 function todayISODate() {
   const n = new Date();
@@ -84,7 +92,7 @@ function useVisualViewportPin(
     if (!el) return;
 
     const sync = () => {
-      if (window.matchMedia("(min-width: 640px)").matches) {
+      if (window.matchMedia("(min-width: 1024px)").matches) {
         el.style.top = "";
         el.style.height = "";
         el.style.left = "";
@@ -238,49 +246,130 @@ export default function TripPage() {
   const leadFlight = leadingByType("flight");
   const leadStay = leadingByType("stay");
 
+  const railItems: DeskRailItem[] = [
+    {
+      id: "explore",
+      label: "Explore",
+      icon: "explore",
+      onClick: () => setTab("discover"),
+    },
+    {
+      id: "plan",
+      label: "Plan",
+      icon: "plan",
+      onClick: () => setTab("plan"),
+    },
+    {
+      id: "votes",
+      label: "Votes",
+      icon: "votes",
+      onClick: () => setTab("crew"),
+    },
+    {
+      id: "tab",
+      label: "Tab",
+      icon: "tab",
+      onClick: () => setTab("tab"),
+    },
+    {
+      id: "trips",
+      label: "My Trips",
+      shortLabel: "Trips",
+      icon: "trips",
+      href: "/app",
+    },
+  ];
+
+  const railLinks: DeskRailLink[] = [
+    {
+      id: "invite",
+      label: "Invite",
+      icon: "invite",
+      onClick: () => {
+        if (inviteUrl) {
+          void navigator.clipboard.writeText(inviteUrl);
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1200);
+        }
+      },
+    },
+    {
+      id: "settings",
+      label: "Settings",
+      icon: "settings",
+      href: "/app/auth",
+    },
+    {
+      id: "help",
+      label: "Help",
+      icon: "help",
+      onClick: () => setAssistantOpen(true),
+    },
+    { id: "terms", label: "Terms", href: "/terms", icon: "terms", external: true },
+    { id: "privacy", label: "Privacy", href: "/privacy", icon: "privacy", external: true },
+  ];
+
   return (
-    <div className="travis-shell pb-28 pt-4">
-      <header className="px-4 sm:px-6">
-        <Link href="/app" className="text-sm font-semibold text-[var(--muted-foreground)]">
-          ← Trips
-        </Link>
-        <div className="mt-2 flex items-start gap-3">
-          <div
-            className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl"
-            style={{
-              background: "linear-gradient(145deg, #19C76B, #073B30)",
-            }}
-          >
-            <Voyager size={36} expression="idle" color="#FFDA55" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-display text-xl font-bold leading-tight">{trip.name}</h1>
-              <span
-                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-tight ${
-                  countdown.phase === "active"
-                    ? "border-[color-mix(in_srgb,var(--travis-green)_35%,transparent)] bg-[var(--green-bg,#eaf7ec)] text-[var(--travis-green)]"
-                    : countdown.phase === "past"
-                      ? "border-[var(--border)] bg-[var(--surface)] text-[var(--muted-foreground)]"
-                      : "border-[color-mix(in_srgb,#65B8F5_30%,transparent)] bg-[color-mix(in_srgb,#65B8F5_14%,transparent)] text-[var(--deep-forest)]"
-                }`}
-              >
-                {countdown.label}
-              </span>
+    <div className="travis-shell desk-rail-shell pb-28 pt-4 lg:pb-12 lg:pt-6">
+      <DeskRail items={railItems} activeId={TAB_TO_RAIL[tab]} links={railLinks} />
+      <div className="app-desktop-frame px-4 sm:px-6 lg:px-8 xl:px-10">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <Link href="/app" className="text-sm font-semibold text-[var(--muted-foreground)] lg:hidden">
+            ← Trips
+          </Link>
+          <div className="mt-2 flex items-start gap-3 lg:mt-0 lg:gap-4">
+            <div
+              className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl lg:hidden"
+              style={{
+                background: "linear-gradient(145deg, #19C76B, #073B30)",
+              }}
+            >
+              <Voyager size={36} expression="idle" color="#FFDA55" />
             </div>
-            <p className="text-sm text-[var(--muted-foreground)]">
-              {trip.destination}
-              {trip.startDate && trip.endDate
-                ? ` · ${formatTripRange(trip.startDate, trip.endDate)}`
-                : trip.vibe
-                  ? ` · ${trip.vibe}`
-                  : ""}
-            </p>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-display text-xl font-bold leading-tight lg:text-3xl">{trip.name}</h1>
+                <span
+                  className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-tight ${
+                    countdown.phase === "active"
+                      ? "border-[color-mix(in_srgb,var(--travis-green)_35%,transparent)] bg-[var(--green-bg,#eaf7ec)] text-[var(--travis-green)]"
+                      : countdown.phase === "past"
+                        ? "border-[var(--border)] bg-[var(--surface)] text-[var(--muted-foreground)]"
+                        : "border-[color-mix(in_srgb,#65B8F5_30%,transparent)] bg-[color-mix(in_srgb,#65B8F5_14%,transparent)] text-[var(--deep-forest)]"
+                  }`}
+                >
+                  {countdown.label}
+                </span>
+              </div>
+              <p className="text-sm text-[var(--muted-foreground)] lg:text-base">
+                {trip.destination}
+                {trip.startDate && trip.endDate
+                  ? ` · ${formatTripRange(trip.startDate, trip.endDate)}`
+                  : trip.vibe
+                    ? ` · ${trip.vibe}`
+                    : ""}
+              </p>
+            </div>
           </div>
+        </div>
+        <div className="hidden shrink-0 items-center gap-2 lg:flex">
+          <a
+            href="/plan/index.html"
+            className="inline-flex h-10 items-center rounded-full bg-[#19C76B] px-4 text-sm font-bold text-white transition hover:brightness-105"
+          >
+            Open planner
+          </a>
+          <Link
+            href="/app"
+            className="inline-flex h-10 items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-4 text-sm font-semibold"
+          >
+            All trips
+          </Link>
         </div>
 
         {isOwner && invite && (
-          <GlassCard className="mt-4 space-y-2 p-4" surface="frosted">
+          <GlassCard className="mt-2 w-full space-y-2 p-4 lg:mt-4 lg:max-w-xl" surface="frosted">
             <p className="text-xs font-bold uppercase tracking-wide text-[var(--travis-green)]">
               Owner invite link
             </p>
@@ -312,7 +401,7 @@ export default function TripPage() {
         )}
       </header>
 
-      <div className="mt-5 px-4 sm:px-6">
+      <div className="mt-5 lg:hidden">
         <GlassTabs
           aria-label="Trip sections"
           options={[
@@ -327,7 +416,7 @@ export default function TripPage() {
         />
       </div>
 
-      <main className="mt-4 px-4 sm:px-6">
+      <main className="mt-4 lg:mt-8">
         {tab === "discover" && (
           <div className="space-y-4">
             <div className="flex flex-wrap gap-2">
@@ -355,6 +444,7 @@ export default function TripPage() {
               ))}
             </div>
 
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6 xl:grid-cols-3">
             {filtered.map((opt) => {
               const tally = voteTally(opt.id);
               return (
@@ -410,165 +500,170 @@ export default function TripPage() {
                 </GlassCard>
               );
             })}
+            </div>
           </div>
         )}
 
         {tab === "plan" && (
-          <div className="space-y-4">
-            <GlassCard className="p-5" surface="frosted">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-display font-bold">Trip summary</h3>
-                <span className="text-xs font-bold text-[var(--muted-foreground)]">
-                  {countdown.label}
-                </span>
-              </div>
-              <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                {trip.destination}
-                {trip.startDate && trip.endDate
-                  ? ` · ${formatTripRange(trip.startDate, trip.endDate)}`
-                  : ""}
-                {` · ${members.length} travelers`}
-              </p>
-              <div className="mt-4 flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                <span className="shrink-0 rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold">
-                  {votedMemberIds.size}/{members.length} voted
-                </span>
-                <span className="shrink-0 rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold">
-                  {formatMoney(totalSpend, trip.currency)} spent
-                </span>
-                <span className="shrink-0 rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold">
-                  {me
-                    ? myBal > 0
-                      ? `Owed ${formatMoney(myBal, trip.currency)}`
-                      : myBal < 0
-                        ? `Owe ${formatMoney(-myBal, trip.currency)}`
-                        : "Settled"
-                    : "Pick profile"}
-                </span>
-              </div>
-            </GlassCard>
-
-            <GlassCard className="p-5" surface="frosted">
-              <h3 className="font-display font-bold">Leading picks</h3>
-              <ul className="mt-3 space-y-2">
-                <li className="flex items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-sm">
-                  <span className="font-semibold">
-                    Flight · {leadFlight && leadFlight.yes > 0 ? leadFlight.o.title : "No lead yet"}
-                  </span>
-                  <span className="text-xs text-[var(--muted-foreground)]">
-                    {leadFlight && leadFlight.yes > 0 ? `${leadFlight.yes} yes` : "—"}
-                  </span>
-                </li>
-                <li className="flex items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-sm">
-                  <span className="font-semibold">
-                    Stay · {leadStay && leadStay.yes > 0 ? leadStay.o.title : "No lead yet"}
-                  </span>
-                  <span className="text-xs text-[var(--muted-foreground)]">
-                    {leadStay && leadStay.yes > 0 ? `${leadStay.yes} yes` : "—"}
-                  </span>
-                </li>
-              </ul>
-              <button
-                type="button"
-                className="mt-3 text-xs font-bold text-[var(--travis-green)]"
-                onClick={() => setTab("discover")}
-              >
-                Open Discover →
-              </button>
-            </GlassCard>
-
-            {(pendingVoters.length > 0 || debts.length > 0) && (
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.85fr)_minmax(280px,0.95fr)] lg:items-start lg:gap-8">
+            <div className="space-y-4">
               <GlassCard className="p-5" surface="frosted">
-                <h3 className="font-display font-bold">Pending</h3>
-                <ul className="mt-3 space-y-2">
-                  {pendingVoters.length > 0 && (
-                    <li>
-                      <button
-                        type="button"
-                        className="flex w-full items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-left text-sm"
-                        onClick={() => setTab("discover")}
+                <h3 className="font-display font-bold">Together, not tied together</h3>
+                <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+                  Group blocks from votes — free time stays yours. Working plan from top votes:
+                </p>
+                <ul className="mt-4 space-y-3">
+                  {options
+                    .filter((o) => voteTally(o.id).yes > 0)
+                    .sort((a, b) => voteTally(b.id).yes - voteTally(a.id).yes)
+                    .slice(0, 5)
+                    .map((o) => (
+                      <li
+                        key={o.id}
+                        className="flex items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2"
                       >
-                        <span className="font-semibold">
-                          {pendingVoters.length} traveler
-                          {pendingVoters.length === 1 ? "" : "s"} still need to vote
+                        <span className="text-sm font-semibold">{o.title}</span>
+                        <span className="text-xs text-[var(--travis-green)]">
+                          {voteTally(o.id).yes} yes
                         </span>
-                        <span className="text-[var(--muted-foreground)]">›</span>
-                      </button>
-                    </li>
-                  )}
-                  {debts.length > 0 && (
-                    <li>
-                      <button
-                        type="button"
-                        className="flex w-full items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-left text-sm"
-                        onClick={() => setTab("tab")}
-                      >
-                        <span className="font-semibold">
-                          {debts.length} unsettled balance
-                          {debts.length === 1 ? "" : "s"} on Tab
-                        </span>
-                        <span className="text-[var(--muted-foreground)]">›</span>
-                      </button>
+                      </li>
+                    ))}
+                  {options.every((o) => voteTally(o.id).yes === 0) && (
+                    <li className="text-sm text-[var(--muted-foreground)]">
+                      Vote on options in Discover to fill the plan.
                     </li>
                   )}
                 </ul>
               </GlassCard>
-            )}
 
-            <GlassCard className="p-5" surface="frosted">
-              <h3 className="font-display font-bold">Together, not tied together</h3>
-              <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                Group blocks from votes — free time stays yours. Working plan from top votes:
-              </p>
-              <ul className="mt-4 space-y-3">
-                {options
-                  .filter((o) => voteTally(o.id).yes > 0)
-                  .sort((a, b) => voteTally(b.id).yes - voteTally(a.id).yes)
-                  .slice(0, 5)
-                  .map((o) => (
-                    <li
-                      key={o.id}
-                      className="flex items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2"
-                    >
-                      <span className="text-sm font-semibold">{o.title}</span>
-                      <span className="text-xs text-[var(--travis-green)]">
-                        {voteTally(o.id).yes} yes
-                      </span>
-                    </li>
-                  ))}
-                {options.every((o) => voteTally(o.id).yes === 0) && (
-                  <li className="text-sm text-[var(--muted-foreground)]">
-                    Vote on options in Discover to fill the plan.
+              {me && (
+                <GlassCard className="p-5" surface="frosted">
+                  <h3 className="font-display font-bold">Your missions</h3>
+                  <ul className="mt-3 space-y-2">
+                    {missions.map((m) => (
+                      <li
+                        key={m.id}
+                        className="flex items-center justify-between text-sm"
+                      >
+                        <span>
+                          {m.status === "done" ? "✓ " : "○ "}
+                          {m.label}
+                        </span>
+                        <span className="text-[var(--muted-foreground)]">+{m.points}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </GlassCard>
+              )}
+            </div>
+
+            <aside className="space-y-4 lg:sticky lg:top-6">
+              <GlassCard className="p-5" surface="frosted">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-display font-bold">Trip overview</h3>
+                  <span className="text-xs font-bold text-[var(--muted-foreground)]">
+                    {countdown.label}
+                  </span>
+                </div>
+                <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+                  {trip.destination}
+                  {trip.startDate && trip.endDate
+                    ? ` · ${formatTripRange(trip.startDate, trip.endDate)}`
+                    : ""}
+                  {` · ${members.length} travelers`}
+                </p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <span className="rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold">
+                    {votedMemberIds.size}/{members.length} voted
+                  </span>
+                  <span className="rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold">
+                    {formatMoney(totalSpend, trip.currency)} spent
+                  </span>
+                  <span className="rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold">
+                    {me
+                      ? myBal > 0
+                        ? `Owed ${formatMoney(myBal, trip.currency)}`
+                        : myBal < 0
+                          ? `Owe ${formatMoney(-myBal, trip.currency)}`
+                          : "Settled"
+                      : "Pick profile"}
+                  </span>
+                </div>
+              </GlassCard>
+
+              <GlassCard className="p-5" surface="frosted">
+                <h3 className="font-display font-bold">Leading picks</h3>
+                <ul className="mt-3 space-y-2">
+                  <li className="flex items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-sm">
+                    <span className="font-semibold">
+                      Flight · {leadFlight && leadFlight.yes > 0 ? leadFlight.o.title : "No lead yet"}
+                    </span>
+                    <span className="text-xs text-[var(--muted-foreground)]">
+                      {leadFlight && leadFlight.yes > 0 ? `${leadFlight.yes} yes` : "—"}
+                    </span>
                   </li>
-                )}
-              </ul>
-            </GlassCard>
-
-            {me && (
-              <GlassCard className="p-5" surface="frosted">
-                <h3 className="font-display font-bold">Your missions</h3>
-                <ul className="mt-3 space-y-2">
-                  {missions.map((m) => (
-                    <li
-                      key={m.id}
-                      className="flex items-center justify-between text-sm"
-                    >
-                      <span>
-                        {m.status === "done" ? "✓ " : "○ "}
-                        {m.label}
-                      </span>
-                      <span className="text-[var(--muted-foreground)]">+{m.points}</span>
-                    </li>
-                  ))}
+                  <li className="flex items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-sm">
+                    <span className="font-semibold">
+                      Stay · {leadStay && leadStay.yes > 0 ? leadStay.o.title : "No lead yet"}
+                    </span>
+                    <span className="text-xs text-[var(--muted-foreground)]">
+                      {leadStay && leadStay.yes > 0 ? `${leadStay.yes} yes` : "—"}
+                    </span>
+                  </li>
                 </ul>
+                <button
+                  type="button"
+                  className="mt-3 text-xs font-bold text-[var(--travis-green)]"
+                  onClick={() => setTab("discover")}
+                >
+                  Open Discover →
+                </button>
               </GlassCard>
-            )}
+
+              {(pendingVoters.length > 0 || debts.length > 0) && (
+                <GlassCard className="p-5" surface="frosted">
+                  <h3 className="font-display font-bold">Pending</h3>
+                  <ul className="mt-3 space-y-2">
+                    {pendingVoters.length > 0 && (
+                      <li>
+                        <button
+                          type="button"
+                          className="flex w-full items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-left text-sm"
+                          onClick={() => setTab("discover")}
+                        >
+                          <span className="font-semibold">
+                            {pendingVoters.length} traveler
+                            {pendingVoters.length === 1 ? "" : "s"} still need to vote
+                          </span>
+                          <span className="text-[var(--muted-foreground)]">›</span>
+                        </button>
+                      </li>
+                    )}
+                    {debts.length > 0 && (
+                      <li>
+                        <button
+                          type="button"
+                          className="flex w-full items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-left text-sm"
+                          onClick={() => setTab("tab")}
+                        >
+                          <span className="font-semibold">
+                            {debts.length} unsettled balance
+                            {debts.length === 1 ? "" : "s"} on Tab
+                          </span>
+                          <span className="text-[var(--muted-foreground)]">›</span>
+                        </button>
+                      </li>
+                    )}
+                  </ul>
+                </GlassCard>
+              )}
+            </aside>
           </div>
         )}
 
         {tab === "tab" && (
-          <div className="space-y-4">
-            <GlassCard className="p-5" surface="frosted">
+          <div className="grid gap-4 lg:grid-cols-[minmax(300px,0.9fr)_minmax(0,1.4fr)] lg:items-start lg:gap-8">
+            <GlassCard className="p-5 lg:sticky lg:top-6" surface="frosted">
               <h3 className="font-display font-bold">Balances</h3>
               <ul className="mt-3 space-y-2">
                 {members.map((m) => {
@@ -608,68 +703,70 @@ export default function TripPage() {
               )}
             </GlassCard>
 
-            <GlassCard className="space-y-3 p-5" surface="frosted">
-              <h3 className="font-display font-bold">Add expense</h3>
-              <input
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-                placeholder="What was it?"
-                value={expDesc}
-                onChange={(e) => setExpDesc(e.target.value)}
-              />
-              <input
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-                placeholder="Amount"
-                inputMode="decimal"
-                value={expAmount}
-                onChange={(e) => setExpAmount(e.target.value)}
-              />
-              <GlassButton
-                className="w-full font-bold"
-                disabled={!me || !expDesc.trim() || !Number(expAmount)}
-                onClick={() => {
-                  if (!me) return;
-                  api.addExpense(id, {
-                    description: expDesc.trim(),
-                    category: "general",
-                    amount: Number(expAmount),
-                    currency: trip.currency,
-                    payerId: me.id,
-                    splitMemberIds: members.map((m) => m.id),
-                    createdBy: me.id,
-                  });
-                  setExpDesc("");
-                  setExpAmount("");
-                }}
-              >
-                Split equally
-              </GlassButton>
-              <p className="text-xs text-[var(--muted-foreground)]">
-                Tracking only — payments come later.
-              </p>
-            </GlassCard>
+            <div className="space-y-4">
+              <GlassCard className="space-y-3 p-5" surface="frosted">
+                <h3 className="font-display font-bold">Add expense</h3>
+                <input
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+                  placeholder="What was it?"
+                  value={expDesc}
+                  onChange={(e) => setExpDesc(e.target.value)}
+                />
+                <input
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
+                  placeholder="Amount"
+                  inputMode="decimal"
+                  value={expAmount}
+                  onChange={(e) => setExpAmount(e.target.value)}
+                />
+                <GlassButton
+                  className="w-full font-bold"
+                  disabled={!me || !expDesc.trim() || !Number(expAmount)}
+                  onClick={() => {
+                    if (!me) return;
+                    api.addExpense(id, {
+                      description: expDesc.trim(),
+                      category: "general",
+                      amount: Number(expAmount),
+                      currency: trip.currency,
+                      payerId: me.id,
+                      splitMemberIds: members.map((m) => m.id),
+                      createdBy: me.id,
+                    });
+                    setExpDesc("");
+                    setExpAmount("");
+                  }}
+                >
+                  Split equally
+                </GlassButton>
+                <p className="text-xs text-[var(--muted-foreground)]">
+                  Tracking only — payments come later.
+                </p>
+              </GlassCard>
 
-            <div className="space-y-2">
-              {expenses.map((e) => (
-                <GlassCard key={e.id} className="p-4" surface="frosted">
-                  <div className="flex justify-between gap-2">
-                    <div>
-                      <p className="font-semibold">{e.description}</p>
-                      <p className="text-xs text-[var(--muted-foreground)]">
-                        Paid by {memberName(e.payers[0]?.memberId)} · {e.expenseDate}
+              <div className="space-y-2">
+                {expenses.map((e) => (
+                  <GlassCard key={e.id} className="p-4" surface="frosted">
+                    <div className="flex justify-between gap-2">
+                      <div>
+                        <p className="font-semibold">{e.description}</p>
+                        <p className="text-xs text-[var(--muted-foreground)]">
+                          Paid by {memberName(e.payers[0]?.memberId)} · {e.expenseDate}
+                        </p>
+                      </div>
+                      <p className="font-bold">
+                        {formatMoney(e.tripAmountMinor, trip.currency)}
                       </p>
                     </div>
-                    <p className="font-bold">
-                      {formatMoney(e.tripAmountMinor, trip.currency)}
-                    </p>
-                  </div>
-                </GlassCard>
-              ))}
+                  </GlassCard>
+                ))}
+              </div>
             </div>
           </div>
         )}
 
         {tab === "crew" && (
-          <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 lg:gap-5 xl:grid-cols-4">
             {members.map((m) => (
               <GlassCard key={m.id} className="flex items-center gap-3 p-4" surface="frosted">
                 <div
@@ -696,6 +793,7 @@ export default function TripPage() {
           </div>
         )}
       </main>
+      </div>
 
       <nav className="bottom-nav">
         <div className="bottom-nav-inner">
@@ -730,7 +828,7 @@ export default function TripPage() {
       {assistantOpen && me && (
         <div
           ref={assistantShellRef}
-          className="fixed inset-0 z-50 flex h-dvh flex-col bg-black/30 p-0 sm:items-center sm:justify-center sm:p-3"
+          className="travis-assistant-overlay fixed inset-0 z-50 flex h-dvh flex-col bg-black/30 p-0 sm:items-center sm:justify-center sm:p-3"
           style={{ overscrollBehavior: "none", touchAction: "none" }}
           data-scroll-lock="open"
           role="dialog"
@@ -741,7 +839,7 @@ export default function TripPage() {
           }}
         >
           <GlassCard
-            className="flex h-full max-h-none w-full flex-col rounded-none p-0 sm:h-auto sm:max-h-[80dvh] sm:max-w-md sm:rounded-2xl"
+            className="travis-assistant-panel flex h-full max-h-none w-full flex-col rounded-none p-0 sm:h-auto sm:max-h-[80dvh] sm:max-w-md sm:rounded-2xl"
             surface="frosted"
           >
             <div

@@ -166,7 +166,8 @@
     html {
       min-height: 100dvh;
       width: 100%;
-      overflow-x: hidden;
+      /* clip avoids creating a scrollport that breaks position:sticky (unlike hidden) */
+      overflow-x: clip;
       scrollbar-gutter: stable;
     }
     html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
@@ -174,7 +175,7 @@
       font-family: var(--font-body);
       -webkit-font-smoothing: antialiased;
       width: 100%;
-      overflow-x: hidden;
+      overflow-x: clip;
       overscroll-behavior-x: none;
       letter-spacing: -0.005em;
       min-height: 100dvh;
@@ -503,9 +504,10 @@
       user-select: none;
     }
     .brand-edition { display: none; }
-    .desktop-nav { display: none; align-items: center; gap: 4px; }
-    @media (min-width: 860px) { .desktop-nav { display: flex; } }
-    .dnav-btn { border: none; background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; padding: 8px 14px; border-radius: var(--pill); cursor: pointer; }
+    .desktop-nav { display: none; align-items: center; gap: 2px; }
+    @media (min-width: 1024px) { .desktop-nav { display: none; } }
+    .dnav-btn { border: none; background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; padding: 8px 14px; border-radius: var(--pill); cursor: pointer; transition: background 0.18s, color 0.18s; }
+    .dnav-btn:hover { color: var(--text); background: rgba(25, 199, 107, 0.08); }
     .dnav-btn.active { color: var(--text); background: rgba(25, 199, 107, 0.14); }
     .dnav-btn.dnav-travis {
       display: inline-flex; align-items: center; gap: 7px;
@@ -514,6 +516,7 @@
     }
     .dnav-btn.dnav-travis img { width: 26px; height: 26px; }
     .dnav-btn.dnav-travis.active { background: var(--travis-green); color: #fff; }
+    .dnav-btn.dnav-travis.active:hover { background: var(--travis-green); color: #fff; }
     .tab-trigger {
       display: inline-flex; align-items: center; gap: 6px;
       border: 1px solid var(--glass-border); background: var(--glass);
@@ -582,7 +585,7 @@
       box-sizing: border-box;
       padding: calc(var(--plan-chrome-pad) + 10px) 0 calc(96px + env(safe-area-inset-bottom));
     }
-    @media (min-width: 860px) { .main { padding-bottom: 48px; } }
+    @media (min-width: 1024px) { .main { padding-bottom: 48px; } }
 
     /* Primary Travis buttons */
     .travis-btn {
@@ -667,15 +670,7 @@
       padding-bottom: env(safe-area-inset-bottom);
       overscroll-behavior: none;
     }
-    @media (min-width: 860px) {
-      .travis-sheet {
-        left: 50%; right: auto; top: 50%; bottom: auto;
-        width: min(480px, 100%); height: auto;
-        max-height: min(80dvh, 680px);
-        transform: translate(-50%, -50%);
-        border-radius: 24px;
-      }
-    }
+    /* Desktop Travis drawer styles live with .desk-rail (lg+) below */
     .travis-sheet-grab { width: 40px; height: 4px; border-radius: 4px; background: rgba(7,59,48,0.18); margin: 10px auto 0; flex-shrink: 0; }
     .travis-sheet-head {
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -977,6 +972,9 @@
     .f-leg-ico { font-size: 13px; line-height: 1; }
     .f-avs-row { margin-top: 2px; }
     .fcard .vote-row { background: var(--surface-2); }
+    .f-price-desk { display: none; }
+    .f-legs { display: flex; flex-direction: column; gap: 0; }
+    .f-actions { display: flex; flex-direction: column; gap: 8px; }
 
 
     .empty { padding: 40px 20px; text-align: center; background: var(--surface); border-radius: var(--r-lg); color: var(--muted); font-size: 14px; }
@@ -1134,7 +1132,7 @@
       min-height: 54px;
       will-change: transform;
     }
-    @media (min-width: 860px) { .bottom-nav { display: none; } }
+    @media (min-width: 1024px) { .bottom-nav { display: none; } }
     .bnav-btn {
       border: none; background: transparent; color: #7a8a84;
       display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
@@ -1648,7 +1646,7 @@
     #explore-stays .view-fab { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 110; display: inline-flex; align-items: center; gap: 7px; border: none; background: #222; color: #fff; border-radius: 999px; padding: 11px 18px; font-size: 14px; font-weight: 700; box-shadow: 0 4px 14px rgba(0,0,0,0.25); cursor: pointer; }
     #explore-stays.hidden .view-fab { display: none; }
     #explore-stays .view-fab svg { width: 16px; height: 16px; }
-    @media (min-width: 860px) { #explore-stays .view-fab { bottom: 28px; } }
+    @media (min-width: 1024px) { #explore-stays .view-fab { bottom: 28px; } }
     #explore-stays.map-mode { padding-bottom: 0; }
 
     .pbubble.selected { background: #222; color: #fff; border-color: #222; z-index: 3; transform: translate(-50%, -50%) scale(1.06); }
@@ -1702,7 +1700,7 @@
       #explore-stays.map-mode:has(#mapPreview:not([hidden])) .view-fab { display: none; }
     }
     .mpc-price, .mpc-price span { white-space: nowrap; }
-    @media (min-width: 860px) {
+    @media (min-width: 860px) and (max-width: 1023px) {
       #explore-stays.map-mode .stays-map .map-areas { display: none; }
       #explore-stays.map-mode .stays-map #tripMap { height: min(680px, calc(100dvh - 320px)); min-height: 460px; }
     }
@@ -3108,6 +3106,635 @@
     .curr-replace-sheet { max-height: min(78vh, 640px); }
     .curr-replace-list { max-height: min(52vh, 420px); }
     .curr-edit-row.is-slot { outline: 1px solid var(--travis-green, #19C76B); }
+
+
+    /* ---------- Desktop left rail (Store.fun style) + Travis FAB ---------- */
+    .desk-rail { display: none; }
+    .travis-fab { display: none; }
+    @media (min-width: 1024px) {
+      :root {
+        --desk-rail-w: 76px;
+        --desk-rail-exp: 252px;
+      }
+      body.desk-rail-ready {
+        --desk-offset: calc(12px + var(--desk-rail-w) + 12px);
+      }
+      body.desk-rail-ready[data-rail="expanded"] {
+        --desk-offset: calc(12px + var(--desk-rail-exp) + 12px);
+      }
+      .desk-rail {
+        display: flex;
+        position: fixed;
+        z-index: 140;
+        top: 12px;
+        left: 12px;
+        bottom: 12px;
+        width: var(--desk-rail-w);
+        flex-direction: column;
+        color: var(--text);
+        pointer-events: none;
+      }
+      body[data-rail="expanded"] .desk-rail {
+        width: var(--desk-rail-exp);
+      }
+      .desk-rail-panel {
+        pointer-events: auto;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        width: 100%;
+        border-radius: 0 28px 28px 0;
+        background: color-mix(in srgb, var(--surface) 92%, var(--card));
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow-card);
+        overflow: hidden;
+        transition: width 220ms var(--ease-out), border-radius 220ms var(--ease-out);
+      }
+      body:not([data-rail="expanded"]) .desk-rail-panel {
+        border-radius: 22px;
+        width: var(--desk-rail-w);
+        overflow: visible;
+        background: color-mix(in srgb, var(--surface) 96%, var(--card));
+      }
+      body:not([data-rail="expanded"]) .desk-rail-nav {
+        overflow: visible;
+      }
+      body:not([data-rail="expanded"]) .desk-rail {
+        overflow: visible;
+      }
+      .desk-rail-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 14px 12px 8px;
+        flex-shrink: 0;
+      }
+      body:not([data-rail="expanded"]) .desk-rail-head {
+        justify-content: center;
+        padding: 14px 8px 6px;
+      }
+      .desk-rail-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+        padding: 0;
+        min-width: 0;
+      }
+      .desk-rail-brand img {
+        width: 36px; height: 36px; display: block; flex-shrink: 0;
+      }
+      .desk-rail-word {
+        font-family: "Sora", var(--font-display);
+        font-size: 18px; font-weight: 800; letter-spacing: -0.03em;
+        color: #19C76B; line-height: 1;
+      }
+      body:not([data-rail="expanded"]) .desk-rail-word { display: none; }
+      .desk-rail-collapse {
+        width: 34px; height: 34px; border-radius: 10px;
+        border: 1px solid var(--border); background: var(--card);
+        color: var(--muted); cursor: pointer;
+        display: grid; place-items: center;
+        font-size: 16px; font-weight: 700; line-height: 1;
+        flex-shrink: 0;
+      }
+      .desk-rail-collapse:hover { color: var(--text); }
+      body:not([data-rail="expanded"]) .desk-rail-collapse { display: none; }
+      .desk-rail-nav {
+        display: flex; flex-direction: column; gap: 6px;
+        padding: 10px 10px 12px;
+        flex: 1; min-height: 0;
+        justify-content: center;
+      }
+      body[data-rail="expanded"] .desk-rail-nav {
+        justify-content: flex-start;
+        padding-top: 6px;
+      }
+      .desk-rail-item {
+        position: relative;
+        display: flex; align-items: center; gap: 12px;
+        width: 100%;
+        border: 0; background: transparent;
+        color: var(--muted);
+        font-size: 14.5px; font-weight: 700;
+        padding: 11px 12px;
+        border-radius: 14px;
+        cursor: pointer;
+        text-align: left;
+        transition: background 0.18s, color 0.18s;
+      }
+      .desk-rail-item svg {
+        width: 22px; height: 22px; flex-shrink: 0;
+        stroke-width: 1.8;
+      }
+      .desk-rail-item:hover { color: var(--text); background: color-mix(in srgb, var(--travis-green) 8%, transparent); }
+      .desk-rail-item.active {
+        color: var(--text);
+        background: color-mix(in srgb, var(--travis-green) 14%, transparent);
+      }
+      .desk-rail-item.active svg { stroke-width: 2.35; color: var(--travis-green); }
+      /* Collapsed: icon-only; label flyout on hover/focus only */
+      body:not([data-rail="expanded"]) .desk-rail-item {
+        justify-content: center;
+        width: 48px;
+        height: 48px;
+        margin: 0 auto;
+        padding: 0;
+        border-radius: 14px;
+        gap: 0;
+      }
+      body:not([data-rail="expanded"]) .desk-rail-item .desk-rail-label {
+        position: absolute;
+        left: calc(100% + 14px);
+        top: 50%;
+        transform: translateY(-50%) translateX(-4px);
+        display: inline-flex;
+        align-items: center;
+        padding: 8px 12px;
+        border-radius: 999px;
+        white-space: nowrap;
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--text);
+        background: var(--card);
+        border: 1px solid var(--border);
+        box-shadow: 0 4px 16px rgba(7, 59, 48, 0.12);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.15s ease, transform 0.15s ease;
+        z-index: 5;
+      }
+      body:not([data-rail="expanded"]) .desk-rail-item:hover .desk-rail-label,
+      body:not([data-rail="expanded"]) .desk-rail-item:focus-visible .desk-rail-label {
+        opacity: 1;
+        transform: translateY(-50%) translateX(0);
+      }
+      body:not([data-rail="expanded"]) .desk-rail-item.active {
+        width: 48px;
+        min-width: 48px;
+        height: 48px;
+        margin: 0 auto;
+        justify-content: center;
+        padding: 0;
+        border-radius: 14px;
+        background: color-mix(in srgb, var(--travis-green) 16%, var(--card));
+        box-shadow: none;
+      }
+      .desk-rail-more {
+        display: none;
+        flex-direction: column;
+        gap: 2px;
+        padding: 8px 12px 16px;
+        border-top: 1px solid var(--border);
+        overflow-y: auto;
+        flex-shrink: 0;
+        max-height: 42%;
+      }
+      body[data-rail="expanded"] .desk-rail-more { display: flex; }
+      .desk-rail-sec {
+        margin: 10px 8px 6px;
+        font-size: 11px; font-weight: 800;
+        letter-spacing: 0.08em; text-transform: uppercase;
+        color: var(--muted);
+      }
+      .desk-rail-link {
+        display: flex; align-items: center; gap: 12px;
+        width: 100%; border: 0; background: transparent;
+        color: var(--muted); font-size: 13.5px; font-weight: 600;
+        padding: 9px 12px; border-radius: 12px;
+        cursor: pointer; text-decoration: none; text-align: left;
+      }
+      .desk-rail-link svg { width: 18px; height: 18px; flex-shrink: 0; }
+      .desk-rail-link:hover { color: var(--text); background: color-mix(in srgb, var(--travis-green) 8%, transparent); }
+
+      /* Offset chrome + content for the rail */
+      .header,
+      .main,
+      .toast,
+      #explore-stays .view-fab {
+        margin-left: var(--desk-offset, 100px);
+        transition: margin-left 220ms var(--ease-out);
+      }
+      .header-top,
+      .pin-tabs-row,
+      .date-strip,
+      .main {
+        max-width: min(1440px, calc(100vw - var(--desk-offset, 100px) - 48px)) !important;
+        width: 100%;
+        margin-right: auto;
+        box-sizing: border-box;
+        padding-left: 32px;
+        padding-right: 40px;
+      }
+      .desktop-nav { display: none !important; }
+      .header .brand { display: none !important; }
+      .header-top { justify-content: flex-end; }
+      .header-actions { margin-left: 0; }
+
+      /* Floating Travis FAB (right edge) */
+      .travis-fab {
+        display: flex;
+        position: fixed;
+        z-index: 130;
+        right: 22px;
+        bottom: 28px;
+        width: 64px; height: 64px;
+        border: 0; padding: 0;
+        border-radius: 50%;
+        background: transparent;
+        cursor: pointer;
+        align-items: center; justify-content: center;
+        filter: drop-shadow(0 10px 22px rgba(7,59,48,0.22));
+        transition: transform 0.2s var(--ease-out);
+      }
+      .travis-fab:hover { transform: scale(1.05); }
+      .travis-fab img { width: 64px; height: 64px; display: block; }
+      .travis-fab[aria-pressed="true"] {
+        opacity: 0;
+        pointer-events: none;
+        transform: scale(0.85);
+      }
+
+      /* Travis as right-side floating drawer */
+      .travis-sheet {
+        left: auto !important;
+        right: 24px !important;
+        top: 50% !important;
+        bottom: auto !important;
+        width: 400px !important;
+        max-width: calc(100vw - var(--desk-offset, 100px) - 56px) !important;
+        height: min(82dvh, 720px) !important;
+        max-height: min(82dvh, 720px) !important;
+        transform: translateY(-50%) !important;
+        border-radius: 24px !important;
+        display: flex !important;
+        flex-direction: column !important;
+        grid-template-columns: none !important;
+        grid-template-rows: none !important;
+        grid-template-areas: none !important;
+      }
+      .travis-sheet.hidden { display: none !important; }
+      .travis-sheet-grab { display: none; }
+      .travis-sheet-head { border-bottom: 1px solid var(--glass-border); }
+      .travis-msgs {
+        flex: 1; min-height: 0;
+        border-right: none !important;
+        padding: 14px 16px;
+      }
+      .travis-chips {
+        flex-direction: row !important;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding: 0 16px 10px !important;
+        gap: 8px !important;
+        background: transparent !important;
+        border-left: none !important;
+        margin-left: 0 !important;
+      }
+      .travis-chips::before { display: none !important; }
+      .travis-chip {
+        width: auto !important;
+        white-space: nowrap !important;
+      }
+      .travis-compose {
+        border-right: none !important;
+        padding: 10px 16px 14px;
+      }
+      .travis-backdrop {
+        background: rgba(7, 59, 48, 0.18);
+      }
+    }
+
+    /* ---------- Desktop experience (lg / 1024+) ---------- */
+    .stays-workspace { display: contents; }
+    .tab-desktop { display: contents; }
+    .plan-desktop { display: contents; }
+    .votes-board { display: contents; }
+    .pick-card-photo { display: none; }
+    .plan-side-card, .plan-side-stat { display: none; }
+
+    @media (min-width: 1024px) {
+      :root {
+        --gutter: 32px;
+        --desktop-max: 1440px;
+      }
+      .header-top,
+      .pin-tabs-row,
+      .date-strip,
+      .main {
+        max-width: var(--desktop-max);
+      }
+      /* Desktop: chrome stays put — no scroll-away empty bar */
+      .header.is-chrome-hidden {
+        transform: none !important;
+      }
+      .header-top { gap: 16px; }
+      .brand-name { font-size: 19px; }
+      .brand-mark { width: 38px; height: 38px; }
+      .header-actions { gap: 10px; }
+      .pin-tabs-row { padding: 8px var(--gutter) 10px; }
+      .explore-tabs, .plan-tabs { max-width: 560px; }
+
+      /* Flights: full-width horizontal scannable rows */
+      .flight-list {
+        grid-template-columns: 1fr !important;
+        gap: 12px;
+      }
+      .fcard {
+        display: grid;
+        grid-template-columns: minmax(140px, 200px) minmax(0, 1fr) auto minmax(160px, 220px);
+        grid-template-areas:
+          "id legs price vote"
+          "id foot foot vote";
+        align-items: center;
+        column-gap: 20px;
+        row-gap: 8px;
+        padding: 16px 18px;
+        border-radius: 20px;
+      }
+      .fcard > .fcard-top { grid-area: id; flex-direction: column; align-items: flex-start; gap: 8px; }
+      .fcard > .fcard-top .f-price-col { display: none; }
+      .fcard > .f-legs { grid-area: legs; min-width: 0; }
+      .fcard > .f-price-desk { grid-area: price; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+      .fcard > .f-actions { grid-area: vote; display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; }
+      .fcard > .f-foot { grid-area: foot; }
+      .fcard .vote-row { max-width: none; width: 100%; }
+      .f-price-pp { font-size: 22px; }
+      .f-leg + .f-leg { margin-top: 4px; padding-top: 6px; }
+      .f-stop.direct {
+        color: #04140c;
+        background: var(--travis-green);
+        padding: 3px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 800;
+      }
+
+      /* Stays: Airbnb split (list + sticky map) */
+      .stays-workspace {
+        display: block;
+      }
+      #explore-stays.map-mode .stays-workspace {
+        display: grid;
+        grid-template-columns: minmax(0, 1.35fr) minmax(380px, 0.95fr);
+        gap: 22px;
+        align-items: start;
+      }
+      #explore-stays.map-mode .stays-workspace .card-grid {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 18px 14px;
+        margin: 0;
+        padding: 0;
+        overflow: visible;
+      }
+      #explore-stays.map-mode .stays-workspace .card-grid > .card {
+        flex: none;
+        width: auto;
+        scroll-snap-align: none;
+      }
+      #explore-stays.map-mode .stays-workspace .stays-map {
+        position: sticky;
+        top: calc(var(--plan-chrome-pad) + 8px);
+        padding: 0;
+      }
+      #explore-stays.map-mode .stays-workspace .stays-map #tripMap {
+        height: calc(100dvh - var(--plan-chrome-pad) - 48px);
+        min-height: 520px;
+        max-height: none;
+        border-radius: 22px;
+      }
+      #explore-stays.map-mode .stays-workspace .map-areas,
+      #explore-stays.map-mode .stays-workspace .map-legend {
+        display: flex;
+        flex-wrap: wrap;
+      }
+      #explore-stays.map-mode .hood-row,
+      #explore-stays.map-mode .pick-toolbar { display: flex; }
+      #explore-stays.map-mode .view-fab {
+        left: auto;
+        right: 100px;
+        bottom: 28px;
+        transform: none;
+        z-index: 120;
+      }
+      #explore-stays:not(.map-mode) .card-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 28px 20px;
+      }
+
+      /* Food & Activities: visual multi-column cards */
+      .pick-list {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 20px 18px;
+      }
+      .pick-card {
+        padding: 0;
+        overflow: hidden;
+        gap: 0;
+        border-radius: 20px;
+        transition: transform 0.2s var(--ease-out);
+      }
+      .pick-card:hover { transform: translateY(-2px); }
+      .pick-card-photo {
+        display: block;
+        aspect-ratio: 16 / 10;
+        width: 100%;
+        object-fit: cover;
+        background: var(--surface-2);
+      }
+      .pick-card-top {
+        padding: 14px 14px 6px;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .pick-card .vote-row,
+      .pick-card-cal {
+        margin: 0 14px 14px;
+      }
+      .pick-card-note {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      /* Plan: day list + sticky trip overview */
+      .plan-desktop {
+        display: grid;
+        grid-template-columns: minmax(0, 1.85fr) minmax(280px, 0.95fr);
+        gap: 28px;
+        align-items: start;
+      }
+      .plan-desktop-main { min-width: 0; }
+      .plan-side-card {
+        display: block;
+        position: sticky;
+        top: calc(var(--plan-chrome-pad) + 12px);
+        border: 1px solid var(--border);
+        background: var(--card);
+        border-radius: 22px;
+        padding: 18px;
+        box-shadow: var(--shadow-card);
+      }
+      .plan-side-card h3 {
+        margin: 0;
+        font-family: var(--font-display);
+        font-size: 18px;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+      }
+      .plan-side-card .plan-side-sub {
+        margin: 4px 0 14px;
+        font-size: 13px;
+        color: var(--muted);
+        font-weight: 500;
+      }
+      .plan-side-stats {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .plan-side-stat {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 12px;
+        border-radius: 14px;
+        background: var(--surface);
+      }
+      .plan-side-stat span {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .plan-side-stat strong {
+        font-family: var(--font-display);
+        font-size: 22px;
+        font-weight: 800;
+        letter-spacing: -0.04em;
+        font-variant-numeric: tabular-nums;
+      }
+      .plan-side-dates {
+        margin-top: 14px;
+        padding-top: 14px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .plan-side-dates div {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .plan-side-dates span { color: var(--muted); font-weight: 500; }
+      .cal-day-list { gap: 12px; }
+      .cal-day-card {
+        border-radius: 18px;
+        padding: 14px 16px;
+      }
+
+      /* Votes: multi-column comparison board */
+      .votes-board {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 20px;
+      }
+      .votes-col {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .votes-col-head {
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: var(--muted);
+        padding: 0 2px;
+      }
+      .votes-board .rank-card { margin: 0; }
+      .votes-board .rank-sub {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      #view-results .rank-list:not(.votes-board) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      /* Tab: balances left, expenses right */
+      .tab-desktop {
+        display: grid;
+        grid-template-columns: minmax(300px, 0.9fr) minmax(0, 1.4fr);
+        gap: 28px;
+        align-items: start;
+      }
+      .tab-desktop-side {
+        position: sticky;
+        top: calc(var(--plan-chrome-pad) + 12px);
+      }
+      .tab-desktop-side .tab-add-btn { margin-bottom: 0; }
+      .tab-desktop-main .tab-expense-list { margin-top: 0; }
+      .tab-summary { margin-bottom: 14px; }
+      .tab-net-amt { font-size: 36px; }
+
+      /* Home hub: wider visual composition */
+      .home-shell {
+        max-width: none;
+        gap: 24px;
+      }
+      .home-hero {
+        height: 400px;
+        border-radius: 32px;
+      }
+      .home-bento {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+        max-width: 560px;
+      }
+      .home-picks {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        overflow: visible;
+        gap: 14px;
+        scroll-snap-type: none;
+      }
+      .home-pick {
+        flex: none;
+        width: auto;
+        height: 300px;
+      }
+
+      /* Sheets / pickers: generous desktop proportions */
+      .picker-inner { max-width: 720px; }
+      .sheet {
+        max-width: 640px;
+        border-radius: 24px;
+      }
+      .choices-sheet { max-width: 640px; }
+
+      .toast {
+        bottom: 28px;
+      }
+    }
 </style>
   <link rel="stylesheet" href="/plan/vendor/leaflet.css" />
   </head>
@@ -3138,6 +3765,71 @@
       if (splashProfile) document.getElementById("splash").classList.add("hidden");
     } catch (e) {}
   </script>
+
+
+  <!-- Desktop left rail (Store.fun style) — lg+ only -->
+  <aside id="deskRail" class="desk-rail" aria-label="Desktop navigation">
+    <div class="desk-rail-panel">
+      <div class="desk-rail-head">
+        <button type="button" class="desk-rail-brand" id="deskRailBrand" aria-label="Expand navigation">
+          <img src="/brand/mascot/expressions/idle.svg" width="36" height="36" alt="" />
+          <span class="desk-rail-word">Travis</span>
+        </button>
+        <button type="button" class="desk-rail-collapse" id="deskRailCollapse" aria-label="Collapse sidebar" title="Collapse">«</button>
+      </div>
+      <nav class="desk-rail-nav" aria-label="Primary">
+        <button type="button" class="desk-rail-item active" data-nav="explore" aria-label="Explore" aria-current="page">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="desk-rail-label">Explore</span>
+        </button>
+        <button type="button" class="desk-rail-item" data-nav="plan" aria-label="Plan">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m8.5 15 2.2 2.2 4.5-4.5"/></svg>
+          <span class="desk-rail-label">Plan</span>
+        </button>
+        <button type="button" class="desk-rail-item" data-nav="results" aria-label="Votes">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M17 5h3v2a3 3 0 0 1-3 3"/><path d="M7 5H4v2a3 3 0 0 0 3 3"/></svg>
+          <span class="desk-rail-label">Votes</span>
+        </button>
+        <button type="button" class="desk-rail-item" data-nav="tab" aria-label="Tab">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-6 3h6v5h-6a2.5 2.5 0 0 1 0-5z"/></svg>
+          <span class="desk-rail-label">Tab</span>
+        </button>
+        <button type="button" class="desk-rail-item" data-nav="home" aria-label="Trips">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1.5 1.5 0 0 1-1.5 1.5H5.5A1.5 1.5 0 0 1 4 20v-9.5Z"/><path d="M9.5 21.5v-6h5v6"/></svg>
+          <span class="desk-rail-label" data-label-short="Trips" data-label-long="My Trips">Trips</span>
+        </button>
+      </nav>
+      <div class="desk-rail-more">
+        <div class="desk-rail-sec">Trip</div>
+        <button type="button" class="desk-rail-link" data-rail-action="invite">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v14"/></svg>
+          Invite
+        </button>
+        <button type="button" class="desk-rail-link" data-rail-action="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+          Settings
+        </button>
+        <div class="desk-rail-sec">Help</div>
+        <button type="button" class="desk-rail-link" data-rail-action="help">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 5"/><path d="M12 17h.01"/></svg>
+          Help
+        </button>
+        <a class="desk-rail-link" href="/terms" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/></svg>
+          Terms
+        </a>
+        <a class="desk-rail-link" href="/privacy" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v6c0 5 3.5 8.5 7 9 3.5-.5 7-4 7-9V6l-7-3Z"/></svg>
+          Privacy
+        </a>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Desktop floating Travis FAB -->
+  <button type="button" id="travisFab" class="travis-fab" data-open-travis aria-label="Chat with Travis" aria-pressed="false">
+    <img src="/brand/mascot/expressions/idle.svg" width="64" height="64" alt="" />
+  </button>
 
   <!-- Profile picker -->
   <div id="pickerOverlay" class="picker-overlay" role="dialog" aria-modal="true" aria-label="Select profile">
@@ -3331,8 +4023,10 @@
           <div class="pill-group area-pills" id="stayHoodPills" role="group" aria-label="Areas"></div>
         </div>
         <div id="mapAreaNote" class="map-area-note hidden"><span>Showing stays in the map area</span><button type="button" id="clearMapArea">Show all stays</button></div>
-        <div id="staysGrid" class="card-grid"></div>
-        <div id="staysMap" class="stays-map hidden"></div>
+        <div class="stays-workspace">
+          <div id="staysGrid" class="card-grid"></div>
+          <div id="staysMap" class="stays-map hidden"></div>
+        </div>
         <div class="deck-nav" id="stayDeck">
           <div class="deck-dots" id="stayDots"></div>
           <div class="deck-right"><span class="deck-pos" id="stayPos"></span><div class="deck-arrows"><button class="deck-arrow" data-deck="staysGrid:-1" type="button" aria-label="Previous stay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button><button class="deck-arrow" data-deck="staysGrid:1" type="button" aria-label="Next stay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button></div></div>
@@ -3396,9 +4090,15 @@
           <div class="page-sub soft">Shared expenses</div>
         </div>
       </div>
-      <div id="tabSummary"></div>
-      <button type="button" id="tabAddExpenseBtn" class="tab-add-btn">+ Add expense</button>
-      <div id="tabExpenseList" class="tab-expense-list"></div>
+      <div class="tab-desktop">
+        <div class="tab-desktop-side">
+          <div id="tabSummary"></div>
+          <button type="button" id="tabAddExpenseBtn" class="tab-add-btn">+ Add expense</button>
+        </div>
+        <div class="tab-desktop-main">
+          <div id="tabExpenseList" class="tab-expense-list"></div>
+        </div>
+      </div>
     </section>
 
     <footer class="fx-foot">

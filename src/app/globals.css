@@ -193,14 +193,16 @@ html[data-theme="light"] {
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    @apply font-sans;
+    overflow-x: clip;
+  }
   body {
     @apply bg-background text-foreground antialiased;
     background-color: var(--background);
     background-image: none;
     min-height: 100dvh;
-  }
-  html {
-    @apply font-sans;
+    overflow-x: clip;
   }
   h1,
   h2,
@@ -255,6 +257,16 @@ textarea {
   margin: 0 auto;
   min-height: 100dvh;
   position: relative;
+  overflow-x: clip;
+  width: 100%;
+}
+@media (min-width: 1024px) {
+  .travis-shell {
+    max-width: 1400px;
+  }
+  .travis-shell-narrow {
+    max-width: 720px;
+  }
 }
 
 .travis-card {
@@ -319,6 +331,11 @@ html[data-theme="dark"] {
   padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
   pointer-events: none;
 }
+@media (min-width: 1024px) {
+  .bottom-nav {
+    display: none;
+  }
+}
 .bottom-nav-inner {
   pointer-events: auto;
   display: flex;
@@ -347,6 +364,289 @@ html[data-theme="dark"] {
 .bnav-btn[data-active="true"] {
   background: color-mix(in srgb, var(--travis-green) 16%, var(--card));
   color: var(--foreground);
+}
+
+/* ---------- Desktop left rail (Store.fun style) ---------- */
+.desk-rail {
+  display: none;
+}
+@media (min-width: 1024px) {
+  :root {
+    --desk-rail-w: 76px;
+    --desk-rail-exp: 252px;
+  }
+  body.desk-rail-ready {
+    --desk-offset: calc(12px + var(--desk-rail-w) + 12px);
+  }
+  body.desk-rail-ready[data-rail="expanded"] {
+    --desk-offset: calc(12px + var(--desk-rail-exp) + 12px);
+  }
+  /* Full-bleed content column beside the rail — fills the desktop viewport */
+  .travis-shell.desk-rail-shell {
+    max-width: none;
+    width: auto;
+    margin-left: var(--desk-offset, 100px);
+    margin-right: 0;
+    padding-left: 0;
+    padding-right: 0;
+    transition: margin-left 220ms var(--ease-out, ease);
+  }
+  .desk-rail-shell > .app-desktop-frame {
+    width: 100%;
+    max-width: 1400px;
+    margin-left: auto;
+    margin-right: auto;
+    box-sizing: border-box;
+  }
+  .desk-rail {
+    display: flex;
+    position: fixed;
+    z-index: 140;
+    top: 12px;
+    left: 12px;
+    bottom: 12px;
+    width: var(--desk-rail-w);
+    flex-direction: column;
+    color: var(--foreground);
+    pointer-events: none;
+  }
+  body[data-rail="expanded"] .desk-rail {
+    width: var(--desk-rail-exp);
+  }
+  .desk-rail-panel {
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    width: 100%;
+    border-radius: 0 28px 28px 0;
+    background: color-mix(in srgb, var(--card) 92%, var(--muted));
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-soft);
+    overflow: hidden;
+    transition: width 220ms var(--ease-out, ease), border-radius 220ms var(--ease-out, ease);
+  }
+  body:not([data-rail="expanded"]) .desk-rail-panel {
+    border-radius: 22px;
+    width: var(--desk-rail-w);
+    overflow: visible;
+    background: color-mix(in srgb, var(--card) 96%, var(--muted));
+  }
+  body:not([data-rail="expanded"]) .desk-rail-nav {
+    overflow: visible;
+  }
+  body:not([data-rail="expanded"]) .desk-rail {
+    overflow: visible;
+  }
+  .desk-rail-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 14px 12px 8px;
+    flex-shrink: 0;
+  }
+  body:not([data-rail="expanded"]) .desk-rail-head {
+    justify-content: center;
+    padding: 14px 8px 6px;
+  }
+  .desk-rail-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    padding: 0;
+    min-width: 0;
+  }
+  .desk-rail-word {
+    font-family: var(--font-display), system-ui, sans-serif;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    color: var(--travis-green);
+    line-height: 1;
+  }
+  body:not([data-rail="expanded"]) .desk-rail-word {
+    display: none;
+  }
+  .desk-rail-collapse {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--muted-foreground);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+  .desk-rail-collapse:hover {
+    color: var(--foreground);
+  }
+  body:not([data-rail="expanded"]) .desk-rail-collapse {
+    display: none;
+  }
+  .desk-rail-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 10px 12px;
+    flex: 1;
+    min-height: 0;
+    justify-content: center;
+  }
+  body[data-rail="expanded"] .desk-rail-nav {
+    justify-content: flex-start;
+    padding-top: 6px;
+  }
+  .desk-rail-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 14.5px;
+    font-weight: 700;
+    padding: 11px 12px;
+    border-radius: 14px;
+    cursor: pointer;
+    text-align: left;
+    text-decoration: none;
+    transition: background 0.18s, color 0.18s;
+  }
+  .desk-rail-item:hover {
+    color: var(--foreground);
+    background: color-mix(in srgb, var(--travis-green) 8%, transparent);
+  }
+  .desk-rail-item.active {
+    color: var(--foreground);
+    background: color-mix(in srgb, var(--travis-green) 14%, transparent);
+  }
+  .desk-rail-item.active svg {
+    color: var(--travis-green);
+  }
+  /* Collapsed: icon-only inside the rail; label appears on hover/focus as a flyout */
+  body:not([data-rail="expanded"]) .desk-rail-item {
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    margin: 0 auto;
+    padding: 0;
+    border-radius: 14px;
+    gap: 0;
+  }
+  body:not([data-rail="expanded"]) .desk-rail-item .desk-rail-label {
+    position: absolute;
+    left: calc(100% + 14px);
+    top: 50%;
+    transform: translateY(-50%) translateX(-4px);
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 12px;
+    border-radius: 999px;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--foreground);
+    background: var(--card);
+    border: 1px solid var(--border);
+    box-shadow: 0 4px 16px rgba(7, 59, 48, 0.12);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+    z-index: 5;
+  }
+  body:not([data-rail="expanded"]) .desk-rail-item:hover .desk-rail-label,
+  body:not([data-rail="expanded"]) .desk-rail-item:focus-visible .desk-rail-label {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0);
+  }
+  body:not([data-rail="expanded"]) .desk-rail-item.active {
+    width: 48px;
+    min-width: 48px;
+    height: 48px;
+    margin: 0 auto;
+    justify-content: center;
+    padding: 0;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--travis-green) 16%, var(--card));
+    box-shadow: none;
+  }
+  .desk-rail-more {
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 12px 16px;
+    border-top: 1px solid var(--border);
+    overflow-y: auto;
+    flex-shrink: 0;
+    max-height: 42%;
+  }
+  body[data-rail="expanded"] .desk-rail-more {
+    display: flex;
+  }
+  .desk-rail-sec {
+    margin: 10px 8px 6px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+  .desk-rail-link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 13.5px;
+    font-weight: 600;
+    padding: 9px 12px;
+    border-radius: 12px;
+    cursor: pointer;
+    text-decoration: none;
+    text-align: left;
+  }
+  .desk-rail-link:hover {
+    color: var(--foreground);
+    background: color-mix(in srgb, var(--travis-green) 8%, transparent);
+  }
+
+  /* Floating Travis FAB — right edge on desktop */
+  .voyager-fab {
+    bottom: 28px !important;
+    right: 22px !important;
+  }
+  .voyager-fab .voyager-fab-label {
+    display: none;
+  }
+  .travis-assistant-overlay {
+    align-items: stretch !important;
+    justify-content: flex-end !important;
+    padding: 24px !important;
+    background: rgba(7, 59, 48, 0.18) !important;
+  }
+  .travis-assistant-panel {
+    height: min(82dvh, 760px) !important;
+    max-height: min(82dvh, 760px) !important;
+    width: 400px !important;
+    max-width: calc(100vw - var(--desk-offset, 76px) - 56px) !important;
+    border-radius: 24px !important;
+    margin-top: auto;
+    margin-bottom: auto;
+  }
 }
 
 .profile-grid {

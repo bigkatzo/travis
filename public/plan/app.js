@@ -241,9 +241,35 @@ function renderCalendar() {
     );
   }).join("");
 
+  const status = typeof tripCountdownStatus === "function" ? tripCountdownStatus() : { label: "Upcoming", phase: "upcoming" };
+  const dayCount = days.length;
+  const entryCount = (state.calEntries || []).length;
+  const votedPpl = PROFILES.filter(p => Object.keys(state.votes?.[p.id] || {}).length > 0).length;
+  const side =
+    '<aside class="plan-side-card" aria-label="Trip overview">' +
+      "<h3>Trip overview</h3>" +
+      '<p class="plan-side-sub">' + esc(status.label) + "</p>" +
+      '<div class="plan-side-stats">' +
+        '<div class="plan-side-stat"><span>Days</span><strong>' + dayCount + "</strong></div>" +
+        '<div class="plan-side-stat"><span>Planned</span><strong>' + entryCount + "</strong></div>" +
+        '<div class="plan-side-stat"><span>Voted</span><strong>' + votedPpl + "/" + PROFILES.length + "</strong></div>" +
+        '<div class="plan-side-stat"><span>Crew</span><strong>' + PROFILES.length + "</strong></div>" +
+      "</div>" +
+      '<div class="plan-side-dates">' +
+        "<div><span>Window</span><strong>" + esc(all ? "All dates" : w.label) + "</strong></div>" +
+        (arrive ? "<div><span>Arrive</span><strong>" + esc(arrive) + "</strong></div>" : "") +
+        (depart ? "<div><span>Depart</span><strong>" + esc(depart) + "</strong></div>" : "") +
+      "</div>" +
+    "</aside>";
+
   el.innerHTML =
-    '<div class="plan-head"><h2>Calendar</h2><p>' + esc(all ? "All trip dates" : w.label) + " · tap a day for the hourly schedule</p></div>" +
-    '<div class="cal-day-list">' + cards + "</div>";
+    '<div class="plan-desktop">' +
+      '<div class="plan-desktop-main">' +
+        '<div class="plan-head"><h2>Calendar</h2><p>' + esc(all ? "All trip dates" : w.label) + " · tap a day for the hourly schedule</p></div>" +
+        '<div class="cal-day-list">' + cards + "</div>" +
+      "</div>" +
+      side +
+    "</div>";
 
   el.querySelectorAll("[data-open-day]").forEach(btn => {
     btn.addEventListener("click", () => openCalDay(btn.dataset.openDay));
@@ -1358,19 +1384,26 @@ function renderMap() {
 
 /* ---------- List / Map toggle ---------- */
 let mapFocusAreas = false;
+function isDesktopLayout() {
+  try { return window.matchMedia("(min-width: 1024px)").matches; } catch { return false; }
+}
 function setStaysView(mode) {
   state.staysView = mode === "map" ? "map" : "list";
   const mapOn = state.staysView === "map";
+  const split = mapOn && isDesktopLayout();
   document.getElementById("staysMap").classList.toggle("hidden", !mapOn);
-  document.getElementById("staysGrid").classList.toggle("hidden", mapOn);
+  document.getElementById("staysGrid").classList.toggle("hidden", mapOn && !split);
   document.getElementById("stayDeck").classList.toggle("map-hidden", mapOn);
   document.getElementById("explore-stays")?.classList.toggle("map-mode", mapOn);
   const fab = document.getElementById("staysViewFab");
   if (fab) fab.innerHTML = mapOn ? LIST_SVG + "List" : MAP_SVG + "Map";
   if (mapOn) {
-    const pad = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--plan-chrome-pad")) || 148;
-    const top = (document.getElementById("explore-stays") || document.getElementById("view-explore")).getBoundingClientRect().top + window.scrollY - pad - 8;
-    window.scrollTo({ top: Math.max(0, top), behavior: "auto" });
+    if (!split) {
+      const pad = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--plan-chrome-pad")) || 148;
+      const top = (document.getElementById("explore-stays") || document.getElementById("view-explore")).getBoundingClientRect().top + window.scrollY - pad - 8;
+      window.scrollTo({ top: Math.max(0, top), behavior: "auto" });
+    }
+    renderStays();
     renderMap();
   } else renderStays();
 }
@@ -4220,9 +4253,14 @@ function renderFlights() {
           </div>
         </div>
 
-        <div>
+        <div class="f-legs">
           ${leg("Outbound", "out", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub)}
           ${leg("Return", "back", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub)}
+        </div>
+
+        <div class="f-price-desk" aria-hidden="true">
+          <div class="f-price-pp">${fmt(f.ppUsd)}</div>
+          <div class="f-price-grp">pp</div>
         </div>
 
         ${(() => {
@@ -4233,13 +4271,15 @@ function renderFlights() {
           </div>` : "";
         })()}
 
-        ${(() => {
-          const yAvs = voterAvatars(f.id, "f-avs");
-          const nAvs = noVoterAvatars(f.id);
-          return (yAvs || nAvs) ? '<div class="f-avs-row">' + yAvs + nAvs + '</div>' : "";
-        })()}
-        ${voteButtons(f.id, myVote, "data-fvote")}
-        ${flightEngineLinks(f)}
+        <div class="f-actions">
+          ${(() => {
+            const yAvs = voterAvatars(f.id, "f-avs");
+            const nAvs = noVoterAvatars(f.id);
+            return (yAvs || nAvs) ? '<div class="f-avs-row">' + yAvs + nAvs + '</div>' : "";
+          })()}
+          ${voteButtons(f.id, myVote, "data-fvote")}
+          ${flightEngineLinks(f)}
+        </div>
       </article>
     `;
   }).join("");
@@ -5444,6 +5484,7 @@ function renderResults() {
   const listEl = document.getElementById("rankList");
 
   if (!shown.length) {
+    listEl.classList.remove("votes-board");
     listEl.innerHTML = `<div class="empty">${state.resVotedOnly ? "No voted options in this tab yet." : "No options match these filters."}<br><button type="button" class="empty-btn" id="resResetBtn">Show all options</button></div>`;
     document.getElementById("resResetBtn")?.addEventListener("click", () => { state.resVotedOnly = false; state.resNoVeto = false; renderResults(); });
   } else {
@@ -5453,12 +5494,14 @@ function renderResults() {
       ? shown.filter(x => x.t.score === topItem.t.score && x.t.yesPpl === topItem.t.yesPpl && x.t.noPpl === topItem.t.noPpl).length
       : 0;
 
-    listEl.innerHTML = shown.slice(0, 30).map((item, idx) => {
+    const rankCardHtml = (item, idx, opts = {}) => {
       const yPct = (item.t.yesPpl / groupSize()) * 100;
       const mPct = (item.t.maybePpl / groupSize()) * 100;
       const nPct = (item.t.noPpl / groupSize()) * 100;
-      const isTopTied = hasPositiveTop && topTiedCount > 1 && item.t.score === topItem.t.score && item.t.yesPpl === topItem.t.yesPpl && item.t.noPpl === topItem.t.noPpl;
-      const leader = idx === 0 && hasPositiveTop && topTiedCount === 1;
+      const isTopTied = !opts.board && hasPositiveTop && topTiedCount > 1 && item.t.score === topItem.t.score && item.t.yesPpl === topItem.t.yesPpl && item.t.noPpl === topItem.t.noPpl;
+      const leader = opts.board
+        ? idx === 0 && item.t.details.length > 0 && item.t.score > 0
+        : idx === 0 && hasPositiveTop && topTiedCount === 1;
       const myVote = state.profileId ? state.votes[state.profileId]?.[item.id]?.vote : null;
       const badge = isTopTied ? '<span class="rank-top-badge tie">Tied</span>' : (leader ? '<span class="rank-top-badge lead">Leading</span>' : "");
       return `
@@ -5486,7 +5529,28 @@ function renderResults() {
           ${voteButtons(item.id, myVote, "data-rvote")}
         </article>
       `;
-    }).join("");
+    };
+
+    const useBoard = isDesktopLayout() && state.resTab === "all";
+    if (useBoard) {
+      const cols = [
+        { key: "flight", label: "Flights" },
+        { key: "stay", label: "Stays" },
+        { key: "food", label: "Food" },
+        { key: "activity", label: "Activities" },
+      ];
+      listEl.classList.add("votes-board");
+      listEl.innerHTML = cols.map(col => {
+        const colItems = shown.filter(x => x.kind === col.key).slice(0, 6);
+        return `<section class="votes-col" aria-label="${esc(col.label)}">
+          <div class="votes-col-head">${esc(col.label)}</div>
+          ${colItems.length ? colItems.map((item, idx) => rankCardHtml(item, idx, { board: true })).join("") : '<div class="empty">No picks yet</div>'}
+        </section>`;
+      }).join("");
+    } else {
+      listEl.classList.remove("votes-board");
+      listEl.innerHTML = shown.slice(0, 30).map((item, idx) => rankCardHtml(item, idx)).join("");
+    }
 
     listEl.querySelectorAll("[data-ropen]").forEach(el => {
       el.addEventListener("click", () => openOption(el.dataset.ropen));
@@ -5733,7 +5797,7 @@ function isCoarsePointer() {
 function syncTravisSheetToVisualViewport() {
   const sheet = document.getElementById("travisSheet");
   if (!sheet || !travisOpen) return;
-  if (window.matchMedia("(min-width: 860px)").matches) {
+  if (window.matchMedia("(min-width: 1024px)").matches) {
     sheet.style.top = "";
     sheet.style.height = "";
     sheet.style.left = "";
@@ -6049,6 +6113,19 @@ function exploreFoodItems() {
     .slice()
     .sort((a, b) => Number(!!b.couple) - Number(!!a.couple) || (a.num || 99) - (b.num || 99) || a.name.localeCompare(b.name));
 }
+function pickPhotoForItem(item) {
+  const area = String(item.area || item.tag || item.name || "").toLowerCase();
+  if (/malasa|chueca|justicia|chamber|fuencarral|olavide/.test(area)) return PHOTOS.malasana;
+  if (/retiro|prado|thyssen|alcalá|alcala|salamanca|serrano|col[oó]n/.test(area)) return PHOTOS.retiro;
+  if (/gran\s*v[ií]a|centro|letras|tourist/.test(area)) return PHOTOS.granVia;
+  if (/sol|latina|lavapi|plaza mayor|san miguel/.test(area)) return PHOTOS.sol;
+  if (/[oó]pera|palace|palacio|debod|oeste/.test(area)) return PHOTOS.palacio;
+  if (/ventas|vallecas|m-30/.test(area)) return PHOTOS.lasVentas;
+  if (/toledo|day trip/.test(area)) return PHOTOS.plazaMayor;
+  return item.kind === "drink" || item.kind === "coffee" || item.kind === "bar"
+    ? PHOTOS.malasana
+    : PHOTOS.centro;
+}
 function pickCardHtml(item, voteAttr) {
   const myVote = state.profileId ? state.votes[state.profileId]?.[item.id]?.vote : null;
   const badge = item.couple
@@ -6061,8 +6138,10 @@ function pickCardHtml(item, voteAttr) {
   const calAction = scheduled
     ? `<button type="button" class="cal-sched-badge" data-cal-badge="${esc(item.id)}" title="Scheduled — tap to manage">${esc(scheduleBadgeLabel(scheduled))}</button>`
     : `<button type="button" class="cal-add-btn" data-add-cal="${esc(item.id)}">Add to calendar</button>`;
+  const photo = pickPhotoForItem(item);
   return `
     <article class="pick-card" data-pick-id="${esc(item.id)}">
+      <img class="pick-card-photo" src="${esc(photo)}" alt="" loading="lazy" decoding="async" />
       <div class="pick-card-top">
         <div>
           <div class="pick-card-title">${esc(item.name)}</div>
@@ -6403,6 +6482,84 @@ document.querySelectorAll("[data-nav]").forEach(btn => {
     setNav(btn.dataset.nav, dir);
   });
 });
+
+/* ================= Desktop left rail (Store.fun) ================= */
+(function initDeskRail() {
+  const body = document.body;
+  const mq = window.matchMedia("(min-width: 1024px)");
+  const STORAGE_KEY = "travis.deskRail";
+  function isExpanded() { return body.dataset.rail === "expanded"; }
+  function syncRailLabels() {
+    document.querySelectorAll(".desk-rail-label[data-label-long]").forEach(el => {
+      const long = el.getAttribute("data-label-long");
+      const short = el.getAttribute("data-label-short") || el.textContent;
+      el.textContent = isExpanded() ? long : short;
+    });
+    const brand = document.getElementById("deskRailBrand");
+    if (brand) brand.setAttribute("aria-label", isExpanded() ? "Travis" : "Expand navigation");
+  }
+  function setRailExpanded(on, { persist = true } = {}) {
+    if (on) body.dataset.rail = "expanded";
+    else delete body.dataset.rail;
+    syncRailLabels();
+    if (persist) {
+      try { localStorage.setItem(STORAGE_KEY, on ? "expanded" : "collapsed"); } catch (_) {}
+    }
+  }
+  function applyDeskRailReady() {
+    if (mq.matches) {
+      body.classList.add("desk-rail-ready");
+      let pref = "collapsed";
+      try { pref = localStorage.getItem(STORAGE_KEY) || "collapsed"; } catch (_) {}
+      setRailExpanded(pref === "expanded", { persist: false });
+    } else {
+      body.classList.remove("desk-rail-ready");
+      delete body.dataset.rail;
+    }
+  }
+  applyDeskRailReady();
+  if (typeof mq.addEventListener === "function") mq.addEventListener("change", applyDeskRailReady);
+  else if (typeof mq.addListener === "function") mq.addListener(applyDeskRailReady);
+
+  document.getElementById("deskRailCollapse")?.addEventListener("click", e => {
+    e.preventDefault();
+    setRailExpanded(false);
+  });
+  document.getElementById("deskRailBrand")?.addEventListener("click", e => {
+    e.preventDefault();
+    if (!mq.matches) return;
+    // Brand is the expand control when collapsed; when expanded it stays put (« collapses).
+    if (!isExpanded()) setRailExpanded(true);
+  });
+  // Hover the expand control (brand) to open the full sidebar
+  const brand = document.getElementById("deskRailBrand");
+  let hoverTimer = null;
+  brand?.addEventListener("mouseenter", () => {
+    if (!mq.matches || isExpanded()) return;
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => setRailExpanded(true), 280);
+  });
+  brand?.addEventListener("mouseleave", () => { clearTimeout(hoverTimer); });
+
+  document.querySelectorAll("[data-rail-action]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.preventDefault();
+      const action = btn.getAttribute("data-rail-action");
+      if (action === "invite") shareTrip.open();
+      else if (action === "settings") openSettings();
+      else if (action === "help") {
+        openTravisAssistant();
+        const input = document.getElementById("travisInput");
+        if (input) {
+          input.value = "How does Travis work for this trip?";
+          input.focus();
+        }
+      }
+    });
+  });
+})();
+
+
 document.querySelectorAll("#tierPills .cat-pill").forEach(btn => {
   btn.addEventListener("click", () => {
     state.tier = btn.dataset.tier;
@@ -6460,6 +6617,14 @@ document.getElementById("stayHoodPills").addEventListener("click", e => {
   if (state.staysView === "map") { refreshMapData(false); fitSelectedAreas(true); renderMapChips(); }
 });
 document.getElementById("staysViewFab").addEventListener("click", () => setStaysView(state.staysView === "map" ? "list" : "map"));
+let staysDesktopMq = null;
+try {
+  staysDesktopMq = window.matchMedia("(min-width: 1024px)");
+  staysDesktopMq.addEventListener("change", () => {
+    if (state.nav === "explore" && state.exploreTab === "stays") setStaysView(state.staysView);
+    if (state.nav === "results") renderResults();
+  });
+} catch {}
 document.getElementById("clearMapArea").addEventListener("click", () => { state.mapArea = false; renderStays(); renderMapFoot(); });
 setStaysView("list");
 if (planParam === "map") { state.staysView = "map"; }
@@ -7362,6 +7527,14 @@ function flightEngineLinks(f) {
     requestAnimationFrame(() => {
       ticking = false;
       const y = window.scrollY || document.documentElement.scrollTop || 0;
+      // Desktop keeps chrome always accessible — skip scroll-away hide.
+      if (isDesktopLayout()) {
+        if (hidden) setChromeHidden(false);
+        lastY = y;
+        accDown = 0;
+        accUp = 0;
+        return;
+      }
       // Ignore scroll while Travis (or other) body lock is active / restoring —
       // otherwise unlocking position:fixed → scrollTo jumps hide the header.
       if (isScrollLockRestoring() || getBodyScrollLockCount() > 0) {
