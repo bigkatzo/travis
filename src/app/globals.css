@@ -436,6 +436,78 @@ html[data-theme="dark"] {
   }
 }
 
+/*
+ * Hero Voyager OVNI hover — silky sine-wave float on an INNER wrapper.
+ * Outer fly-in (framer-motion) settles at identity; this loop is delayed
+ * by --voyager-intro-delay so amplitude starts from 0 with zero seam.
+ * Tilt is phase-offset from vertical bob for a weightless UFO feel.
+ */
+@keyframes voyager-ovni-float {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  20% {
+    transform: translate3d(0, -2.4px, 0) rotate(-1.1deg);
+  }
+  35% {
+    transform: translate3d(0, -4.8px, 0) rotate(-1.5deg);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0) rotate(0deg);
+  }
+  65% {
+    transform: translate3d(0, -4.6px, 0) rotate(1.5deg);
+  }
+  80% {
+    transform: translate3d(0, -2.2px, 0) rotate(1.05deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+@keyframes voyager-ovni-glow {
+  0% {
+    opacity: 0.4;
+    transform: translate3d(-50%, 0, 0) scale(0.88);
+  }
+  50% {
+    opacity: 0.9;
+    transform: translate3d(-50%, 0, 0) scale(1.14);
+  }
+  100% {
+    opacity: 0.4;
+    transform: translate3d(-50%, 0, 0) scale(0.88);
+  }
+}
+
+.voyager-ovni-hover {
+  transform: translate3d(0, 0, 0) rotate(0deg);
+  transform-origin: 50% 55%;
+  will-change: transform;
+  animation: voyager-ovni-float 5.1s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  animation-delay: var(--voyager-intro-delay, 1.25s);
+  animation-fill-mode: both;
+  backface-visibility: hidden;
+}
+
+.voyager-ovni-glow {
+  opacity: 0.55;
+  transform: translate3d(-50%, 0, 0) scale(1);
+  will-change: transform, opacity;
+  animation: voyager-ovni-glow 5.1s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  animation-delay: var(--voyager-intro-delay, 1.25s);
+  animation-fill-mode: both;
+  backface-visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voyager-ovni-hover,
+  .voyager-ovni-glow {
+    animation: none !important;
+  }
+}
+
 /* /app sign-in shell — flat, no ambient haze */
 .app-signin-shell {
   background: var(--canvas);
