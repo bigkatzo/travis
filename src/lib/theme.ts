@@ -5,6 +5,8 @@ export const THEME_KEY = "travis_theme";
 export const THEME_LIGHT_COLOR = "#073B30";
 export const THEME_DARK_COLOR = "#171921";
 export const LANDING_CANVAS_COLOR = "#F6F5EF";
+/** Safari / UA chrome on `/` — matches the airy Tuyo-style hero sky. */
+export const LANDING_THEME_COLOR = "#CFE4FF";
 
 /** Marketing homepage only — lock light chrome without affecting /app or /plan. */
 export function isMarketingHomePath(
@@ -37,9 +39,9 @@ export function resolveTheme(pref: ThemePreference = readThemePreference()): Res
 
 function syncThemeColor(resolved: ResolvedTheme) {
   if (typeof document === "undefined") return;
-  // Homepage keeps forest theme-color even when the app would resolve dark.
+  // Homepage keeps light-sky theme-color even when the app would resolve dark.
   const color = isMarketingHomePath()
-    ? THEME_LIGHT_COLOR
+    ? LANDING_THEME_COLOR
     : resolved === "dark"
       ? THEME_DARK_COLOR
       : THEME_LIGHT_COLOR;
@@ -88,4 +90,4 @@ export function applyTheme(pref?: ThemePreference): {
 }
 
 /** Inline boot snippet for <head> — keep in sync with public/travis-theme.js */
-export const THEME_BOOT_SCRIPT = `(function(){try{var k="travis_theme";var p=localStorage.getItem(k);if(p!=="light"&&p!=="dark"&&p!=="system")p="system";var d=window.matchMedia("(prefers-color-scheme: dark)").matches;var r=p==="dark"||(p==="system"&&d)?"dark":"light";var el=document.documentElement;var landing=location.pathname==="/"||location.pathname==="";el.setAttribute("data-theme",r);el.style.colorScheme=landing?"light":r;if(landing){el.style.backgroundColor="#F6F5EF";}var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",landing||r!=="dark"?"#073B30":"#171921");}catch(e){}})();`;
+export const THEME_BOOT_SCRIPT = `(function(){try{var k="travis_theme";var p=localStorage.getItem(k);if(p!=="light"&&p!=="dark"&&p!=="system")p="system";var d=window.matchMedia("(prefers-color-scheme: dark)").matches;var r=p==="dark"||(p==="system"&&d)?"dark":"light";var el=document.documentElement;var landing=location.pathname==="/"||location.pathname==="";el.setAttribute("data-theme",r);el.style.colorScheme=landing?"light":r;if(landing){el.style.backgroundColor="#F6F5EF";}var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",landing?"#CFE4FF":r!=="dark"?"#073B30":"#171921");}catch(e){}})();`;
