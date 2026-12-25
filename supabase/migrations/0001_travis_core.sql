@@ -1,4 +1,4 @@
--- Travis core schema (Auth + Universal Trips + Headless Agentic Payments)
+-- Travis core schema (Auth + Universal Trips + Headless Agentic Payments + AI Visuals)
 -- Idempotent. Apply when Supabase/Postgres is connected.
 -- Domain contracts: src/lib/travis-schema.ts
 -- Architecture: docs/architecture-schema.md
@@ -55,6 +55,30 @@ as $$
 $$;
 
 -- ---------------------------------------------------------------------------
+-- profiles (auth-linked; PFP lives here and carries across trips)
+-- ---------------------------------------------------------------------------
+create table if not exists public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  display_name text not null,
+  avatar_url text,
+  avatar_source text not null default 'oauth'
+    check (avatar_source in ('oauth', 'upload', 'ai_generated')),
+  avatar_prompt text,
+  email text,
+  phone text,
+  home_currency text not null default 'USD'
+    check (char_length(home_currency) = 3),
+  locale text default 'en',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+drop trigger if exists profiles_set_updated_at on public.profiles;
+create trigger profiles_set_updated_at
+  before update on public.profiles
+  for each row execute function public.set_updated_at();
+
+-- ---------------------------------------------------------------------------
 -- trips
 -- ---------------------------------------------------------------------------
 create table if not exists public.trips (
@@ -63,6 +87,8 @@ create table if not exists public.trips (
   share_code text not null,
   name text not null,
   destination text,
+  occasion text,
+  vibe text,
   currency text not null default 'USD'
     check (char_length(currency) = 3),
   status text not null default 'draft'
@@ -70,6 +96,11 @@ create table if not exists public.trips (
   start_date date,
   end_date date,
   cover_image_url text,
+  cover_source text not null default 'default'
+    check (cover_source in ('default', 'ai_generated', 'upload')),
+  cover_status text not null default 'idle'
+    check (cover_status in ('idle', 'generating', 'ready', 'failed')),
+  cover_prompt text,
   metadata jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -103,6 +134,12 @@ create table if not exists public.trip_members (
     check (role in ('captain', 'member', 'guest')),
   is_captain boolean not null default false,
   photo_url text,
+  avatar_source text
+    check (
+      avatar_source is null
+      or avatar_source in ('oauth', 'upload', 'ai_generated')
+    ),
+  avatar_prompt text,
   phone text,
   email text,
   color text,
@@ -451,13 +488,59 @@ create trigger ledger_entries_forbid_update
   for each row execute function public.forbid_ledger_mutation();
 
 -- ---------------------------------------------------------------------------
+-- visual_generation_jobs (async trip covers + profile avatars)
+-- ---------------------------------------------------------------------------
+create table if not exists public.visual_generation_jobs (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null
+    check (kind in ('trip_cover', 'profile_avatar')),
+  trip_id uuid references public.trips (id) on delete cascade,
+  user_id uuid references auth.users (id) on delete set null,
+  member_id uuid references public.trip_members (id) on delete set null,
+  prompt text not null,
+  status text not null default 'queued'
+    check (status in ('queued', 'running', 'succeeded', 'failed', 'canceled')),
+  result_url text,
+  error_message text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  completed_at timestamptz,
+  constraint visual_generation_jobs_trip_cover_trip check (
+    kind <> 'trip_cover' or trip_id is not null
+  ),
+  constraint visual_generation_jobs_avatar_subject check (
+    kind <> 'profile_avatar'
+    or user_id is not null
+    or member_id is not null
+  )
+);
+
+create index if not exists visual_generation_jobs_trip_idx
+  on public.visual_generation_jobs (trip_id)
+  where trip_id is not null;
+create index if not exists visual_generation_jobs_user_idx
+  on public.visual_generation_jobs (user_id)
+  where user_id is not null;
+create index if not exists visual_generation_jobs_status_idx
+  on public.visual_generation_jobs (status);
+create index if not exists visual_generation_jobs_kind_created_idx
+  on public.visual_generation_jobs (kind, created_at desc);
+
+drop trigger if exists visual_generation_jobs_set_updated_at on public.visual_generation_jobs;
+create trigger visual_generation_jobs_set_updated_at
+  before update on public.visual_generation_jobs
+  for each row execute function public.set_updated_at();
+
+-- ---------------------------------------------------------------------------
 -- Row Level Security
 -- NOTE: Guest join/vote/pay mutations must go through Next.js route handlers
 -- that verify the signed guest cookie and use the service role. Anon clients
 -- cannot insert/update these tables directly.
 -- ---------------------------------------------------------------------------
+alter table public.profiles enable row level security;
 alter table public.trips enable row level security;
 alter table public.trip_members enable row level security;
+alter table public.visual_generation_jobs enable row level security;
 alter table public.guest_sessions enable row level security;
 alter table public.channel_bindings enable row level security;
 alter table public.trip_items enable row level security;
@@ -578,3 +661,31 @@ create policy ledger_entries_member_select on public.ledger_entries
   for select using (public.is_trip_member(trip_id));
 
 -- ledger inserts happen from webhook/service role; authenticated members read only.
+
+-- profiles: self read/write
+drop policy if exists profiles_select_self on public.profiles;
+create policy profiles_select_self on public.profiles
+  for select using (id = auth.uid());
+
+drop policy if exists profiles_update_self on public.profiles;
+create policy profiles_update_self on public.profiles
+  for update using (id = auth.uid());
+
+drop policy if exists profiles_insert_self on public.profiles;
+create policy profiles_insert_self on public.profiles
+  for insert with check (id = auth.uid());
+
+-- visual_generation_jobs: own jobs + trip members can see trip_cover jobs
+drop policy if exists visual_jobs_select_own_or_trip on public.visual_generation_jobs;
+create policy visual_jobs_select_own_or_trip on public.visual_generation_jobs
+  for select using (
+    user_id = auth.uid()
+    or (trip_id is not null and public.is_trip_member(trip_id))
+  );
+
+drop policy if exists visual_jobs_insert_self on public.visual_generation_jobs;
+create policy visual_jobs_insert_self on public.visual_generation_jobs
+  for insert with check (
+    user_id = auth.uid()
+    or (trip_id is not null and public.is_trip_member(trip_id))
+  );

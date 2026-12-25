@@ -19,6 +19,21 @@ export type TripStatus =
 
 export type TripMemberRole = "captain" | "member" | "guest";
 
+export type CoverSource = "default" | "ai_generated" | "upload";
+
+export type CoverStatus = "idle" | "generating" | "ready" | "failed";
+
+export type AvatarSource = "oauth" | "upload" | "ai_generated";
+
+export type VisualGenerationKind = "trip_cover" | "profile_avatar";
+
+export type VisualGenerationStatus =
+  | "queued"
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "canceled";
+
 export type ChannelPlatform = "whatsapp" | "telegram" | "imessage";
 
 export type TripItemType =
@@ -76,17 +91,36 @@ export type LedgerEntryType =
 // Row interfaces (snake_case fields match Postgres column names for wiring)
 // ---------------------------------------------------------------------------
 
+export interface Profile {
+  id: string;
+  display_name: string;
+  avatar_url: string | null;
+  avatar_source: AvatarSource;
+  avatar_prompt: string | null;
+  email: string | null;
+  phone: string | null;
+  home_currency: string;
+  locale: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Trip {
   id: string;
   owner_id: string;
   share_code: string;
   name: string;
   destination: string | null;
+  occasion: string | null;
+  vibe: string | null;
   currency: string;
   status: TripStatus;
   start_date: string | null;
   end_date: string | null;
   cover_image_url: string | null;
+  cover_source: CoverSource;
+  cover_status: CoverStatus;
+  cover_prompt: string | null;
   metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;
@@ -102,12 +136,29 @@ export interface TripMember {
   role: TripMemberRole;
   is_captain: boolean;
   photo_url: string | null;
+  avatar_source: AvatarSource | null;
+  avatar_prompt: string | null;
   phone: string | null;
   email: string | null;
   color: string | null;
   joined_at: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface VisualGenerationJob {
+  id: string;
+  kind: VisualGenerationKind;
+  trip_id: string | null;
+  user_id: string | null;
+  member_id: string | null;
+  prompt: string;
+  status: VisualGenerationStatus;
+  result_url: string | null;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
 }
 
 export interface GuestSession {
@@ -443,6 +494,47 @@ function encodeAlphabet(bytes: Uint8Array, length: number): string {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// AI visuals helpers
+// ---------------------------------------------------------------------------
+
+export interface CoverPromptInput {
+  destination?: string | null;
+  occasion?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  crew_count?: number | null;
+  vibe?: string | null;
+}
+
+/** Assemble a trip cover prompt after destination / occasion / crew are gathered. */
+export function buildCoverPrompt(input: CoverPromptInput): string {
+  const parts: string[] = ["Cinematic travel cover photo"];
+  if (input.destination?.trim()) {
+    parts.push(`of ${input.destination.trim()}`);
+  }
+  if (input.occasion?.trim()) {
+    parts.push(`for a ${input.occasion.trim()}`);
+  }
+  if (input.start_date || input.end_date) {
+    const range = [input.start_date, input.end_date].filter(Boolean).join(" to ");
+    parts.push(`(${range})`);
+  }
+  if (input.crew_count && input.crew_count > 0) {
+    parts.push(`with a crew of ${input.crew_count}`);
+  }
+  if (input.vibe?.trim()) {
+    parts.push(`mood: ${input.vibe.trim()}`);
+  }
+  parts.push("no text overlay, natural light, editorial style");
+  return parts.join(", ");
+}
+
+/** True when enough trip detail exists to enqueue AI cover generation. */
+export function canGenerateTripCover(input: CoverPromptInput): boolean {
+  return Boolean(input.destination?.trim());
+}
+
 function defaultRandomBytes(size: number): Uint8Array {
   const bytes = new Uint8Array(size);
   if (typeof globalThis.crypto?.getRandomValues === "function") {
@@ -469,6 +561,25 @@ function newId(): string {
   return `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0")}`;
 }
 
+export function createProfile(
+  input: Partial<Profile> & Pick<Profile, "id" | "display_name">,
+): Profile {
+  const ts = nowIso();
+  return {
+    id: input.id,
+    display_name: input.display_name,
+    avatar_url: input.avatar_url ?? null,
+    avatar_source: input.avatar_source ?? "oauth",
+    avatar_prompt: input.avatar_prompt ?? null,
+    email: input.email ?? null,
+    phone: input.phone ?? null,
+    home_currency: (input.home_currency ?? "USD").toUpperCase(),
+    locale: input.locale ?? "en",
+    created_at: input.created_at ?? ts,
+    updated_at: input.updated_at ?? ts,
+  };
+}
+
 export function createTrip(
   input: Partial<Trip> & Pick<Trip, "owner_id" | "name">,
 ): Trip {
@@ -479,11 +590,16 @@ export function createTrip(
     share_code: input.share_code ?? mintShareCode(input.destination),
     name: input.name,
     destination: input.destination ?? null,
+    occasion: input.occasion ?? null,
+    vibe: input.vibe ?? null,
     currency: (input.currency ?? "USD").toUpperCase(),
     status: input.status ?? "draft",
     start_date: input.start_date ?? null,
     end_date: input.end_date ?? null,
     cover_image_url: input.cover_image_url ?? null,
+    cover_source: input.cover_source ?? "default",
+    cover_status: input.cover_status ?? "idle",
+    cover_prompt: input.cover_prompt ?? null,
     metadata: input.metadata ?? {},
     created_at: input.created_at ?? ts,
     updated_at: input.updated_at ?? ts,
@@ -505,6 +621,8 @@ export function createTripMember(
     role: input.role ?? (input.user_id ? "member" : "guest"),
     is_captain: input.is_captain ?? input.role === "captain",
     photo_url: input.photo_url ?? null,
+    avatar_source: input.avatar_source ?? null,
+    avatar_prompt: input.avatar_prompt ?? null,
     phone: input.phone ?? null,
     email: input.email ?? null,
     color: input.color ?? null,
@@ -512,6 +630,69 @@ export function createTripMember(
     created_at: input.created_at ?? ts,
     updated_at: input.updated_at ?? ts,
   };
+}
+
+export function createVisualGenerationJob(
+  input: Partial<VisualGenerationJob> &
+    Pick<VisualGenerationJob, "kind" | "prompt">,
+): VisualGenerationJob {
+  const ts = nowIso();
+  if (input.kind === "trip_cover" && !input.trip_id) {
+    throw new Error("trip_id is required for trip_cover jobs");
+  }
+  if (
+    input.kind === "profile_avatar" &&
+    !input.user_id &&
+    !input.member_id
+  ) {
+    throw new Error("user_id or member_id is required for profile_avatar jobs");
+  }
+  return {
+    id: input.id ?? newId(),
+    kind: input.kind,
+    trip_id: input.trip_id ?? null,
+    user_id: input.user_id ?? null,
+    member_id: input.member_id ?? null,
+    prompt: input.prompt,
+    status: input.status ?? "queued",
+    result_url: input.result_url ?? null,
+    error_message: input.error_message ?? null,
+    created_at: input.created_at ?? ts,
+    updated_at: input.updated_at ?? ts,
+    completed_at: input.completed_at ?? null,
+  };
+}
+
+/** Mark a trip as generating a cover and attach the prompt (in-memory). */
+export function beginTripCoverGeneration(
+  trip: Trip,
+  crewCount?: number | null,
+): { trip: Trip; job: VisualGenerationJob } {
+  const prompt =
+    trip.cover_prompt ??
+    buildCoverPrompt({
+      destination: trip.destination,
+      occasion: trip.occasion,
+      start_date: trip.start_date,
+      end_date: trip.end_date,
+      crew_count: crewCount,
+      vibe: trip.vibe,
+    });
+  const ts = nowIso();
+  const nextTrip: Trip = {
+    ...trip,
+    cover_prompt: prompt,
+    cover_status: "generating",
+    updated_at: ts,
+  };
+  const job = createVisualGenerationJob({
+    kind: "trip_cover",
+    trip_id: trip.id,
+    user_id: trip.owner_id,
+    prompt,
+    status: "queued",
+  });
+  return { trip: nextTrip, job };
 }
 
 export function createGuestSession(
