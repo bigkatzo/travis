@@ -402,13 +402,43 @@ export function MockOrganize({ className }: { className?: string }) {
   );
 }
 
-/** Section 04 — trip tab / expense split. */
+function CurrencyCoin({
+  symbol,
+  className,
+  tone = "forest",
+}: {
+  symbol: string;
+  className?: string;
+  tone?: "forest" | "green" | "sky" | "cream";
+}) {
+  const tones = {
+    forest: "border-[var(--deep-forest)]/12 bg-[var(--deep-forest)] text-white",
+    green: "border-[var(--travis-green)]/25 bg-[#E8F7EE] text-[var(--travis-green)]",
+    sky: "border-[#65B8F5]/30 bg-[#EFF7FD] text-[#2B7AB8]",
+    cream: "border-black/[0.06] bg-white text-[var(--deep-forest)]",
+  } as const;
+
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "inline-grid size-9 place-items-center rounded-full border font-display text-[15px] font-bold leading-none shadow-[0_10px_24px_rgba(7,59,48,0.14)] sm:size-10 sm:text-base",
+        tones[tone],
+        className,
+      )}
+    >
+      {symbol}
+    </span>
+  );
+}
+
+/** Section 04 — trip tab / expense split (multi-currency). */
 export function MockTabs({ className }: { className?: string }) {
   const reduce = useReducedMotion();
   const expenses = [
     {
       title: "Villa deposit",
-      meta: "Split 4 ways",
+      meta: "Split 4 ways · USD",
       total: "$800",
       each: "$200",
       avatars: [
@@ -420,9 +450,9 @@ export function MockTabs({ className }: { className?: string }) {
     },
     {
       title: "Tapas dinner",
-      meta: "Split 4 ways",
-      total: "$164",
-      each: "$41",
+      meta: "Split 4 ways · EUR",
+      total: "€164",
+      each: "€41",
       avatars: [
         { who: "A", color: "#65B8F5" },
         { who: "M", color: "#A58BF6" },
@@ -432,9 +462,9 @@ export function MockTabs({ className }: { className?: string }) {
     },
     {
       title: "Airport transfer",
-      meta: "Split 4 ways",
-      total: "$72",
-      each: "$18",
+      meta: "Split 4 ways · GBP",
+      total: "£58",
+      each: "£14.50",
       avatars: [
         { who: "A", color: "#65B8F5" },
         { who: "M", color: "#A58BF6" },
@@ -444,15 +474,92 @@ export function MockTabs({ className }: { className?: string }) {
     },
   ];
 
+  const currencies = [
+    { code: "USD", symbol: "$" },
+    { code: "EUR", symbol: "€" },
+    { code: "GBP", symbol: "£" },
+    { code: "JPY", symbol: "¥" },
+    { code: "ILS", symbol: "₪" },
+  ];
+
   return (
     <div className={cn("relative", className)}>
-      <PhoneChrome>
-        <div className="mb-3 flex items-center justify-between">
+      {/* Floating currency coins — peek around the phone card */}
+      <motion.div
+        className="pointer-events-none absolute -right-1 top-10 z-20 sm:-right-3 sm:top-12"
+        initial={reduce ? false : { opacity: 0, y: 10, scale: 0.9 }}
+        whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
+        viewport={{ once: true }}
+        transition={{ duration: 0.55, delay: 0.12, ease: EASE }}
+        aria-hidden
+      >
+        <CurrencyCoin symbol="€" tone="green" className="rotate-[8deg]" />
+      </motion.div>
+      <motion.div
+        className="pointer-events-none absolute -left-1 top-[42%] z-20 sm:-left-4"
+        initial={reduce ? false : { opacity: 0, x: -8, scale: 0.9 }}
+        whileInView={reduce ? undefined : { opacity: 1, x: 0, scale: 1 }}
+        viewport={{ once: true }}
+        transition={{ duration: 0.55, delay: 0.22, ease: EASE }}
+        aria-hidden
+      >
+        <CurrencyCoin symbol="$" tone="forest" className="-rotate-[10deg]" />
+      </motion.div>
+      <motion.div
+        className="pointer-events-none absolute -right-0.5 bottom-24 z-20 sm:-right-2 sm:bottom-28"
+        initial={reduce ? false : { opacity: 0, y: 12, scale: 0.9 }}
+        whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
+        viewport={{ once: true }}
+        transition={{ duration: 0.55, delay: 0.32, ease: EASE }}
+        aria-hidden
+      >
+        <CurrencyCoin symbol="£" tone="cream" className="rotate-[-6deg]" />
+      </motion.div>
+      <motion.div
+        className="pointer-events-none absolute left-2 top-2 z-10 hidden sm:block"
+        initial={reduce ? false : { opacity: 0, scale: 0.85 }}
+        whileInView={reduce ? undefined : { opacity: 1, scale: 1 }}
+        viewport={{ once: true }}
+        transition={{ duration: 0.5, delay: 0.18, ease: EASE }}
+        aria-hidden
+      >
+        <CurrencyCoin symbol="¥" tone="sky" className="size-8 rotate-[14deg] text-sm shadow-[0_8px_18px_rgba(7,59,48,0.12)] sm:size-8" />
+      </motion.div>
+      <motion.div
+        className="pointer-events-none absolute right-8 top-[58%] z-20 hidden sm:block"
+        initial={reduce ? false : { opacity: 0, y: 8, scale: 0.9 }}
+        whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
+        viewport={{ once: true }}
+        transition={{ duration: 0.5, delay: 0.28, ease: EASE }}
+        aria-hidden
+      >
+        <CurrencyCoin symbol="₪" tone="cream" className="size-8 rotate-[11deg] text-sm shadow-[0_8px_18px_rgba(7,59,48,0.12)] sm:size-8" />
+      </motion.div>
+
+      <PhoneChrome className="relative z-10">
+        <div className="mb-2.5 flex items-center justify-between">
           <div>
             <p className="text-sm font-bold text-[var(--deep-forest)]">Trip tab</p>
             <p className="text-[10px] text-[var(--muted-foreground)]">Madrid Crew · 4</p>
           </div>
           <Voyager size={32} expression="found" pose="hover" animate={false} />
+        </div>
+
+        {/* Compact multi-currency strip */}
+        <div className="mb-3 flex items-center gap-1.5 overflow-hidden">
+          {currencies.map((c) => (
+            <span
+              key={c.code}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-black/[0.06] bg-white px-2 py-0.5 shadow-[0_2px_8px_rgba(7,59,48,0.06)]"
+            >
+              <span className="grid size-4 place-items-center rounded-full bg-[var(--deep-forest)] text-[9px] font-bold leading-none text-white">
+                {c.symbol}
+              </span>
+              <span className="text-[9px] font-bold tracking-wide text-[var(--deep-forest)]/70">
+                {c.code}
+              </span>
+            </span>
+          ))}
         </div>
 
         <div className="space-y-2">
@@ -497,12 +604,14 @@ export function MockTabs({ className }: { className?: string }) {
             </span>
             All settled
           </span>
-          <span className="text-[10px] font-semibold text-[var(--deep-forest)]/55">$1,036 total</span>
+          <span className="text-[10px] font-semibold text-[var(--deep-forest)]/55">
+            $ · € · £ settled
+          </span>
         </motion.div>
       </PhoneChrome>
 
       <motion.div
-        className="absolute -bottom-5 -left-2 w-[70%] sm:-left-4 sm:w-[64%]"
+        className="absolute -bottom-5 -left-2 z-20 w-[70%] sm:-left-4 sm:w-[64%]"
         initial={reduce ? false : { opacity: 0, y: 18, rotate: -4 }}
         whileInView={reduce ? undefined : { opacity: 1, y: 0, rotate: -2 }}
         viewport={{ once: true, margin: "-8%" }}
