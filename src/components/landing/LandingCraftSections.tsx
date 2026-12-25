@@ -546,7 +546,7 @@ export function EveryoneHappySection() {
               Travis
             </span>
           </InlineChip>{" for dates, votes, and "}
-          <InlineChip rotate={3} className="!py-1">
+          <InlineChip rotate={3} className="!mr-0 !py-1">
             <span className="font-display text-[12px] font-bold tracking-tight text-[#0B1215] sm:text-[13px]">
               Budget · $180/nt
             </span>
