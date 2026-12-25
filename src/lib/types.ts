@@ -59,7 +59,14 @@ export interface Invite {
 }
 
 export interface Trip {
+  /** Stable primary key for the universal Trip/Project entity. */
   id: string;
+  /**
+   * Mass-ready crypto-hash invite code (case-insensitive).
+   * Format: `<3-letter-prefix>-<8-char-hash>` (e.g. `mad-9k4x7p2q`).
+   * Canonical share URL: `/t/<shareCode>`. Same code joins chat, /app, and /plan.
+   */
+  shareCode: string;
   ownerId: string;
   name: string;
   destination: string;

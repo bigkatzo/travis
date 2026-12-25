@@ -13,7 +13,7 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000) for the marketing landing page.  
 **Start trip** opens the app at `/app` (Travis splash → sign-in → create / trips).  
-Invite links live at `/invite/[token]` and skip the landing page.
+Short share links live at `/t/[code]` (e.g. `/t/mad-9k4x7p2q`). Codes are destination-prefixed crypto hashes (`mad-9k4x7p2q`), not city+year. `/join/[code]` redirects there. Legacy invite tokens remain at `/invite/[token]`.
 
 ## Demo mode vs Supabase
 

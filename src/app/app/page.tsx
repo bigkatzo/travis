@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppSplash, TravisBrandSplash } from "@/components/app/AppSplash";
 import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app/DeskRail";
+import { JoinWithCode } from "@/components/app/JoinWithCode";
 import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
@@ -203,21 +204,24 @@ export default function AppHomePage() {
       <DeskRail items={APP_RAIL_ITEMS} activeId="trips" links={APP_RAIL_LINKS} />
       <div className="app-desktop-frame px-4 sm:px-6 lg:px-8 xl:px-10">
         {/* Mobile header */}
-        <header className="mb-6 flex items-center justify-between lg:hidden">
-          <div className="flex items-center gap-2">
+        <header className="mb-6 flex items-center justify-between gap-2 lg:hidden">
+          <div className="flex min-w-0 items-center gap-2">
             <Voyager size={40} expression="idle" />
-            <div>
+            <div className="min-w-0">
               <p className="font-display text-lg font-bold leading-tight text-[var(--travis-green)]">
                 Travis
               </p>
-              <p className="text-xs text-[var(--muted-foreground)]">
+              <p className="truncate text-xs text-[var(--muted-foreground)]">
                 Hey, {currentUser.displayName}
               </p>
             </div>
           </div>
-          <GlassButton size="sm" surface="frosted" onClick={() => router.push("/app/auth")}>
-            Account
-          </GlassButton>
+          <div className="flex shrink-0 items-center gap-2">
+            <JoinWithCode compact />
+            <GlassButton size="sm" surface="frosted" onClick={() => router.push("/app/auth")}>
+              Account
+            </GlassButton>
+          </div>
         </header>
 
         {/* Desktop header — full content width */}
@@ -231,6 +235,7 @@ export default function AppHomePage() {
             </h1>
           </div>
           <div className="flex shrink-0 items-center gap-3">
+            <JoinWithCode />
             <button
               type="button"
               className="inline-flex h-11 items-center justify-center rounded-full bg-[#19C76B] px-5 text-sm font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.25)] transition hover:brightness-105 active:scale-[0.985]"
@@ -255,7 +260,7 @@ export default function AppHomePage() {
               No trips yet
             </h2>
             <p className="mt-2 max-w-md text-[15px] leading-relaxed text-[var(--muted-foreground)]">
-              Start something together — or open the Madrid demo and see how Travis plans.
+              Start something together, join with a code, or open the Madrid demo.
             </p>
             <div className="mt-8 flex w-full max-w-md flex-col gap-3 sm:flex-row sm:justify-center">
               <button
@@ -266,11 +271,14 @@ export default function AppHomePage() {
                 Start a new trip
               </button>
               <a
-                href="/plan/index.html"
+                href="/t/mad-9k4x7p2q"
                 className="inline-flex h-12 flex-1 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] px-5 text-[15px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))]"
               >
-                Open Madrid demo
+                Join Madrid demo
               </a>
+            </div>
+            <div className="mt-4 flex justify-center">
+              <JoinWithCode />
             </div>
             <div className="mt-12 grid w-full grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
               {INSPIRATION.map((spot) => (

@@ -2,9 +2,11 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ShareCodePanel } from "@/components/app/ShareCodePanel";
 import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
+import { shareUrlForCode } from "@/lib/share-code";
 import type { IntakeQuestion, VoyagerExpression } from "@/lib/types";
 import type { ExtractedTrip } from "@/lib/intake";
 
@@ -47,13 +49,18 @@ export default function CreateTripPage() {
   ]);
   const [pin, setPin] = useState("");
   const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const [shareCode, setShareCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [expression, setExpression] = useState<VoyagerExpression>("idle");
 
   const inviteUrl = useMemo(() => {
+    if (shareCode) {
+      const origin = typeof window !== "undefined" ? window.location.origin : undefined;
+      return shareUrlForCode(shareCode, origin);
+    }
     if (!inviteToken || typeof window === "undefined") return "";
     return `${window.location.origin}/invite/${inviteToken}`;
-  }, [inviteToken]);
+  }, [inviteToken, shareCode]);
 
   if (!currentUser) {
     return (
@@ -82,6 +89,7 @@ export default function CreateTripPage() {
     setExpression("thinking");
     const { trip, extracted: ex, questions: qs } = createTripFromIntake(raw);
     setTripId(trip.id);
+    setShareCode(trip.shareCode);
     setExtracted(ex);
     setQuestions(qs);
     const count = Math.max(ex.groupSize, 2);
@@ -377,24 +385,28 @@ export default function CreateTripPage() {
               <p className="mt-1 text-white/85">{extracted?.destination}</p>
             </div>
             <div className="space-y-3 p-5">
-              <p className="text-sm font-semibold">Invite link (owner only)</p>
-              <div className="flex gap-2">
-                <input
-                  readOnly
-                  className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-xs"
-                  value={inviteUrl}
-                />
-                <GlassButton
-                  size="sm"
-                  onClick={async () => {
-                    await navigator.clipboard.writeText(inviteUrl);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1500);
-                  }}
-                >
-                  {copied ? "Copied" : "Copy"}
-                </GlassButton>
-              </div>
+              <p className="text-sm font-semibold">Share with friends</p>
+              {shareCode ? (
+                <ShareCodePanel shareCode={shareCode} tripName={extracted?.name || "Trip"} />
+              ) : (
+                <div className="flex gap-2">
+                  <input
+                    readOnly
+                    className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-xs"
+                    value={inviteUrl}
+                  />
+                  <GlassButton
+                    size="sm"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(inviteUrl);
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 1500);
+                    }}
+                  >
+                    {copied ? "Copied" : "Copy"}
+                  </GlassButton>
+                </div>
+              )}
               <div className="flex flex-wrap gap-2">
                 <GlassButton
                   asChild
@@ -402,7 +414,7 @@ export default function CreateTripPage() {
                   surface="frosted"
                 >
                   <a
-                    href={`https://wa.me/?text=${encodeURIComponent(`You're invited to ${extracted?.name} — ${inviteUrl}`)}`}
+                    href={`https://wa.me/?text=${encodeURIComponent(`You're invited to ${extracted?.name}: ${inviteUrl}`)}`}
                     target="_blank"
                     rel="noopener noreferrer"
                   >
@@ -423,7 +435,7 @@ export default function CreateTripPage() {
               </div>
               {pin && (
                 <p className="text-xs text-[var(--muted-foreground)]">
-                  PIN enabled — friends will need it to join.
+                  PIN enabled. Friends will need it to join.
                 </p>
               )}
               <GlassButton

@@ -1,9 +1,15 @@
 /**
- * Share Trip sheet — invite link, quick share, QR, optional PIN.
+ * Share Trip sheet — short code + /t/<code> link, quick share, QR, optional PIN.
  * Persists PIN prefs in localStorage (travis_demo_v2 / travis_plan_invite).
+ * z-index 1600 on .share-backdrop stays above the profile picker.
  */
 import qrcode from "/plan/vendor/qrcode-generator.js";
 
+/** Stable Madrid demo share code (crypto-hash; universal Trip/Project join key). */
+export const SHARE_CODE = "mad-9k4x7p2q";
+/** Legacy city+year code — accepted nowhere in this sheet; join routes may alias it. */
+export const SHARE_CODE_LEGACY = "MADR27";
+/** @deprecated Legacy plan query slug; still recognized when parsing old links. */
 export const INVITE_SLUG = "madrid-2027";
 const PLAN_INVITE_KEY = "travis_plan_invite";
 const DEMO_V2_KEY = "travis_demo_v2";
@@ -16,6 +22,34 @@ const REFRESH_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 const COPY_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
 const X_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`;
 
+const SHARE_CODE_STYLES = `
+.share-code-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.share-code-pill{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:8px 14px;border-radius:999px;
+  border:1px solid color-mix(in srgb, var(--travis-green, #19C76B) 40%, transparent);
+  background:color-mix(in srgb, var(--travis-green, #19C76B) 12%, transparent);
+  color:var(--travis-green, #19C76B);
+  font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+  font-size:13px;font-weight:800;letter-spacing:0.08em;
+}
+.share-code-copy{
+  border:1px solid var(--border);background:var(--surface);color:var(--text);
+  font:inherit;font-size:12.5px;font-weight:750;
+  padding:8px 12px;border-radius:999px;cursor:pointer;
+}
+.share-code-copy.copied{background:var(--text);color:var(--bg);border-color:var(--text)}
+`;
+
+function ensureShareStyles() {
+  if (typeof document === "undefined") return;
+  if (document.getElementById("travis-share-code-styles")) return;
+  const style = document.createElement("style");
+  style.id = "travis-share-code-styles";
+  style.textContent = SHARE_CODE_STYLES;
+  document.head.appendChild(style);
+}
+
 function esc(s) {
   return String(s ?? "")
     .replace(/&/g, "&amp;")
@@ -26,6 +60,32 @@ function esc(s) {
 
 function randomPin() {
   return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+function canonicalizeShareCodeLocal(raw) {
+  const s = String(raw || "").trim().toLowerCase().replace(/\s+/g, "");
+  if (!s) return SHARE_CODE;
+  // Legacy city+year → canonical hash (never display legacy)
+  if (s.replace(/-/g, "") === "madr27") return SHARE_CODE;
+  if (/^[a-z0-9]{3}-[a-z0-9]{8}$/.test(s)) return s;
+  const compact = s.replace(/-/g, "");
+  if (compact === "mad9k4x7p2q") return SHARE_CODE;
+  if (compact.length === 11) return `${compact.slice(0, 3)}-${compact.slice(3)}`;
+  return s;
+}
+
+function readShareCodeFromMeta(getTripMeta) {
+  try {
+    const m = typeof getTripMeta === "function" ? getTripMeta() : null;
+    if (m?.shareCode) return canonicalizeShareCodeLocal(m.shareCode);
+  } catch { /* ignore */ }
+  try {
+    // Prefer live TRIP.shareCode when the plan module has it.
+    if (typeof window !== "undefined" && window.__TRAVIS_TRIP_SHARE_CODE) {
+      return canonicalizeShareCodeLocal(window.__TRAVIS_TRIP_SHARE_CODE);
+    }
+  } catch { /* ignore */ }
+  return SHARE_CODE;
 }
 
 function readInviteState() {
@@ -40,7 +100,7 @@ function readInviteState() {
   } catch { /* ignore */ }
   try {
     const demo = JSON.parse(localStorage.getItem(DEMO_V2_KEY) || "null");
-    const trip = demo?.trips?.find?.(t => t.id === "rafa-maia-madrid-2027") || demo?.trips?.[0];
+    const trip = demo?.trips?.find?.(t => t.id === "rafa-maia-madrid-2027" || t.id === "trip_demo_madrid") || demo?.trips?.[0];
     if (trip) {
       if (typeof trip.invitePinEnabled === "boolean") pinEnabled = trip.invitePinEnabled;
       if (trip.invitePinPlain) pin = String(trip.invitePinPlain).replace(/\D/g, "").slice(0, 4);
@@ -51,11 +111,12 @@ function readInviteState() {
   return { pinEnabled, pin, showQr: false };
 }
 
-function writeInviteState(state) {
+function writeInviteState(state, shareCode) {
   const payload = {
     pinEnabled: !!state.pinEnabled,
     pin: String(state.pin || "").replace(/\D/g, "").slice(0, 4),
     slug: INVITE_SLUG,
+    shareCode: shareCode || SHARE_CODE,
     updatedAt: Date.now(),
   };
   try {
@@ -67,9 +128,10 @@ function writeInviteState(state) {
     const demo = JSON.parse(raw);
     if (!demo || !Array.isArray(demo.trips)) return;
     demo.trips = demo.trips.map(t => {
-      if (t.id && t.id !== "rafa-maia-madrid-2027" && demo.trips.length > 1) return t;
+      if (t.id && t.id !== "rafa-maia-madrid-2027" && t.id !== "trip_demo_madrid" && demo.trips.length > 1) return t;
       return {
         ...t,
+        shareCode: shareCode || SHARE_CODE,
         invitePinEnabled: payload.pinEnabled,
         invitePinPlain: payload.pinEnabled ? payload.pin : null,
       };
@@ -78,9 +140,10 @@ function writeInviteState(state) {
   } catch { /* ignore */ }
 }
 
-export function inviteUrl(origin = location.origin) {
+export function inviteUrl(origin = location.origin, shareCode = SHARE_CODE) {
   const base = String(origin || location.origin || "").replace(/\/$/, "");
-  return `${base}/plan/?invite=${INVITE_SLUG}`;
+  const code = canonicalizeShareCodeLocal(shareCode || SHARE_CODE);
+  return `${base}/t/${code}`;
 }
 
 export function inviteShareText(url, pinEnabled, pin, title = "Rafa & Maia · Madrid") {
@@ -144,10 +207,12 @@ function sheetHtml(ctx) {
     meta,
     profiles,
     url,
+    shareCode,
     pinEnabled,
     pin,
     showQr,
     copied,
+    copiedCode,
   } = ctx;
   const qrBlock = showQr
     ? `<div class="share-qr-wrap" id="shareQrWrap">${qrSvgForUrl(url, { fg: "#04140c", bg: "#ffffff" })}</div>`
@@ -159,6 +224,7 @@ function sheetHtml(ctx) {
         <button type="button" class="share-pin-ico" id="sharePinCopy" aria-label="Copy PIN">${COPY_ICON}</button>
       </div>`
     : "";
+  const displayUrl = String(url || "").replace(/^https?:\/\//, "");
 
   return `
     <div class="sheet-grab" aria-hidden="true"></div>
@@ -178,7 +244,11 @@ function sheetHtml(ctx) {
       </div>
       ${qrBlock}
     </div>
-    <p class="share-url" id="shareUrl">${esc(url)}</p>
+    <div class="share-code-row">
+      <span class="share-code-pill" id="shareCodePill" aria-label="Trip code">${esc(shareCode)}</span>
+      <button type="button" class="share-code-copy${copiedCode ? " copied" : ""}" id="shareCopyCodeBtn">${copiedCode ? "Copied!" : "Copy code"}</button>
+    </div>
+    <p class="share-url" id="shareUrl">${esc(displayUrl)}</p>
     <button type="button" class="share-copy-btn${copied ? " copied" : ""}" id="shareCopyBtn" aria-live="polite">
       ${copied ? "Copied!" : "Copy link"}
     </button>
@@ -201,7 +271,7 @@ function sheetHtml(ctx) {
 /**
  * @param {object} deps
  * @param {() => object[]} deps.getProfiles
- * @param {() => { title?: string, meta?: string, coverUrl?: string }} [deps.getTripMeta]
+ * @param {() => { title?: string, meta?: string, coverUrl?: string, shareCode?: string }} [deps.getTripMeta]
  * @param {(msg: string, icon?: string) => void} deps.showToast
  * @param {(el: Element, keyframes: object, opts?: object) => any} [deps.anim]
  * @param {object} [deps.M]
@@ -209,9 +279,15 @@ function sheetHtml(ctx) {
  */
 export function createShareTripController(deps) {
   const { getProfiles, getTripMeta, showToast, anim, M, SPRING } = deps;
-  let state = { ...readInviteState(), showQr: false, copied: false };
+  let state = { ...readInviteState(), showQr: false, copied: false, copiedCode: false };
   let closing = false;
   let copyTimer = 0;
+  let copyCodeTimer = 0;
+  ensureShareStyles();
+
+  function activeShareCode() {
+    return readShareCodeFromMeta(getTripMeta) || SHARE_CODE;
+  }
 
   function tripMeta() {
     const m = typeof getTripMeta === "function" ? getTripMeta() : null;
@@ -219,31 +295,37 @@ export function createShareTripController(deps) {
       title: m?.title || "Rafa & Maia · Madrid",
       meta: m?.meta || "May 2027 · Madrid",
       coverUrl: m?.coverUrl || "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/92/Gran_V%C3%ADa_%28Madrid%29_1.jpg/960px-Gran_V%C3%ADa_%28Madrid%29_1.jpg",
+      shareCode: m?.shareCode || activeShareCode(),
     };
   }
 
   function ctx() {
     const trip = tripMeta();
+    const code = canonicalizeShareCodeLocal(trip.shareCode || SHARE_CODE);
+    const displayCode = String(code).toUpperCase();
     return {
       coverUrl: trip.coverUrl,
       title: trip.title,
       meta: trip.meta,
       profiles: getProfiles() || [],
-      url: inviteUrl(),
+      shareCode: displayCode,
+      url: inviteUrl(location.origin, code),
       pinEnabled: state.pinEnabled,
       pin: state.pin,
       showQr: state.showQr,
       copied: state.copied,
+      copiedCode: state.copiedCode,
     };
   }
 
   function persist() {
-    writeInviteState(state);
+    writeInviteState(state, activeShareCode());
   }
 
   function render() {
     const sheet = document.getElementById("shareSheet");
     if (!sheet) return;
+    ensureShareStyles();
     sheet.innerHTML = sheetHtml(ctx());
     wireSheet(sheet);
   }
@@ -299,10 +381,11 @@ export function createShareTripController(deps) {
   }
 
   function invitePayload() {
-    const url = inviteUrl();
+    const c = ctx();
     return {
-      url,
-      text: inviteShareText(url, state.pinEnabled, state.pin, tripMeta().title),
+      url: c.url,
+      code: c.shareCode,
+      text: inviteShareText(c.url, state.pinEnabled, state.pin, tripMeta().title),
     };
   }
 
@@ -319,6 +402,24 @@ export function createShareTripController(deps) {
       if (btn) {
         btn.classList.remove("copied");
         btn.textContent = "Copy link";
+      }
+    }, 1600);
+  }
+
+  async function copyCode() {
+    const { code } = invitePayload();
+    // Copy uppercase display form for the pill; URL stays lowercase canonical.
+    const ok = await copyText(String(code).toUpperCase(), "Copied!");
+    if (!ok) return;
+    state.copiedCode = true;
+    render();
+    clearTimeout(copyCodeTimer);
+    copyCodeTimer = setTimeout(() => {
+      state.copiedCode = false;
+      const btn = document.getElementById("shareCopyCodeBtn");
+      if (btn) {
+        btn.classList.remove("copied");
+        btn.textContent = "Copy code";
       }
     }, 1600);
   }
@@ -354,6 +455,7 @@ export function createShareTripController(deps) {
   function wireSheet(sheet) {
     sheet.querySelector("#shareCloseBtn")?.addEventListener("click", closeShareTrip);
     sheet.querySelector("#shareCopyBtn")?.addEventListener("click", () => { void copyInvite(); });
+    sheet.querySelector("#shareCopyCodeBtn")?.addEventListener("click", () => { void copyCode(); });
     sheet.querySelector("#shareNativeBtn")?.addEventListener("click", () => { void nativeShare(); });
     sheet.querySelector("#shareWaBtn")?.addEventListener("click", openWhatsApp);
     sheet.querySelector("#shareSmsBtn")?.addEventListener("click", openSms);
@@ -381,7 +483,7 @@ export function createShareTripController(deps) {
     const bd = document.getElementById("shareBackdrop");
     const sheet = document.getElementById("shareSheet");
     if (!bd || !sheet) return;
-    state = { ...readInviteState(), showQr: state.showQr, copied: false };
+    state = { ...readInviteState(), showQr: state.showQr, copied: false, copiedCode: false };
     render();
     bd.classList.remove("hidden");
     bd.setAttribute("aria-hidden", "false");
@@ -409,6 +511,7 @@ export function createShareTripController(deps) {
       }
       state.showQr = false;
       state.copied = false;
+      state.copiedCode = false;
       const picker = document.getElementById("pickerOverlay");
       if (picker && !picker.classList.contains("hidden")) {
         picker.removeAttribute("aria-hidden");
@@ -476,5 +579,6 @@ export function createShareTripController(deps) {
     shareBtnHtml,
     pickerInviteBtnHtml,
     SHARE_ICON,
+    SHARE_CODE,
   };
 }
