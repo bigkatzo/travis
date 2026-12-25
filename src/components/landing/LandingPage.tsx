@@ -277,15 +277,16 @@ function BenefitSection({
   );
 }
 
-/** Sticky transparent chrome — logo + Try Now float over the page (no solid bar). */
+/**
+ * Sticky transparent chrome — same sizing/logo/CTA as the pre-sticky hero header
+ * (747fe20), pinned while scrolling with no solid bar and no frosted logo pill.
+ * Negative margin pulls the hero sky under it so the top of the page looks unchanged.
+ */
 function LandingHeader() {
   return (
-    <header className="sticky top-0 z-50 -mb-14 flex h-14 items-center justify-between bg-transparent px-5 sm:-mb-16 sm:h-16 sm:px-8">
-      <Link
-        href="/"
-        className="inline-flex items-center gap-2.5 rounded-full bg-white/55 px-3 py-1.5 text-[#0B1215] shadow-[0_4px_18px_rgba(15,23,42,0.06)] backdrop-blur-md"
-      >
-        <Voyager size={30} expression="idle" pose="hover" color="#19C76B" />
+    <header className="sticky top-0 z-50 -mb-[3.25rem] flex items-center justify-between bg-transparent px-5 pt-4 sm:-mb-[3.5rem] sm:px-8 sm:pt-5">
+      <Link href="/" className="flex items-center gap-2.5 text-[#0B1215]">
+        <Voyager size={34} expression="idle" pose="hover" color="#19C76B" />
         <span className="font-display text-lg font-bold tracking-tight">Travis</span>
       </Link>
       <CtaLink href="/app" variant="get-app" className="h-9 min-w-0 px-4 text-sm sm:px-5">
@@ -327,7 +328,7 @@ function Hero() {
 
       <motion.div
         style={{ y, opacity }}
-        className="relative z-10 mx-auto grid min-h-[calc(100dvh-64px)] w-full max-w-6xl items-center gap-10 px-5 pb-28 pt-6 lg:grid-cols-[1.05fr_0.95fr] lg:gap-8 lg:pb-20 lg:pt-2 sm:px-8"
+        className="relative z-10 mx-auto grid min-h-[calc(100dvh-68px)] w-full max-w-6xl items-center gap-10 px-5 pb-28 pt-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-8 lg:pb-20 lg:pt-4 sm:px-8"
       >
         <div className="flex flex-col items-center text-center lg:items-start lg:text-left">
           <div className="flex flex-col items-center lg:flex-row lg:items-center lg:gap-3 xl:gap-4">
