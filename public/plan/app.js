@@ -8561,7 +8561,7 @@ function updatePickCta() {
   const btn = document.getElementById("pickSheetCta");
   if (!btn || !pickSheetState) return;
   const t = pickSheetState.time;
-  btn.textContent = t ? `Add ${t} to Plan` : (pickSheetState.food ? "Request slot" : "Add to Plan");
+  btn.textContent = t ? `Add ${t} to Plan` : "Add to Plan";
 }
 
 function openExplorePickSheet(item) {
@@ -8583,7 +8583,7 @@ function openExplorePickSheet(item) {
     meta.neighborhood,
     `★ ${meta.rating} (${meta.reviews.toLocaleString("en-US")})`,
   ].filter(Boolean);
-  const ctaLabel = defTime ? `Add ${defTime} to Plan` : (meta.food ? "Request slot" : "Add to Plan");
+  const ctaLabel = defTime ? `Add ${defTime} to Plan` : "Add to Plan";
   content.innerHTML = `
     <div class="sheet-body">
       ${SHEET_TOP}
