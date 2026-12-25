@@ -158,7 +158,7 @@ export function MeetTravisCard({ className }: { className?: string }) {
   return (
     <div
       className={cn(
-        "relative mx-auto flex min-h-[360px] w-full max-w-[480px] items-center justify-center overflow-visible pt-10 sm:min-h-[400px]",
+        "relative mx-auto flex min-h-[300px] w-full max-w-[440px] items-center justify-center overflow-visible pt-6 sm:min-h-[340px] sm:pt-8",
         className,
       )}
     >
@@ -173,18 +173,18 @@ export function MeetTravisCard({ className }: { className?: string }) {
       >
         {/* Soft green ambient glow — pops against purple */}
         <div
-          className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl"
+          className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-64 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl"
           style={{
             background:
               "radial-gradient(circle, rgba(25,199,107,0.58) 0%, rgba(25,199,107,0.18) 48%, transparent 70%)",
           }}
           aria-hidden
         />
-        <Voyager size={228} expression="celebrating" pose="hover" color="#19C76B" />
+        <Voyager size={200} expression="celebrating" pose="hover" color="#19C76B" />
       </motion.div>
 
       <motion.div
-        className="absolute left-1/2 top-0 z-20 w-[min(100%,248px)] -translate-x-[8%] sm:left-auto sm:right-0 sm:w-[260px] sm:translate-x-0"
+        className="absolute left-1/2 top-0 z-20 w-[min(92%,240px)] -translate-x-1/2 sm:left-auto sm:right-2 sm:w-[248px] sm:translate-x-0 lg:right-0"
         initial={reduce ? false : { opacity: 0, y: 14, scale: 0.94 }}
         whileInView={{ opacity: 1, y: 0, scale: 1 }}
         viewport={{ once: true }}
@@ -206,7 +206,7 @@ export function MeetTravisCard({ className }: { className?: string }) {
       >
         <div className="relative rounded-[22px] border border-white/90 bg-white px-4 py-3.5 shadow-[0_18px_44px_rgba(45,20,120,0.28)]">
           <span
-            className="absolute -bottom-1.5 left-10 h-3 w-3 rotate-45 border-b border-r border-white/90 bg-white sm:bottom-auto sm:-left-1.5 sm:top-8 sm:border-b sm:border-l sm:border-r-0"
+            className="absolute -bottom-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-b border-r border-white/90 bg-white sm:bottom-auto sm:left-auto sm:-left-1.5 sm:top-8 sm:translate-x-0 sm:border-b sm:border-l sm:border-r-0"
             aria-hidden
           />
           <p className="font-display text-[15px] font-bold leading-snug tracking-tight text-[#0B1215] sm:text-base">

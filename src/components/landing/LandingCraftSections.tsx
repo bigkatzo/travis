@@ -99,7 +99,7 @@ export function TellTravisSection() {
   return (
     <section
       id="tell-travis"
-      className="relative overflow-hidden bg-transparent px-5 py-20 sm:px-8 sm:py-28"
+      className="relative overflow-hidden bg-transparent px-5 py-16 sm:px-8 sm:py-20 lg:py-24"
     >
       <DestinationWash variant="beach" />
       <div className="relative z-10 mx-auto grid w-full max-w-5xl items-center gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:gap-14">
@@ -328,7 +328,7 @@ export function GroupChatSection() {
   return (
     <section
       id="group-chat"
-      className="relative overflow-hidden bg-transparent px-5 py-20 sm:px-8 sm:py-28"
+      className="relative overflow-hidden bg-transparent px-5 py-16 sm:px-8 sm:py-20 lg:py-24"
     >
       <DestinationWash variant="city" />
       <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-col items-center">
@@ -500,7 +500,7 @@ export function EveryoneHappySection() {
   return (
     <section
       id="everyone-happy"
-      className="relative overflow-hidden bg-white px-5 py-24 sm:px-8 sm:py-32"
+      className="relative overflow-hidden bg-white px-5 py-16 sm:px-8 sm:py-20 lg:py-24"
     >
       <motion.div
         initial={reduce ? false : { opacity: 0, y: 20 }}
@@ -607,7 +607,7 @@ const FOOTER_COLS = [
 /** Dark consumer footer (#0B1215). Closing CTA lives on LandingPage with LandingBotGathering. */
 export function DarkFooter() {
   return (
-    <footer className="bg-[#0B1215] px-5 pb-10 pt-14 text-white sm:px-8 sm:pt-16">
+    <footer className="bg-[#0B1215] px-5 pb-10 pt-12 text-white sm:px-8 sm:pt-14">
       <div className="mx-auto max-w-6xl">
         <div className="flex flex-col gap-10 lg:flex-row lg:items-start lg:justify-between lg:gap-16">
           <div className="max-w-xs">

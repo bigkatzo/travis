@@ -181,7 +181,7 @@ function GetAppBanner() {
   };
 
   return (
-    <div className="border-b border-black/[0.06] bg-[#D8E9FF]/80 backdrop-blur-md md:hidden">
+    <div className="sticky top-0 z-50 border-b border-black/[0.06] bg-[#D8E9FF]/80 backdrop-blur-md md:hidden">
       <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5 sm:gap-3.5 sm:px-8 sm:py-3">
         <div
           className="flex size-10 shrink-0 items-center justify-center rounded-[11px] bg-[var(--travis-green)] shadow-[0_2px_8px_rgba(25,199,107,0.35)] sm:size-11 sm:rounded-[12px]"
@@ -265,8 +265,8 @@ function BenefitSection({
       ref={ref}
       id={item.id}
       data-benefit={item.id}
-      className={`relative flex min-h-[92dvh] items-center overflow-hidden px-5 py-16 sm:px-8 sm:py-24 ${
-        index === 0 ? "-mt-8 pt-24 sm:-mt-10 sm:pt-32" : ""
+      className={`relative flex min-h-[min(88dvh,920px)] items-center overflow-hidden px-5 py-16 sm:px-8 sm:py-20 lg:py-24 ${
+        index === 0 ? "-mt-6 pt-20 sm:-mt-8 sm:pt-24" : ""
       } ${bandClass}`}
     >
       {item.destination ? (
@@ -288,8 +288,8 @@ function BenefitSection({
       <div className="relative z-10 mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
         <motion.div
           style={{ y: visualY }}
-          className={`relative scale-[1.02] sm:scale-105 ${flip ? "lg:order-2" : ""} ${
-            index === 0 ? "pb-12 sm:pb-16" : ""
+          className={`relative sm:scale-[1.02] ${flip ? "lg:order-2" : ""} ${
+            index === 0 ? "pb-8 sm:pb-12" : ""
           }`}
         >
           <Mock />
@@ -324,13 +324,13 @@ function BenefitSection({
 }
 
 /**
- * Sticky transparent chrome — same sizing/logo/CTA as the pre-sticky hero header
- * (747fe20), pinned while scrolling with no solid bar and no frosted logo pill.
- * Negative margin pulls the hero sky under it so the top of the page looks unchanged.
+ * Lives inside the hero so the sky always sits behind it.
+ * Mobile: relative — scrolls away with the hero (Get banner is the only sticky bar).
+ * Desktop: fixed overlay — hero sky stays flush at y = 0 with no blank strip.
  */
 function LandingHeader() {
   return (
-    <header className="sticky top-0 z-50 -mb-[3.25rem] flex items-center justify-between bg-transparent px-5 pt-4 sm:-mb-[3.5rem] sm:px-8 sm:pt-5">
+    <header className="relative z-50 flex items-center justify-between bg-transparent px-5 pt-4 sm:px-8 sm:pt-5 md:fixed md:inset-x-0 md:top-0 md:z-50">
       <Link href="/" className="flex items-center gap-2.5 text-[#0B1215]">
         <Voyager size={34} expression="idle" pose="hover" color="#19C76B" />
         <span className="font-display text-lg font-bold tracking-tight">Travis</span>
@@ -362,6 +362,7 @@ function Hero() {
           "radial-gradient(ellipse 95% 60% at 82% -12%, rgba(255,255,255,0.85), transparent 55%), radial-gradient(ellipse 55% 42% at 12% 12%, rgba(255,255,255,0.55), transparent 58%), radial-gradient(ellipse 40% 35% at 88% 48%, rgba(219,234,254,0.65), transparent 60%), linear-gradient(180deg, #CFE4FF 0%, #DBEAFE 26%, #E8F2FF 52%, #EEF6FF 72%, #F3F6F2 90%, #F6F5EF 100%)",
       }}
     >
+      <LandingHeader />
       <div className="landing-noise pointer-events-none absolute inset-0 opacity-[0.14]" aria-hidden />
 
       <motion.div style={{ y: drift }} className="pointer-events-none absolute inset-0" aria-hidden>
@@ -374,7 +375,7 @@ function Hero() {
 
       <motion.div
         style={{ y, opacity }}
-        className="relative z-10 mx-auto grid min-h-[calc(100dvh-68px)] w-full max-w-6xl items-center gap-10 px-5 pb-28 pt-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-8 lg:pb-20 lg:pt-4 sm:px-8"
+        className="relative z-10 mx-auto grid min-h-[calc(100dvh-68px)] w-full max-w-6xl items-center gap-10 px-5 pb-28 pt-4 sm:px-8 md:min-h-dvh md:pb-24 md:pt-20 lg:grid-cols-[1.05fr_0.95fr] lg:gap-8 lg:pb-20 lg:pt-24"
       >
         <div className="flex flex-col items-center text-center lg:items-start lg:text-left">
           <div className="flex flex-col items-center lg:flex-row lg:items-center lg:gap-3 xl:gap-4">
@@ -437,7 +438,6 @@ export function LandingPage() {
     <div className="landing-root relative overflow-x-clip bg-[var(--canvas)]">
       <LandingChromeLock />
       <GetAppBanner />
-      <LandingHeader />
       <ScrollVoyager />
       <Hero />
 
@@ -480,7 +480,7 @@ export function LandingPage() {
       <section
         id="start"
         data-benefit="closing"
-        className="landing-band-soft relative flex min-h-[78dvh] flex-col items-center justify-center overflow-x-clip px-5 py-24 text-center sm:px-8"
+        className="landing-band-soft relative flex min-h-[min(72dvh,780px)] flex-col items-center justify-center overflow-x-clip px-5 py-20 text-center sm:px-8 sm:py-24"
       >
         <Reveal className="relative z-10 w-full max-w-lg">
           <LandingBotGathering className="mb-2" />

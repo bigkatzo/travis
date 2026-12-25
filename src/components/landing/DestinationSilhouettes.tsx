@@ -83,7 +83,7 @@ export function DestinationWash({
 
 function SkiSvg() {
   return (
-    <svg viewBox="0 0 1440 220" className="block h-[min(28vw,220px)] w-full" preserveAspectRatio="xMidYMax slice">
+    <svg viewBox="0 0 1440 220" className="block h-[min(22vw,180px)] w-full" preserveAspectRatio="xMidYMax slice">
       {/* Back ridge */}
       <path
         d="M0 220 V148 C180 118 280 92 420 108 C560 124 640 70 780 88 C920 106 1020 58 1180 78 C1280 90 1360 120 1440 132 V220 Z"
@@ -108,7 +108,7 @@ function SkiSvg() {
 
 function BeachSvg() {
   return (
-    <svg viewBox="0 0 1440 160" className="block h-[min(22vw,160px)] w-full" preserveAspectRatio="xMidYMax slice">
+    <svg viewBox="0 0 1440 160" className="block h-[min(18vw,140px)] w-full" preserveAspectRatio="xMidYMax slice">
       <path
         d="M0 160 V92 C120 78 240 108 360 96 C480 84 600 58 720 72 C840 86 960 110 1080 98 C1200 86 1320 64 1440 78 V160 Z"
         fill="#5EEAD4"
@@ -130,7 +130,7 @@ function BeachSvg() {
 
 function ForestSvg() {
   return (
-    <svg viewBox="0 0 1440 200" className="block h-[min(26vw,200px)] w-full" preserveAspectRatio="xMidYMax slice">
+    <svg viewBox="0 0 1440 200" className="block h-[min(20vw,160px)] w-full" preserveAspectRatio="xMidYMax slice">
       {/* Far hills */}
       <path
         d="M0 200 V130 C160 112 300 96 460 118 C620 140 740 100 900 116 C1060 132 1200 108 1440 124 V200 Z"
@@ -181,7 +181,7 @@ function ForestSvg() {
 
 function CitySvg() {
   return (
-    <svg viewBox="0 0 1440 180" className="block h-[min(24vw,180px)] w-full" preserveAspectRatio="xMidYMax slice">
+    <svg viewBox="0 0 1440 180" className="block h-[min(18vw,150px)] w-full" preserveAspectRatio="xMidYMax slice">
       {/* Back skyline */}
       <g fill="#A78BFA" fillOpacity="0.08">
         <rect x="40" y="88" width="54" height="92" rx="8" />
