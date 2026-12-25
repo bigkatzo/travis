@@ -2173,7 +2173,8 @@
       padding: 0; background: transparent; border: 0;
     }
     .cal-day-remove-row {
-      display: flex; justify-content: flex-end; min-height: 0; margin: 2px 2px 8px;
+      display: flex; justify-content: flex-end; align-items: center; gap: 12px;
+      min-height: 0; margin: 2px 2px 8px;
     }
     .cal-edge-ctrl {
       display: block;
@@ -2190,27 +2191,88 @@
       color: var(--text);
       background: transparent; border: 0;
     }
-    /* Date input stays in DOM for custom picks but never paints a white box */
-    .cal-edge-pick,
-    .cal-edge-date {
-      position: absolute !important;
-      width: 1px !important;
-      height: 1px !important;
-      margin: -1px !important;
-      padding: 0 !important;
-      border: 0 !important;
-      overflow: hidden !important;
-      clip: rect(0, 0, 0, 0) !important;
-      clip-path: inset(50%) !important;
-      white-space: nowrap !important;
-      opacity: 0 !important;
-      pointer-events: none !important;
-      appearance: none !important;
-      -webkit-appearance: none !important;
-      background: transparent !important;
-      color: transparent !important;
-      left: 0;
-      top: 0;
+    .cal-range-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      margin: 0 0 12px; padding: 0 2px; max-width: 720px;
+    }
+    .cal-range-edit {
+      display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+      border: 1px solid var(--border); background: var(--card); color: var(--text);
+      border-radius: 999px; padding: 7px 12px 7px 10px; cursor: pointer;
+      font: inherit; text-align: left;
+    }
+    .cal-range-edit:hover, .cal-range-edit:focus-visible {
+      border-color: color-mix(in srgb, var(--travis-green) 35%, var(--border));
+    }
+    .cal-range-kicker {
+      font-size: 11px; font-weight: 700; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.04em;
+    }
+    .cal-range-dates {
+      font-size: 13.5px; font-weight: 700; letter-spacing: -0.02em;
+    }
+    .cal-range-action {
+      font-size: 12px; font-weight: 700; color: var(--deep-forest);
+    }
+    html[data-theme="dark"] .cal-range-action { color: var(--travis-green); }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .cal-range-action { color: var(--travis-green); }
+    }
+    .cal-sync-pill {
+      border: 0; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 700;
+      padding: 7px 12px; border-radius: 999px;
+      background: color-mix(in srgb, var(--travis-green) 16%, var(--card));
+      color: var(--deep-forest);
+    }
+    html[data-theme="dark"] .cal-sync-pill {
+      background: color-mix(in srgb, var(--travis-green) 22%, transparent);
+      color: var(--travis-green);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .cal-sync-pill {
+        background: color-mix(in srgb, var(--travis-green) 22%, transparent);
+        color: var(--travis-green);
+      }
+    }
+    .cal-sync-pill:hover, .cal-sync-pill:focus-visible {
+      background: color-mix(in srgb, var(--travis-green) 26%, var(--card));
+    }
+    .cal-day-gap {
+      display: flex; align-items: center; gap: 10px;
+      margin: 2px 4px; color: var(--muted);
+      font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em;
+    }
+    .cal-day-gap::before,
+    .cal-day-gap::after {
+      content: ""; flex: 1; height: 1px;
+      background: color-mix(in srgb, var(--border) 85%, transparent);
+    }
+    .cal-day-gap span { flex-shrink: 0; }
+    .cal-day-actions {
+      display: flex; justify-content: flex-end; gap: 10px;
+      padding: 0 2px; min-height: 0;
+    }
+    .plan-side-actions {
+      display: flex; flex-direction: column; gap: 8px; margin-top: 14px;
+    }
+    .cal-side-btn {
+      width: 100%; border: 1px solid var(--border); background: var(--card);
+      color: var(--text); font: inherit; font-size: 13px; font-weight: 700;
+      padding: 9px 12px; border-radius: 12px; cursor: pointer; text-align: center;
+    }
+    .cal-side-btn.primary {
+      border-color: transparent;
+      background: var(--travis-green); color: #04140c;
+    }
+    .cal-side-btn:hover, .cal-side-btn:focus-visible {
+      border-color: color-mix(in srgb, var(--travis-green) 35%, var(--border));
+    }
+    .cal-date-quick {
+      display: flex; flex-wrap: wrap; gap: 7px;
+    }
+    .cal-field-full { display: block; }
+    .cal-date-input {
+      width: 100%; min-height: 44px; font-size: 16px;
     }
     .cal-day-card-body { min-width: 0; display: flex; flex-direction: column; gap: 6px; justify-content: center; }
     .cal-day-card-trail {

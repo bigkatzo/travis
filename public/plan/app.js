@@ -91,7 +91,19 @@ const findPick = id => RECOMMENDATIONS.find(r => r.id === id) || COUPLE_ROUTES.f
 const pickName = it => it ? (it.name || it.title) : "";
 
 function selectedWindow() { return DATE_WINDOWS.find(w => w.key === state.dates) || DATE_WINDOWS[0]; }
-function tripRange() {
+
+/** Locked or leading flight outbound/return as ISO arrive/depart. */
+function flightTripRange() {
+  const lead = leadingCalendarFlight();
+  if (!lead?.flight) return null;
+  const d = typeof flightDatesIso === "function" ? flightDatesIso(lead.flight) : null;
+  if (!d?.out || !d?.ret) return null;
+  const arrive = d.out <= d.ret ? d.out : d.ret;
+  const depart = d.out <= d.ret ? d.ret : d.out;
+  return { arrive, depart, flight: lead.flight, locked: Boolean(lead.locked) };
+}
+
+function windowTripRange() {
   const w = selectedWindow();
   if (!w.arrive) {
     const dates = TRIP_DAYS.map(d => d.date);
@@ -99,6 +111,86 @@ function tripRange() {
   }
   return { arrive: w.arrive, depart: w.depart, all: false };
 }
+
+/**
+ * Core trip window for Plan calendar.
+ * Priority: manual Plan override → locked/leading flight → Explore date window.
+ */
+function tripRange() {
+  const manualArrive = normalizeIsoDate(state.planArrive);
+  const manualDepart = normalizeIsoDate(state.planDepart);
+  if (state.planDatesManual && manualArrive && manualDepart) {
+    const arrive = manualArrive <= manualDepart ? manualArrive : manualDepart;
+    const depart = manualArrive <= manualDepart ? manualDepart : manualArrive;
+    return { arrive, depart, all: false, source: "manual" };
+  }
+
+  const flt = flightTripRange();
+  if (flt) {
+    return { arrive: flt.arrive, depart: flt.depart, all: false, source: "flight" };
+  }
+
+  const w = windowTripRange();
+  return { ...w, source: "window" };
+}
+
+function flightDatesMismatch() {
+  const flt = flightTripRange();
+  if (!flt) return null;
+  const range = tripRange();
+  if (range.arrive === flt.arrive && range.depart === flt.depart) return null;
+  return flt;
+}
+
+function nightsBetweenIso(arrive, depart) {
+  const a = normalizeIsoDate(arrive);
+  const b = normalizeIsoDate(depart);
+  if (!a || !b) return 0;
+  const start = new Date(a + "T12:00:00Z");
+  const end = new Date(b + "T12:00:00Z");
+  return Math.max(0, Math.round((end - start) / 86400000));
+}
+
+function gapLabelBetween(prevIso, nextIso) {
+  const gap = nightsBetweenIso(prevIso, nextIso) - 1;
+  if (gap <= 0) return "";
+  if (gap === 1) return "1 day later";
+  if (gap === 7) return "1 week later";
+  if (gap % 7 === 0) return (gap / 7) + " weeks later";
+  return gap + " days later";
+}
+
+function setPlanTripRange(arrive, depart, { manual = true, silent } = {}) {
+  const a = normalizeIsoDate(arrive);
+  const b = normalizeIsoDate(depart);
+  if (!a || !b) {
+    if (!silent) showToast("Pick valid dates");
+    return false;
+  }
+  state.planArrive = a <= b ? a : b;
+  state.planDepart = a <= b ? b : a;
+  state.planDatesManual = !!manual;
+  saveUiState();
+  if (!silent) showToast("Trip dates updated", "check");
+  renderAll();
+  return true;
+}
+
+function syncPlanDatesToFlight() {
+  const flt = flightTripRange();
+  if (!flt) {
+    showToast("No flight dates to sync");
+    return false;
+  }
+  state.planArrive = flt.arrive;
+  state.planDepart = flt.depart;
+  state.planDatesManual = false;
+  saveUiState();
+  showToast("Synced to flight dates", "check");
+  renderAll();
+  return true;
+}
+
 const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function monthLabel(iso) {
   const m = Number(String(iso).slice(5, 7));
@@ -345,11 +437,28 @@ function isRemovableExtraDay(date) {
   return !still.some(d => d.date === iso);
 }
 
+function isDateAlreadyOnCalendar(iso) {
+  const date = normalizeIsoDate(iso);
+  if (!date) return false;
+  return tripDaysVisible().some(d => d.date === date);
+}
+
 function addExtraCalendarDate(iso, { silent } = {}) {
   const date = normalizeIsoDate(iso);
   if (!date) {
     if (!silent) showToast("Pick a valid date");
     return null;
+  }
+  if (isDateAlreadyOnCalendar(date)) {
+    if (!silent) showToast("Already on calendar");
+    return date;
+  }
+  const { arrive, depart, all } = tripRange();
+  const inCore = !all && arrive && depart && date >= arrive && date <= depart;
+  if (inCore) {
+    // Core days are already visible; no extraDates entry needed.
+    if (!silent) showToast("Already on calendar");
+    return date;
   }
   const list = uniqueSortedIsos([...(state.extraDates || []), date]);
   state.extraDates = list;
@@ -373,18 +482,193 @@ function removeExtraCalendarDate(iso) {
   return true;
 }
 
+function moveExtraCalendarDate(fromIso, toIso, { silent } = {}) {
+  const from = normalizeIsoDate(fromIso);
+  const to = normalizeIsoDate(toIso);
+  if (!from || !to) {
+    if (!silent) showToast("Pick a valid date");
+    return null;
+  }
+  if (from === to) return from;
+
+  const extras = uniqueSortedIsos(
+    [...(state.extraDates || []).filter(d => d !== from), to],
+  );
+  state.extraDates = extras;
+  state.calEntries = (state.calEntries || []).map(e => {
+    if (!e || e.locked || e.date !== from) return e;
+    if (String(e.id || "").startsWith("sys-") || String(e.id || "").startsWith("ev-")) return e;
+    return { ...e, date: to };
+  });
+  if (state.calDay === from) state.calDay = to;
+  persistCalendar();
+  saveUiState();
+  if (!silent) showToast("Date updated", "check");
+  renderAll();
+  return to;
+}
+
 function addAdjacentPreTripDay() {
+  const { arrive } = coreTripBounds();
   const days = tripDaysVisible();
-  const first = days[0]?.date || coreTripBounds().arrive;
+  const first = days[0]?.date || arrive;
   const next = shiftIso(first, -1);
   return addExtraCalendarDate(next);
 }
 
 function addAdjacentPostTripDay() {
+  const { depart } = coreTripBounds();
   const days = tripDaysVisible();
-  const last = days[days.length - 1]?.date || coreTripBounds().depart;
+  const last = days[days.length - 1]?.date || depart;
   const next = shiftIso(last, 1);
   return addExtraCalendarDate(next);
+}
+
+function suggestedPreTripDate() {
+  const { arrive } = coreTripBounds();
+  return shiftIso(arrive, -1) || "2027-05-23";
+}
+
+function suggestedPostTripDate() {
+  const { depart } = coreTripBounds();
+  return shiftIso(depart, 1) || "2027-06-03";
+}
+
+/**
+ * Compact in-app date sheet for adding/changing days or editing trip range.
+ * No window.prompt, no nested modals.
+ */
+function openCalendarDateSheet(opts = {}) {
+  const mode = opts.mode || "add"; // add | edit | range
+  const kind = opts.kind || "pre"; // pre | post (for add defaults)
+  const fromDate = normalizeIsoDate(opts.fromDate);
+  const { arrive, depart } = tripRange();
+
+  let title = "Add a day";
+  let sub = "Pick any date, or use a quick shortcut.";
+  let defaultDate = kind === "post" ? suggestedPostTripDate() : suggestedPreTripDate();
+  if (mode === "edit") {
+    title = "Change date";
+    sub = fromDate ? "Move " + dayMeta(fromDate).label + " to another day." : "Pick a new date.";
+    defaultDate = fromDate || defaultDate;
+  } else if (mode === "range") {
+    title = "Trip dates";
+    sub = "Adjust the main trip window. Events on days that still exist stay put.";
+  } else if (kind === "post") {
+    title = "Add post-trip day";
+  } else if (kind === "pre") {
+    title = "Add pre-trip day";
+  }
+
+  const quickBefore = suggestedPreTripDate();
+  const quickAfter = suggestedPostTripDate();
+  const minDate = "2027-04-01";
+  const maxDate = "2027-07-31";
+
+  const content = document.getElementById("sheetContent");
+  if (!content) return;
+  content.classList.remove("pick-sheet");
+  document.getElementById("sheetBackdrop")?.classList.remove("pick-open");
+  destroyPickModalMap();
+  pickSheetState = null;
+  openSheetStayId = null;
+
+  if (mode === "range") {
+    content.innerHTML =
+      '<div class="sheet-grab"></div>' +
+      '<div class="sheet-head"><div><div class="sheet-title">' + esc(title) + "</div>" +
+        '<div class="sheet-sub">' + esc(sub) + "</div></div>" +
+        '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
+      '<div class="cal-sheet-section">' +
+        '<div class="cal-sheet-grid">' +
+          '<label class="cal-field"><span>Arrive</span>' +
+            '<input class="cal-input" type="date" data-range-arrive value="' + esc(arrive || "2027-05-24") + '" min="' + minDate + '" max="' + maxDate + '" />' +
+          "</label>" +
+          '<label class="cal-field"><span>Depart</span>' +
+            '<input class="cal-input" type="date" data-range-depart value="' + esc(depart || "2027-06-02") + '" min="' + minDate + '" max="' + maxDate + '" />' +
+          "</label>" +
+        "</div>" +
+      "</div>" +
+      '<div class="cal-sheet-actions stacked">' +
+        '<button type="button" class="propose-submit" data-range-save>Save dates</button>' +
+        (flightTripRange()
+          ? '<button type="button" class="propose-cancel" data-range-sync-flight>Use flight dates</button>'
+          : "") +
+        '<button type="button" class="propose-cancel" data-close-sheet>Cancel</button>' +
+      "</div>";
+
+    content.querySelector("[data-range-save]")?.addEventListener("click", () => {
+      const a = content.querySelector("[data-range-arrive]")?.value;
+      const b = content.querySelector("[data-range-depart]")?.value;
+      if (setPlanTripRange(a, b, { manual: true })) closeSheet();
+    });
+    content.querySelector("[data-range-sync-flight]")?.addEventListener("click", () => {
+      if (syncPlanDatesToFlight()) closeSheet();
+    });
+    content.querySelectorAll("[data-close-sheet]").forEach(b => b.addEventListener("click", closeSheet));
+    showSheet();
+    return;
+  }
+
+  const quickRow =
+    '<div class="cal-date-quick">' +
+      '<button type="button" class="cal-chip" data-quick-date="' + esc(quickBefore) + '">Day before trip</button>' +
+      '<button type="button" class="cal-chip" data-quick-date="' + esc(quickAfter) + '">Day after trip</button>' +
+    "</div>";
+
+  content.innerHTML =
+    '<div class="sheet-grab"></div>' +
+    '<div class="sheet-head"><div><div class="sheet-title">' + esc(title) + "</div>" +
+      '<div class="sheet-sub">' + esc(sub) + "</div></div>" +
+      '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
+    '<div class="cal-sheet-section">' +
+      '<div class="cal-sheet-label">Quick</div>' +
+      quickRow +
+    "</div>" +
+    '<div class="cal-sheet-section">' +
+      '<div class="cal-sheet-label">Date</div>' +
+      '<label class="cal-field cal-field-full"><span class="sr-only">Date</span>' +
+        '<input class="cal-input cal-date-input" type="date" data-pick-date value="' + esc(defaultDate) + '" min="' + minDate + '" max="' + maxDate + '" />' +
+      "</label>" +
+    "</div>" +
+    '<div class="cal-sheet-actions stacked">' +
+      '<button type="button" class="propose-submit" data-pick-confirm>' +
+        (mode === "edit" ? "Update date" : "Add day") +
+      "</button>" +
+      '<button type="button" class="propose-cancel" data-close-sheet>Cancel</button>' +
+    "</div>";
+
+  const dateInput = content.querySelector("[data-pick-date]");
+  const setActiveQuick = (iso) => {
+    content.querySelectorAll("[data-quick-date]").forEach(b => {
+      b.classList.toggle("active", b.dataset.quickDate === iso);
+    });
+  };
+  setActiveQuick(defaultDate);
+
+  content.querySelectorAll("[data-quick-date]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const iso = btn.dataset.quickDate;
+      if (dateInput) dateInput.value = iso;
+      setActiveQuick(iso);
+    });
+  });
+  dateInput?.addEventListener("change", () => setActiveQuick(dateInput.value));
+
+  content.querySelector("[data-pick-confirm]")?.addEventListener("click", () => {
+    const iso = normalizeIsoDate(dateInput?.value);
+    if (!iso) {
+      showToast("Pick a valid date");
+      return;
+    }
+    if (mode === "edit" && fromDate) {
+      if (moveExtraCalendarDate(fromDate, iso)) closeSheet();
+      return;
+    }
+    if (addExtraCalendarDate(iso)) closeSheet();
+  });
+  content.querySelectorAll("[data-close-sheet]").forEach(b => b.addEventListener("click", closeSheet));
+  showSheet();
 }
 
 /** Client helper used by Travis chat + calendar UI for pre/post dates and custom items. */
@@ -784,7 +1068,19 @@ function renderCalendar() {
     return;
   }
 
-  const cards = days.map(day => {
+  const cardChunks = [];
+  days.forEach((day, idx) => {
+    if (idx > 0) {
+      const gap = gapLabelBetween(days[idx - 1].date, day.date);
+      if (gap) {
+        cardChunks.push(
+          '<div class="cal-day-gap" role="separator" aria-label="' + esc(gap) + '">' +
+            "<span>" + esc(gap) + "</span>" +
+          "</div>",
+        );
+      }
+    }
+
     const meta = dayMeta(day.date);
     const items = calEntriesForDate(day.date);
     const role = day.role || dayRole(day.date, arrive, depart);
@@ -844,7 +1140,8 @@ function renderCalendar() {
     else if (isArrival) tag = '<span class="tag">Arrive</span>';
     else if (isDeparture) tag = '<span class="tag">Depart</span>';
     const removable = isRemovableExtraDay(day.date);
-    return (
+    const changeable = removable || (state.extraDates || []).includes(day.date);
+    cardChunks.push(
       '<div class="cal-day-card-wrap' + (role !== "core" ? " is-" + role : "") + '">' +
         '<button type="button" class="cal-day-card" data-open-day="' + esc(day.date) + '" aria-label="' + esc(meta.label) + (items.length ? ", " + items.length + " items" : ", open") + '">' +
           '<div class="cal-day-card-left">' +
@@ -860,47 +1157,80 @@ function renderCalendar() {
             '<span class="cal-day-card-go" aria-hidden="true">›</span>' +
           "</div>" +
         "</button>" +
-        (removable
-          ? '<button type="button" class="cal-day-remove" data-remove-day="' + esc(day.date) + '" aria-label="Remove ' + esc(meta.label) + '">Remove day</button>'
+        ((removable || changeable)
+          ? '<div class="cal-day-actions">' +
+              (changeable
+                ? '<button type="button" class="cal-day-remove" data-change-day="' + esc(day.date) + '">Change date</button>'
+                : "") +
+              (removable
+                ? '<button type="button" class="cal-day-remove" data-remove-day="' + esc(day.date) + '" aria-label="Remove ' + esc(meta.label) + '">Remove day</button>'
+                : "") +
+            "</div>"
           : "") +
-      "</div>"
+      "</div>",
     );
-  }).join("");
+  });
+  const cards = cardChunks.join("");
+
+  const mismatch = flightDatesMismatch();
+  const rangeSource = tripRange().source;
+  const rangeLabel = arrive && depart
+    ? dayMeta(arrive).shortBadge + " – " + dayMeta(depart).shortBadge
+    : (w.label || "Trip dates");
+  const sourceHint = rangeSource === "flight"
+    ? "From flight"
+    : rangeSource === "manual"
+      ? "Custom"
+      : (all ? "All dates" : "Window");
+
+  const rangeBar =
+    '<div class="cal-range-bar">' +
+      '<button type="button" class="cal-range-edit" data-edit-trip-range aria-label="Edit trip dates">' +
+        '<span class="cal-range-kicker">' + esc(sourceHint) + "</span>" +
+        '<span class="cal-range-dates">' + esc(rangeLabel) + "</span>" +
+        '<span class="cal-range-action">Edit</span>' +
+      "</button>" +
+      (mismatch
+        ? '<button type="button" class="cal-sync-pill" data-sync-flight-dates>Sync to flight dates</button>'
+        : "") +
+    "</div>";
 
   const preCtrl =
     '<div class="cal-edge-ctrl pre">' +
       '<button type="button" class="cal-edge-btn" data-add-pre-day>+ Pre-trip day</button>' +
-      '<label class="cal-edge-pick"><span class="sr-only">Custom pre-trip date</span>' +
-        '<input type="date" class="cal-edge-date" data-pre-date tabindex="-1" aria-hidden="true" min="2027-05-01" max="' + esc(shiftIso(arrive, -1) || "2027-05-26") + '" />' +
-      "</label>" +
     "</div>";
   const postCtrl =
     '<div class="cal-edge-ctrl post">' +
       '<button type="button" class="cal-edge-btn" data-add-post-day>+ Post-trip day</button>' +
-      '<label class="cal-edge-pick"><span class="sr-only">Custom post-trip date</span>' +
-        '<input type="date" class="cal-edge-date" data-post-date tabindex="-1" aria-hidden="true" min="' + esc(shiftIso(depart, 1) || "2027-06-01") + '" max="2027-06-30" />' +
-      "</label>" +
     "</div>";
 
   const status = typeof tripCountdownStatus === "function" ? tripCountdownStatus() : { label: "Upcoming", phase: "upcoming" };
   const preCount = days.filter(d => d.role === "pre").length;
   const postCount = days.filter(d => d.role === "post").length;
+  const nights = nightsBetweenIso(arrive, depart);
   const side =
     '<aside class="plan-side-card" aria-label="Trip dates">' +
       "<h3>Dates</h3>" +
       '<p class="plan-side-sub">' + esc(status.label) + "</p>" +
       '<div class="plan-side-dates">' +
-        "<div><span>Window</span><strong>" + esc(all ? "All dates" : w.label) + "</strong></div>" +
-        (arrive ? "<div><span>Arrive</span><strong>" + esc(dayMeta(arrive).label) + "</strong></div>" : "") +
-        (depart ? "<div><span>Depart</span><strong>" + esc(dayMeta(depart).label) + "</strong></div>" : "") +
+        "<div><span>Trip</span><strong>" + esc(rangeLabel) + "</strong></div>" +
+        "<div><span>Source</span><strong>" + esc(sourceHint) + "</strong></div>" +
+        (nights ? "<div><span>Nights</span><strong>" + nights + "</strong></div>" : "") +
         (preCount ? "<div><span>Pre-trip</span><strong>" + preCount + "</strong></div>" : "") +
         (postCount ? "<div><span>Post-trip</span><strong>" + postCount + "</strong></div>" : "") +
+      "</div>" +
+      '<div class="plan-side-actions">' +
+        '<button type="button" class="cal-side-btn" data-edit-trip-range>Edit dates</button>' +
+        (mismatch
+          ? '<button type="button" class="cal-side-btn primary" data-sync-flight-dates>Sync to flight</button>'
+          : "") +
       "</div>" +
     "</aside>";
 
   el.innerHTML =
     '<div class="plan-desktop">' +
       '<div class="plan-desktop-main">' +
+        rangeBar +
         preCtrl +
         '<div class="cal-day-list">' + cards + "</div>" +
         postCtrl +
@@ -917,17 +1247,23 @@ function renderCalendar() {
       removeExtraCalendarDate(btn.dataset.removeDay);
     });
   });
-  el.querySelector("[data-add-pre-day]")?.addEventListener("click", () => addAdjacentPreTripDay());
-  el.querySelector("[data-add-post-day]")?.addEventListener("click", () => addAdjacentPostTripDay());
-  el.querySelector("[data-pre-date]")?.addEventListener("change", e => {
-    const v = e.target.value;
-    if (v) addExtraCalendarDate(v);
-    e.target.value = "";
+  el.querySelectorAll("[data-change-day]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      openCalendarDateSheet({ mode: "edit", fromDate: btn.dataset.changeDay });
+    });
   });
-  el.querySelector("[data-post-date]")?.addEventListener("change", e => {
-    const v = e.target.value;
-    if (v) addExtraCalendarDate(v);
-    e.target.value = "";
+  el.querySelectorAll("[data-add-pre-day]").forEach(btn => {
+    btn.addEventListener("click", () => openCalendarDateSheet({ mode: "add", kind: "pre" }));
+  });
+  el.querySelectorAll("[data-add-post-day]").forEach(btn => {
+    btn.addEventListener("click", () => openCalendarDateSheet({ mode: "add", kind: "post" }));
+  });
+  el.querySelectorAll("[data-edit-trip-range]").forEach(btn => {
+    btn.addEventListener("click", () => openCalendarDateSheet({ mode: "range" }));
+  });
+  el.querySelectorAll("[data-sync-flight-dates]").forEach(btn => {
+    btn.addEventListener("click", () => syncPlanDatesToFlight());
   });
 }
 
@@ -998,8 +1334,17 @@ function renderCalDayStrip(date, days) {
 
 function renderCalDayView(date, days) {
   const items = calEntriesForDate(date);
-  const removeBtn = isRemovableExtraDay(date)
-    ? '<button type="button" class="cal-day-remove quiet" data-remove-day="' + esc(date) + '">Remove day</button>'
+  const removable = isRemovableExtraDay(date);
+  const changeable = removable || (state.extraDates || []).includes(date);
+  const dayActions = (removable || changeable)
+    ? '<div class="cal-day-remove-row">' +
+        (changeable
+          ? '<button type="button" class="cal-day-remove quiet" data-change-day="' + esc(date) + '">Change date</button>'
+          : "") +
+        (removable
+          ? '<button type="button" class="cal-day-remove quiet" data-remove-day="' + esc(date) + '">Remove day</button>'
+          : "") +
+      "</div>"
     : "";
 
   return (
@@ -1009,7 +1354,7 @@ function renderCalDayView(date, days) {
         renderCalDayStrip(date, days) +
         '<button type="button" class="cal-add-fab" data-add-at="' + esc(date) + '" data-hour="14:00" aria-label="Add activity">+</button>' +
       "</div>" +
-      (removeBtn ? '<div class="cal-day-remove-row">' + removeBtn + "</div>" : "") +
+      dayActions +
       renderCalDayTimeline(date, items) +
     "</div>"
   );
@@ -1051,6 +1396,9 @@ function wireCalDayView(el, days) {
   });
   el.querySelectorAll("[data-remove-day]").forEach(btn => {
     btn.addEventListener("click", () => removeExtraCalendarDate(btn.dataset.removeDay));
+  });
+  el.querySelectorAll("[data-change-day]").forEach(btn => {
+    btn.addEventListener("click", () => openCalendarDateSheet({ mode: "edit", fromDate: btn.dataset.changeDay }));
   });
   wireVotes(el, "data-calvote");
 
@@ -2214,7 +2562,7 @@ function migrateLegacyVotes(votes) {
 
 
 const UI_KEY = "travis_ui_state";
-const UI_FIELDS = ["nav", "dates", "datesOpen", "tier", "pkgSort", "fltStops", "fltSort", "fltVotedOnly", "stayCat", "staySort", "stayVotedOnly", "actMostVoted", "actVotedOnly", "areas", "planTab", "recFilter", "staysView", "resTab", "resSort", "resVotedOnly", "resNoVeto", "feedFilter", "exploreTab", "actSection", "foodFilter", "calDay"];
+const UI_FIELDS = ["nav", "dates", "datesOpen", "tier", "pkgSort", "fltStops", "fltSort", "fltVotedOnly", "stayCat", "staySort", "stayVotedOnly", "actMostVoted", "actVotedOnly", "areas", "planTab", "recFilter", "staysView", "resTab", "resSort", "resVotedOnly", "resNoVeto", "feedFilter", "exploreTab", "actSection", "foodFilter", "calDay", "planArrive", "planDepart", "planDatesManual"];
 const ACTIVITY_SECTIONS = ["all", "food", "culture", "entertainment", "outdoors", "business"];
 const ACTIVITY_SECTION_META = {
   all: { label: "All", plural: "experiences", icon: "grid" },
@@ -2282,6 +2630,14 @@ function applySavedUiState() {
     }
     if (k === "datesOpen") {
       state.datesOpen = saved.datesOpen !== false;
+      continue;
+    }
+    if (k === "planArrive" || k === "planDepart") {
+      state[k] = normalizeIsoDate(saved[k]) || null;
+      continue;
+    }
+    if (k === "planDatesManual") {
+      state.planDatesManual = !!saved.planDatesManual;
       continue;
     }
     state[k] = saved[k];
@@ -2451,6 +2807,9 @@ const state = {
   calEntries: [],
   customActivities: [],
   extraDates: [],
+  planArrive: null,
+  planDepart: null,
+  planDatesManual: false,
 };
 
 function syncGuideStays() {
@@ -8813,12 +9172,21 @@ installPullToRefresh({
 if (planParam === "map") { setExploreTab("stays"); setStaysView("map"); }
 
 /* ================= Explore pick detail modal (food + activities) ================= */
-const PICK_CORE_DAYS = [
-  { date: "2027-05-27", label: "Thu 27" },
-  { date: "2027-05-28", label: "Fri 28" },
-  { date: "2027-05-29", label: "Sat 29" },
-  { date: "2027-05-30", label: "Sun 30" },
-];
+/** Day chips for Add to Plan: always mirrors the adaptive Plan calendar. */
+function pickPlanDays() {
+  const days = tripDaysVisible();
+  if (days.length) {
+    return days.map(d => {
+      const m = dayMeta(d.date);
+      return { date: d.date, label: m.shortBadge, role: d.role };
+    });
+  }
+  return (TRIP_DAYS || []).slice(0, 4).map(d => ({
+    date: d.date,
+    label: dayMeta(d.date).shortBadge,
+    role: "core",
+  }));
+}
 const FOOD_SLOTS = ["20:00", "20:30", "21:15", "22:00"];
 const ACTIVITY_SLOTS_UI = ["10:00", "11:30", "14:00", "16:30"];
 const AREA_COORDS = {
@@ -9032,9 +9400,10 @@ function openExplorePickSheet(item) {
   const t = getTally(item.id);
   const existing = findEntryBySource(state.calEntries, item.id);
   const slots = meta.food ? FOOD_SLOTS : ACTIVITY_SLOTS_UI;
-  const defDay = existing?.date && PICK_CORE_DAYS.some(d => d.date === existing.date)
+  const planDays = pickPlanDays();
+  const defDay = existing?.date && planDays.some(d => d.date === existing.date)
     ? existing.date
-    : PICK_CORE_DAYS[0].date;
+    : (planDays.find(d => d.role === "core") || planDays[0])?.date;
   const defTime = existing?.start && slots.includes(existing.start) ? existing.start : "";
   const content = prepDetailSheet("pick-sheet");
   // pickSheetState set after prepDetailSheet (prep clears it)
@@ -9093,7 +9462,7 @@ function openExplorePickSheet(item) {
         <div class="cal-sheet-section" style="margin:0">
           <div class="cal-sheet-label">Day</div>
           <div class="cal-chip-row" data-pick-days>
-            ${PICK_CORE_DAYS.map(d => `<button type="button" class="cal-chip${d.date === defDay ? " active" : ""}" data-pick-day="${esc(d.date)}">${esc(d.label)}</button>`).join("")}
+            ${planDays.map(d => `<button type="button" class="cal-chip${d.date === defDay ? " active" : ""}" data-pick-day="${esc(d.date)}">${esc(d.label)}</button>`).join("")}
           </div>
         </div>
         <div class="cal-sheet-section" style="margin:12px 0 0">
@@ -9132,7 +9501,7 @@ function openExplorePickSheet(item) {
   document.getElementById("pickSheetCta")?.addEventListener("click", () => {
     if (!pickSheetState) return;
     const time = pickSheetState.time || (meta.food ? "20:30" : "11:30");
-    const day = pickSheetState.day || PICK_CORE_DAYS[0].date;
+    const day = pickSheetState.day || pickPlanDays()[0]?.date;
     scheduleSourceOnCalendar({
       sourceId: item.id,
       title: item.name,
