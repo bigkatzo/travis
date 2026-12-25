@@ -193,14 +193,16 @@ html[data-theme="light"] {
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    @apply font-sans;
+    overflow-x: clip;
+  }
   body {
     @apply bg-background text-foreground antialiased;
     background-color: var(--background);
     background-image: none;
     min-height: 100dvh;
-  }
-  html {
-    @apply font-sans;
+    overflow-x: clip;
   }
   h1,
   h2,
@@ -255,6 +257,16 @@ textarea {
   margin: 0 auto;
   min-height: 100dvh;
   position: relative;
+  overflow-x: clip;
+  width: 100%;
+}
+@media (min-width: 1024px) {
+  .travis-shell {
+    max-width: 1280px;
+  }
+  .travis-shell-narrow {
+    max-width: 720px;
+  }
 }
 
 .travis-card {
@@ -318,6 +330,11 @@ html[data-theme="dark"] {
   justify-content: center;
   padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
   pointer-events: none;
+}
+@media (min-width: 1024px) {
+  .bottom-nav {
+    display: none;
+  }
 }
 .bottom-nav-inner {
   pointer-events: auto;

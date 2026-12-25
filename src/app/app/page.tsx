@@ -97,13 +97,16 @@ export default function AppHomePage() {
   const trips = myTrips();
 
   return (
-    <div className="travis-shell px-4 pb-24 pt-6 sm:px-6">
-      <header className="mb-6 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Voyager size={40} expression="idle" />
+    <div className="travis-shell px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-12 lg:pt-8">
+      <header className="mb-6 flex items-center justify-between lg:mb-10">
+        <div className="flex items-center gap-2 lg:gap-3">
+          <Voyager size={40} expression="idle" className="lg:hidden" />
+          <Voyager size={52} expression="idle" className="hidden lg:block" />
           <div>
-            <p className="font-display text-lg font-bold leading-tight">Travis</p>
-            <p className="text-xs text-[var(--muted-foreground)]">
+            <p className="font-display text-lg font-bold leading-tight text-[var(--travis-green)] lg:text-2xl">
+              Travis
+            </p>
+            <p className="text-xs text-[var(--muted-foreground)] lg:text-sm">
               Hey, {currentUser.displayName}
             </p>
           </div>
@@ -113,71 +116,75 @@ export default function AppHomePage() {
         </GlassButton>
       </header>
 
-      <div className="mb-6 flex flex-col gap-3">
-        <GlassButton
-          asChild
-          size="lg"
-          className="w-full font-bold"
-          material="tinted"
-        >
-          {/* Static public/ HTML — plain <a>, not next/link (avoids RSC prefetch). */}
-          <a
-            href="/plan/index.html"
-            className="bg-[var(--travis-green)] text-white"
-          >
-            Open trip planner
-          </a>
-        </GlassButton>
-        <GlassButton asChild size="lg" surface="frosted" className="w-full">
-          <Link href="/app/create">Start a new trip</Link>
-        </GlassButton>
-      </div>
-
-      <h2 className="mb-3 font-display text-xl font-bold">Your trips</h2>
-      {trips.length === 0 ? (
-        <GlassCard className="p-6 text-center" surface="frosted">
-          <Voyager size={64} expression="waiting" className="mx-auto" />
-          <p className="mt-3 font-semibold">No trips yet</p>
-          <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-            Tell Travis where you&apos;re going — he&apos;ll put it together.
-          </p>
-        </GlassCard>
-      ) : (
-        <div className="flex flex-col gap-3">
-          {trips.map((t) => (
-            <div key={t.id} className="flex flex-col gap-2">
-              <a href="/plan/index.html">
-                <GlassCard className="p-4 transition hover:scale-[1.01]" surface="frosted">
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl"
-                      style={{
-                        background:
-                          "linear-gradient(145deg, #19C76B 0%, #073B30 100%)",
-                      }}
-                    >
-                      <Voyager size={36} expression="idle" color="#FFDA55" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-display font-bold">{t.name}</p>
-                      <p className="text-sm text-[var(--muted-foreground)]">
-                        {t.destination} · open planner
-                      </p>
-                    </div>
-                  </div>
-                </GlassCard>
-              </a>
-              <Link
-                href={`/app/trips/${t.id}`}
-                className="px-1 text-xs font-semibold text-[var(--muted-foreground)] underline-offset-2 hover:underline"
-              >
-                Tab, crew &amp; assistant →
-              </Link>
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] lg:items-start lg:gap-10">
+        <div>
+          <h2 className="mb-3 font-display text-xl font-bold lg:mb-5 lg:text-2xl">Your trips</h2>
+          {trips.length === 0 ? (
+            <GlassCard className="p-6 text-center lg:p-10" surface="frosted">
+              <Voyager size={64} expression="waiting" className="mx-auto" />
+              <p className="mt-3 font-semibold">No trips yet</p>
+              <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+                Tell Travis where you&apos;re going — he&apos;ll put it together.
+              </p>
+            </GlassCard>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:gap-5">
+              {trips.map((t) => (
+                <div key={t.id} className="flex flex-col gap-2">
+                  <a href="/plan/index.html">
+                    <GlassCard className="p-4 transition hover:scale-[1.01] lg:p-5" surface="frosted">
+                      <div className="flex items-center gap-3">
+                        <div
+                          className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl lg:h-16 lg:w-16"
+                          style={{
+                            background:
+                              "linear-gradient(145deg, #19C76B 0%, #073B30 100%)",
+                          }}
+                        >
+                          <Voyager size={36} expression="idle" color="#FFDA55" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-display font-bold lg:text-lg">{t.name}</p>
+                          <p className="text-sm text-[var(--muted-foreground)]">
+                            {t.destination} · open planner
+                          </p>
+                        </div>
+                      </div>
+                    </GlassCard>
+                  </a>
+                  <Link
+                    href={`/app/trips/${t.id}`}
+                    className="px-1 text-xs font-semibold text-[var(--muted-foreground)] underline-offset-2 hover:underline"
+                  >
+                    Tab, crew &amp; assistant →
+                  </Link>
+                </div>
+              ))}
             </div>
-          ))}
+          )}
         </div>
-      )}
 
+        <div className="mt-6 flex flex-col gap-3 lg:sticky lg:top-8 lg:mt-0 lg:rounded-[1.75rem] lg:border lg:border-[var(--border)] lg:bg-[var(--card)] lg:p-6">
+          <p className="hidden font-display text-lg font-bold lg:block">Start</p>
+          <GlassButton
+            asChild
+            size="lg"
+            className="w-full font-bold"
+            material="tinted"
+          >
+            {/* Static public/ HTML — plain <a>, not next/link (avoids RSC prefetch). */}
+            <a
+              href="/plan/index.html"
+              className="bg-[var(--travis-green)] text-white"
+            >
+              Open trip planner
+            </a>
+          </GlassButton>
+          <GlassButton asChild size="lg" surface="frosted" className="w-full">
+            <Link href="/app/create">Start a new trip</Link>
+          </GlassButton>
+        </div>
+      </div>
     </div>
   );
 }
