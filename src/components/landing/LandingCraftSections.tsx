@@ -286,10 +286,10 @@ export function GroupChatSection() {
   return (
     <section
       id="group-chat"
-      className="relative -mt-8 overflow-hidden px-5 pb-20 pt-24 sm:-mt-10 sm:px-8 sm:pb-28 sm:pt-32"
+      className="relative overflow-hidden px-5 py-20 sm:px-8 sm:py-28"
       style={{
         background:
-          "radial-gradient(ellipse 60% 45% at 80% 20%, rgba(165,139,246,0.12), transparent 55%), radial-gradient(ellipse 50% 40% at 10% 80%, rgba(25,199,107,0.08), transparent 50%), #F6F5EF",
+          "radial-gradient(ellipse 60% 45% at 80% 20%, rgba(165,139,246,0.12), transparent 55%), radial-gradient(ellipse 50% 40% at 10% 80%, rgba(25,199,107,0.08), transparent 50%), #EEF6FF",
       }}
     >
       <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-col items-center">

@@ -18,6 +18,7 @@ import { FlightTrail, HorizonGlow } from "@/components/landing/TravelMotifs";
 import {
   HeroProductPreview,
   MockExplore,
+  MockGroupChat,
   MockOrganize,
   MockVote,
 } from "@/components/landing/ProductMocks";
@@ -41,8 +42,18 @@ const VOICE = [
   "Travis in control",
 ];
 
-/** Product-showcase bands restored from pre-#31 landing (group-chat band replaced by GroupChatSection). */
+/**
+ * Numbered product-showcase bands. Lead `01` is the original MockGroupChat visual
+ * with updated positioning copy; craft sections sit between 01 and 02 in the page flow.
+ */
 const BENEFITS = [
+  {
+    id: "happen",
+    title: "Make the trip actually happen.",
+    body: "One agent that builds and follows the plan — not fifty unread messages.",
+    band: "canvas" as const,
+    Mock: MockGroupChat,
+  },
   {
     id: "explore",
     title: "Explore together.",
@@ -190,8 +201,7 @@ function BenefitSection({
 }) {
   const ref = useRef<HTMLElement>(null);
   const reduce = useReducedMotion();
-  // Preserve original flip parity (explore was index 1 → flipped).
-  const flip = (index + 1) % 2 === 1;
+  const flip = index % 2 === 1;
   const { scrollYProgress } = useScroll({
     target: ref,
     offset: ["start end", "end start"],
@@ -215,7 +225,9 @@ function BenefitSection({
       ref={ref}
       id={item.id}
       data-benefit={item.id}
-      className={`relative flex min-h-[92dvh] items-center overflow-hidden px-5 py-16 sm:px-8 sm:py-24 ${bandClass}`}
+      className={`relative flex min-h-[92dvh] items-center overflow-hidden px-5 py-16 sm:px-8 sm:py-24 ${
+        index === 0 ? "-mt-8 pt-24 sm:-mt-10 sm:pt-32" : ""
+      } ${bandClass}`}
     >
       <HorizonGlow
         variant={
@@ -226,7 +238,9 @@ function BenefitSection({
       <div className="relative z-10 mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
         <motion.div
           style={{ y: visualY }}
-          className={`relative scale-[1.02] sm:scale-105 ${flip ? "lg:order-2" : ""}`}
+          className={`relative scale-[1.02] sm:scale-105 ${flip ? "lg:order-2" : ""} ${
+            index === 0 ? "pb-12 sm:pb-16" : ""
+          }`}
         >
           <Mock />
         </motion.div>
@@ -388,12 +402,14 @@ export function LandingPage() {
         </div>
       </div>
 
-      {/* #group-chat pulls under the angled ribbon (replaces old "out of the group chat" band). */}
+      {/* Lead 01: original MockGroupChat visual with updated positioning copy. */}
+      <BenefitSection item={BENEFITS[0]} index={0} />
+
       <GroupChatSection />
       <TellTravisSection />
 
-      {BENEFITS.map((item, index) => (
-        <BenefitSection key={item.id} item={item} index={index} />
+      {BENEFITS.slice(1).map((item, index) => (
+        <BenefitSection key={item.id} item={item} index={index + 1} />
       ))}
 
       <EveryoneHappySection />
