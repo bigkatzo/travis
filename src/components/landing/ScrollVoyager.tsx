@@ -19,7 +19,8 @@ const STAGES: Array<{ expression: VoyagerExpression; pose: VoyagerPose }> = [
 /**
  * Desktop-only UFO guide — banks along the right edge after the hero,
  * reacting to scroll progress. Hidden while the hero is in view so it
- * doesn't compete with the hero Voyager.
+ * doesn't compete with the hero Voyager. Also fades out over the Meet
+ * Travis purple showcase (#meet) so the centerpiece stays uncluttered.
  */
 export function ScrollVoyager() {
   const reduce = useReducedMotion();
@@ -28,9 +29,11 @@ export function ScrollVoyager() {
   const y = useTransform(smooth, [0.08, 1], ["18vh", "78vh"]);
   const x = useTransform(smooth, [0.08, 0.35, 0.6, 0.85, 1], ["4vw", "1vw", "6vw", "2vw", "5vw"]);
   const rotate = useTransform(smooth, [0.08, 0.3, 0.55, 0.8, 1], [-8, -22, -6, -20, -10]);
-  const opacity = useTransform(smooth, [0, 0.08, 0.12, 0.92, 1], [0, 0, 1, 1, 0.35]);
+  const scrollOpacity = useTransform(smooth, [0, 0.08, 0.12, 0.92, 1], [0, 0, 1, 1, 0.35]);
   const scale = useTransform(smooth, [0.08, 0.5, 1], [0.88, 1.02, 0.94]);
   const [stage, setStage] = useState(0);
+  const [meetVisible, setMeetVisible] = useState(false);
+  const opacity = useTransform(scrollOpacity, (v) => (meetVisible ? 0 : v));
 
   useEffect(() => {
     if (reduce) return;
@@ -40,6 +43,17 @@ export function ScrollVoyager() {
       setStage(i);
     });
   }, [smooth, reduce]);
+
+  useEffect(() => {
+    const el = document.getElementById("meet");
+    if (!el) return;
+    const io = new IntersectionObserver(
+      ([entry]) => setMeetVisible(Boolean(entry?.isIntersecting)),
+      { threshold: 0.35 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   if (reduce) return null;
 
