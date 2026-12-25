@@ -26,12 +26,11 @@ import {
 const EASE = [0.16, 1, 0.3, 1] as const;
 
 const VOICE = [
-  "Start trip.",
-  "Invite friends.",
-  "The group votes.",
-  "Explore together.",
-  "Let Travis organize.",
-  "Find. Agree. Book. Go.",
+  "Add to the chat",
+  "Vote together",
+  "Split the tab",
+  "Book as one",
+  "Out of the chat, on the plane",
 ];
 
 const BENEFITS = [
