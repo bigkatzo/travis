@@ -26,6 +26,8 @@ import {
   entriesForDate,
   findEntryBySource,
   findEntryById,
+  entriesAtSlot,
+  findSlotDuplicate,
   catalogItems,
   resolveCatalogItem,
   computeAdaptiveDays,
@@ -50,6 +52,7 @@ import {
   timelineHourBounds,
   parseDurationToMinutes,
   normalizeClockLabel,
+  parseTimeToMinutes,
 } from "/plan/calendar.js";
 import {
   getBodyScrollLockCount,
@@ -106,7 +109,51 @@ function persistCalendar() {
     entries: state.calEntries || [],
     customActivities: state.customActivities || [],
     extraDates: state.extraDates || [],
+    seedMarks: state.calSeedMarks || [],
   });
+}
+
+const DEMO_DINNER_POLL_MARK = "sat-dinner-poll-v1";
+const DEMO_DINNER_SLOT = { date: "2027-05-29", start: "20:30", durationMin: 90 };
+
+function ensureDemoDinnerPollSeed() {
+  const marks = new Set(state.calSeedMarks || []);
+  if (marks.has(DEMO_DINNER_POLL_MARK)) return;
+
+  const seedA = {
+    id: "cal-seed-sat-dinner-senor",
+    date: DEMO_DINNER_SLOT.date,
+    start: DEMO_DINNER_SLOT.start,
+    durationMin: DEMO_DINNER_SLOT.durationMin,
+    title: "El Señor Martín",
+    place: "Salesas",
+    notes: "Seafood, cooked simply.",
+    category: "food",
+    sourceId: "rec-mr-el-senor-martin",
+    locked: false,
+  };
+  const seedB = {
+    id: "cal-seed-sat-dinner-charrua",
+    date: DEMO_DINNER_SLOT.date,
+    start: DEMO_DINNER_SLOT.start,
+    durationMin: DEMO_DINNER_SLOT.durationMin,
+    title: "Charrúa",
+    place: "Salesas",
+    notes: "Uruguayan, and all about the grill.",
+    category: "food",
+    sourceId: "rec-mr-charrua",
+    locked: false,
+  };
+
+  // One-time demo polish: place both dinners in the free Saturday evening slot.
+  const dropIds = new Set([seedA.id, seedB.id, seedA.sourceId, seedB.sourceId]);
+  const list = (state.calEntries || []).filter(e =>
+    e && !dropIds.has(e.id) && !dropIds.has(e.sourceId)
+  );
+  list.push(seedA, seedB);
+  state.calEntries = list;
+  state.calSeedMarks = [...marks, DEMO_DINNER_POLL_MARK];
+  persistCalendar();
 }
 
 function hydrateCalendar() {
@@ -114,7 +161,9 @@ function hydrateCalendar() {
   state.calEntries = store.entries;
   state.customActivities = store.customActivities;
   state.extraDates = store.extraDates || [];
+  state.calSeedMarks = store.seedMarks || [];
   if (!state.calDay) state.calDay = null;
+  ensureDemoDinnerPollSeed();
 }
 
 function leadingCalendarFlight() {
@@ -404,7 +453,14 @@ function removeCalEntry(id) {
 }
 
 function scheduleSourceOnCalendar({ sourceId, title, place, notes, category, date, start, durationMin }) {
+  const dup = findSlotDuplicate(state.calEntries, { sourceId, date, start, title });
+  if (dup) {
+    showToast("Already proposed for this slot");
+    renderAll();
+    return dup;
+  }
   const existing = sourceId ? findEntryBySource(state.calEntries, sourceId) : null;
+  const peers = entriesAtSlot(state.calEntries, date, start).filter(e => !existing || e.id !== existing.id);
   const entry = {
     id: existing?.id || nextId("cal"),
     date,
@@ -418,7 +474,7 @@ function scheduleSourceOnCalendar({ sourceId, title, place, notes, category, dat
     locked: false,
   };
   upsertCalEntry(entry);
-  showToast("Added to calendar", "check");
+  showToast(peers.length ? "Proposed as alternative" : "Added to calendar", "check");
   renderAll();
   return entry;
 }
@@ -483,6 +539,160 @@ function calLockLabel(entry) {
   return "";
 }
 
+function calVoteId(entry) {
+  return entry?.sourceId || entry?.id || "";
+}
+
+function calSlotKindLabel(entries) {
+  const cats = new Set((entries || []).map(e => e.category || "activity"));
+  if (cats.size === 1 && cats.has("food")) return "Dinner";
+  if (cats.has("food") && cats.size > 1) return "Plans";
+  if (cats.size === 1 && cats.has("activity")) return "Activity";
+  return "Plans";
+}
+
+function calOptionMeta(entry) {
+  const catalog = entry.sourceId
+    ? (resolveCatalogItem(entry.sourceId, state.customActivities)
+      || resolveExplorePick(entry.sourceId)
+      || RECOMMENDATIONS.find(r => r.id === entry.sourceId)
+      || null)
+    : null;
+  const area = entry.place || catalog?.area || "";
+  const tag = catalog?.tag || (entry.category === "food" ? "Restaurant" : "Activity");
+  let spend = "";
+  if (catalog && typeof pickDetailMeta === "function") {
+    try {
+      const meta = pickDetailMeta(catalog);
+      if (meta?.priceUsd > 0) spend = "~" + moneyText(meta.priceUsd);
+    } catch { /* pickDetailMeta may not be ready during early boot */ }
+  }
+  const line = [area, spend || tag].filter(Boolean).join(" · ");
+  const photo = catalog ? pickPhotoForItem(catalog) : (entry.category === "food" ? (PHOTOS.dining || "") : (PHOTOS.centro || ""));
+  return { line, photo, catalog };
+}
+
+function calSlotLeadState(entries) {
+  const cands = (entries || []).map(e => {
+    const id = calVoteId(e);
+    return { id, entry: e, t: getTally(id), priceUsd: null };
+  });
+  return rankOptions(cands);
+}
+
+function renderCalLockedBlock(e) {
+  const sub = [e.place, e.notes].filter(Boolean).join(" · ");
+  const lock = calLockLabel(e);
+  return (
+    '<button type="button" class="cal-block ' + calBlockClass(e) + '" data-cal-entry="' + esc(e.id) + '"' + (e.locked ? ' data-cal-locked="1"' : "") + ">" +
+      '<div class="cal-block-time">' + esc(timeRangeLabel(e)) + "</div>" +
+      '<div class="cal-block-title">' + esc(e.title) + "</div>" +
+      (sub ? '<div class="cal-block-sub">' + esc(sub) + "</div>" : "") +
+      (lock ? '<span class="cal-block-lock">' + esc(lock) + "</span>" : "") +
+    "</button>"
+  );
+}
+
+function renderCalSingleOption(entry) {
+  const meta = calOptionMeta(entry);
+  const sub = meta.line || [entry.place, entry.notes].filter(Boolean).join(" · ");
+  return (
+    '<div class="cal-slot-solo" data-slot-solo="' + esc(entry.id) + '">' +
+      '<button type="button" class="cal-block ' + calBlockClass(entry) + '" data-cal-entry="' + esc(entry.id) + '">' +
+        '<div class="cal-block-time">' + esc(timeRangeLabel(entry)) + "</div>" +
+        '<div class="cal-block-title">' + esc(entry.title) + "</div>" +
+        (sub ? '<div class="cal-block-sub">' + esc(sub) + "</div>" : "") +
+      "</button>" +
+      '<button type="button" class="cal-propose-alt" data-propose-alt-date="' + esc(entry.date) + '" data-propose-alt-start="' + esc(entry.start) + '" aria-label="Propose alternative">' +
+        '<span aria-hidden="true">+</span> Propose alternative' +
+      "</button>" +
+    "</div>"
+  );
+}
+
+function renderCalSlotPoll(entries) {
+  if (!entries.length) return "";
+  if (entries.length === 1) return renderCalSingleOption(entries[0]);
+
+  const start = entries[0].start;
+  const kind = calSlotKindLabel(entries);
+  const lead = calSlotLeadState(entries);
+  const leadIds = new Set((lead.leaders || []).map(l => l.id));
+  const isTie = lead.status === "tie";
+  const header =
+    '<div class="cal-poll-head">' +
+      '<div class="cal-poll-head-main">' +
+        '<span class="cal-poll-time">' + esc(start) + "</span>" +
+        '<span class="cal-poll-dot" aria-hidden="true">·</span>' +
+        '<span>' + esc(kind) + "</span>" +
+        '<span class="cal-poll-dot" aria-hidden="true">·</span>' +
+        '<span>' + entries.length + " options</span>" +
+        '<span class="cal-poll-dot" aria-hidden="true">·</span>' +
+        '<span class="cal-poll-vote-lbl">Voting</span>' +
+      "</div>" +
+      '<button type="button" class="cal-propose-alt compact" data-propose-alt-date="' + esc(entries[0].date) + '" data-propose-alt-start="' + esc(start) + '" aria-label="Propose alternative">+</button>' +
+    "</div>";
+
+  const cards = entries.map(entry => {
+    const voteId = calVoteId(entry);
+    const meta = calOptionMeta(entry);
+    const myVote = state.profileId && voteId ? state.votes[state.profileId]?.[voteId]?.vote : null;
+    const t = voteId ? getTally(voteId) : { yesPpl: 0, maybePpl: 0, noPpl: 0, details: [] };
+    const score = actScore(t);
+    let badge = "";
+    if (lead.status === "lead" && leadIds.has(voteId)) {
+      badge = '<span class="cal-poll-badge leading">Leading</span>';
+    } else if (isTie && leadIds.has(voteId)) {
+      badge = '<span class="cal-poll-badge tied">Tied</span>';
+    }
+    return (
+      '<article class="cal-poll-option' + (badge ? " is-top" : "") + '" data-cal-poll-opt="' + esc(entry.id) + '">' +
+        '<div class="cal-poll-hit" role="button" tabindex="0" data-cal-entry="' + esc(entry.id) + '">' +
+          (meta.photo
+            ? '<img class="cal-poll-thumb" src="' + esc(meta.photo) + '" alt="" loading="lazy" decoding="async" />'
+            : '<div class="cal-poll-thumb placeholder" aria-hidden="true"></div>') +
+          '<div class="cal-poll-body">' +
+            '<div class="cal-poll-title-row">' +
+              '<div class="cal-poll-title">' + esc(entry.title) + "</div>" +
+              badge +
+            "</div>" +
+            (meta.line ? '<div class="cal-poll-meta">' + esc(meta.line) + "</div>" : "") +
+          "</div>" +
+        "</div>" +
+        '<div class="cal-poll-avs" data-stop-prop>' + voterAvatars(voteId, "cal-avs") + noVoterAvatars(voteId) + "</div>" +
+        '<div class="cal-poll-foot" data-stop-prop>' +
+          voteButtons(voteId, myVote, "data-calvote") +
+          '<div class="cal-poll-foot-meta">' +
+            (score ? '<span class="cal-poll-score">' + esc(score) + "</span>" : "") +
+            '<button type="button" class="cal-poll-withdraw" data-cal-withdraw="' + esc(entry.id) + '" aria-label="Withdraw ' + esc(entry.title) + '">Withdraw</button>' +
+          "</div>" +
+        "</div>" +
+      "</article>"
+    );
+  }).join("");
+
+  return '<div class="cal-slot-poll" role="group" aria-label="' + esc(start + " " + kind + " options") + '">' + header + cards + "</div>";
+}
+
+function groupHourEntries(starting) {
+  const locked = [];
+  const byStart = new Map();
+  for (const e of starting) {
+    if (e.locked || e.category === "wedding" || e.category === "travel" || e.category === "stay"
+      || String(e.id || "").startsWith("ev-") || String(e.id || "").startsWith("sys-")) {
+      locked.push(e);
+      continue;
+    }
+    const key = e.start || "";
+    if (!byStart.has(key)) byStart.set(key, []);
+    byStart.get(key).push(e);
+  }
+  const groups = [...byStart.entries()]
+    .sort((a, b) => (parseTimeToMinutes(a[0]) ?? 0) - (parseTimeToMinutes(b[0]) ?? 0))
+    .map(([, list]) => list);
+  return { locked, groups };
+}
+
 function renderCalendar() {
   const el = document.getElementById("plan-calendar");
   if (!el) return;
@@ -506,12 +716,34 @@ function renderCalendar() {
     const role = day.role || dayRole(day.date, arrive, depart);
     const isArrival = !all && day.date === arrive;
     const isDeparture = !all && day.date === depart;
-    const previews = items.slice(0, 3).map(e =>
-      '<div class="cal-preview ' + calPreviewClass(e) + '">' +
-        '<span class="cal-preview-t">' + esc(timeRangeLabel(e)) + "</span>" +
-        '<span class="cal-preview-n">' + esc(e.title) + "</span>" +
-      "</div>"
-    ).join("");
+    const previewRows = [];
+    const seenStarts = new Set();
+    for (const e of items) {
+      if (previewRows.length >= 3) break;
+      const isSys = e.locked || e.category === "wedding" || e.category === "travel" || e.category === "stay"
+        || String(e.id || "").startsWith("ev-") || String(e.id || "").startsWith("sys-");
+      if (!isSys && e.start && !seenStarts.has(e.start)) {
+        const peers = items.filter(x => x.start === e.start && !x.locked && x.category !== "wedding" && x.category !== "travel" && x.category !== "stay");
+        if (peers.length > 1) {
+          seenStarts.add(e.start);
+          previewRows.push(
+            '<div class="cal-preview">' +
+              '<span class="cal-preview-t">' + esc(e.start) + "</span>" +
+              '<span class="cal-preview-n">' + peers.length + " options · Voting</span>" +
+            "</div>"
+          );
+          continue;
+        }
+      }
+      if (!isSys) seenStarts.add(e.start);
+      previewRows.push(
+        '<div class="cal-preview ' + calPreviewClass(e) + '">' +
+          '<span class="cal-preview-t">' + esc(timeRangeLabel(e)) + "</span>" +
+          '<span class="cal-preview-n">' + esc(e.title) + "</span>" +
+        "</div>"
+      );
+    }
+    const previews = previewRows.join("");
     const more = items.length > 3 ? '<div class="cal-preview-more">+' + (items.length - 3) + " more</div>" : "";
     let tag = "";
     if (role === "pre") tag = '<span class="tag pre">Pre-trip</span>';
@@ -631,18 +863,9 @@ function renderCalDayView(date, days, rangeLabel) {
     const covered = items.some(e => isHourCovered(e, h) && !entryStartsInHour(e, h));
     let body = "";
     if (starting.length) {
-      body = starting.map(e => {
-        const sub = [e.place, e.notes].filter(Boolean).join(" · ");
-        const lock = calLockLabel(e);
-        return (
-          '<button type="button" class="cal-block ' + calBlockClass(e) + '" data-cal-entry="' + esc(e.id) + '"' + (e.locked ? ' data-cal-locked="1"' : "") + ">" +
-            '<div class="cal-block-time">' + esc(timeRangeLabel(e)) + "</div>" +
-            '<div class="cal-block-title">' + esc(e.title) + "</div>" +
-            (sub ? '<div class="cal-block-sub">' + esc(sub) + "</div>" : "") +
-            (lock ? '<span class="cal-block-lock">' + esc(lock) + "</span>" : "") +
-          "</button>"
-        );
-      }).join("");
+      const { locked, groups } = groupHourEntries(starting);
+      body = locked.map(renderCalLockedBlock).join("")
+        + groups.map(renderCalSlotPoll).join("");
     } else if (!covered) {
       body =
         '<button type="button" class="cal-slot-add" data-add-at="' + esc(date) + '" data-hour="' + esc(label) + '">' +
@@ -700,12 +923,36 @@ function wireCalDayView(el, days) {
   el.querySelectorAll("[data-add-at]").forEach(btn => {
     btn.addEventListener("click", () => openAddActivitySheet({ date: btn.dataset.addAt, start: btn.dataset.hour || "14:00" }));
   });
+  el.querySelectorAll("[data-propose-alt-date]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      openAddActivitySheet({
+        date: btn.dataset.proposeAltDate,
+        start: btn.dataset.proposeAltStart || "20:30",
+      });
+    });
+  });
+  el.querySelectorAll("[data-cal-withdraw]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      removeCalEntry(btn.dataset.calWithdraw);
+      if (state.calDay) renderCalendar();
+    });
+  });
   el.querySelectorAll("[data-cal-entry]").forEach(btn => {
-    btn.addEventListener("click", () => openCalEntrySheet(btn.dataset.calEntry));
+    const open = () => openCalEntrySheet(btn.dataset.calEntry);
+    btn.addEventListener("click", open);
+    btn.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        open();
+      }
+    });
   });
   el.querySelectorAll("[data-remove-day]").forEach(btn => {
     btn.addEventListener("click", () => removeExtraCalendarDate(btn.dataset.removeDay));
   });
+  wireVotes(el, "data-calvote");
 }
 
 function openAddToCalendarSheet(item) {
