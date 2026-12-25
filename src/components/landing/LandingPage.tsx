@@ -303,20 +303,25 @@ export function LandingPage() {
       <ScrollVoyager />
       <Hero />
 
-      <div className="overflow-hidden border-y border-[#5B3CE8] bg-[#6D4AFF] py-4 text-white">
-        <div
-          className={`flex gap-12 whitespace-nowrap font-display text-[13px] font-semibold tracking-[-0.01em] sm:text-sm sm:tracking-[-0.015em] ${
-            reduce ? "" : "landing-marquee"
-          }`}
-        >
-          {[...VOICE, ...VOICE].map((line, i) => (
-            <span key={`${line}-${i}`} className="inline-flex items-center gap-12">
-              {line}
-              <span aria-hidden className="text-[rgba(255,255,255,0.45)]">
-                ·
+      <div className="relative z-10 overflow-x-clip py-5 sm:py-6">
+        <div className="-mx-6 w-[calc(100%+3rem)] -rotate-[1.5deg] border-y border-[#5B3CE8] bg-[#6D4AFF] py-4 text-white sm:py-5">
+          <div
+            className={`flex gap-10 whitespace-nowrap font-display text-xl font-extrabold italic leading-none tracking-[-0.03em] text-white sm:gap-12 sm:text-2xl lg:text-[28px] ${
+              reduce ? "" : "landing-marquee"
+            }`}
+          >
+            {[...VOICE, ...VOICE].map((line, i) => (
+              <span key={`${line}-${i}`} className="inline-flex items-center gap-10 sm:gap-12">
+                {line}
+                <span
+                  aria-hidden
+                  className="text-[0.85em] font-bold not-italic text-[rgba(255,255,255,0.42)]"
+                >
+                  ·
+                </span>
               </span>
-            </span>
-          ))}
+            ))}
+          </div>
         </div>
       </div>
 
