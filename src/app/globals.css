@@ -436,6 +436,67 @@ html[data-theme="dark"] {
   }
 }
 
+/*
+ * Hero Voyager OVNI hover — silky sine-wave float on an INNER wrapper.
+ * Outer fly-in (framer-motion) settles at identity; this loop is delayed
+ * by --voyager-intro-delay so amplitude starts from 0 with zero seam.
+ */
+@keyframes voyager-ovni-float {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate3d(0, -3.5px, 0) rotate(-1.5deg);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0) rotate(0deg);
+  }
+  75% {
+    transform: translate3d(0, -3px, 0) rotate(1.5deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+@keyframes voyager-ovni-glow {
+  0% {
+    opacity: 0.48;
+    transform: translate3d(-50%, 0, 0) scale(0.92);
+  }
+  50% {
+    opacity: 0.82;
+    transform: translate3d(-50%, 0, 0) scale(1.1);
+  }
+  100% {
+    opacity: 0.48;
+    transform: translate3d(-50%, 0, 0) scale(0.92);
+  }
+}
+
+.voyager-ovni-hover {
+  transform: translate3d(0, 0, 0) rotate(0deg);
+  transform-origin: 50% 55%;
+  will-change: transform;
+  animation: voyager-ovni-float 5.1s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  animation-delay: var(--voyager-intro-delay, 1.2s);
+}
+
+.voyager-ovni-glow {
+  opacity: 0.55;
+  transform: translate3d(-50%, 0, 0) scale(1);
+  will-change: transform, opacity;
+  animation: voyager-ovni-glow 5.1s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  animation-delay: var(--voyager-intro-delay, 1.2s);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voyager-ovni-hover,
+  .voyager-ovni-glow {
+    animation: none !important;
+  }
+}
+
 /* /app sign-in shell — flat, no ambient haze */
 .app-signin-shell {
   background: var(--canvas);
