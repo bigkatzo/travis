@@ -76,7 +76,7 @@ const BENEFITS = [
   {
     id: "explore",
     title: "Explore & vote together.",
-    body: "Shared shortlists for flights, stays, and activities — decide in seconds.",
+    body: "Shared shortlists for flights, stays, and activities — decide as a group.",
     step: "03",
     band: "sky" as const,
     destination: undefined as DestinationVariant | undefined,
