@@ -325,7 +325,7 @@ function AppHomePage() {
             <JoinWithCode />
             <button
               type="button"
-              className="inline-flex h-11 items-center justify-center rounded-full bg-[#19C76B] px-5 text-sm font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.25)] transition hover:brightness-105 active:scale-[0.985]"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-5 py-2.5 text-sm font-bold leading-none text-white shadow-[0_8px_20px_rgba(25,199,107,0.25)] transition hover:brightness-105 active:scale-[0.985]"
               onClick={() => router.push("/app/create")}
             >
               + New trip
@@ -344,23 +344,25 @@ function AppHomePage() {
           <section className="mx-auto flex max-w-md flex-col items-center py-10 text-center lg:py-20">
             <Voyager size={96} expression="waiting" pose="hover" />
             <h2 className="mt-5 font-display text-2xl font-bold tracking-tight">No trips yet</h2>
-            <div className="mt-8 flex w-full max-w-md flex-col gap-3 sm:flex-row sm:justify-center">
+            {/*
+              Avoid flex-1 in a column: it sets flex-basis:0% and can collapse h-12
+              into a flat strip on iOS. Use w-full + min-h-12 + py for a solid 48px pill.
+            */}
+            <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
               <button
                 type="button"
-                className="inline-flex h-12 flex-1 items-center justify-center rounded-2xl bg-[#19C76B] px-5 text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105"
+                className="inline-flex min-h-12 w-full shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-6 py-3.5 text-[15px] font-bold leading-none text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
                 onClick={() => router.push("/app/create")}
               >
                 New trip
               </button>
               <a
                 href="/t/mad-9k4x7p2q"
-                className="inline-flex h-12 flex-1 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] px-5 text-[15px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))]"
+                className="inline-flex min-h-12 w-full shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--card)] px-6 py-3.5 text-[15px] font-semibold leading-none text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))] active:scale-[0.985]"
               >
                 Madrid demo
               </a>
-            </div>
-            <div className="mt-4 flex justify-center">
-              <JoinWithCode />
+              <JoinWithCode className="w-full [&_button]:h-12 [&_button]:min-h-12 [&_button]:w-full [&_button]:rounded-full [&_button]:px-6 [&_button]:py-3.5 [&_button]:text-[15px] [&_button]:leading-none" />
             </div>
           </section>
         ) : (
