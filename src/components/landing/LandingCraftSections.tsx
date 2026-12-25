@@ -286,10 +286,10 @@ export function GroupChatSection() {
   return (
     <section
       id="group-chat"
-      className="relative overflow-hidden px-5 py-20 sm:px-8 sm:py-28"
+      className="relative -mt-8 overflow-hidden px-5 pb-20 pt-24 sm:-mt-10 sm:px-8 sm:pb-28 sm:pt-32"
       style={{
         background:
-          "radial-gradient(ellipse 60% 45% at 80% 20%, rgba(165,139,246,0.12), transparent 55%), radial-gradient(ellipse 50% 40% at 10% 80%, rgba(25,199,107,0.08), transparent 50%), #EEF6FF",
+          "radial-gradient(ellipse 60% 45% at 80% 20%, rgba(165,139,246,0.12), transparent 55%), radial-gradient(ellipse 50% 40% at 10% 80%, rgba(25,199,107,0.08), transparent 50%), #F6F5EF",
       }}
     >
       <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-col items-center">
@@ -549,79 +549,48 @@ const FOOTER_COLS = [
   },
 ] as const;
 
-/** Closing CTA band + dark consumer footer. */
-export function ClosingAndFooter() {
-  const reduce = useReducedMotion();
-
+/** Dark consumer footer (#0B1215). Closing CTA lives on LandingPage with LandingBotGathering. */
+export function DarkFooter() {
   return (
-    <>
-      <section
-        id="start"
-        className="relative overflow-hidden px-5 py-16 sm:px-8 sm:py-20"
-        style={{
-          background:
-            "linear-gradient(180deg, #FFFFFF 0%, #E8F2FF 40%, #D8E9FF 100%)",
-        }}
-      >
-        <motion.div
-          initial={reduce ? false : { opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: "-10%" }}
-          transition={{ duration: 0.65, ease: EASE }}
-          className="relative z-10 mx-auto max-w-2xl rounded-[32px] border border-white/70 bg-[#CFE4FF]/55 px-6 py-14 text-center shadow-[0_20px_50px_rgba(101,184,245,0.18)] backdrop-blur-sm sm:px-10 sm:py-16"
-        >
-          <h2 className="font-display text-4xl font-bold tracking-tight text-[#0B1215] sm:text-5xl">
-            Make the group trip happen.
-          </h2>
-          <p className="mt-3 text-base text-[#4B5563] sm:text-lg">
-            Drop Travis in. Let him do the work.
-          </p>
-          <div className="mt-8 flex justify-center">
-            <Link
-              href="/app"
-              className="inline-flex h-12 min-w-[180px] items-center justify-center rounded-full bg-[var(--travis-green)] px-7 text-[15px] font-bold tracking-tight text-white shadow-[0_8px_24px_rgba(25,199,107,0.32)] transition hover:brightness-105"
-            >
-              Start trip
+    <footer className="bg-[#0B1215] px-5 pb-10 pt-14 text-white sm:px-8 sm:pt-16">
+      <div className="mx-auto max-w-6xl">
+        <div className="flex flex-col gap-10 lg:flex-row lg:items-start lg:justify-between lg:gap-16">
+          <div className="max-w-xs">
+            <Link href="/" className="inline-flex items-center gap-2.5">
+              <Voyager size={36} expression="idle" pose="hover" color="#19C76B" animate={false} />
+              <span className="font-display text-xl font-bold tracking-tight text-white">
+                Travis
+              </span>
             </Link>
+            <p className="mt-4 font-display text-sm font-semibold tracking-tight text-white/70">
+              Travel, made multiplayer.
+            </p>
+            <p className="mt-6 text-xs text-white/35">© 2026 Travis</p>
           </div>
-        </motion.div>
-      </section>
 
-      <footer className="bg-[#0B1215] px-5 pb-10 pt-14 text-white sm:px-8 sm:pt-16">
-        <div className="mx-auto max-w-6xl">
-          <div className="flex flex-col gap-10 lg:flex-row lg:items-start lg:justify-between lg:gap-16">
-            <div className="max-w-xs">
-              <Link href="/" className="inline-flex items-center gap-2.5">
-                <Voyager size={36} expression="idle" pose="hover" color="#19C76B" animate={false} />
-                <span className="font-display text-xl font-bold tracking-tight text-white">
-                  Travis
-                </span>
-              </Link>
-              <p className="mt-4 font-display text-sm font-semibold tracking-tight text-white/70">
-                Travel, made multiplayer.
-              </p>
-              <p className="mt-6 text-xs text-white/35">© 2026 Travis</p>
-            </div>
-
-            <div className="grid flex-1 grid-cols-2 gap-8 sm:gap-10 lg:grid-cols-4">
-              {FOOTER_COLS.map((col) => (
-                <div key={col.title}>
-                  <p className="font-display text-xs font-bold uppercase tracking-[0.16em] text-white/40">
-                    {col.title}
-                  </p>
-                  <ul className="mt-4 space-y-2.5">
-                    {col.links.map((link) => (
-                      <li key={link.label}>
-                        <FooterLink href={link.href}>{link.label}</FooterLink>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
+          <div className="grid flex-1 grid-cols-2 gap-8 sm:gap-10 lg:grid-cols-4">
+            {FOOTER_COLS.map((col) => (
+              <div key={col.title}>
+                <p className="font-display text-xs font-bold uppercase tracking-[0.16em] text-white/40">
+                  {col.title}
+                </p>
+                <ul className="mt-4 space-y-2.5">
+                  {col.links.map((link) => (
+                    <li key={link.label}>
+                      <FooterLink href={link.href}>{link.label}</FooterLink>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </div>
         </div>
-      </footer>
-    </>
+      </div>
+    </footer>
   );
+}
+
+/** @deprecated Prefer DarkFooter + LandingBotGathering CTA on LandingPage. */
+export function ClosingAndFooter() {
+  return <DarkFooter />;
 }

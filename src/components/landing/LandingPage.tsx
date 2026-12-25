@@ -4,18 +4,25 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   motion,
+  useInView,
   useReducedMotion,
   useScroll,
   useTransform,
 } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
 import { HeroVoyager } from "@/components/landing/HeroVoyager";
+import { LandingBotGathering } from "@/components/landing/LandingBotGathering";
 import { LandingChromeLock } from "@/components/landing/LandingChromeLock";
 import { ScrollVoyager } from "@/components/landing/ScrollVoyager";
-import { FlightTrail } from "@/components/landing/TravelMotifs";
-import { HeroProductPreview } from "@/components/landing/ProductMocks";
+import { FlightTrail, HorizonGlow } from "@/components/landing/TravelMotifs";
 import {
-  ClosingAndFooter,
+  HeroProductPreview,
+  MockExplore,
+  MockOrganize,
+  MockVote,
+} from "@/components/landing/ProductMocks";
+import {
+  DarkFooter,
   EveryoneHappySection,
   GroupChatSection,
   TellTravisSection,
@@ -33,6 +40,57 @@ const VOICE = [
   "Book as one",
   "Travis in control",
 ];
+
+/** Product-showcase bands restored from pre-#31 landing (group-chat band replaced by GroupChatSection). */
+const BENEFITS = [
+  {
+    id: "explore",
+    title: "Explore together.",
+    body: "Flights, stays, and nights out — everyone sees the same options.",
+    band: "sky" as const,
+    Mock: MockExplore,
+  },
+  {
+    id: "organize",
+    title: "Let Travis organize.",
+    body: "Start trip. Invite friends. Travis keeps the plan moving.",
+    band: "canvas" as const,
+    Mock: MockOrganize,
+  },
+  {
+    id: "flow",
+    title: "Find. Agree. Book. Go.",
+    body: "The group votes. You leave with a trip — Travis in control.",
+    band: "forest" as const,
+    Mock: MockVote,
+  },
+];
+
+function Reveal({
+  children,
+  className,
+  delay = 0,
+}: {
+  children: ReactNode;
+  className?: string;
+  delay?: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const inView = useInView(ref, { once: true, margin: "-12% 0px" });
+  const reduce = useReducedMotion();
+
+  return (
+    <motion.div
+      ref={ref}
+      className={className}
+      initial={reduce ? false : { opacity: 0, y: 36 }}
+      animate={inView || reduce ? { opacity: 1, y: 0 } : undefined}
+      transition={{ duration: 0.8, ease: EASE, delay }}
+    >
+      {children}
+    </motion.div>
+  );
+}
 
 function CtaLink({
   href,
@@ -120,6 +178,80 @@ function GetAppBanner() {
         </button>
       </div>
     </div>
+  );
+}
+
+function BenefitSection({
+  item,
+  index,
+}: {
+  item: (typeof BENEFITS)[number];
+  index: number;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  const reduce = useReducedMotion();
+  // Preserve original flip parity (explore was index 1 → flipped).
+  const flip = (index + 1) % 2 === 1;
+  const { scrollYProgress } = useScroll({
+    target: ref,
+    offset: ["start end", "end start"],
+  });
+  const visualY = useTransform(scrollYProgress, [0, 1], [reduce ? 0 : 48, reduce ? 0 : -32]);
+  const textY = useTransform(scrollYProgress, [0, 1], [reduce ? 0 : 24, reduce ? 0 : -12]);
+
+  const bandClass =
+    item.band === "forest"
+      ? "landing-band-forest"
+      : item.band === "sky"
+        ? "landing-band-sky"
+        : "landing-band-canvas";
+
+  const titleColor = item.band === "forest" ? "text-white" : "text-[var(--deep-forest)]";
+  const bodyColor = item.band === "forest" ? "text-white/80" : "text-[var(--muted-foreground)]";
+  const Mock = item.Mock;
+
+  return (
+    <section
+      ref={ref}
+      id={item.id}
+      data-benefit={item.id}
+      className={`relative flex min-h-[92dvh] items-center overflow-hidden px-5 py-16 sm:px-8 sm:py-24 ${bandClass}`}
+    >
+      <HorizonGlow
+        variant={
+          item.band === "forest" ? "forest" : item.band === "sky" ? "sky" : "green"
+        }
+      />
+
+      <div className="relative z-10 mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
+        <motion.div
+          style={{ y: visualY }}
+          className={`relative scale-[1.02] sm:scale-105 ${flip ? "lg:order-2" : ""}`}
+        >
+          <Mock />
+        </motion.div>
+
+        <motion.div style={{ y: textY }} className={flip ? "lg:order-1" : undefined}>
+          <Reveal>
+            <p
+              className={`text-xs font-bold uppercase tracking-[0.22em] ${
+                item.band === "forest" ? "text-[#FFDA55]" : "text-[var(--travis-green)]"
+              }`}
+            >
+              {String(index + 1).padStart(2, "0")}
+            </p>
+            <h2
+              className={`mt-3 font-display text-[clamp(2.35rem,5.2vw,3.75rem)] font-bold leading-[1.05] tracking-tight ${titleColor}`}
+            >
+              {item.title}
+            </h2>
+            <p className={`mt-5 max-w-md text-lg leading-relaxed sm:text-xl ${bodyColor}`}>
+              {item.body}
+            </p>
+          </Reveal>
+        </motion.div>
+      </div>
+    </section>
   );
 }
 
@@ -256,13 +388,38 @@ export function LandingPage() {
         </div>
       </div>
 
-      {/* Spacer so the first craft section clears the tilted marquee overlay */}
-      <div className="h-10 sm:h-12" aria-hidden />
-
-      <TellTravisSection />
+      {/* #group-chat pulls under the angled ribbon (replaces old "out of the group chat" band). */}
       <GroupChatSection />
+      <TellTravisSection />
+
+      {BENEFITS.map((item, index) => (
+        <BenefitSection key={item.id} item={item} index={index} />
+      ))}
+
       <EveryoneHappySection />
-      <ClosingAndFooter />
+
+      <section
+        id="start"
+        data-benefit="closing"
+        className="landing-band-soft relative flex min-h-[78dvh] flex-col items-center justify-center overflow-x-clip px-5 py-24 text-center sm:px-8"
+      >
+        <Reveal className="relative z-10 w-full max-w-lg">
+          <LandingBotGathering className="mb-2" />
+          <h2 className="mt-6 font-display text-4xl font-bold text-[var(--deep-forest)] sm:text-5xl">
+            Start trip.
+          </h2>
+          <p className="mt-4 text-lg text-[var(--muted-foreground)] sm:text-xl">
+            Invite friends. The group votes.
+          </p>
+          <div className="mt-9 flex justify-center">
+            <CtaLink href="/app" variant="primary" className="min-w-[180px]">
+              Start trip
+            </CtaLink>
+          </div>
+        </Reveal>
+      </section>
+
+      <DarkFooter />
     </div>
   );
 }
