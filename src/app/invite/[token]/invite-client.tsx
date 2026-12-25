@@ -260,7 +260,7 @@ export default function InviteJoinPage() {
   return (
     <div className="grid min-h-dvh place-items-center">
       <Voyager size={88} expression="celebrating" pose="lift-off" />
-      <p className="mt-4 font-display text-xl font-bold">Welcome aboard</p>
+      <p className="mt-4 font-display text-xl font-bold">Joined</p>
     </div>
   );
 }

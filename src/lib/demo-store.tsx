@@ -35,14 +35,12 @@ import {
 import { extractTripFromText, buildFollowUpQuestions } from "./intake";
 import { equalSplits } from "./finance";
 import { hashPin } from "./pin";
-<<<<<<< HEAD
 import {
   isGuideImportIntent,
   detectGuideTarget,
   scanGuideInput,
   spotsToTripOptions,
 } from "./guide-import";
-=======
 import { generateShareCode } from "./share-code";
 import {
   buildTripProject,
@@ -52,7 +50,7 @@ import {
   MADRID_DEMO,
   type TripProject,
 } from "./trip-project";
->>>>>>> origin/cursor/trip-share-code-urls-7d02
+import { coverForDestination, isPlaceholderCover, MADRID_WEDDING_COVER } from "./trip-covers";
 
 /** Bumped so browsers with the old Cali seed pick up the Madrid wedding demo. */
 const STORAGE_KEY = "travis_demo_v2";
@@ -94,6 +92,8 @@ type StoreApi = {
       photoUrl?: string;
     }>,
   ) => void;
+  setTripCover: (tripId: string, coverImageUrl: string) => void;
+  updateProfileAvatar: (avatarUrl: string | null) => void;
   finalizeTrip: (tripId: string, opts?: { pin?: string }) => { token: string };
   rotateInvite: (tripId: string) => string;
   setInvitePin: (tripId: string, pin: string | null) => Promise<void>;
@@ -278,7 +278,7 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
           extractedJson: extracted as unknown as Record<string, unknown>,
           invitePinEnabled: false,
           invitePinHash: null,
-          coverImageUrl: "/brand/social/og-image.svg",
+          coverImageUrl: coverForDestination(extracted.destination),
           createdAt: new Date().toISOString(),
         };
         update((prev) => ({
@@ -313,6 +313,32 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
                   },
                 }
               : t,
+          ),
+        }));
+      },
+
+      setTripCover(tripId, coverImageUrl) {
+        update((prev) => ({
+          ...prev,
+          trips: prev.trips.map((t) =>
+            t.id === tripId ? { ...t, coverImageUrl } : t,
+          ),
+        }));
+      },
+
+      updateProfileAvatar(avatarUrl) {
+        if (!store.currentUserId) return;
+        update((prev) => ({
+          ...prev,
+          profiles: prev.profiles.map((p) =>
+            p.id === prev.currentUserId
+              ? { ...p, avatarUrl: avatarUrl || undefined }
+              : p,
+          ),
+          members: prev.members.map((m) =>
+            m.userId === prev.currentUserId
+              ? { ...m, photoUrl: avatarUrl || undefined }
+              : m,
           ),
         }));
       },
@@ -713,7 +739,21 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         // sanitizeStore(prev) would re-render forever: this method lives in a
         // store-dependent memo, and AppHome's useEffect depends on it, which
         // starves Next.js soft navigation (Link / router.push never commit).
-        if (store.trips.some((t) => t.id === "trip_demo_madrid")) return;
+        const madrid = store.trips.find((t) => t.id === "trip_demo_madrid");
+        if (madrid) {
+          // Patch legacy placeholder covers without re-seeding.
+          if (isPlaceholderCover(madrid.coverImageUrl)) {
+            update((prev) => ({
+              ...prev,
+              trips: prev.trips.map((t) =>
+                t.id === "trip_demo_madrid"
+                  ? { ...t, coverImageUrl: MADRID_WEDDING_COVER }
+                  : t,
+              ),
+            }));
+          }
+          return;
+        }
         // Functional update so Strict Mode double-invoke cannot double-seed.
         update((prev) => {
           if (prev.trips.some((t) => t.id === "trip_demo_madrid")) {
