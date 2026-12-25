@@ -49,21 +49,6 @@ export function HeroVoyager() {
               }
         }
       >
-        {/* Soft UFO beam — same sine timing as hover, delayed until settle */}
-        <div
-          aria-hidden
-          className={
-            reduce
-              ? "pointer-events-none absolute left-1/2 top-[86%] z-0 h-9 w-[92%] -translate-x-1/2 rounded-[100%] opacity-55"
-              : "voyager-ovni-glow pointer-events-none absolute left-1/2 top-[86%] z-0 h-9 w-[92%] rounded-[100%]"
-          }
-          style={{
-            background:
-              "radial-gradient(ellipse at center, rgba(25,199,107,0.7) 0%, rgba(25,199,107,0.32) 36%, rgba(25,199,107,0.1) 56%, transparent 72%)",
-            filter: "blur(8px)",
-          }}
-        />
-
         {/* Inner: continuous weightless hover — identity until intro delay, then sine float */}
         <div className={reduce ? "relative z-10" : "voyager-ovni-hover relative z-10"}>
           <span className="inline-flex lg:hidden">
