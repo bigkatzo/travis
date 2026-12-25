@@ -215,9 +215,11 @@ export function durationOptions() {
 
 export function dayMeta(iso) {
   const d = new Date(iso + "T12:00:00Z");
+  const dow = DOW[d.getUTCDay()];
   return {
     iso,
-    dow: DOW[d.getUTCDay()],
+    dow,
+    letter: dow ? dow.charAt(0) : "",
     day: Number(String(iso).slice(8, 10)),
     month: MONTH_SHORT[Number(String(iso).slice(5, 7)) - 1] || "",
     label: DOW[d.getUTCDay()] + " " + Number(String(iso).slice(8, 10)) + " " + (MONTH_SHORT[Number(String(iso).slice(5, 7)) - 1] || ""),
