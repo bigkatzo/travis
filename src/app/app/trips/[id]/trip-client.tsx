@@ -11,12 +11,15 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app/DeskRail";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
+import { ShareCodePanel } from "@/components/app/ShareCodePanel";
 import { Voyager, VoyagerFab } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
 import { computeBalances, simplifyDebts, formatMoney } from "@/lib/finance";
 import { useBodyScrollLock } from "@/lib/scroll-lock";
+import { shareUrlForCode } from "@/lib/share-code";
 import type { TripOption, VoteValue } from "@/lib/types";
+import { guideBadgeFromOption } from "@/lib/guide-import";
 
 type Tab = "discover" | "plan" | "tab" | "crew";
 
@@ -161,8 +164,9 @@ export default function TripPage() {
   const [tab, setTab] = useState<Tab>("discover");
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [filter, setFilter] = useState<"all" | "flight" | "stay" | "activity">("all");
-  const [actSub, setActSub] = useState<"all" | "food" | "do">("all");
+  const [actSub, setActSub] = useState<"all" | "food" | "do" | "guides">("all");
   const [copied, setCopied] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [expDesc, setExpDesc] = useState("");
   const [expAmount, setExpAmount] = useState("");
   const [chatInput, setChatInput] = useState("");
@@ -185,6 +189,12 @@ export default function TripPage() {
   const filtered = options.filter((o) => {
     if (filter === "all") return true;
     if (filter === "activity") {
+      if (actSub === "guides") {
+        return (
+          (o.type === "restaurant" || o.type === "activity") &&
+          !!guideBadgeFromOption(o)
+        );
+      }
       if (actSub === "food") return o.type === "restaurant";
       if (actSub === "do") return o.type === "activity";
       return o.type === "restaurant" || o.type === "activity";
@@ -232,18 +242,19 @@ export default function TripPage() {
     api.castVote(id, optionId, me.id, value);
   }
 
-  const inviteUrl =
-    typeof window !== "undefined" && invite
-      ? `${window.location.origin}/invite/${invite.token}`
-      : "";
+  const shareCode = trip.shareCode;
+  const shortShareUrl =
+    typeof window !== "undefined" && shareCode
+      ? shareUrlForCode(shareCode, window.location.origin)
+      : shareCode
+        ? shareUrlForCode(shareCode)
+        : "";
 
   const messages = me ? api.getAssistantMessages(id, me.id) : [];
   const missions = me ? api.getMissions(id, me.id) : [];
   const countdown = tripCountdownLabel(trip.startDate, trip.endDate);
   const votedMemberIds = new Set(votes.map((v) => v.memberId));
   const pendingVoters = members.filter((m) => !votedMemberIds.has(m.id));
-  const totalSpend = expenses.reduce((s, e) => s + (e.amountMinor || 0), 0);
-  const myBal = me ? balances[me.id] || 0 : 0;
   const leadingByType = (type: TripOption["type"]) =>
     options
       .filter((o) => o.type === type)
@@ -292,11 +303,12 @@ export default function TripPage() {
       label: "Invite",
       icon: "invite",
       onClick: () => {
-        if (inviteUrl) {
-          void navigator.clipboard.writeText(inviteUrl);
+        if (shortShareUrl) {
+          void navigator.clipboard.writeText(shortShareUrl);
           setCopied(true);
           window.setTimeout(() => setCopied(false), 1200);
         }
+        setShareOpen(true);
       },
     },
     {
@@ -334,17 +346,9 @@ export default function TripPage() {
               <Voyager size={36} expression="idle" color="#FFDA55" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                 <h1 className="font-display text-xl font-bold leading-tight lg:text-3xl">{trip.name}</h1>
-                <span
-                  className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-tight ${
-                    countdown.phase === "active"
-                      ? "border-[color-mix(in_srgb,var(--travis-green)_35%,transparent)] bg-[var(--green-bg,#eaf7ec)] text-[var(--travis-green)]"
-                      : countdown.phase === "past"
-                        ? "border-[var(--border)] bg-[var(--surface)] text-[var(--muted-foreground)]"
-                        : "border-[color-mix(in_srgb,#65B8F5_30%,transparent)] bg-[color-mix(in_srgb,#65B8F5_14%,transparent)] text-[var(--deep-forest)]"
-                  }`}
-                >
+                <span className="text-[13px] font-medium text-[var(--muted-foreground)]">
                   {countdown.label}
                 </span>
               </div>
@@ -374,35 +378,35 @@ export default function TripPage() {
           </Link>
         </div>
 
-        {isOwner && invite && (
-          <GlassCard className="mt-2 w-full space-y-2 p-4 lg:mt-4 lg:max-w-xl" surface="frosted">
-            <p className="text-xs font-bold uppercase tracking-wide text-[var(--travis-green)]">
-              Owner invite link
-            </p>
-            <div className="flex gap-2">
-              <input
-                readOnly
-                className="min-w-0 flex-1 truncate rounded-lg border border-[var(--border)] bg-[var(--card)]/80 px-2 py-1.5 text-xs"
-                value={inviteUrl}
-              />
-              <GlassButton
-                size="sm"
-                onClick={async () => {
-                  await navigator.clipboard.writeText(inviteUrl);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 1200);
-                }}
-              >
-                {copied ? "Copied" : "Copy"}
-              </GlassButton>
+        {(shareOpen || isOwner) && shareCode && (
+          <GlassCard className="mt-2 w-full space-y-3 p-4 lg:mt-4 lg:max-w-xl" surface="frosted">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold uppercase tracking-wide text-[var(--travis-green)]">
+                Share trip
+              </p>
+              {shareOpen && (
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-[var(--muted-foreground)]"
+                  onClick={() => setShareOpen(false)}
+                >
+                  Close
+                </button>
+              )}
             </div>
-            <button
-              type="button"
-              className="text-xs font-semibold text-[var(--sky)]"
-              onClick={() => api.rotateInvite(id)}
-            >
-              Rotate link
-            </button>
+            <ShareCodePanel shareCode={shareCode} tripName={trip.name} />
+            {isOwner && invite && (
+              <button
+                type="button"
+                className="text-xs font-semibold text-[var(--sky)]"
+                onClick={() => api.rotateInvite(id)}
+              >
+                Rotate legacy invite token
+              </button>
+            )}
+            {copied && (
+              <p className="text-xs font-semibold text-[var(--travis-green)]">Copied!</p>
+            )}
           </GlassCard>
         )}
       </header>
@@ -411,10 +415,10 @@ export default function TripPage() {
         <GlassTabs
           aria-label="Trip sections"
           options={[
-            { value: "discover", label: "Discover" },
+            { value: "discover", label: "Explore" },
             { value: "plan", label: "Plan" },
             { value: "tab", label: "Tab" },
-            { value: "crew", label: "Crew" },
+            { value: "crew", label: "Members" },
           ]}
           value={tab}
           onValueChange={(v) => setTab(v as Tab)}
@@ -458,6 +462,7 @@ export default function TripPage() {
                     ["all", "All"],
                     ["food", "Food"],
                     ["do", "Experiences"],
+                    ["guides", "From guides"],
                   ] as const
                 ).map(([k, label]) => (
                   <button
@@ -491,6 +496,11 @@ export default function TripPage() {
                       <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted-foreground)]">
                         {opt.type}
                       </p>
+                      {guideBadgeFromOption(opt) ? (
+                        <span className="mt-1 inline-flex max-w-full truncate rounded-full border border-[color-mix(in_srgb,var(--travis-green)_35%,transparent)] bg-[color-mix(in_srgb,var(--travis-green)_14%,transparent)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--deep-forest)]">
+                          {guideBadgeFromOption(opt)}
+                        </span>
+                      ) : null}
                       <h3 className="font-display font-bold">{opt.title}</h3>
                       {opt.subtitle && (
                         <p className="text-sm text-[var(--muted-foreground)]">{opt.subtitle}</p>
@@ -540,37 +550,38 @@ export default function TripPage() {
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.85fr)_minmax(280px,0.95fr)] lg:items-start lg:gap-8">
             <div className="space-y-4">
               <GlassCard className="p-5" surface="frosted">
-                <h3 className="font-display font-bold">Together, not tied together</h3>
-                <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                  Group blocks from votes — free time stays yours. Working plan from top votes:
-                </p>
-                <ul className="mt-4 space-y-3">
+                <h3 className="font-display font-bold">Plan</h3>
+                <ul className="mt-4 space-y-1">
                   {options
                     .filter((o) => voteTally(o.id).yes > 0)
                     .sort((a, b) => voteTally(b.id).yes - voteTally(a.id).yes)
                     .slice(0, 5)
                     .map((o) => (
-                      <li
-                        key={o.id}
-                        className="flex items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2"
-                      >
-                        <span className="text-sm font-semibold">{o.title}</span>
-                        <span className="text-xs text-[var(--travis-green)]">
-                          {voteTally(o.id).yes} yes
-                        </span>
+                      <li key={o.id}>
+                        <button
+                          type="button"
+                          className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,transparent)]"
+                          onClick={() => setTab("discover")}
+                        >
+                          <span className="text-sm font-semibold">{o.title}</span>
+                          <span className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+                            {voteTally(o.id).yes} yes
+                            <span aria-hidden>›</span>
+                          </span>
+                        </button>
                       </li>
                     ))}
                   {options.every((o) => voteTally(o.id).yes === 0) && (
-                    <li className="text-sm text-[var(--muted-foreground)]">
-                      Vote on options in Discover to fill the plan.
+                    <li className="px-3 py-2 text-sm text-[var(--muted-foreground)]">
+                      No votes yet
                     </li>
                   )}
                 </ul>
               </GlassCard>
 
-              {me && (
+              {me && missions.length > 0 && (
                 <GlassCard className="p-5" surface="frosted">
-                  <h3 className="font-display font-bold">Your missions</h3>
+                  <h3 className="font-display font-bold">Missions</h3>
                   <ul className="mt-3 space-y-2">
                     {missions.map((m) => (
                       <li
@@ -591,65 +602,49 @@ export default function TripPage() {
 
             <aside className="space-y-4 lg:sticky lg:top-6">
               <GlassCard className="p-5" surface="frosted">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-display font-bold">Trip overview</h3>
-                  <span className="text-xs font-bold text-[var(--muted-foreground)]">
-                    {countdown.label}
-                  </span>
-                </div>
+                <h3 className="font-display font-bold">Dates</h3>
                 <p className="mt-1 text-sm text-[var(--muted-foreground)]">
                   {trip.destination}
                   {trip.startDate && trip.endDate
                     ? ` · ${formatTripRange(trip.startDate, trip.endDate)}`
                     : ""}
-                  {` · ${members.length} travelers`}
                 </p>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <span className="rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold">
-                    {votedMemberIds.size}/{members.length} voted
-                  </span>
-                  <span className="rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold">
-                    {formatMoney(totalSpend, trip.currency)} spent
-                  </span>
-                  <span className="rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold">
-                    {me
-                      ? myBal > 0
-                        ? `Owed ${formatMoney(myBal, trip.currency)}`
-                        : myBal < 0
-                          ? `Owe ${formatMoney(-myBal, trip.currency)}`
-                          : "Settled"
-                      : "Pick profile"}
-                  </span>
-                </div>
               </GlassCard>
 
               <GlassCard className="p-5" surface="frosted">
-                <h3 className="font-display font-bold">Leading picks</h3>
-                <ul className="mt-3 space-y-2">
-                  <li className="flex items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-sm">
-                    <span className="font-semibold">
-                      Flight · {leadFlight && leadFlight.yes > 0 ? leadFlight.o.title : "No lead yet"}
-                    </span>
-                    <span className="text-xs text-[var(--muted-foreground)]">
-                      {leadFlight && leadFlight.yes > 0 ? `${leadFlight.yes} yes` : "—"}
-                    </span>
+                <h3 className="font-display font-bold">Votes</h3>
+                <ul className="mt-3 space-y-1">
+                  <li>
+                    <button
+                      type="button"
+                      className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,transparent)]"
+                      onClick={() => setTab("discover")}
+                    >
+                      <span className="font-semibold">
+                        Flight · {leadFlight && leadFlight.yes > 0 ? leadFlight.o.title : "No lead"}
+                      </span>
+                      <span className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+                        {leadFlight && leadFlight.yes > 0 ? `${leadFlight.yes} yes` : ""}
+                        <span aria-hidden>›</span>
+                      </span>
+                    </button>
                   </li>
-                  <li className="flex items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-sm">
-                    <span className="font-semibold">
-                      Stay · {leadStay && leadStay.yes > 0 ? leadStay.o.title : "No lead yet"}
-                    </span>
-                    <span className="text-xs text-[var(--muted-foreground)]">
-                      {leadStay && leadStay.yes > 0 ? `${leadStay.yes} yes` : "—"}
-                    </span>
+                  <li>
+                    <button
+                      type="button"
+                      className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,transparent)]"
+                      onClick={() => setTab("discover")}
+                    >
+                      <span className="font-semibold">
+                        Stay · {leadStay && leadStay.yes > 0 ? leadStay.o.title : "No lead"}
+                      </span>
+                      <span className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+                        {leadStay && leadStay.yes > 0 ? `${leadStay.yes} yes` : ""}
+                        <span aria-hidden>›</span>
+                      </span>
+                    </button>
                   </li>
                 </ul>
-                <button
-                  type="button"
-                  className="mt-3 text-xs font-bold text-[var(--travis-green)]"
-                  onClick={() => setTab("discover")}
-                >
-                  Open Discover →
-                </button>
               </GlassCard>
 
               {(pendingVoters.length > 0 || debts.length > 0) && (
@@ -738,19 +733,27 @@ export default function TripPage() {
             <div className="space-y-4">
               <GlassCard className="space-y-3 p-5" surface="frosted">
                 <h3 className="font-display font-bold">Add expense</h3>
-                <input
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-                  placeholder="What was it?"
-                  value={expDesc}
-                  onChange={(e) => setExpDesc(e.target.value)}
-                />
-                <input
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-                  placeholder="Amount"
-                  inputMode="decimal"
-                  value={expAmount}
-                  onChange={(e) => setExpAmount(e.target.value)}
-                />
+                <div className="ios-group">
+                  <label className="ios-row">
+                    <span className="ios-label shrink-0">What</span>
+                    <input
+                      className="ios-control min-w-0 flex-1 text-right"
+                      placeholder="Required"
+                      value={expDesc}
+                      onChange={(e) => setExpDesc(e.target.value)}
+                    />
+                  </label>
+                  <label className="ios-row">
+                    <span className="ios-label shrink-0">Amount</span>
+                    <input
+                      className="ios-control min-w-0 flex-1 text-right"
+                      placeholder="0.00"
+                      inputMode="decimal"
+                      value={expAmount}
+                      onChange={(e) => setExpAmount(e.target.value)}
+                    />
+                  </label>
+                </div>
                 <GlassButton
                   className="w-full font-bold"
                   disabled={!me || !expDesc.trim() || !Number(expAmount)}
@@ -771,9 +774,6 @@ export default function TripPage() {
                 >
                   Split equally
                 </GlassButton>
-                <p className="text-xs text-[var(--muted-foreground)]">
-                  Tracking only — payments come later.
-                </p>
               </GlassCard>
 
               <div className="space-y-2">
@@ -798,29 +798,28 @@ export default function TripPage() {
         )}
 
         {tab === "crew" && (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 lg:gap-5 xl:grid-cols-4">
+          <div className="ios-group">
             {members.map((m) => (
-              <GlassCard key={m.id} className="flex items-center gap-3 p-4" surface="frosted">
+              <div key={m.id} className="ios-row gap-3">
                 <div
-                  className="grid h-12 w-12 place-items-center rounded-full text-lg font-bold text-white"
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-bold text-white"
                   style={{ background: m.color }}
                 >
                   {m.displayName.slice(0, 1)}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="font-bold">
+                  <p className="font-semibold">
                     {m.displayName}
-                    {m.isLeader ? " · Leader" : ""}
+                    {m.isLeader ? " · Captain" : ""}
                   </p>
                   <p className="truncate text-sm text-[var(--muted-foreground)]">
-                    {m.role || m.slotLabel}
-                    {m.loreDescription ? ` — ${m.loreDescription}` : ""}
+                    {[m.role || m.slotLabel, m.loreDescription].filter(Boolean).join(" · ")}
                   </p>
                 </div>
-                <span className="text-[10px] font-semibold text-[var(--muted-foreground)]">
+                <span className="shrink-0 text-[12px] text-[var(--muted-foreground)]">
                   {m.joinedAt ? "Joined" : "Invited"}
                 </span>
-              </GlassCard>
+              </div>
             ))}
           </div>
         )}
@@ -831,10 +830,10 @@ export default function TripPage() {
         <div className="bottom-nav-inner">
           {(
             [
-              ["discover", "Discover"],
+              ["discover", "Explore"],
               ["plan", "Plan"],
               ["tab", "Tab"],
-              ["crew", "Crew"],
+              ["crew", "Members"],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -882,9 +881,6 @@ export default function TripPage() {
                 <Voyager size={36} expression="idle" />
                 <div>
                   <p className="font-display font-bold">Travis</p>
-                  <p className="text-[10px] text-[var(--muted-foreground)]">
-                    Your private trip assistant
-                  </p>
                 </div>
               </div>
               <button
@@ -902,10 +898,22 @@ export default function TripPage() {
               style={{ WebkitOverflowScrolling: "touch" }}
             >
               {messages.length === 0 && (
-                <p className="text-sm text-[var(--muted-foreground)]">
-                  Tell me hard no&apos;s, must-dos, or ask for options. Demo replies are local —
-                  plug in an AI key for live search.
-                </p>
+                <div className="space-y-3">
+                  <p className="text-sm text-[var(--muted-foreground)]">
+                    Add a hard no, must-do, or paste a guide URL.
+                  </p>
+                  <button
+                    type="button"
+                    className="rounded-full border border-[color-mix(in_srgb,var(--travis-green)_40%,var(--border))] bg-[color-mix(in_srgb,var(--travis-green)_10%,var(--card))] px-3 py-1.5 text-xs font-bold text-[var(--deep-forest)]"
+                    onClick={() =>
+                      setChatInput(
+                        "add these to the list https://www.instagram.com/madridfoodies/",
+                      )
+                    }
+                  >
+                    Add spots from a guide URL
+                  </button>
+                </div>
               )}
               {messages.map((m) => (
                 <div

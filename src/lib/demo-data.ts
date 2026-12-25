@@ -11,6 +11,8 @@ import type {
   Vote,
   Note,
 } from "./types";
+import { MADRID_SHARE_CODE } from "./share-code";
+import { backfillTripShareCodes } from "./trip-project";
 
 const COLORS = ["#19C76B", "#65B8F5", "#A58BF6", "#FF9B62", "#FFDA55", "#073B30", "#E85D75", "#2BBBAD"];
 
@@ -142,9 +144,22 @@ export function dedupeById<T extends { id: string }>(items: T[]): T[] {
 }
 
 export function sanitizeStore(store: DemoStore): DemoStore {
+  const trips = dedupeById(store.trips).map((t) => {
+    const url = t.coverImageUrl || "";
+    const isPlaceholder =
+      !url || url.includes("og-image") || url.endsWith(".svg") || url.includes("voyager");
+    if (!isPlaceholder) return t;
+    if (t.id === "trip_demo_madrid" || /madrid/i.test(t.destination || "")) {
+      return { ...t, coverImageUrl: "/images/trips/madrid-wedding-cover.jpg" };
+    }
+    return {
+      ...t,
+      coverImageUrl: "/images/trips/destination-plaza.jpg",
+    };
+  });
   return {
     ...store,
-    trips: dedupeById(store.trips),
+    trips: backfillTripShareCodes(trips),
     members: dedupeById(store.members),
     invites: dedupeById(store.invites),
     options: dedupeById(store.options),
@@ -167,6 +182,7 @@ export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
 
   const trip: Trip = {
     id: tripId,
+    shareCode: MADRID_SHARE_CODE,
     ownerId: owner.id,
     name: "Rafa & Maia · Madrid Wedding",
     destination: "Madrid, Spain",
@@ -179,7 +195,7 @@ export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
     vibe: "wedding weekend · Madrid & Toledo",
     currency: "EUR",
     status: "planning",
-    coverImageUrl: "/brand/social/og-image.svg",
+    coverImageUrl: "/images/trips/madrid-wedding-cover.jpg",
     intakeRawText:
       "Family trip to Madrid for Rafa and Maia's wedding at Castillo de Viñuelas, late May 2027. Seven of us: Arik, Batya, Adina, Eitan & Gabi, Noy & Sebas. Need flights TLV–MAD, stays near Chamberí / Malasaña, Toledo day trip, and group dinners.",
     extractedJson: {
@@ -195,8 +211,8 @@ export function seedDemoTrip(owner: Profile): Partial<DemoStore> {
   const names = [
     {
       name: owner.displayName || "Arik",
-      lore: "Trip captain. Keeps flights, stays, and votes moving.",
-      role: "Leader",
+      lore: "Keeps flights, stays, and votes moving.",
+      role: "Captain",
       leader: true,
       photoUrl: "/plan/avatars/arik.jpg",
       profileKey: "Arik",

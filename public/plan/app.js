@@ -1,5 +1,16 @@
 var FLIGHT_MONTHS = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
-import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS, TRIP, PHOTOS } from "/plan/data.js";
+import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS as BASE_STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS, TRIP, PHOTOS } from "/plan/data.js";
+import {
+  loadGuideImports,
+  saveGuideImports,
+  isGuideImportIntent,
+  detectGuideTarget,
+  scanGuideInput,
+  guideBadgeForItem,
+  isGuideSourced,
+} from "/plan/guide-import.js";
+/** Live stay catalog: seed stays + guide imports (mutated via syncGuideStays). */
+let STAYS = BASE_STAYS.slice();
 import {
   CURRENCY_CATALOG,
   MAX_CURRENCY_OPTIONS,
@@ -17,7 +28,12 @@ import {
   findEntryById,
   catalogItems,
   resolveCatalogItem,
-  visibleTripDays,
+  computeAdaptiveDays,
+  dayRole,
+  shiftIso,
+  normalizeIsoDate,
+  parseLooseDate,
+  uniqueSortedIsos,
   defaultScheduleSlot,
   nextId,
   timeRangeLabel,
@@ -31,6 +47,9 @@ import {
   entryStartsInHour,
   isHourCovered,
   minutesToTime,
+  timelineHourBounds,
+  parseDurationToMinutes,
+  normalizeClockLabel,
 } from "/plan/calendar.js";
 import {
   getBodyScrollLockCount,
@@ -38,6 +57,7 @@ import {
   isScrollLockRestoring,
 } from "/plan/scroll-lock.js";
 import { createShareTripController } from "/plan/share.js";
+import { createTripSwitcherController } from "/plan/trip-switcher.js";
 
 /* ------------------------------------------------------------------
    Motion libraries (vendored in /vendor so the static deploy is self-contained)
@@ -46,13 +66,15 @@ import { createShareTripController } from "/plan/share.js";
    - Ola (franciscop/ola): smooth number interpolation for prices / currency
 ------------------------------------------------------------------- */
 /* ================= Plan: calendar, activities, map, picks ================= */
-const HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C1 8.4 3.1 5 6.5 5c2 0 3.6 1 4.5 2.5C11.9 6 13.5 5 15.5 5c3.4 0 5.5 3.4 4.1 6.8C19.5 16.4 12 21 12 21Z"/></svg>';
+const GUIDE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h6"/></svg>';
 const RING_SVG = '<svg viewBox="0 0 24 24" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="14" r="6"/><path d="m9 4 3 4 3-4"/></svg>';
-const COUPLE_BADGE = '<span class="pick-badge couple">' + HEART_SVG + 'Hosts’s pick</span>';
 const WEDDING_BADGE = '<span class="pick-badge wedding on-photo">' + RING_SVG + 'Group pick</span>';
 const WEDDING_BADGE_INLINE = '<span class="pick-badge wedding">' + RING_SVG + 'Group pick</span>';
 
-function isOfficial(item) { return !!item && !!item.couple; }
+function isOfficial(item) { return isGuideSourced(item); }
+function guidePickBadge(label) {
+  return '<span class="pick-badge guide">' + GUIDE_SVG + esc(label || "From guide") + "</span>";
+}
 function linStars(n) {
   if (!n) return "";
   const label = n === 3 ? "worth the flight" : n === 2 ? "worth a detour" : "worth a stop";
@@ -77,11 +99,12 @@ function monthLabel(iso) {
   return MONTH_SHORT[m - 1] || "";
 }
 
-/* ---------- Calendar (day-by-day + hourly, Activity ↔ Calendar sync) ---------- */
+/* ---------- Calendar (adaptive day-by-day + hourly, Activity ↔ Calendar sync) ---------- */
 function persistCalendar() {
   saveCalendarStore({
     entries: state.calEntries || [],
     customActivities: state.customActivities || [],
+    extraDates: state.extraDates || [],
   });
 }
 
@@ -89,12 +112,256 @@ function hydrateCalendar() {
   const store = loadCalendarStore();
   state.calEntries = store.entries;
   state.customActivities = store.customActivities;
+  state.extraDates = store.extraDates || [];
   if (!state.calDay) state.calDay = null;
+}
+
+function leadingCalendarFlight() {
+  // Prefer captain/auto lock, else honest rankOptions lead (ties → no single leader).
+  const locks = state.locks || (typeof loadLocks === "function" ? loadLocks() : {});
+  for (const f of FLIGHTS) {
+    if (locks[f.id]) return { flight: f, locked: true };
+  }
+  const cands = FLIGHTS.map(f => ({ id: f.id, f, priceUsd: f.ppUsd, t: getTally(f.id) }));
+  const pick = typeof rankOptions === "function" ? rankOptions(cands) : null;
+  if (pick?.status === "lead" && pick.leaders[0]) {
+    const win = pick.leaders[0];
+    autoLockUncontested(win.id, win.t);
+    return { flight: win.f, locked: getItemLock(win.id) };
+  }
+  return null; // tie or empty — don't silently pick cheapest
+}
+
+function leadingCalendarStay() {
+  const locks = state.locks || (typeof loadLocks === "function" ? loadLocks() : {});
+  const nights = typeof getSelectedNights === "function" ? getSelectedNights() : 7;
+  for (const s of STAYS) {
+    if (locks[s.id]) return { stay: s, locked: true };
+  }
+  const cands = STAYS.map(s => {
+    const tot = getStayCostForNights(s, nights);
+    return { id: s.id, s, priceUsd: tot != null ? tot / groupSize() : null, t: getTally(s.id) };
+  });
+  const pick = typeof rankOptions === "function" ? rankOptions(cands) : null;
+  if (pick?.status === "lead" && pick.leaders[0]) {
+    const win = pick.leaders[0];
+    autoLockUncontested(win.id, win.t);
+    return { stay: win.s, locked: getItemLock(win.id) };
+  }
+  return null;
+}
+
+function travelAnchorEntries() {
+  const { arrive, depart } = tripRange();
+  const out = [];
+  const leadFlt = leadingCalendarFlight();
+  if (leadFlt?.flight) {
+    const f = leadFlt.flight;
+    const dates = typeof flightDatesIso === "function" ? flightDatesIso(f) : null;
+    const outDate = dates?.out || arrive;
+    const retDate = dates?.ret || depart;
+    const outStart = normalizeClockLabel(f.outDep, "10:00");
+    const retStart = normalizeClockLabel(f.retDep, "18:00");
+    const outDur = parseDurationToMinutes(f.outDur, 180);
+    const retDur = parseDurationToMinutes(f.retDur, 180);
+    const tag = leadFlt.locked ? "Locked" : "Top vote";
+    const fltLocked = Boolean(leadFlt.locked);
+    if (outDate) {
+      out.push({
+        id: "sys-flight-out-" + f.id,
+        date: outDate,
+        start: outStart,
+        durationMin: outDur,
+        title: "Outbound · " + (f.airline || "Flight"),
+        place: "TLV → MAD",
+        notes: [f.outDep && f.outArr ? f.outDep + "–" + f.outArr : "", tag].filter(Boolean).join(" · "),
+        category: "travel",
+        sourceId: "sys-flight-out-" + f.id,
+        locked: fltLocked,
+        kind: "flight-out",
+      });
+    }
+    if (retDate) {
+      out.push({
+        id: "sys-flight-ret-" + f.id,
+        date: retDate,
+        start: retStart,
+        durationMin: retDur,
+        title: "Return · " + (f.airline || "Flight"),
+        place: "MAD → TLV",
+        notes: [f.retDep && f.retArr ? f.retDep + "–" + f.retArr : "", f.retDateNote || "", tag].filter(Boolean).join(" · "),
+        category: "travel",
+        sourceId: "sys-flight-ret-" + f.id,
+        locked: fltLocked,
+        kind: "flight-ret",
+      });
+    }
+  }
+
+  const leadStay = leadingCalendarStay();
+  if (leadStay?.stay) {
+    const s = leadStay.stay;
+    const flt = leadingCalendarFlight()?.flight;
+    const dates = flt && typeof flightDatesIso === "function" ? flightDatesIso(flt) : null;
+    const checkIn = dates?.out || arrive;
+    const checkOut = dates?.ret || depart;
+    const tag = leadStay.locked ? "Locked" : "Top vote";
+    const stayLocked = Boolean(leadStay.locked);
+    if (checkIn) {
+      out.push({
+        id: "sys-stay-in-" + s.id,
+        date: checkIn,
+        start: "15:00",
+        durationMin: 60,
+        title: "Check-in · " + (s.name || "Stay"),
+        place: s.area || "Madrid",
+        notes: tag,
+        category: "stay",
+        sourceId: "sys-stay-in-" + s.id,
+        locked: stayLocked,
+        kind: "stay-in",
+      });
+    }
+    if (checkOut && checkOut !== checkIn) {
+      out.push({
+        id: "sys-stay-out-" + s.id,
+        date: checkOut,
+        start: "11:00",
+        durationMin: 60,
+        title: "Check-out · " + (s.name || "Stay"),
+        place: s.area || "Madrid",
+        notes: tag,
+        category: "stay",
+        sourceId: "sys-stay-out-" + s.id,
+        locked: stayLocked,
+        kind: "stay-out",
+      });
+    }
+  }
+  return out;
+}
+
+function calendarSystemEntries() {
+  return travelAnchorEntries();
+}
+
+function calEntriesForDate(date) {
+  return entriesForDate(state.calEntries, date, calendarSystemEntries());
 }
 
 function tripDaysVisible() {
   const { arrive, depart, all } = tripRange();
-  return visibleTripDays(arrive, depart, all);
+  const system = calendarSystemEntries();
+  const entryDates = [
+    ...(state.calEntries || []).map(e => e.date),
+    ...system.map(e => e.date),
+    ...(WEDDING_EVENTS || []).map(e => e.date),
+  ];
+  return computeAdaptiveDays({
+    coreArrive: arrive,
+    coreDepart: depart,
+    all,
+    anchorDates: system.map(e => e.date),
+    entryDates,
+    extraDates: state.extraDates || [],
+  });
+}
+
+function coreTripBounds() {
+  const { arrive, depart } = tripRange();
+  return { arrive, depart };
+}
+
+function isRemovableExtraDay(date) {
+  const iso = normalizeIsoDate(date);
+  if (!iso) return false;
+  if (!(state.extraDates || []).includes(iso)) return false;
+  if ((state.calEntries || []).some(e => e.date === iso)) return false;
+  const { arrive, depart, all } = tripRange();
+  if (!all && iso >= arrive && iso <= depart) return false;
+  const still = computeAdaptiveDays({
+    coreArrive: arrive,
+    coreDepart: depart,
+    all,
+    anchorDates: calendarSystemEntries().map(e => e.date),
+    entryDates: [
+      ...(state.calEntries || []).map(e => e.date),
+      ...(WEDDING_EVENTS || []).map(e => e.date),
+    ],
+    extraDates: (state.extraDates || []).filter(d => d !== iso),
+  });
+  return !still.some(d => d.date === iso);
+}
+
+function addExtraCalendarDate(iso, { silent } = {}) {
+  const date = normalizeIsoDate(iso);
+  if (!date) {
+    if (!silent) showToast("Pick a valid date");
+    return null;
+  }
+  const list = uniqueSortedIsos([...(state.extraDates || []), date]);
+  state.extraDates = list;
+  persistCalendar();
+  if (!silent) showToast("Day added", "check");
+  renderAll();
+  return date;
+}
+
+function removeExtraCalendarDate(iso) {
+  const date = normalizeIsoDate(iso);
+  if (!date || !isRemovableExtraDay(date)) {
+    showToast("That day is still needed by the trip");
+    return false;
+  }
+  state.extraDates = (state.extraDates || []).filter(d => d !== date);
+  persistCalendar();
+  if (state.calDay === date) state.calDay = null;
+  showToast("Day removed", "check");
+  renderAll();
+  return true;
+}
+
+function addAdjacentPreTripDay() {
+  const days = tripDaysVisible();
+  const first = days[0]?.date || coreTripBounds().arrive;
+  const next = shiftIso(first, -1);
+  return addExtraCalendarDate(next);
+}
+
+function addAdjacentPostTripDay() {
+  const days = tripDaysVisible();
+  const last = days[days.length - 1]?.date || coreTripBounds().depart;
+  const next = shiftIso(last, 1);
+  return addExtraCalendarDate(next);
+}
+
+/** Client helper used by Travis chat + calendar UI for pre/post dates and custom items. */
+function travisAddToAdaptiveCalendar({ date, title, start, notes, place, category, ensureDay }) {
+  const iso = normalizeIsoDate(date) || parseLooseDate(date);
+  if (!iso) return { ok: false, error: "Could not read that date" };
+  const { arrive, depart } = coreTripBounds();
+  const role = dayRole(iso, arrive, depart);
+  if (ensureDay !== false && (role === "pre" || role === "post")) {
+    addExtraCalendarDate(iso, { silent: true });
+  }
+  if (title) {
+    const when = {
+      date: iso,
+      start: normalizeClockLabel(start, category === "food" ? "20:00" : "19:00"),
+      durationMin: category === "food" ? 90 : DEFAULT_DURATION_MIN,
+    };
+    createActivityAndSchedule({
+      title: String(title).trim(),
+      place: place || "",
+      notes: notes || "",
+      category: category || "Activity",
+      ...when,
+    });
+    return { ok: true, date: iso, role, entryTitle: String(title).trim() };
+  }
+  addExtraCalendarDate(iso, { silent: true });
+  renderAll();
+  return { ok: true, date: iso, role };
 }
 
 function openCalDay(date) {
@@ -182,10 +449,37 @@ function createActivityAndSchedule({ title, date, start, durationMin, place, not
 }
 
 function allExploreActivities() {
+  const imported = ((state.guideImports && state.guideImports.activities) || []).map(a => ({
+    ...a,
+    section: a.section || "entertainment",
+    fromGuide: true,
+  }));
   return [
+    ...imported,
     ...(EXPLORE_ACTIVITIES || []),
     ...(state.customActivities || []),
   ];
+}
+
+function calPreviewClass(entry) {
+  if (entry.category === "travel" || entry.kind === "flight-out" || entry.kind === "flight-ret") return "travel";
+  if (entry.category === "stay" || entry.kind === "stay-in" || entry.kind === "stay-out") return "stay";
+  if (entry.locked || entry.category === "wedding") return "wedding";
+  return "";
+}
+
+function calBlockClass(entry) {
+  if (entry.category === "travel" || entry.kind === "flight-out" || entry.kind === "flight-ret") return "travel";
+  if (entry.category === "stay" || entry.kind === "stay-in" || entry.kind === "stay-out") return "stay";
+  if (entry.locked || entry.category === "wedding") return "wedding";
+  return "user";
+}
+
+function calLockLabel(entry) {
+  if (entry.category === "travel") return "Flight";
+  if (entry.category === "stay") return "Stay";
+  if (entry.locked || entry.category === "wedding") return "Wedding";
+  return "";
 }
 
 function renderCalendar() {
@@ -200,75 +494,119 @@ function renderCalendar() {
   }
 
   if (state.calDay) {
-    el.innerHTML = renderCalDayView(state.calDay, days, all ? "All trip dates" : w.label);
+    el.innerHTML = renderCalDayView(state.calDay, days, all ? "Adaptive · all dates" : w.label);
     wireCalDayView(el, days);
     return;
   }
 
   const cards = days.map(day => {
     const meta = dayMeta(day.date);
-    const items = entriesForDate(state.calEntries, day.date);
+    const items = calEntriesForDate(day.date);
+    const role = day.role || dayRole(day.date, arrive, depart);
     const isArrival = !all && day.date === arrive;
     const isDeparture = !all && day.date === depart;
     const previews = items.slice(0, 3).map(e =>
-      '<div class="cal-preview ' + (e.locked ? "wedding" : "") + '">' +
+      '<div class="cal-preview ' + calPreviewClass(e) + '">' +
         '<span class="cal-preview-t">' + esc(timeRangeLabel(e)) + "</span>" +
         '<span class="cal-preview-n">' + esc(e.title) + "</span>" +
       "</div>"
     ).join("");
     const more = items.length > 3 ? '<div class="cal-preview-more">+' + (items.length - 3) + " more</div>" : "";
-      const tag = isArrival ? '<span class="tag">Arrive</span>' : isDeparture ? '<span class="tag">Depart</span>' : "";
+    let tag = "";
+    if (role === "pre") tag = '<span class="tag pre">Pre-trip</span>';
+    else if (role === "post") tag = '<span class="tag post">Post-trip</span>';
+    else if (isArrival) tag = '<span class="tag">Arrive</span>';
+    else if (isDeparture) tag = '<span class="tag">Depart</span>';
+    const removable = isRemovableExtraDay(day.date);
     return (
-      '<button type="button" class="cal-day-card" data-open-day="' + esc(day.date) + '" aria-label="' + esc(meta.label) + (items.length ? ", " + items.length + " items" : ", open") + '">' +
-        '<div class="cal-day-card-left">' +
-          '<div class="dw">' + esc(meta.dow) + "</div>" +
-          '<div class="dn">' + meta.day + "</div>" +
-          '<div class="dm">' + esc(meta.month) + "</div>" +
-          tag +
-        "</div>" +
-        '<div class="cal-day-card-body">' +
-          '<div class="cal-day-card-top">' +
-            '<span class="cal-count-badge">' + items.length + "</span>" +
+      '<div class="cal-day-card-wrap' + (role !== "core" ? " is-" + role : "") + '">' +
+        '<button type="button" class="cal-day-card" data-open-day="' + esc(day.date) + '" aria-label="' + esc(meta.label) + (items.length ? ", " + items.length + " items" : ", open") + '">' +
+          '<div class="cal-day-card-left">' +
+            '<div class="dw">' + esc(meta.dow) + "</div>" +
+            '<div class="dn">' + meta.day + "</div>" +
+            '<div class="dm">' + esc(meta.month) + "</div>" +
+            tag +
           "</div>" +
-          '<div class="cal-previews">' + previews + more + "</div>" +
-        "</div>" +
-        '<span class="cal-day-card-go" aria-hidden="true">›</span>' +
-      "</button>"
+          '<div class="cal-day-card-body">' +
+            '<div class="cal-day-card-top">' +
+              '<span class="cal-count-badge">' + items.length + "</span>" +
+            "</div>" +
+            '<div class="cal-previews">' + previews + more + "</div>" +
+          "</div>" +
+          '<span class="cal-day-card-go" aria-hidden="true">›</span>' +
+        "</button>" +
+        (removable
+          ? '<button type="button" class="cal-day-remove" data-remove-day="' + esc(day.date) + '" aria-label="Remove ' + esc(meta.label) + '">Remove day</button>'
+          : "") +
+      "</div>"
     );
   }).join("");
 
+  const preCtrl =
+    '<div class="cal-edge-ctrl pre">' +
+      '<button type="button" class="cal-edge-btn" data-add-pre-day>+ Pre-trip day</button>' +
+      '<label class="cal-edge-pick"><span class="sr-only">Custom pre-trip date</span>' +
+        '<input type="date" class="cal-edge-date" data-pre-date min="2027-05-01" max="' + esc(shiftIso(arrive, -1) || "2027-05-26") + '" />' +
+      "</label>" +
+    "</div>";
+  const postCtrl =
+    '<div class="cal-edge-ctrl post">' +
+      '<button type="button" class="cal-edge-btn" data-add-post-day>+ Post-trip day</button>' +
+      '<label class="cal-edge-pick"><span class="sr-only">Custom post-trip date</span>' +
+        '<input type="date" class="cal-edge-date" data-post-date min="' + esc(shiftIso(depart, 1) || "2027-06-01") + '" max="2027-06-30" />' +
+      "</label>" +
+    "</div>";
+
   const status = typeof tripCountdownStatus === "function" ? tripCountdownStatus() : { label: "Upcoming", phase: "upcoming" };
   const dayCount = days.length;
-  const entryCount = (state.calEntries || []).length;
+  const entryCount = (state.calEntries || []).length + calendarSystemEntries().length;
+  const preCount = days.filter(d => d.role === "pre").length;
+  const postCount = days.filter(d => d.role === "post").length;
   const votedPpl = PROFILES.filter(p => Object.keys(state.votes?.[p.id] || {}).length > 0).length;
   const side =
-    '<aside class="plan-side-card" aria-label="Trip overview">' +
-      "<h3>Trip overview</h3>" +
+    '<aside class="plan-side-card" aria-label="Trip dates">' +
+      "<h3>Dates</h3>" +
       '<p class="plan-side-sub">' + esc(status.label) + "</p>" +
-      '<div class="plan-side-stats">' +
-        '<div class="plan-side-stat"><span>Days</span><strong>' + dayCount + "</strong></div>" +
-        '<div class="plan-side-stat"><span>Planned</span><strong>' + entryCount + "</strong></div>" +
-        '<div class="plan-side-stat"><span>Voted</span><strong>' + votedPpl + "/" + PROFILES.length + "</strong></div>" +
-        '<div class="plan-side-stat"><span>Crew</span><strong>' + PROFILES.length + "</strong></div>" +
-      "</div>" +
       '<div class="plan-side-dates">' +
         "<div><span>Window</span><strong>" + esc(all ? "All dates" : w.label) + "</strong></div>" +
-        (arrive ? "<div><span>Arrive</span><strong>" + esc(arrive) + "</strong></div>" : "") +
-        (depart ? "<div><span>Depart</span><strong>" + esc(depart) + "</strong></div>" : "") +
+        (arrive ? "<div><span>Arrive</span><strong>" + esc(dayMeta(arrive).label) + "</strong></div>" : "") +
+        (depart ? "<div><span>Depart</span><strong>" + esc(dayMeta(depart).label) + "</strong></div>" : "") +
+        (preCount ? "<div><span>Pre-trip</span><strong>" + preCount + "</strong></div>" : "") +
+        (postCount ? "<div><span>Post-trip</span><strong>" + postCount + "</strong></div>" : "") +
       "</div>" +
     "</aside>";
 
   el.innerHTML =
     '<div class="plan-desktop">' +
       '<div class="plan-desktop-main">' +
-        '<div class="plan-head"><p>' + esc(all ? "All trip dates" : w.label) + "</p></div>" +
+        '<div class="plan-head"><p>' + esc(all ? "Adaptive calendar · all dates" : "Adaptive · " + w.label) + "</p></div>" +
+        preCtrl +
         '<div class="cal-day-list">' + cards + "</div>" +
+        postCtrl +
       "</div>" +
       side +
     "</div>";
 
   el.querySelectorAll("[data-open-day]").forEach(btn => {
     btn.addEventListener("click", () => openCalDay(btn.dataset.openDay));
+  });
+  el.querySelectorAll("[data-remove-day]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      removeExtraCalendarDate(btn.dataset.removeDay);
+    });
+  });
+  el.querySelector("[data-add-pre-day]")?.addEventListener("click", () => addAdjacentPreTripDay());
+  el.querySelector("[data-add-post-day]")?.addEventListener("click", () => addAdjacentPostTripDay());
+  el.querySelector("[data-pre-date]")?.addEventListener("change", e => {
+    const v = e.target.value;
+    if (v) addExtraCalendarDate(v);
+    e.target.value = "";
+  });
+  el.querySelector("[data-post-date]")?.addEventListener("change", e => {
+    const v = e.target.value;
+    if (v) addExtraCalendarDate(v);
+    e.target.value = "";
   });
 }
 
@@ -277,9 +615,13 @@ function renderCalDayView(date, days, rangeLabel) {
   const idx = days.findIndex(d => d.date === date);
   const prev = idx > 0 ? days[idx - 1].date : null;
   const next = idx >= 0 && idx < days.length - 1 ? days[idx + 1].date : null;
-  const items = entriesForDate(state.calEntries, date);
+  const items = calEntriesForDate(date);
+  const { arrive, depart } = tripRange();
+  const role = dayRole(date, arrive, depart);
+  const roleLabel = role === "pre" ? "Pre-trip" : role === "post" ? "Post-trip" : rangeLabel;
+  const bounds = timelineHourBounds(items, HOUR_START, HOUR_END);
   const hours = [];
-  for (let h = HOUR_START; h <= HOUR_END; h++) {
+  for (let h = bounds.start; h <= bounds.end; h++) {
     const label = minutesToTime(h * 60);
     const starting = items.filter(e => entryStartsInHour(e, h));
     const covered = items.some(e => isHourCovered(e, h) && !entryStartsInHour(e, h));
@@ -287,12 +629,13 @@ function renderCalDayView(date, days, rangeLabel) {
     if (starting.length) {
       body = starting.map(e => {
         const sub = [e.place, e.notes].filter(Boolean).join(" · ");
+        const lock = calLockLabel(e);
         return (
-          '<button type="button" class="cal-block ' + (e.locked ? "wedding" : "user") + '" data-cal-entry="' + esc(e.id) + '">' +
+          '<button type="button" class="cal-block ' + calBlockClass(e) + '" data-cal-entry="' + esc(e.id) + '"' + (e.locked ? ' data-cal-locked="1"' : "") + ">" +
             '<div class="cal-block-time">' + esc(timeRangeLabel(e)) + "</div>" +
             '<div class="cal-block-title">' + esc(e.title) + "</div>" +
             (sub ? '<div class="cal-block-sub">' + esc(sub) + "</div>" : "") +
-            (e.locked ? '<span class="cal-block-lock">Wedding</span>' : "") +
+            (lock ? '<span class="cal-block-lock">' + esc(lock) + "</span>" : "") +
           "</button>"
         );
       }).join("");
@@ -312,19 +655,29 @@ function renderCalDayView(date, days, rangeLabel) {
     );
   }
 
+  const removeBtn = isRemovableExtraDay(date)
+    ? '<button type="button" class="cal-day-remove inline" data-remove-day="' + esc(date) + '">Remove day</button>'
+    : "";
+
   return (
     '<div class="cal-day-view">' +
       '<div class="cal-day-toolbar">' +
         '<button type="button" class="cal-back-btn" data-cal-back>← Days</button>' +
         '<div class="cal-day-nav">' +
           '<button type="button" class="cal-nav-btn" data-cal-prev ' + (prev ? "" : "disabled") + ' aria-label="Previous day">‹</button>' +
-          '<div class="cal-day-nav-label"><strong>' + esc(meta.label) + "</strong><span>" + esc(rangeLabel) + "</span></div>" +
+          '<div class="cal-day-nav-label"><strong>' + esc(meta.label) + "</strong><span>" +
+            (role !== "core" ? '<span class="cal-role-pill ' + role + '">' + esc(role === "pre" ? "Pre-trip" : "Post-trip") + "</span> " : "") +
+            esc(roleLabel) +
+          "</span></div>" +
           '<button type="button" class="cal-nav-btn" data-cal-next ' + (next ? "" : "disabled") + ' aria-label="Next day">›</button>' +
         "</div>" +
       "</div>" +
       '<div class="cal-day-summary">' +
         '<span>' + items.length + " scheduled</span>" +
-        '<button type="button" class="cal-add-top" data-add-at="' + esc(date) + '" data-hour="14:00">+ Add activity</button>' +
+        '<div class="cal-day-summary-actions">' +
+          removeBtn +
+          '<button type="button" class="cal-add-top" data-add-at="' + esc(date) + '" data-hour="14:00">+ Add activity</button>' +
+        "</div>" +
       "</div>" +
       '<div class="cal-timeline">' + hours.join("") + "</div>" +
     "</div>"
@@ -346,6 +699,9 @@ function wireCalDayView(el, days) {
   el.querySelectorAll("[data-cal-entry]").forEach(btn => {
     btn.addEventListener("click", () => openCalEntrySheet(btn.dataset.calEntry));
   });
+  el.querySelectorAll("[data-remove-day]").forEach(btn => {
+    btn.addEventListener("click", () => removeExtraCalendarDate(btn.dataset.removeDay));
+  });
 }
 
 function openAddToCalendarSheet(item) {
@@ -366,6 +722,10 @@ function openAddToCalendarSheet(item) {
   ).join("");
 
   const content = document.getElementById("sheetContent");
+  content.classList.remove("pick-sheet");
+  document.getElementById("sheetBackdrop")?.classList.remove("pick-open");
+  destroyPickModalMap();
+  pickSheetState = null;
   openSheetStayId = null;
   content.innerHTML =
     '<div class="sheet-grab"></div>' +
@@ -441,8 +801,7 @@ function openAddActivitySheet({ date, start }) {
   openSheetStayId = null;
   content.innerHTML =
     '<div class="sheet-grab"></div>' +
-    '<div class="sheet-head"><div><div class="sheet-title">Add activity</div>' +
-      '<div class="sheet-sub">Schedule into this hour — or create something new</div></div>' +
+    '<div class="sheet-head"><div><div class="sheet-title">Add activity</div></div>' +
       '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
     '<div class="cal-mode-tabs" role="tablist">' +
       '<button type="button" class="cal-mode-tab active" data-cal-mode="pick">Pick existing</button>' +
@@ -527,7 +886,7 @@ function openAddActivitySheet({ date, start }) {
 }
 
 function openCalEntrySheet(entryId) {
-  const entry = findEntryById(state.calEntries, entryId);
+  const entry = findEntryById(state.calEntries, entryId, calendarSystemEntries());
   if (!entry) return;
   const days = tripDaysVisible();
   const meta = dayMeta(entry.date);
@@ -535,6 +894,11 @@ function openCalEntrySheet(entryId) {
   openSheetStayId = null;
 
   if (entry.locked) {
+    const anchorHint = entry.category === "travel"
+      ? "Flight block from the leading / locked pick. Voting a different flight adapts this day."
+      : entry.category === "stay"
+        ? "Stay check-in / check-out from the leading / locked pick."
+        : "Wedding / trip anchor. Always on the calendar.";
     content.innerHTML =
       '<div class="sheet-grab"></div>' +
       '<div class="sheet-head"><div><div class="sheet-title">' + esc(entry.title) + "</div>" +
@@ -542,7 +906,7 @@ function openCalEntrySheet(entryId) {
         '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
       (entry.place ? '<div class="sheet-sec"><h4>Place</h4><p class="muted">' + esc(entry.place) + "</p></div>" : "") +
       (entry.notes ? '<div class="sheet-sec"><h4>Notes</h4><p class="muted">' + esc(entry.notes) + "</p></div>" : "") +
-      '<div class="sheet-sec"><p class="muted">Wedding / trip anchor — always on the calendar.</p></div>' +
+      '<div class="sheet-sec"><p class="muted">' + esc(anchorHint) + "</p></div>" +
       '<div class="cal-sheet-actions"><button type="button" class="propose-cancel" data-close-sheet>Close</button></div>';
     content.querySelectorAll("[data-close-sheet]").forEach(b => b.addEventListener("click", closeSheet));
     showSheet();
@@ -562,8 +926,7 @@ function openCalEntrySheet(entryId) {
 
   content.innerHTML =
     '<div class="sheet-grab"></div>' +
-    '<div class="sheet-head"><div><div class="sheet-title">' + esc(entry.title) + "</div>" +
-      '<div class="sheet-sub">Reschedule or remove from calendar</div></div>' +
+    '<div class="sheet-head"><div><div class="sheet-title">' + esc(entry.title) + "</div></div>" +
       '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
     '<div class="cal-sheet-section"><div class="cal-sheet-label">Day</div><div class="cal-chip-row">' + dayChips + "</div></div>" +
     '<div class="cal-sheet-grid">' +
@@ -614,7 +977,7 @@ function openScheduledBadgeMenu(sourceId) {
       '<div class="sheet-sub">Scheduled · ' + esc(scheduleBadgeLabel(entry)) + "</div></div>" +
       '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
     '<div class="cal-sheet-actions stacked">' +
-      '<button type="button" class="propose-submit" data-cal-jump>Open day schedule</button>' +
+      '<button type="button" class="sheet-nav-row" data-cal-jump><span>Open day schedule</span><span class="nav-chev" aria-hidden="true">›</span></button>' +
       '<button type="button" class="propose-cancel" data-cal-resched>Reschedule</button>' +
       '<button type="button" class="propose-cancel danger" data-cal-unschedule>Remove from calendar</button>' +
     "</div>";
@@ -668,16 +1031,18 @@ const SLOT_TIME_PRESETS = {
 };
 
 function getSlotItems(slot) {
+  // Canonical vote IDs: catalog options vote as themselves (rec-*/route-*/xp-*).
+  // Slot is scheduling metadata only. User proposals keep a stable prop- id.
   const builtIn = slot.options.map(optId => {
     const it = findPick(optId);
     if (!it) return null;
     const isRoute = optId.startsWith("route-");
     return {
-      id: "act-" + slot.id + "-" + optId,
+      id: optId,
       slotId: slot.id,
       optId,
       name: pickName(it),
-      meta: isRoute ? "Route · Hosts" : [it.area, it.tag].filter(Boolean).join(" · "),
+      meta: isRoute ? "Route · Guide" : [it.area, it.tag].filter(Boolean).join(" · "),
       note: isRoute ? it.note : [it.note, it.order].filter(Boolean).join(" "),
       official: isOfficial(it),
       linStars: it.linStars || 0,
@@ -688,7 +1053,7 @@ function getSlotItems(slot) {
   const userProps = (state.proposals || [])
     .filter(p => p.slotId === slot.id)
     .map(p => ({
-      id: "act-" + slot.id + "-" + p.id,
+      id: p.id,
       slotId: slot.id,
       optId: p.id,
       name: p.name,
@@ -731,7 +1096,7 @@ function renderTimePrompt(itemId, slotId) {
   const cur = state.votes[state.profileId]?.[itemId]?.proposedTime || "";
   const presets = SLOT_TIME_PRESETS[slotId] || ["11:00", "14:00", "18:00", "20:00"];
   return '<div class="time-prompt" data-stop-prop data-time-box="' + esc(itemId) + '">' +
-    '<div class="time-prompt-head">Propose a time? <span>Optional — Yes vote is already saved</span></div>' +
+    '<div class="time-prompt-head">Propose a time?</div>' +
     '<div class="time-presets">' + presets.map(t =>
       '<button type="button" class="time-preset ' + (cur === t ? "active" : "") + '" data-time-preset="' + esc(itemId) + '" data-tval="' + esc(t) + '">' + esc(t) + '</button>'
     ).join("") + '</div>' +
@@ -747,14 +1112,14 @@ function renderProposeForm(slot) {
   if (state.proposeSlotId !== slot.id) return "";
   return '<form class="propose-form" data-propose-form="' + esc(slot.id) + '">' +
     '<div class="propose-form-title">Propose an activity for ' + esc(slot.label) + '</div>' +
-    '<input class="propose-input" name="name" type="text" maxlength="80" required placeholder="Activity or place (e.g. Tapas at Mercado de San Miguel)" />' +
-    '<div class="propose-grid two">' +
-      '<input class="propose-input" name="area" type="text" maxlength="48" placeholder="Neighborhood / area (optional)" />' +
-      '<input class="propose-input" name="time" type="text" maxlength="40" placeholder="Suggested time (optional, e.g. 18:30)" />' +
+    '<div class="ios-group">' +
+      '<div class="ios-row"><input class="propose-input" name="name" type="text" maxlength="80" required placeholder="Activity or place (e.g. Tapas at Mercado de San Miguel)" /></div>' +
+      '<div class="ios-row"><input class="propose-input" name="area" type="text" maxlength="48" placeholder="Neighborhood / area (optional)" /></div>' +
+      '<div class="ios-row"><input class="propose-input" name="time" type="text" maxlength="40" placeholder="Suggested time (optional, e.g. 18:30)" /></div>' +
+      '<div class="ios-row"><input class="propose-input" name="note" type="text" maxlength="200" placeholder="Short note (optional)" /></div>' +
     '</div>' +
-    '<input class="propose-input" name="note" type="text" maxlength="200" placeholder="Short note (optional)" />' +
     '<div class="propose-actions">' +
-      '<button type="submit" class="propose-submit">Add &amp; vote Yes</button>' +
+      '<button type="submit" class="propose-submit" disabled>Add &amp; vote Yes</button>' +
       '<button type="button" class="propose-cancel" data-propose-cancel>Cancel</button>' +
     '</div>' +
   '</form>';
@@ -803,9 +1168,11 @@ function renderActivities() {
       const avs = voterAvatars(id, "act-avs");
       const noAvs = noVoterAvatars(id);
       return '<div class="act-card ' + (item.official ? "official" : "") + '">' +
-        (item.official ? '<div class="act-badges">' + COUPLE_BADGE + (item.linStars ? linStars(item.linStars) : "") + "</div>" : "") +
+        (item.official ? '<div class="act-badges">' + guidePickBadge(guideBadgeForItem(item) || "From guide") + (item.linStars ? linStars(item.linStars) : "") + "</div>" : "") +
         (proposer ? '<div class="act-by">' + smallAvHtml(proposer, "act-by-av") + 'Proposed by ' + esc(proposer.label) + '</div>' : (item.proposedBy ? '<div class="act-by">Proposed by ' + esc(item.proposedBy) + '</div>' : '')) +
-        '<div class="act-top"><div><div class="act-name">' + esc(item.name) + '</div><div class="act-meta">' + esc(item.meta) + "</div></div></div>" +
+        '<div class="act-top"><div><div class="act-name">' + esc(item.name) + '</div><div class="act-meta">' + esc(item.meta) + "</div></div>" +
+        (item.official ? '<span class="status-dot official" aria-label="Host pick"></span>' : "") +
+        "</div>" +
         (item.note ? '<div class="act-note">' + esc(item.note) + "</div>" : "") +
         ((avs || noAvs) ? '<div class="act-avs-row" style="gap:8px;align-items:center">' + avs + noAvs + '</div>' : "") +
         renderTimeChips(t, id, true) +
@@ -840,6 +1207,14 @@ function renderActivities() {
     btn.addEventListener("click", () => { state.proposeSlotId = null; renderActivities(); });
   });
   el.querySelectorAll("[data-propose-form]").forEach(form => {
+    const nameInput = form.querySelector('input[name="name"]');
+    const submitBtn = form.querySelector(".propose-submit");
+    const syncSubmit = () => {
+      const ok = Boolean(String(nameInput?.value || "").trim());
+      if (submitBtn) submitBtn.disabled = !ok;
+    };
+    nameInput?.addEventListener("input", syncSubmit);
+    syncSubmit();
     form.addEventListener("submit", e => {
       e.preventDefault();
       const sid = form.dataset.proposeForm;
@@ -860,27 +1235,28 @@ function renderActivities() {
 }
 
 /* ---------- Picks ---------- */
-const REC_FILTERS = [["all", "All"], ["couple", "Hosts"], ["eat", "Eat"], ["drink", "Drink & coffee"], ["routes", "Things to do"]];
+const REC_FILTERS = [["all", "All"], ["guides", "From guides"], ["eat", "Eat"], ["drink", "Drink & coffee"], ["routes", "Things to do"]];
 function recMatches(r, f) {
   if (f === "all") return true;
-  if (f === "couple") return !!r.couple;
+  if (f === "guides" || f === "couple") return isGuideSourced(r);
   if (f === "eat") return r.kind === "eat";
   if (f === "drink") return r.kind === "drink" || r.kind === "coffee" || r.kind === "bar";
   return false;
 }
 function curatorLinks(r) {
   return (r.curators || [])
-    .filter(c => c.url && !(r.couple && c.name === "Hosts"))
+    .filter(c => c.url && !(r.couple && /^(Hosts|Maia)/i.test(c.name || "")))
     .map(c =>
       '<a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.name) + (c.label && !/^Hosts/.test(c.name) ? " · " + esc(c.label) : "") + " ↗</a>")
     .join("");
 }
 function recCard(r) {
-  const official = !!r.couple;
+  const official = isGuideSourced(r);
   const links = curatorLinks(r);
   const note = [r.note, r.order].filter(Boolean).join(" ");
+  const gBadge = official ? guidePickBadge(guideBadgeForItem(r) || "From guide") : "";
   return '<article class="rec-card ' + (official ? "official" : "") + '">' +
-    '<div class="rec-badges">' + (official ? COUPLE_BADGE : "") + (official && r.linStars ? linStars(r.linStars) : "") + (official && r.num ? '<span class="rec-num">#' + r.num + "</span>" : "") + "</div>" +
+    '<div class="rec-badges">' + gBadge + (official && r.linStars ? linStars(r.linStars) : "") + (official && r.num ? '<span class="rec-num">#' + r.num + "</span>" : "") + "</div>" +
     '<div class="rec-name"><span>' + esc(r.name) + "</span></div>" +
     '<div class="rec-meta">' + esc([r.area, r.tag, official && r.linStars ? linLabel(r.linStars) : ""].filter(Boolean).join(" · ")) + "</div>" +
     (note ? '<div class="rec-note">' + esc(note) + "</div>" : "") +
@@ -888,22 +1264,22 @@ function recCard(r) {
     "</article>";
 }
 function routeCard(rt, i) {
-  return '<article class="rec-card route-card official"><div class="rec-badges">' + COUPLE_BADGE + '<span class="rec-num">' + (i + 1) + "</span></div>" +
+  return '<article class="rec-card route-card official"><div class="rec-badges">' + guidePickBadge("From guide") + '<span class="rec-num">' + (i + 1) + "</span></div>" +
     '<div class="rec-name"><span>' + esc(rt.title) + "</span></div>" + (rt.note ? '<div class="rec-note">' + esc(rt.note) + "</div>" : "") + "</article>";
 }
 function renderPicks() {
   const el = document.getElementById("plan-picks");
-  const f = state.recFilter;
+  const f = state.recFilter === "couple" ? "guides" : state.recFilter;
   const pills = '<div class="pill-group" id="recPills" style="margin-bottom:6px">' + REC_FILTERS.map(([k, l]) => '<button class="cat-pill ' + (f === k ? "active" : "") + '" data-recf="' + k + '" type="button">' + esc(l) + "</button>").join("") + "</div>";
   let body = "";
   if (f === "routes") {
     body = '<div class="rec-grid">' + COUPLE_ROUTES.map(routeCard).join("") + "</div>";
   } else {
-    const couple = RECOMMENDATIONS.filter(r => r.couple && recMatches(r, f)).sort((a, b) => a.num - b.num);
-    const others = RECOMMENDATIONS.filter(r => !r.couple && recMatches(r, f));
-    if (couple.length) body += '<div class="rec-group">Group favorites</div><div class="rec-grid">' + couple.map(recCard).join("") + "</div>";
-    if (f === "all" || f === "couple") body += '<div class="rec-group">Routes to try</div><div class="rec-grid">' + COUPLE_ROUTES.map(routeCard).join("") + "</div>";
-    if (others.length && f !== "couple") body += '<div class="rec-group">More picks</div><div class="rec-grid">' + others.map(recCard).join("") + "</div>";
+    const guideRecs = allFoodAndGuideRecs().filter(r => isGuideSourced(r) && recMatches(r, f === "guides" ? "all" : f)).sort((a, b) => (a.num || 99) - (b.num || 99));
+    const others = allFoodAndGuideRecs().filter(r => !isGuideSourced(r) && recMatches(r, f));
+    if (guideRecs.length) body += '<div class="rec-group">From guides</div><div class="rec-grid">' + guideRecs.map(recCard).join("") + "</div>";
+    if (f === "all" || f === "guides") body += '<div class="rec-group">Routes to try</div><div class="rec-grid">' + COUPLE_ROUTES.map(routeCard).join("") + "</div>";
+    if (others.length && f !== "guides") body += '<div class="rec-group">More picks</div><div class="rec-grid">' + others.map(recCard).join("") + "</div>";
   }
   el.innerHTML = pills + body;
   el.querySelectorAll("[data-recf]").forEach(b => b.addEventListener("click", () => { state.recFilter = b.dataset.recf; renderPicks(); }));
@@ -939,6 +1315,7 @@ const stayById = id => STAYS.find(s => s.id === id);
 
 function stayPassesFilters(st) {
   if (state.stayCat === "confirmed" && !st.confirmed) return false;
+  if (state.stayCat === "guides") return !!(st.fromGuide || st.guideBadge);
   if (state.stayCat !== "all" && state.stayCat !== "confirmed" && st.category !== state.stayCat) return false;
   if (state.stayVotedOnly && getTally(st.id).details.length === 0) return false;
   return stayInSelectedAreas(st);
@@ -957,7 +1334,7 @@ function renderMapShell() {
   el.innerHTML =
     '<div class="map-areas" id="mapAreaChips" role="group" aria-label="Areas"></div>' +
     '<div class="map-legend compact">' +
-    '<button type="button" data-layer="picks"><i class="lg-pick"></i>Picks <small><b class="lg-gold"></b>Hosts</small></button>' +
+    '<button type="button" data-layer="picks"><i class="lg-pick"></i>Picks <small><b class="lg-gold"></b>Guides</small></button>' +
     '<button type="button" data-layer="sights"><i class="lg-sight"></i>Sights</button>' +
     '<button type="button" id="mapVenueBtn"><i class="lg-venue"></i>Meetup spot</button></div>' +
     '<div class="map-box"><div id="tripMap"></div>' + (isTouch ? '<div class="touch-hint" id="touchHint" aria-hidden="true">Use two fingers to move the map</div>' : "") +
@@ -1020,7 +1397,7 @@ function applyMapLayers() {
 }
 function renderMapChips() {
   const chips = document.getElementById("mapAreaChips");
-  if (chips) chips.innerHTML = areaPillHtml(STAYS.filter(s => state.stayCat === "all" || (state.stayCat === "confirmed" ? s.confirmed : s.category === state.stayCat)));
+  if (chips) chips.innerHTML = areaPillHtml(STAYS.filter(s => state.stayCat === "all" || (state.stayCat === "confirmed" ? s.confirmed : state.stayCat === "guides" ? (s.fromGuide || s.guideBadge) : s.category === state.stayCat)));
   renderMapFoot();
 }
 function visibleStayCount() {
@@ -1126,8 +1503,8 @@ function refreshMapData(refit) {
   for (const r of RECOMMENDATIONS) {
     if (r.lat == null || r.lng == null) continue;
     const m = L.marker([r.lat, r.lng], { icon: plainIcon(L, r.couple ? "pick" : "curator", "", r.couple ? 13 : 10), zIndexOffset: r.couple ? 20 : 10, title: r.name, opacity: 0.9 });
-    const src = (r.curators || []).filter(c => !(r.couple && c.name === "Hosts")).map(c => esc(c.name)).join(", ");
-    m.bindPopup((r.couple ? '<div class="mp-badges">' + COUPLE_BADGE + (r.linStars ? " " + linStars(r.linStars) : "") + "</div>" : "") +
+    const src = (r.curators || []).filter(c => !(r.couple && /^(Hosts|Maia)/i.test(c.name || ""))).map(c => esc(c.name)).join(", ");
+    m.bindPopup((isGuideSourced(r) ? '<div class="mp-badges">' + guidePickBadge(guideBadgeForItem(r) || "From guide") + (r.linStars ? " " + linStars(r.linStars) : "") + "</div>" : "") +
       '<div class="mp-title">' + esc(r.name) + '</div><div class="mp-sub">' + esc([r.area, r.tag].filter(Boolean).join(" · ")) + (src ? " · " + src : "") + "</div>",
       { maxWidth: 220, minWidth: 140, autoPanPadding: [18, 18] });
     if (r.couple) coupleMarkers.push(m); else mapGroups.picks.addLayer(m);
@@ -1415,10 +1792,9 @@ function setPlanTab(tab) {
   renderPlan();
 }
 function renderPlan() {
-  if (state.planTab === "calendar") renderCalendar();
-  else if (state.planTab === "activities") renderActivities();
-  else if (state.planTab === "picks") renderPicks();
-  else if (state.planTab === "map") renderMap();
+  // P2: Plan is just the Calendar. Explore owns discovery; Activities/Picks tabs removed.
+  state.planTab = "calendar";
+  renderCalendar();
 }
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1456,9 +1832,20 @@ function migrateLegacyVotes(votes) {
   const dupTo = "stay-api-spacious-and-bright-apartment-in-plaza-m";
   for (const person of Object.keys(votes)) {
     const items = votes[person];
-    if (!items || typeof items !== "object" || !items[dupFrom]) continue;
-    if (!items[dupTo]) items[dupTo] = items[dupFrom];
-    delete items[dupFrom];
+    if (!items || typeof items !== "object") continue;
+    if (items[dupFrom]) {
+      if (!items[dupTo]) items[dupTo] = items[dupFrom];
+      delete items[dupFrom];
+    }
+    // Remap legacy slot-prefixed activity vote IDs → canonical option IDs.
+    // act-<slot>-<optId> (catalog) → <optId>; act-<slot>-prop-… → prop-…
+    for (const key of Object.keys(items)) {
+      const m = /^act-[^-]+-(.+)$/.exec(key);
+      if (!m) continue;
+      const canon = m[1];
+      if (!items[canon]) items[canon] = items[key];
+      delete items[key];
+    }
   }
   return votes;
 }
@@ -1570,7 +1957,21 @@ function syncFilterControls() {
   if (resSort) resSort.value = state.resSort;
 }
 
+
+function activeTripId() {
+  try {
+    const q = new URLSearchParams(location.search).get("trip");
+    if (q) return q;
+  } catch {}
+  return (typeof TRIP !== "undefined" && TRIP.id) || "rafa-maia-madrid-2027";
+}
+function tripStorageKey(name) {
+  return "travis_trip_" + activeTripId() + "_" + name;
+}
+
 const state = {
+  tripId: activeTripId(),
+  locks: {},
   profileId: renameLegacyProfile(new URLSearchParams(location.search).get("profile") || localStorage.getItem("travis_profile") || null) || null,
   currency: "USD",
   currencyOptions: null,
@@ -1593,6 +1994,7 @@ const state = {
   exploreTab: "flights",
   actSection: "all",
   foodFilter: "all",
+  guideImports: { version: 1, food: [], activities: [], stays: [] },
   mapLayers: { stays: true, picks: false, sights: false },
   staysView: "list",
   mapArea: false,
@@ -1617,16 +2019,40 @@ const state = {
   calDay: null,
   calEntries: [],
   customActivities: [],
+  extraDates: [],
 };
+
+function syncGuideStays() {
+  STAYS = BASE_STAYS.concat((state.guideImports && state.guideImports.stays) || []);
+}
+
+function hydrateGuideImports() {
+  state.guideImports = loadGuideImports();
+  syncGuideStays();
+}
+
+function persistGuideImports() {
+  saveGuideImports(state.guideImports || { food: [], activities: [], stays: [] });
+  syncGuideStays();
+}
+
+function allFoodAndGuideRecs() {
+  const imported = (state.guideImports && state.guideImports.food) || [];
+  const seen = new Set(imported.map(r => r.id));
+  return [...imported, ...RECOMMENDATIONS.filter(r => !seen.has(r.id))];
+}
 
 const NAVS = ["explore", "plan", "results", "tab"];
 const VIEWS = ["home", ...NAVS];
 const EXPLORE_TABS = ["flights", "stays", "activities"];
-const PLAN_TABS = ["calendar", "activities", "picks"];
+const PLAN_TABS = ["calendar"];
 const TRAVIS_CHIPS = [
+  "Add spots from a guide URL",
   "Cheapest nonstop flight",
   "Best stay for 7 near Chueca",
   "What's leading the vote?",
+  "Add a pre-trip dinner on May 25",
+  "Add post-trip Barcelona day on June 2",
   "Add a constraint",
 ];
 const planParam = new URLSearchParams(location.search).get("plan");
@@ -1637,10 +2063,10 @@ const BASE_PROFILES = PROFILES.map(p => ({ ...p }));
 const ROOM_TYPES = { solo: { people: 1, tag: "Solo room" }, shared: { people: 1, tag: "Shared room" }, couple: { people: 2, tag: "Couple" } };
 const ROSTER_COLORS = ["#0F766E", "#BE185D", "#4338CA", "#B45309", "#0369A1", "#4D7C0F"];
 function loadRoster() {
-  try { const r = JSON.parse(localStorage.getItem("travis_roster_local") || "null"); if (r && typeof r === "object") return { types: r.types || {}, added: Array.isArray(r.added) ? r.added : [], edits: r.edits || {} }; } catch {}
+  try { const r = JSON.parse(localStorage.getItem(tripStorageKey("roster_local")) || "null"); if (r && typeof r === "object") return { types: r.types || {}, added: Array.isArray(r.added) ? r.added : [], edits: r.edits || {} }; } catch {}
   return { types: {}, added: [], edits: {} };
 }
-function saveRoster(r) { try { localStorage.setItem("travis_roster_local", JSON.stringify(r)); return true; } catch { showToast("Could not save on this device (storage full)"); return false; } }
+function saveRoster(r) { try { localStorage.setItem(tripStorageKey("roster_local"), JSON.stringify(r)); return true; } catch { showToast("Could not save on this device (storage full)"); return false; } }
 function applyRoster() {
   const r = loadRoster();
   PROFILES.length = 0;
@@ -1697,7 +2123,7 @@ function fmt(usd) {
   return `<span class="amt" data-usd="${Number(usd) || 0}">${money(usd)}</span>`;
 }
 function fmtPrice(usd) {
-  if (usd == null || !Number.isFinite(Number(usd))) return "—";
+  if (usd == null || !Number.isFinite(Number(usd))) return "-";
   return fmt(usd);
 }
 
@@ -1715,9 +2141,17 @@ function rollPrices(fromCurr) {
   const items = [...nodes].map(n => {
     const usd = Number(n.dataset.usd);
     const start = usd * from.rate, end = usd * to.rate;
-    return { n, end, ola: Math.abs(end - start) < 0.5 ? null : Ola({ v: start }, 420) };
+    return { n, start, end, ola: Math.abs(end - start) < 0.5 ? null : Ola({ v: start }, 420) };
   });
-  items.forEach(it => { if (it.ola) it.ola.v = it.end; });
+  // Paint start values synchronously so renderAll()'s final amounts don't flash before the first rAF.
+  for (const it of items) {
+    if (it.ola) {
+      it.n.innerHTML = symHtml + Math.round(it.start).toLocaleString("en-US");
+      it.ola.v = it.end;
+    } else {
+      it.n.innerHTML = symHtml + Math.round(it.end).toLocaleString("en-US");
+    }
+  }
   const t0 = performance.now();
   const step = now => {
     let moving = false;
@@ -1781,7 +2215,7 @@ function areaPillHtml(stays) {
 function renderAreaPills() {
   const el = document.getElementById("stayHoodPills");
   if (!el) return;
-  const base = STAYS.filter(s => state.stayCat === "all" || (state.stayCat === "confirmed" ? s.confirmed : s.category === state.stayCat));
+  const base = STAYS.filter(s => state.stayCat === "all" || (state.stayCat === "confirmed" ? s.confirmed : state.stayCat === "guides" ? (s.fromGuide || s.guideBadge) : s.category === state.stayCat));
   const btn = document.getElementById("openMapBtn");
   el.innerHTML = areaPillHtml(base);
   if (btn) el.appendChild(btn);
@@ -1814,11 +2248,15 @@ function showToast(msg, icon) {
   el.innerHTML = (icon ? ICON[icon] : "") + `<span>${esc(msg)}</span>`;
   clearTimeout(toastTimer);
   el.classList.add("show");
-  if (M) anim(el, { opacity: [0, 1], y: [14, 0], scale: [0.96, 1] }, SPRING);
-  else el.style.opacity = 1;
+  // Keep x at -50% while animating y/scale so left:50% centering never clips on mobile.
+  if (M) anim(el, { opacity: [0, 1], x: "-50%", y: [14, 0], scale: [0.96, 1] }, SPRING);
+  else {
+    el.style.opacity = 1;
+    el.style.transform = "translateX(-50%)";
+  }
   toastTimer = setTimeout(() => {
     if (M) {
-      const a = anim(el, { opacity: 0, y: 8 }, { duration: 0.18 });
+      const a = anim(el, { opacity: 0, x: "-50%", y: 8 }, { duration: 0.18 });
       if (a?.finished) a.finished.then(() => el.classList.remove("show")).catch(() => {});
       else el.classList.remove("show");
     } else { el.style.opacity = 0; el.classList.remove("show"); }
@@ -1830,10 +2268,10 @@ const CURR_OPTS_KEY = pid => (pid ? "travis_curr_opts_" + pid : "travis_curr_opt
 const CURR_ACTIVE_KEY = pid => (pid ? "travis_curr_" + pid : "travis_curr_default");
 let currencyEditOpen = false;
 let currencyEditQuery = "";
-let replaceTarget = null;
+let currencyPickerOpen = false;
 let replaceQuery = "";
-const LONG_PRESS_MS = 450;
-const LONG_PRESS_SLOP = 8;
+const LONG_PRESS_MS = 420;
+const LONG_PRESS_SLOP = 14;
 
 function tripDestinationCurrency() {
   return currencyForTripDestination(typeof TRIP !== "undefined" ? TRIP : { city: "Madrid", country: "Spain", countryCode: "ES", currency: "EUR" });
@@ -1891,9 +2329,15 @@ function currencyOptionsEdited() {
 
 function moveThumb(container, thumb, activeBtn, animateIt = true) {
   if (!container || !thumb || !activeBtn) return;
-  const pad = parseFloat(getComputedStyle(container).paddingLeft) || 0;
-  const left = activeBtn.offsetLeft - pad;
-  thumb.style.width = activeBtn.offsetWidth + "px";
+  const width = activeBtn.offsetWidth;
+  if (!width) {
+    container.classList.remove("is-ready");
+    return;
+  }
+  // Thumb uses left:0; offsetLeft already includes the switcher's padding inset.
+  const left = activeBtn.offsetLeft;
+  thumb.style.width = Math.round(width) + "px";
+  container.classList.add("is-ready");
   if (M && animateIt) anim(thumb, { x: left }, SPRING);
   else thumb.style.transform = `translateX(${left}px)`;
 }
@@ -1904,24 +2348,54 @@ function renderHeaderCurrencySwitch() {
   const opts = sanitizeCurrencyList(state.currencyOptions || defaultCurrencyOptions());
   state.currencyOptions = opts;
   if (!opts.includes(state.currency)) state.currency = opts[0] || "USD";
+  switchEl.classList.remove("is-ready");
+  switchEl.dataset.count = String(opts.length || 1);
   switchEl.innerHTML =
     '<span class="curr-thumb" id="currThumb" aria-hidden="true"></span>' +
     opts.map(code =>
-      `<button class="curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" type="button" aria-label="${esc((FX[code]?.name || code) + ". Hold to replace")}">${currencyButtonHtml(code)}</button>`
+      `<button class="curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" type="button" aria-pressed="${code === state.currency ? "true" : "false"}" aria-label="${esc((FX[code]?.name || code) + ". Hold to choose currencies")}">${currencyButtonHtml(code)}</button>`
     ).join("");
   switchEl.querySelectorAll(".curr-btn").forEach(btn => bindCurrencyPill(btn));
+  if (!switchEl.dataset.ctxBound) {
+    switchEl.dataset.ctxBound = "1";
+    switchEl.addEventListener("contextmenu", e => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+  }
 }
 
 function syncCurrencyUI(animateIt = true) {
-  document.querySelectorAll(".curr-btn").forEach(b => b.classList.toggle("active", b.dataset.curr === state.currency));
+  document.querySelectorAll(".curr-btn").forEach(b => {
+    const on = b.dataset.curr === state.currency;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
   document.querySelectorAll(".set-curr-btn").forEach(b => {
     const on = b.dataset.curr === state.currency;
     b.classList.toggle("active", on);
     b.setAttribute("aria-pressed", on ? "true" : "false");
   });
   const switchEl = document.getElementById("currSwitch") || document.querySelector("header .curr-switch");
+  if (switchEl) switchEl.dataset.count = String((state.currencyOptions || []).length || 1);
   const active = switchEl?.querySelector(`.curr-btn[data-curr="${state.currency}"]`);
-  moveThumb(switchEl, document.getElementById("currThumb"), active, animateIt);
+  const thumb = document.getElementById("currThumb");
+  // Only spring when the thumb was already placed — rebuilds snap to avoid a 0→slot flash.
+  const doAnimate = !!(animateIt && switchEl?.classList.contains("is-ready") && active?.offsetWidth);
+  moveThumb(switchEl, thumb, active, doAnimate);
+  if (active && !active.offsetWidth) {
+    requestAnimationFrame(() => {
+      const again = switchEl?.querySelector(`.curr-btn[data-curr="${state.currency}"]`);
+      moveThumb(switchEl, document.getElementById("currThumb"), again, false);
+    });
+  }
+}
+
+function withPreservedScroll(fn) {
+  const y = window.scrollY || window.pageYOffset || 0;
+  const x = window.scrollX || window.pageXOffset || 0;
+  fn();
+  window.scrollTo(x, y);
 }
 
 function loadCurrency(pid) {
@@ -1948,12 +2422,18 @@ function saveCurrency(curr) {
     renderHeaderCurrencySwitch();
   }
   const prev = state.currency;
+  if (prev === curr) {
+    syncCurrencyUI(true);
+    return;
+  }
   state.currency = curr;
   try { localStorage.setItem(CURR_ACTIVE_KEY(state.profileId), curr); } catch {}
   syncCurrencyUI(true);
-  if (settingsOpen) renderSettings();
-  renderAll();
-  if (prev !== curr) rollPrices(prev);
+  withPreservedScroll(() => {
+    if (settingsOpen) renderSettings();
+    renderAll();
+    rollPrices(prev);
+  });
 }
 
 function setCurrencyOptions(list, { select } = {}) {
@@ -1963,26 +2443,36 @@ function setCurrencyOptions(list, { select } = {}) {
   else if (!next.includes(state.currency)) state.currency = next[0] || "USD";
   try { localStorage.setItem(CURR_ACTIVE_KEY(state.profileId), state.currency); } catch {}
   renderHeaderCurrencySwitch();
-  syncCurrencyUI(true);
-  if (settingsOpen) renderSettings();
-  renderAll();
-  if (prev !== state.currency) rollPrices(prev);
+  syncCurrencyUI(prev !== state.currency);
+  withPreservedScroll(() => {
+    if (settingsOpen) renderSettings();
+    if (currencyPickerOpen) renderCurrencyPicker();
+    renderAll();
+    if (prev !== state.currency) rollPrices(prev);
+  });
   fetchPrices(false);
 }
 
+/** Lenient 1–3 toggle: keep at least one; at max, swap oldest non-active. */
 function toggleCurrencyOption(code) {
   if (!FX[code]) return;
   const cur = [...(state.currencyOptions || [])];
   const idx = cur.indexOf(code);
   if (idx >= 0) {
-    if (cur.length <= 1) { showToast("Keep at least one currency"); return; }
+    if (cur.length <= 1) {
+      // Soft min: stay at 1, ensure it's the active display currency.
+      if (state.currency !== code) saveCurrency(code);
+      return;
+    }
     cur.splice(idx, 1);
     setCurrencyOptions(cur);
     return;
   }
   if (cur.length >= MAX_CURRENCY_OPTIONS) {
-    showToast(`Up to ${MAX_CURRENCY_OPTIONS} currencies in the header`);
-    return;
+    // Swap out the oldest option that isn't the current active currency.
+    let dropIdx = cur.findIndex(c => c !== state.currency);
+    if (dropIdx < 0) dropIdx = 0;
+    cur.splice(dropIdx, 1);
   }
   cur.push(code);
   setCurrencyOptions(cur, { select: code });
@@ -1995,13 +2485,6 @@ function resetCurrencyOptions() {
   const defaults = defaultCurrencyOptions();
   setCurrencyOptions(defaults, { select: defaults.includes(state.currency) ? state.currency : defaults[0] });
   showToast("Currencies reset", "check");
-}
-
-function fxFootText() {
-  const opts = (state.currencyOptions || defaultCurrencyOptions()).filter(c => c !== "USD" && FX[c]);
-  const bits = opts.slice(0, MAX_CURRENCY_OPTIONS).map(c => `${FX[c].symbol}${Number(FX[c].rate).toFixed(c === "JPY" || c === "KRW" || Number(FX[c].rate) >= 100 ? 0 : 2)}`);
-  if (!bits.length) return `FX: USD base (ECB, ${FX.date})`;
-  return `FX: $1 = ${bits.join(" · ")} (ECB, ${FX.date})`;
 }
 
 function filterCurrencyCatalog(query) {
@@ -2020,30 +2503,60 @@ function filterCurrencyCatalog(query) {
   });
 }
 
+function renderCurrencyReplacePanel(from) {
+  const filtered = filterCurrencyCatalog(replaceQuery);
+  const opts = state.currencyOptions || [];
+  return `
+        <div class="curr-edit curr-replace-inline" id="currReplacePanel">
+          <div class="curr-replace-head">
+            <div class="curr-replace-title">Replace ${esc(from)}</div>
+            <button type="button" class="set-link-btn" id="currReplaceCancel">Cancel</button>
+          </div>
+          <input type="search" class="curr-edit-search propose-input" id="currReplaceSearch" placeholder="Search currencies" value="${esc(replaceQuery)}" autocomplete="off" />
+          <div class="curr-edit-list curr-replace-list" role="listbox" aria-label="Replacement currency">
+            ${filtered.map(code => {
+              const selected = opts.includes(code);
+              const isSlot = code === from;
+              const rowMeta = CURRENCY_CATALOG[code];
+              return `<button type="button" class="curr-edit-row${selected ? " on" : ""}${isSlot ? " is-slot" : ""}" data-replace-curr="${esc(code)}" role="option" aria-selected="${isSlot ? "true" : "false"}">
+                <span class="curr-edit-sym">${currencyButtonHtml(code)}</span>
+                <span class="curr-edit-meta"><strong>${esc(code)}</strong><small>${esc(rowMeta.name)}${selected && !isSlot ? " · swap" : ""}</small></span>
+                <span class="curr-edit-check" aria-hidden="true">${isSlot ? "•" : selected ? "✓" : ""}</span>
+              </button>`;
+            }).join("") || `<div class="curr-edit-empty">No matches</div>`}
+          </div>
+        </div>`;
+}
+
 function renderSettingsCurrencySection() {
   const opts = state.currencyOptions || defaultCurrencyOptions();
   const edited = currencyOptionsEdited();
   const filtered = filterCurrencyCatalog(currencyEditQuery);
-  const local = detectLocalCurrency();
-  const dest = tripDestinationCurrency();
   return `
     <div class="set-sec" id="setCurrencySec">
       <div class="set-sec-head">
         <h4>Currency</h4>
-        <button type="button" class="set-link-btn" id="setCurrEditBtn">${currencyEditOpen ? "Done" : "Edit options"}</button>
+        <button type="button" class="set-link-btn" id="setCurrEditBtn">${replaceTarget ? "Done" : (currencyEditOpen ? "Done" : "Edit options")}</button>
       </div>
-      <p class="set-note">Defaults: USD · your local (${esc(local)}) · ${esc((typeof TRIP !== "undefined" && TRIP.city) || "trip")} (${esc(dest)}).</p>
+      <p class="set-note">Defaults: USD · your local (${esc(local)}) · ${esc((typeof TRIP !== "undefined" && TRIP.city) || "trip")} (${esc(dest)}). Pick 1–${MAX_CURRENCY_OPTIONS} for the header.</p>
       <div class="set-curr-switch" id="setCurrSwitch" role="group" aria-label="Display currency">
         ${opts.map(code =>
-          `<button type="button" class="set-curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" aria-pressed="${code === state.currency ? "true" : "false"}" aria-label="${esc((FX[code]?.name || code) + ". Hold to replace")}">${currencyButtonHtml(code)}<span class="set-curr-code">${esc(code)}</span></button>`
+          `<button type="button" class="set-curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" aria-pressed="${code === state.currency ? "true" : "false"}" aria-label="${esc((FX[code]?.name || code) + ". Hold to choose currencies")}">${currencyButtonHtml(code)}<span class="set-curr-code">${esc(code)}</span></button>`
         ).join("")}
       </div>
-      <p class="set-note curr-hold-hint">Hold any currency to replace it.</p>
+      <p class="set-note curr-hold-hint">Tap to switch · hold to choose up to ${MAX_CURRENCY_OPTIONS} currencies.</p>
       ${edited ? `<button type="button" class="set-reset-link" id="setCurrReset">Reset to defaults</button>` : ""}
-      ${currencyEditOpen ? `
+      ${replaceTarget ? renderCurrencyReplacePanel(replaceTarget) : ""}
+      ${!replaceTarget && currencyEditOpen ? `
         <div class="curr-edit" id="currEditPanel">
           <input type="search" class="curr-edit-search propose-input" id="currEditSearch" placeholder="Search currencies" value="${esc(currencyEditQuery)}" autocomplete="off" />
-          <div class="curr-edit-hint">${opts.length}/${MAX_CURRENCY_OPTIONS} in header picker</div>
+          <div class="curr-edit-hint">${opts.length}/${MAX_CURRENCY_OPTIONS} in header · tap to toggle</div>
+          <div class="curr-chip-row" role="group" aria-label="Quick currencies">
+            ${POPULAR_CURRENCIES.slice(0, 8).filter(c => CURRENCY_CATALOG[c]).map(code => {
+              const on = opts.includes(code);
+              return `<button type="button" class="curr-chip${on ? " on" : ""}" data-toggle-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}">${currencyButtonHtml(code)}<span class="curr-chip-code">${esc(code)}</span></button>`;
+            }).join("")}
+          </div>
           <div class="curr-edit-list" role="listbox" aria-label="Currency options">
             ${filtered.map(code => {
               const on = opts.includes(code);
@@ -2060,6 +2573,8 @@ function renderSettingsCurrencySection() {
   `;
 }
 
+let currencyClickSuppressUntil = 0;
+
 function bindCurrencyPill(btn) {
   const code = btn?.dataset?.curr;
   if (!btn || !code || btn.dataset.holdBound === "1") return;
@@ -2068,8 +2583,14 @@ function bindCurrencyPill(btn) {
   let sx = 0;
   let sy = 0;
   let longFired = false;
+  const clearPress = () => btn.classList.remove("is-pressing");
   const cancel = () => {
     if (timer) { clearTimeout(timer); timer = 0; }
+    clearPress();
+  };
+  const suppressClick = () => {
+    longFired = true;
+    currencyClickSuppressUntil = performance.now() + 450;
   };
   btn.addEventListener("pointerdown", (e) => {
     if (e.button != null && e.button !== 0) return;
@@ -2077,11 +2598,17 @@ function bindCurrencyPill(btn) {
     sx = e.clientX;
     sy = e.clientY;
     cancel();
-    try { btn.setPointerCapture(e.pointerId); } catch {}
+    btn.classList.add("is-pressing");
+    // Avoid setPointerCapture on coarse pointers — iOS Safari can swallow the following click.
+    const coarse = window.matchMedia?.("(pointer: coarse)")?.matches;
+    if (!coarse) {
+      try { btn.setPointerCapture(e.pointerId); } catch {}
+    }
     timer = window.setTimeout(() => {
       timer = 0;
-      longFired = true;
-      openCurrencyReplace(code);
+      clearPress();
+      suppressClick();
+      openCurrencyPicker();
     }, LONG_PRESS_MS);
   });
   btn.addEventListener("pointermove", (e) => {
@@ -2091,7 +2618,8 @@ function bindCurrencyPill(btn) {
   btn.addEventListener("pointerup", cancel);
   btn.addEventListener("pointercancel", cancel);
   btn.addEventListener("click", (e) => {
-    if (longFired) {
+    clearPress();
+    if (longFired || performance.now() < currencyClickSuppressUntil) {
       e.preventDefault();
       e.stopPropagation();
       longFired = false;
@@ -2103,74 +2631,20 @@ function bindCurrencyPill(btn) {
     e.preventDefault();
     e.stopPropagation();
     cancel();
-    longFired = true;
-    openCurrencyReplace(code);
+    suppressClick();
+    openCurrencyPicker();
   });
 }
 
-function bindSettingsCurrency(root) {
-  if (!root) return;
-  root.querySelectorAll(".set-curr-btn").forEach(btn => bindCurrencyPill(btn));
-  root.querySelector("#setCurrEditBtn")?.addEventListener("click", () => {
-    currencyEditOpen = !currencyEditOpen;
-    if (!currencyEditOpen) currencyEditQuery = "";
-    renderSettings();
-  });
-  root.querySelector("#setCurrReset")?.addEventListener("click", () => resetCurrencyOptions());
-  const search = root.querySelector("#currEditSearch");
-  if (search) {
-    search.addEventListener("input", () => {
-      currencyEditQuery = search.value || "";
-      renderSettings();
-      const again = document.getElementById("currEditSearch");
-      if (again) {
-        again.focus();
-        const len = again.value.length;
-        try { again.setSelectionRange(len, len); } catch {}
-      }
-    });
-  }
-  root.querySelectorAll("[data-toggle-curr]").forEach(btn => {
-    btn.addEventListener("click", () => toggleCurrencyOption(btn.dataset.toggleCurr));
-  });
-}
-
-function renderCurrencyReplace() {
-  const sheet = document.getElementById("currReplaceSheet");
-  if (!sheet || !replaceTarget) return;
+function bindCurrencyReplacePanel(root) {
+  if (!root || !replaceTarget) return;
   const from = replaceTarget;
-  const meta = CURRENCY_CATALOG[from] || FX[from] || { symbol: from, name: from };
-  const opts = state.currencyOptions || [];
-  const filtered = filterCurrencyCatalog(replaceQuery);
-  sheet.innerHTML = `
-    <div class="sheet-grab" aria-hidden="true"></div>
-    <div class="sheet-head">
-      <div>
-        <div class="sheet-title">Replace ${esc(from)}</div>
-        <div class="sheet-sub">${currencyButtonHtml(from)} ${esc(meta.name || from)}</div>
-      </div>
-      <button class="sheet-close" id="currReplaceClose" type="button" aria-label="Close">${ICON.x}</button>
-    </div>
-    <input type="search" class="curr-edit-search propose-input" id="currReplaceSearch" placeholder="Search currencies" value="${esc(replaceQuery)}" autocomplete="off" />
-    <div class="curr-edit-list curr-replace-list" role="listbox" aria-label="Replacement currency">
-      ${filtered.map(code => {
-        const selected = opts.includes(code);
-        const isSlot = code === from;
-        const rowMeta = CURRENCY_CATALOG[code];
-        return `<button type="button" class="curr-edit-row${selected ? " on" : ""}${isSlot ? " is-slot" : ""}" data-replace-curr="${esc(code)}" role="option" aria-selected="${isSlot ? "true" : "false"}">
-          <span class="curr-edit-sym">${currencyButtonHtml(code)}</span>
-          <span class="curr-edit-meta"><strong>${esc(code)}</strong><small>${esc(rowMeta.name)}${selected && !isSlot ? " · swap" : ""}</small></span>
-          <span class="curr-edit-check" aria-hidden="true">${isSlot ? "•" : selected ? "✓" : ""}</span>
-        </button>`;
-      }).join("") || `<div class="curr-edit-empty">No matches</div>`}
-    </div>
-  `;
-  document.getElementById("currReplaceClose")?.addEventListener("click", closeCurrencyReplace);
-  const search = document.getElementById("currReplaceSearch");
+  root.querySelector("#currReplaceCancel")?.addEventListener("click", closeCurrencyReplace);
+  const search = root.querySelector("#currReplaceSearch");
   if (search) {
     search.addEventListener("input", () => {
       replaceQuery = search.value || "";
-      renderCurrencyReplace();
+      renderSettings();
       const again = document.getElementById("currReplaceSearch");
       if (again) {
         again.focus();
@@ -2179,52 +2653,124 @@ function renderCurrencyReplace() {
       }
     });
   }
-  sheet.querySelectorAll("[data-replace-curr]").forEach(btn => {
+  root.querySelectorAll("[data-replace-curr]").forEach(btn => {
     btn.addEventListener("click", () => replaceCurrencySlot(from, btn.dataset.replaceCurr));
   });
 }
 
-function openCurrencyReplace(code) {
-  const target = String(code || "").toUpperCase();
-  if (!FX[target] || !(state.currencyOptions || []).includes(target)) return;
-  replaceTarget = target;
+function bindSettingsCurrency(root) {
+  if (!root) return;
+  root.querySelectorAll(".set-curr-btn").forEach(btn => bindCurrencyPill(btn));
+  root.querySelector("#setCurrEditBtn")?.addEventListener("click", () => {
+    if (replaceTarget) { closeCurrencyReplace(); return; }
+    currencyEditOpen = !currencyEditOpen;
+    if (!currencyEditOpen) currencyEditQuery = "";
+    renderSettings();
+    if (currencyEditOpen) {
+      requestAnimationFrame(() => {
+        const panel = document.getElementById("currEditPanel");
+        panel?.scrollIntoView({ block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
+        document.getElementById("currEditSearch")?.focus({ preventScroll: true });
+      });
+    }
+  });
+  root.querySelector("#setCurrReset")?.addEventListener("click", () => resetCurrencyOptions());
+  const search = root.querySelector("#currEditSearch");
+  if (search) {
+    search.addEventListener("input", () => {
+      currencyEditQuery = search.value || "";
+      const caret = search.selectionStart ?? search.value.length;
+      renderSettings();
+      const again = document.getElementById("currEditSearch");
+      if (again) {
+        again.focus({ preventScroll: true });
+        try { again.setSelectionRange(caret, caret); } catch {}
+      }
+    });
+  }
+  root.querySelectorAll("[data-toggle-curr]").forEach(btn => {
+    btn.addEventListener("click", () => toggleCurrencyOption(btn.dataset.toggleCurr));
+  });
+}
+
+function renderCurrencyPicker() {
+  const sheet = document.getElementById("currReplaceSheet");
+  if (!sheet || !currencyPickerOpen) return;
+  const opts = state.currencyOptions || [];
+  const filtered = filterCurrencyCatalog(replaceQuery);
+  const quick = POPULAR_CURRENCIES.filter(c => CURRENCY_CATALOG[c]).slice(0, 10);
+  sheet.innerHTML = `
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-title">Currencies</div>
+        <div class="sheet-sub">Choose 1–${MAX_CURRENCY_OPTIONS} for the header</div>
+      </div>
+      <button class="sheet-close" id="currReplaceClose" type="button" aria-label="Done">${ICON.x}</button>
+    </div>
+    <p class="curr-picker-hint">${opts.length}/${MAX_CURRENCY_OPTIONS} selected · tap to toggle · at 3, a new pick swaps the oldest</p>
+    <div class="curr-chip-row" role="group" aria-label="Quick currencies">
+      ${quick.map(code => {
+        const on = opts.includes(code);
+        return `<button type="button" class="curr-chip${on ? " on" : ""}" data-toggle-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}">${currencyButtonHtml(code)}<span class="curr-chip-code">${esc(code)}</span></button>`;
+      }).join("")}
+    </div>
+    <input type="search" class="curr-edit-search propose-input" id="currReplaceSearch" placeholder="Search currencies" value="${esc(replaceQuery)}" autocomplete="off" />
+    <div class="curr-edit-list curr-picker-list curr-replace-list" role="listbox" aria-label="Currency options">
+      ${filtered.map(code => {
+        const on = opts.includes(code);
+        const rowMeta = CURRENCY_CATALOG[code];
+        return `<button type="button" class="curr-edit-row${on ? " on" : ""}" data-toggle-curr="${esc(code)}" role="option" aria-selected="${on ? "true" : "false"}">
+          <span class="curr-edit-sym">${currencyButtonHtml(code)}</span>
+          <span class="curr-edit-meta"><strong>${esc(code)}</strong><small>${esc(rowMeta.name)}</small></span>
+          <span class="curr-edit-check" aria-hidden="true">${on ? "✓" : ""}</span>
+        </button>`;
+      }).join("") || `<div class="curr-edit-empty">No matches</div>`}
+    </div>
+  `;
+  document.getElementById("currReplaceClose")?.addEventListener("click", closeCurrencyPicker);
+  const search = document.getElementById("currReplaceSearch");
+  if (search) {
+    search.addEventListener("input", () => {
+      replaceQuery = search.value || "";
+      const caret = search.selectionStart ?? search.value.length;
+      renderCurrencyPicker();
+      const again = document.getElementById("currReplaceSearch");
+      if (again) {
+        again.focus({ preventScroll: true });
+        try { again.setSelectionRange(caret, caret); } catch {}
+      }
+    });
+  }
+  sheet.querySelectorAll("[data-toggle-curr]").forEach(btn => {
+    btn.addEventListener("click", () => toggleCurrencyOption(btn.dataset.toggleCurr));
+  });
+}
+
+function openCurrencyPicker() {
+  currencyPickerOpen = true;
   replaceQuery = "";
-  renderCurrencyReplace();
+  renderCurrencyPicker();
   const bd = document.getElementById("currReplaceBackdrop");
   if (!bd) return;
   bd.classList.remove("hidden");
   bd.setAttribute("aria-hidden", "false");
+  bd.setAttribute("aria-label", "Choose currencies");
 }
 
-function closeCurrencyReplace() {
+function closeCurrencyPicker() {
   const bd = document.getElementById("currReplaceBackdrop");
   if (bd) {
     bd.classList.add("hidden");
     bd.setAttribute("aria-hidden", "true");
   }
-  replaceTarget = null;
+  currencyPickerOpen = false;
   replaceQuery = "";
 }
 
-function replaceCurrencySlot(fromCode, toCode) {
-  const from = String(fromCode || "").toUpperCase();
-  const to = String(toCode || "").toUpperCase();
-  if (!FX[to] || !FX[from]) return;
-  if (from === to) { closeCurrencyReplace(); return; }
-  const cur = [...(state.currencyOptions || [])];
-  const fromIdx = cur.indexOf(from);
-  if (fromIdx < 0) { closeCurrencyReplace(); return; }
-  const toIdx = cur.indexOf(to);
-  if (toIdx >= 0) {
-    cur[toIdx] = from;
-    cur[fromIdx] = to;
-  } else {
-    cur[fromIdx] = to;
-  }
-  const wasActive = state.currency === from;
-  closeCurrencyReplace();
-  setCurrencyOptions(cur, { select: wasActive ? to : state.currency });
-}
+/** @deprecated alias — long-hold now opens the multi-select picker */
+function openCurrencyReplace() { openCurrencyPicker(); }
+function closeCurrencyReplace() { closeCurrencyPicker(); }
 
 
 /* ---------------- traveler summary (Home view) ---------------- */
@@ -2663,7 +3209,7 @@ function renderSummaries() {
   const tripMeta = ((TRIP && TRIP.dateLabel) || "May 2027") + " · " + ((TRIP && TRIP.location) || "Madrid");
   const balCls = !exp.me ? "zero" : exp.myBal > 1 ? "pos" : exp.myBal < -1 ? "neg" : "zero";
   const balPill = !exp.me
-    ? "—"
+    ? "-"
     : (exp.myBal > 1 ? "+" : exp.myBal < -1 ? "−" : "") + formatTabMoney(Math.abs(exp.myBal));
   const spendUsd = eurMinorToUsd(exp.totalMinor || 0);
   const spendHtml = '<span class="amt" data-usd="' + spendUsd + '">' + money(spendUsd) + "</span>";
@@ -2925,8 +3471,6 @@ async function fetchPrices(manual = false) {
       }
       state.faresAsOfLabel = j.faresAsOfLabel || state.faresAsOfLabel;
       state.checkedAt = j.checkedAt;
-      const fxFoot = document.getElementById("fxFoot");
-      if (fxFoot) fxFoot.textContent = fxFootText();
       if (manual) {
         const when = j.checkedAt || j.asOf || state.checkedAt;
         const d = when ? new Date(when) : new Date();
@@ -2958,19 +3502,19 @@ function applyServerState(j) {
   if (j.votes) {
     state.votes = migrateLegacyVotes(j.votes);
     state.votesLoadOk = j.ok !== false;
-    localStorage.setItem("travis_votes_cache", JSON.stringify(state.votes));
+    localStorage.setItem(tripStorageKey("votes_cache"), JSON.stringify(state.votes));
   }
   if (Array.isArray(j.activity)) {
     state.activity = j.activity;
-    localStorage.setItem("travis_activity_cache", JSON.stringify(state.activity));
+    localStorage.setItem(tripStorageKey("activity_cache"), JSON.stringify(state.activity));
   }
   if (Array.isArray(j.proposals)) {
     state.proposals = j.proposals;
-    localStorage.setItem("travis_proposals_cache", JSON.stringify(state.proposals));
+    localStorage.setItem(tripStorageKey("proposals_cache"), JSON.stringify(state.proposals));
   }
   if (j.round2) {
     state.round2 = normalizeRound2Client(j.round2);
-    localStorage.setItem("travis_round2_cache", JSON.stringify(state.round2));
+    localStorage.setItem(tripStorageKey("round2_cache"), JSON.stringify(state.round2));
   }
   if (j.contactSaved && typeof j.contactSaved === "object") {
     state.contactSaved = j.contactSaved;
@@ -2978,11 +3522,11 @@ function applyServerState(j) {
   }
   if (j.presence && typeof j.presence === "object") {
     state.presence = j.presence;
-    try { localStorage.setItem("travis_presence_cache", JSON.stringify(state.presence)); } catch {}
+    try { localStorage.setItem(tripStorageKey("presence_cache"), JSON.stringify(state.presence)); } catch {}
   }
   if (j.notes && typeof j.notes === "object" && !Array.isArray(j.notes)) {
     state.notes = j.notes;
-    try { localStorage.setItem("travis_notes_cache", JSON.stringify(state.notes)); } catch {}
+    try { localStorage.setItem(tripStorageKey("notes_cache"), JSON.stringify(state.notes)); } catch {}
     refreshSheetNotes();
   }
   if (j.myContact && state.profileId) {
@@ -2993,19 +3537,19 @@ function applyServerState(j) {
 
 async function fetchVotes() {
   try {
-    const cached = localStorage.getItem("travis_votes_cache");
+    const cached = localStorage.getItem(tripStorageKey("votes_cache"));
     if (cached) state.votes = migrateLegacyVotes(JSON.parse(cached));
-    const actC = localStorage.getItem("travis_activity_cache");
+    const actC = localStorage.getItem(tripStorageKey("activity_cache"));
     if (actC) state.activity = JSON.parse(actC);
-    const propC = localStorage.getItem("travis_proposals_cache");
+    const propC = localStorage.getItem(tripStorageKey("proposals_cache"));
     if (propC) state.proposals = JSON.parse(propC);
-    const r2C = localStorage.getItem("travis_round2_cache");
+    const r2C = localStorage.getItem(tripStorageKey("round2_cache"));
     if (r2C) state.round2 = normalizeRound2Client(JSON.parse(r2C));
     const csC = localStorage.getItem("travis_contact_saved_cache");
     if (csC) state.contactSaved = JSON.parse(csC);
-    const prC = localStorage.getItem("travis_presence_cache");
+    const prC = localStorage.getItem(tripStorageKey("presence_cache"));
     if (prC) state.presence = JSON.parse(prC) || {};
-    const ntC = localStorage.getItem("travis_notes_cache");
+    const ntC = localStorage.getItem(tripStorageKey("notes_cache"));
     if (ntC) state.notes = JSON.parse(ntC) || {};
     if (state.profileId) state.myContact = loadLocalMyContact(state.profileId);
   } catch {}
@@ -3034,6 +3578,21 @@ async function fetchVotes() {
   } catch {
     // Leave votesLoadOk false unless a prior successful load already set it.
   }
+  // Shared calendar / expenses / roster / locks (localStorage remains cache)
+  try {
+    const tr = await fetch("/api/trip-state?trip=" + encodeURIComponent(activeTripId()), { cache: "no-store" });
+    const tj = tr.ok ? await tr.json().catch(() => null) : null;
+    if (tj?.ok) {
+      if (tj.locks && typeof tj.locks === "object") {
+        state.locks = { ...(state.locks || {}), ...tj.locks };
+        saveLocks(state.locks);
+      }
+      if (Array.isArray(tj.expenses) && tj.expenses.length) {
+        tabExpenses = tj.expenses;
+        saveTabExpenses(tabExpenses);
+      }
+    }
+  } catch {}
 }
 /* ---------------- voting ---------------- */
 let pendingConfirm = null;
@@ -3041,7 +3600,7 @@ let voteSaveChain = Promise.resolve();
 
 function pushLocalActivity(ev) {
   state.activity = [ev, ...(state.activity || [])].slice(0, 150);
-  try { localStorage.setItem("travis_activity_cache", JSON.stringify(state.activity)); } catch {}
+  try { localStorage.setItem(tripStorageKey("activity_cache"), JSON.stringify(state.activity)); } catch {}
 }
 
 function sleepMs(ms) {
@@ -3486,7 +4045,7 @@ function renderChoicesTabPanel(travelerId) {
       "</div>" +
     "</div>" +
     '<div class="ch-tab-list">' + list + "</div>" +
-    '<button type="button" class="ch-tab-link" data-choices-goto-tab>View full Tab</button>' +
+    '<button type="button" class="ch-tab-link" data-choices-goto-tab><span>View full Tab</span><span class="nav-chev" aria-hidden="true">›</span></button>' +
   "</div>";
 }
 
@@ -3556,6 +4115,22 @@ let choicesOpenFor = null;
 let choicesTab = "yes";
 let choicesItemsCache = null;
 
+function choicesLoadingSkeleton() {
+  const row = () =>
+    '<div class="choices-skel-row">' +
+      '<div class="skel skel-av" aria-hidden="true"></div>' +
+      '<div class="choices-skel-lines">' +
+        '<div class="skel skel-line w80"></div>' +
+        '<div class="skel skel-line w55"></div>' +
+      "</div>" +
+    "</div>";
+  const pills = [0, 1, 2, 3].map(() => '<div class="skel skel-pill" aria-hidden="true"></div>').join("");
+  return '<div class="choices-skel" aria-busy="true" aria-label="Loading choices">' +
+    '<div class="choices-skel-tabs">' + pills + "</div>" +
+    row() + row() + row() + row() +
+  "</div>";
+}
+
 function closeChoicesView() {
   const bd = document.getElementById("choicesBackdrop");
   if (!bd || bd.classList.contains("hidden")) return;
@@ -3585,7 +4160,7 @@ async function openChoicesView(voterId) {
     '</div>' +
     '<div><div class="choices-name">' + esc(p.label) + (id === state.profileId ? ' <span class="tsum-you">(you)</span>' : "") + '</div>' +
     '<div class="choices-sub">Choices</div></div>';
-  body.innerHTML = '<div class="choices-loading">Loading choices…</div>';
+  body.innerHTML = choicesLoadingSkeleton();
   bd.classList.remove("hidden");
 
   const result = await loadTravelerChoices(id);
@@ -3672,7 +4247,7 @@ async function castVote(itemId, vote, comment, proposedTime) {
     state.timePromptId = null;
   }
 
-  localStorage.setItem("travis_votes_cache", JSON.stringify(state.votes));
+  localStorage.setItem(tripStorageKey("votes_cache"), JSON.stringify(state.votes));
   pendingConfirm = (vote !== undefined && nextVote) ? { itemId, vote: nextVote } : null;
   renderAll();
   if (proposedTime !== undefined) showToast(nextTime ? "Proposed " + nextTime : "Time cleared", "check");
@@ -3713,7 +4288,7 @@ async function castVote(itemId, vote, comment, proposedTime) {
           at: prev.at || null
         };
       }
-      try { localStorage.setItem("travis_votes_cache", JSON.stringify(state.votes)); } catch {}
+      try { localStorage.setItem(tripStorageKey("votes_cache"), JSON.stringify(state.votes)); } catch {}
       pendingConfirm = null;
       showToast("Vote did not save. Try again.");
       renderAll();
@@ -3765,7 +4340,7 @@ async function proposeActivity(slotId, { name, area, note, proposedTime }) {
   const id = "prop-" + slug + "-" + Math.random().toString(36).slice(2, 6);
   const now = new Date().toISOString();
   const proposal = { id, slotId, name, area: area || "", note: note || "", by: voter, at: now };
-  const itemId = "act-" + slotId + "-" + id;
+  const itemId = id; // canonical proposal id (slot is metadata on the proposal)
 
   state.proposals = [proposal, ...(state.proposals || [])].slice(0, 100);
   if (!state.votes[voter]) state.votes[voter] = {};
@@ -3773,8 +4348,8 @@ async function proposeActivity(slotId, { name, area, note, proposedTime }) {
   pushLocalActivity({ voter, itemId, vote: "yes", prevVote: null, action: "propose", kind: "activity", name, slotId, proposedTime: proposedTime || "", comment: "", at: now });
   state.proposeSlotId = null;
 
-  localStorage.setItem("travis_proposals_cache", JSON.stringify(state.proposals));
-  localStorage.setItem("travis_votes_cache", JSON.stringify(state.votes));
+  localStorage.setItem(tripStorageKey("proposals_cache"), JSON.stringify(state.proposals));
+  localStorage.setItem(tripStorageKey("votes_cache"), JSON.stringify(state.votes));
   renderAll();
   showToast("Activity proposed", "check");
 
@@ -3840,7 +4415,7 @@ async function castRound2(kind, itemId) {
     pushLocalActivity({ voter, itemId: nextLocked, action: "r2-lock", kind, at: now });
   }
 
-  localStorage.setItem("travis_round2_cache", JSON.stringify(state.round2));
+  localStorage.setItem(tripStorageKey("round2_cache"), JSON.stringify(state.round2));
   renderAll();
   if (!itemId) showToast("Final pick cleared");
   else if (nextLocked && nextLocked !== prevLocked) showToast((kind === "flight" ? "Flight" : "Stay") + " locked by majority!", "check");
@@ -3884,25 +4459,54 @@ function noVoterAvatars(itemId) {
       '<i class="voter-av-x" aria-hidden="true">×</i></button>').join("") +
     '</span>';
 }
-function sheetVoteBlock(id) {
-  const myVote = state.profileId ? state.votes[state.profileId]?.[id]?.vote : null;
+function sheetAvsRow(id) {
   const liked = voterAvatars(id, "sheet-avs");
   const nos = noVoterAvatars(id);
-  return '<div class="sheet-vote" data-sheet-vote="' + esc(id) + '">' +
+  return '<div class="sheet-avs-row" data-sheet-avs="' + esc(id) + '">' + liked + nos + "</div>";
+}
+function sheetFootHtml(id, ctaHtml) {
+  const myVote = state.profileId ? state.votes[state.profileId]?.[id]?.vote : null;
+  return '<div class="sheet-foot" data-stop-prop data-sheet-vote="' + esc(id) + '">' +
     voteButtons(id, myVote, "data-sheetvote") +
-    ((liked || nos) ? '<div class="sheet-avs-row">' + liked + nos + '</div>' : "") +
-    '</div>';
+    (ctaHtml || "") +
+    "</div>";
+}
+function sheetFootCtaListing(stay) {
+  const url = listingUrl(stay);
+  if (!url) return "";
+  return '<a class="sheet-foot-cta" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" data-listing-link aria-label="Open listing on ' + esc(listingSiteName(url)) + ' (opens in a new tab)">Open listing <span aria-hidden="true">↗</span></a>';
+}
+function sheetFootCtaFlight(f) {
+  const d = flightDatesIso(f);
+  if (!d) return "";
+  const gq = `Flights from TLV to MAD on ${d.out} through ${d.ret}`;
+  const google = `https://www.google.com/travel/flights?q=${encodeURIComponent(gq)}&hl=en&curr=USD`;
+  return '<a class="sheet-foot-cta" href="' + esc(google) + '" target="_blank" rel="noopener noreferrer" data-engine-link>Google Flights <span aria-hidden="true">↗</span></a>';
+}
+/** @deprecated Prefer sheetAvsRow + sheetFootHtml */
+function sheetVoteBlock(id) {
+  return sheetFootHtml(id, "");
 }
 let openSheetStayId = null;
 function refreshSheetVotes() {
   if (!openSheetStayId) return;
   const bd = document.getElementById("sheetBackdrop");
   if (!bd || bd.classList.contains("hidden")) return;
-  const box = document.querySelector("#sheetContent [data-sheet-vote]");
-  if (!box) return;
-  const wrap = document.createElement("div");
-  wrap.innerHTML = sheetVoteBlock(openSheetStayId);
-  box.replaceWith(wrap.firstElementChild);
+  const id = openSheetStayId;
+  const myVote = state.profileId ? state.votes[state.profileId]?.[id]?.vote : null;
+  const foot = document.querySelector("#sheetContent .sheet-foot[data-sheet-vote], #sheetContent [data-sheet-vote]");
+  if (foot) {
+    const row = foot.querySelector(".vote-row");
+    if (row) {
+      const tmp = document.createElement("div");
+      tmp.innerHTML = voteButtons(id, myVote, "data-sheetvote");
+      row.replaceWith(tmp.firstElementChild);
+    }
+  }
+  const avs = document.querySelector("#sheetContent [data-sheet-avs]");
+  if (avs) {
+    avs.innerHTML = voterAvatars(id, "sheet-avs") + noVoterAvatars(id);
+  }
   wireVotes(document.getElementById("sheetContent"), "data-sheetvote");
 }
 
@@ -3996,16 +4600,22 @@ function renderPickerContact() {
   box.innerHTML = `
     <div class="picker-contact-head">
       <div class="picker-contact-title">Planning notifications · ${esc(prof.label)}</div>
-      <span class="picker-contact-badge ${hasSaved ? "saved" : ""}">${hasSaved ? "Saved" : "Optional"}</span>
+      <span class="picker-contact-badge">${hasSaved ? "Saved" : "Optional"}</span>
     </div>
     <div class="picker-contact-sub">Add your email or WhatsApp so you can get planning updates later, once notifications are turned on. For now it is saved on this device only.</div>
     <form class="picker-contact-fields" id="contactForm">
-      <label class="picker-contact-label">Email (optional)
-        <input class="propose-input" type="email" name="email" maxlength="120" placeholder="you@example.com" value="${esc(emailVal)}" />
-      </label>
-      <label class="picker-contact-label">WhatsApp number (optional)
-        <input class="propose-input" type="tel" name="whatsapp" maxlength="40" placeholder="+52 55 1234 5678" value="${esc(waVal)}" />
-      </label>
+      <div class="ios-group">
+        <div class="ios-row">
+          <label class="picker-contact-label">Email (optional)
+            <input class="propose-input" type="email" name="email" maxlength="120" placeholder="you@example.com" value="${esc(emailVal)}" />
+          </label>
+        </div>
+        <div class="ios-row">
+          <label class="picker-contact-label">WhatsApp number (optional)
+            <input class="propose-input" type="tel" name="whatsapp" maxlength="40" placeholder="+52 55 1234 5678" value="${esc(waVal)}" />
+          </label>
+        </div>
+      </div>
       <div class="picker-contact-actions">
         <div style="display:flex;gap:8px">
           <button type="submit" class="propose-submit">Save contact</button>
@@ -4331,7 +4941,7 @@ function renderFlights() {
         ${(() => {
           const tallyTxt = actScore(t);
           return (overnight || f.weddingClash || f.clashNote || tallyTxt) ? `<div class="f-foot">
-            <span class="${f.weddingClash ? "clash-warn" : ""}">${f.weddingClash ? esc(f.clashReason || "Tight timing — check the schedule") : (overnight ? `Overnight return, ${esc(retDay)}` : "")}</span>
+            <span class="${f.weddingClash ? "clash-warn" : ""}">${f.weddingClash ? esc(f.clashReason || "Tight timing. Check the schedule.") : (overnight ? `Overnight return, ${esc(retDay)}` : "")}</span>
             <span>${esc(tallyTxt)}</span>
           </div>` : "";
         })()}
@@ -4371,6 +4981,7 @@ function renderStaysInner() {
   });
 
   if (state.stayCat === "confirmed") list = list.filter(x => x.stay.confirmed);
+  else if (state.stayCat === "guides") list = list.filter(x => x.stay.fromGuide || x.stay.guideBadge);
   else if (state.stayCat !== "all") list = list.filter(x => x.stay.category === state.stayCat);
   list = list.filter(x => stayInSelectedAreas(x.stay));
   if (state.mapArea) list = list.filter(x => stayInMapBounds(x.stay));
@@ -4423,13 +5034,14 @@ function renderStaysInner() {
     const isConf = stay.confirmed && nights === 7 && priced;
     const isWedding = !!stay.weddingHotel;
     // Wedding stays: one "Group pick" badge only (skip redundant statusLabel / price subline)
-    const statusBadge = isConf ? "Confirmed" : (isWedding ? null : stay.statusLabel);
+    const statusNote = !isWedding && stay.statusLabel && !isConf ? stay.statusLabel : "";
 
     return `
       <article class="card" data-open-stay="${esc(stay.id)}">
         <div class="card-photo-wrap">
           ${galleryHtml(stay, "card")}
           ${statusBadge ? `<span class="photo-badge ${isConf ? "confirmed" : ""}">${esc(statusBadge)}</span>` : ""}
+          ${stay.fromGuide || stay.guideBadge ? `<span class="stay-guide-badge">${esc(stay.guideBadge || "From guide")}</span>` : ""}
           ${isWedding ? WEDDING_BADGE : ""}
           ${tallyPill(t)}
           ${voterAvatars(stay.id, "on-photo")}
@@ -4439,7 +5051,7 @@ function renderStaysInner() {
             <div class="card-title">${esc(stay.name)}</div>
             <div class="card-meta-r">${ICON.star}${esc(String(stay.rating).split("/")[0])}</div>
           </div>
-          <div class="card-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ${esc(stay.vinuelas)} to venue</div>
+          <div class="card-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ${esc(stay.vinuelas)} to venue${statusNote ? ` · <span class="muted">${esc(statusNote)}</span>` : ""}</div>
           <div class="card-price-line">
             ${priced ? `<div class="price-big">${mainPrice} <span>per person</span></div>
             <div class="price-group">${nights} nights · per person</div>` : `<div class="price-big price-request">${GROUP_RATE}</div>
@@ -4463,6 +5075,8 @@ function showSheet() {
   const sheet = document.getElementById("sheetContent");
   bd.classList.remove("hidden");
   sheet.scrollTop = 0;
+  const scroll = sheet.querySelector(".sheet-body, .pick-sheet-scroll");
+  if (scroll) scroll.scrollTop = 0;
   if (M) {
     anim(bd, { backgroundColor: ["rgba(0,0,0,0)", "rgba(0,0,0,0.45)"] }, { duration: 0.25 });
     if (window.innerWidth < 640) anim(sheet, { y: ["100%", "0%"] }, { type: "spring", stiffness: 380, damping: 38 });
@@ -4471,15 +5085,43 @@ function showSheet() {
 }
 
 let sheetClosing = false;
+function resetSheetChrome() {
+  destroyStayModalMap();
+  destroyPickModalMap();
+  pickSheetState = null;
+  openSheetStayId = null;
+  const sheet = document.getElementById("sheetContent");
+  const bd = document.getElementById("sheetBackdrop");
+  sheet?.classList.remove("pick-sheet", "sheet-with-foot");
+  bd?.classList.remove("pick-open");
+}
+
+function prepDetailSheet(extraClass) {
+  const content = document.getElementById("sheetContent");
+  content.classList.remove("pick-sheet", "sheet-with-foot");
+  document.getElementById("sheetBackdrop")?.classList.remove("pick-open");
+  destroyPickModalMap();
+  pickSheetState = null;
+  if (extraClass) content.classList.add(extraClass);
+  content.classList.add("sheet-with-foot");
+  return content;
+}
 function closeSheet() {
   const bd = document.getElementById("sheetBackdrop");
   if (bd.classList.contains("hidden") || sheetClosing) return;
   const sheet = document.getElementById("sheetContent");
-  const done = () => { destroyStayModalMap(); openSheetStayId = null; sheetClosing = false; bd.classList.add("hidden"); sheet.style.transform = ""; sheet.style.opacity = ""; };
+  const done = () => {
+    resetSheetChrome();
+    sheetClosing = false;
+    bd.classList.add("hidden");
+    sheet.style.transform = "";
+    sheet.style.opacity = "";
+  };
   if (!M) return done();
   sheetClosing = true;
   anim(bd, { backgroundColor: "rgba(0,0,0,0)" }, { duration: 0.22 });
-  const a = window.innerWidth < 640
+  const mobile = window.innerWidth < 640;
+  const a = mobile
     ? anim(sheet, { y: "100%" }, { duration: 0.24, ease: [0.4, 0, 1, 1] })
     : anim(sheet, { opacity: 0, scale: 0.97 }, { duration: 0.18 });
   if (a?.finished) a.finished.then(done).catch(done); else done();
@@ -4495,11 +5137,15 @@ function enableSheetDrag() {
     const p = Math.min(1, Math.max(0, y / Math.max(280, sheet.offsetHeight)));
     bd.style.backgroundColor = `rgba(0,0,0,${(0.45 * (1 - p)).toFixed(3)})`;
   };
+  const sheetScrollTop = () => {
+    const inner = sheet.querySelector(".sheet-body, .pick-sheet-scroll");
+    return inner ? inner.scrollTop : sheet.scrollTop;
+  };
   sheet.addEventListener("touchstart", e => {
     if (window.innerWidth >= 640 || sheetClosing) return;
     fromGal = !!e.target.closest("[data-gal]");
     const onGrab = e.target.closest(".sheet-grab, .sheet-head");
-    if (sheet.scrollTop > 0 && !onGrab) { startY = null; return; }
+    if (sheetScrollTop() > 0 && !onGrab) { startY = null; return; }
     startX = e.touches[0].clientX;
     startY = e.touches[0].clientY;
     lastY = startY; lastT = e.timeStamp; vy = 0;
@@ -4518,7 +5164,7 @@ function enableSheetDrag() {
       dragging = false;
       return;
     }
-    if (sheet.scrollTop > 0 && !e.target.closest(".sheet-grab, .sheet-head")) return;
+    if (sheetScrollTop() > 0 && !e.target.closest(".sheet-grab, .sheet-head")) return;
     const dt = e.timeStamp - lastT;
     if (dt > 0) vy = (y - lastY) / dt;
     lastY = y; lastT = e.timeStamp;
@@ -4535,7 +5181,6 @@ function enableSheetDrag() {
     const flick = vy > 0.55 && dy > 36;
     if (dy > 110 || flick) {
       sheetClosing = true;
-      openSheetStayId = null;
       const dist = Math.max(0, sheet.offsetHeight - dy);
       const ms = Math.round(Math.min(320, Math.max(160, dist * 0.45)));
       sheet.style.transition = `transform ${ms}ms cubic-bezier(0.22, 0.8, 0.28, 1)`;
@@ -4547,6 +5192,7 @@ function enableSheetDrag() {
         bd.style.transition = "";
         sheet.style.transform = "";
         bd.style.backgroundColor = "";
+        resetSheetChrome();
         bd.classList.add("hidden");
         sheetClosing = false;
       }, ms + 20);
@@ -4629,11 +5275,11 @@ function notesInner(id) {
           const p = getProfile(n.by);
           const av = p ? `<div class="note-av" style="background:${p.color}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" loading="lazy" />` : esc(p.initials)}</div>` : `<div class="note-av" style="background:#6a6a6a">${esc(String(n.by).slice(0, 2).toUpperCase())}</div>`;
           return `<div class="note-row${n.pending ? " pending" : ""}" data-note-id="${esc(n.id)}">${av}<div class="note-body"><div class="note-meta"><strong>${esc(p ? p.label : n.by)}</strong>${n.at ? ` <span class="note-time">· ${esc(noteTime(n.at))}</span>` : ""}</div><div class="note-text">${noteHtml(n.text)}</div></div></div>`;
-        }).join("") : '<div class="muted notes-empty">No notes yet. Be the first, and type @ to tag someone.</div>'}
+        }).join("") : '<div class="muted notes-empty">No notes yet.</div>'}
       </div>
       <div class="note-compose">
         <div class="mention-menu hidden" data-mention-menu role="listbox"></div>
-        <textarea id="sheetComment" class="comment-box" maxlength="500" rows="2" placeholder="Add a note… type @ to tag someone"></textarea>
+        <textarea id="sheetComment" class="comment-box" maxlength="500" rows="2" placeholder="Add a note… @ to tag"></textarea>
         <div class="note-compose-row">
           <span class="note-status" data-note-status></span>
           <button id="saveCommentBtn" class="save-comment-btn" type="button">Save note</button>
@@ -4717,7 +5363,7 @@ async function saveNote(id) {
   } catch {}
   if (btn) btn.disabled = false;
   if (ok) {
-    try { localStorage.setItem("travis_notes_cache", JSON.stringify(state.notes)); } catch {}
+    try { localStorage.setItem(tripStorageKey("notes_cache"), JSON.stringify(state.notes)); } catch {}
     if (status) status.textContent = "";
     const tagged = mentionsIn(text).filter(l => l !== getProfile(state.profileId)?.label);
     showToast(tagged.length ? "Note saved · tagged " + tagged.join(", ") : "Note saved", "check");
@@ -4811,43 +5457,43 @@ function openStaySheet(stayId) {
   if (!stay) return;
   const nights = getSelectedNights();
   const totalUsd = getStayCostForNights(stay, nights);
-  const roomUsd = totalUsd / roomCount();
   const t = getTally(stay.id);
 
-  const content = document.getElementById("sheetContent");
+  const content = prepDetailSheet();
   content.innerHTML = `
-    ${SHEET_TOP}
-    ${galleryHtml(stay, "sheet")}
-    ${sheetVoteBlock(stay.id)}
-    <div class="sheet-listing-row">${listingBtn(stay, "listing-btn-sheet")}<span class="muted listing-site">Opens on ${esc(listingSiteName(listingUrl(stay)))}</span></div>
-    <div class="sheet-head">
-      <div>
-        <div class="sheet-title">${esc(stay.name)}</div>
-        ${stay.weddingHotel ? `<div style="margin:4px 0">${WEDDING_BADGE_INLINE}</div>` : ""}
-        <div class="sheet-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ★ ${esc(stay.rating)} (${esc(stay.reviews)})</div>
+    <div class="sheet-body">
+      ${SHEET_TOP}
+      ${galleryHtml(stay, "sheet")}
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-title">${esc(stay.name)}</div>
+          ${stay.weddingHotel ? `<div style="margin:4px 0">${WEDDING_BADGE_INLINE}</div>` : ""}
+          <div class="sheet-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ★ ${esc(stay.rating)} (${esc(stay.reviews)})</div>
+        </div>
+        ${CLOSE_BTN}
       </div>
-      ${CLOSE_BTN}
-    </div>
+      ${sheetAvsRow(stay.id)}
 
-    <div class="split-grid">
-      ${totalUsd != null ? `<div class="split-box"><div class="lbl">Per person (${nights} nights)</div><div class="val">${fmt(totalUsd / groupSize())}</div></div>
-      <div class="split-box"><div class="lbl">Per person per night</div><div class="val">${fmt(totalUsd / groupSize() / nights)}</div></div>` : `<div class="split-box"><div class="lbl">Price</div><div class="val" style="font-size:15px">${GROUP_RATE}</div></div>`}
-    </div>
+      <div class="split-grid">
+        ${totalUsd != null ? `<div class="split-box"><div class="lbl">Per person (${nights} nights)</div><div class="val">${fmt(totalUsd / groupSize())}</div></div>
+        <div class="split-box"><div class="lbl">Per person per night</div><div class="val">${fmt(totalUsd / groupSize() / nights)}</div></div>` : `<div class="split-box"><div class="lbl">Price</div><div class="val" style="font-size:15px">${GROUP_RATE}</div></div>`}
+      </div>
 
-    <div class="sheet-sec">
-      <h4>Setup &amp; location</h4>
-      <div>${esc(stay.setup)}</div>
-      <div class="muted" style="margin-top:4px">${esc(stay.vinuelas)} to the meetup spot</div>
-      ${stay.source ? `<div style="margin-top:4px"><a href="${stay.source}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600">${esc(stay.sourceLabel)} ↗</a></div>` : `<div class="muted" style="margin-top:4px">${esc(stay.sourceLabel)}</div>`}
-      ${stay.lat != null && stay.lng != null ? `<div class="stay-modal-map" id="stayModalMap" aria-label="Map showing ${esc(stay.name)} and key areas"></div>` : ""}
-    </div>
+      <div class="sheet-sec">
+        <h4>Setup &amp; location</h4>
+        <div>${esc(stay.setup)}</div>
+        <div class="muted" style="margin-top:4px">${esc(stay.vinuelas)} to the meetup spot</div>
+        ${stay.lat != null && stay.lng != null ? `<div class="stay-modal-map" id="stayModalMap" aria-label="Map showing ${esc(stay.name)} and key areas"></div>` : ""}
+      </div>
 
-    <div class="sheet-sec">
-      <h4>Pros &amp; trade-offs</h4>
-      <ul>${stay.pros.map(x => `<li>${esc(x)}</li>`).join("")}${stay.cons.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
-    </div>
+      <div class="sheet-sec">
+        <h4>Pros &amp; trade-offs</h4>
+        <ul>${stay.pros.map(x => `<li>${esc(x)}</li>`).join("")}${stay.cons.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+      </div>
 
-    ${commentsBlock(stay.id, t)}
+      ${commentsBlock(stay.id, t)}
+    </div>
+    ${sheetFootHtml(stay.id, sheetFootCtaListing(stay))}
   `;
   openSheetStayId = stay.id;
   showSheet();
@@ -4895,9 +5541,9 @@ function getAllActivityItems() {
         priceUsd: null,
         t: getTally(item.id),
         open: () => {
-          setNav("plan");
-          setPlanTab("activities");
-          requestAnimationFrame(() => document.getElementById("slot-" + slot.id)?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" }));
+          setNav("explore");
+          setExploreTab("activities");
+          requestAnimationFrame(() => openExplorePickSheet(findPick(item.optId || item.id) || item));
         }
       });
     }
@@ -4955,41 +5601,68 @@ function relTime(iso) {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-function pickLeader(candidates) {
-  const positive = candidates.filter(c => c.t.details.length > 0 && c.t.score > 0);
+/** Shared ranking: require at least one Yes; never crown Maybe-only; show ties honestly (no price tie-break for leadership). */
+function rankOptions(candidates) {
+  const withVotes = candidates.filter(c => c.t && c.t.details && c.t.details.length > 0);
+  const positive = withVotes.filter(c => c.t.yesPpl > 0 && c.t.score > 0);
   if (!positive.length) {
-    const anyVoted = candidates.some(c => c.t.details.length > 0);
-    return { status: anyVoted ? "no-positive" : "empty", leaders: [] };
+    return { status: withVotes.length ? "no-positive" : "empty", leaders: [], ranked: [] };
   }
-  positive.sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.t.noPpl - b.t.noPpl || byPriceNullLast(a.priceUsd, b.priceUsd));
-  const top = positive[0];
-  const tied = positive.filter(c => c.t.score === top.t.score && c.t.yesPpl === top.t.yesPpl && c.t.noPpl === top.t.noPpl);
-  if (tied.length > 1) return { status: "tie", leaders: tied };
-  return { status: "lead", leaders: [top] };
+  // Sort for display only — leadership ties ignore price.
+  const ranked = [...positive].sort((a, b) =>
+    b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.t.noPpl - b.t.noPpl || byPriceNullLast(a.priceUsd, b.priceUsd)
+  );
+  const top = ranked[0];
+  const tied = ranked.filter(c => c.t.score === top.t.score && c.t.yesPpl === top.t.yesPpl && c.t.noPpl === top.t.noPpl);
+  if (tied.length > 1) return { status: "tie", leaders: tied, ranked };
+  return { status: "lead", leaders: [top], ranked };
+}
+function pickLeader(candidates) {
+  return rankOptions(candidates);
+}
+
+function isCaptainProfile(pid) {
+  if (!pid) return false;
+  // Plan demo: first roster member is Captain; React trips use isLeader/Captain role.
+  const p = getProfile(pid);
+  if (p && (p.role === "Captain" || p.isCaptain || p.isLeader)) return true;
+  return PROFILES[0] && PROFILES[0].id === pid;
+}
+
+function loadLocks() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(typeof tripStorageKey === "function" ? tripStorageKey("locks") : "travis_locks") || "{}");
+    return raw && typeof raw === "object" ? raw : {};
+  } catch { return {}; }
+}
+function saveLocks(locks) {
+  try {
+    const key = typeof tripStorageKey === "function" ? tripStorageKey("locks") : "travis_locks";
+    localStorage.setItem(key, JSON.stringify(locks || {}));
+  } catch {}
+}
+function getItemLock(itemId) {
+  return Boolean((state.locks || loadLocks())[itemId]);
+}
+function setItemLock(itemId, locked) {
+  if (!state.locks) state.locks = loadLocks();
+  if (locked) state.locks[itemId] = true;
+  else delete state.locks[itemId];
+  saveLocks(state.locks);
+}
+function autoLockUncontested(itemId, tally) {
+  if (!tally || getItemLock(itemId)) return;
+  if (tally.yesPpl >= majorityNeed() && tally.noPpl === 0) {
+    // Uncontested majority Yes with no opposing No → auto-lock
+    setItemLock(itemId, true);
+  }
 }
 
 function renderRoundBar(part, r2Flight, r2Stay) {
   const el = document.getElementById("roundBar");
   if (!el) return;
-  const bothLocked = Boolean(r2Flight.locked && r2Stay.locked);
-  const anyR2 = r2Flight.totalPpl > 0 || r2Stay.totalPpl > 0;
-  const step = bothLocked ? 3 : anyR2 ? 2 : 1;
-  el.innerHTML = `
-    <div class="round-bar" aria-label="Planning level">
-      <div class="round-step ${step === 1 ? "active" : "done"}">
-        <span class="round-step-num">Level 1</span>
-        <span class="round-step-lbl">Shortlist</span>
-      </div>
-      <div class="round-step ${step === 2 ? "active" : (step > 2 ? "done" : "")}">
-        <span class="round-step-num">Level 2</span>
-        <span class="round-step-lbl">Final round</span>
-      </div>
-      <div class="round-step ${step === 3 ? "active done" : ""}">
-        <span class="round-step-num">Level 3</span>
-        <span class="round-step-lbl">Locked plan</span>
-      </div>
-    </div>
-  `;
+  // P2: Drop Final round / Levels 1–3. Quiet captain lock hint only.
+  el.innerHTML = "";
 }
 
 function renderFinalSchedule(r2Flight, r2Stay) {
@@ -5054,9 +5727,8 @@ function renderFinalSchedule(r2Flight, r2Stay) {
     <section class="sched-box" aria-label="Final schedule">
       <div class="sched-head">
         <div>
-          <span class="sched-badge">${ICON.check}${bothLocked ? "Plan locked · Final schedule" : (f ? "Flight locked" : "Stay locked")}</span>
-          <div class="sched-title">${bothLocked ? "Everyone's plan is locked" : "Almost locked — finish the remaining category below"}</div>
-          <div class="sched-sub">${bothLocked ? "Majority (${majorityNeed()}+ of ${groupSize()}) agreed on flight and stay. Activities can still change anytime." : "Majority (${majorityNeed()}+ of ${groupSize()}) agreed here. Lock the other category in Final round below to generate the full schedule."}</div>
+          <span class="sched-meta">${bothLocked ? "Plan locked · Final schedule" : (f ? "Flight locked" : "Stay locked")}</span>
+          <div class="sched-title">${bothLocked ? "Everyone's plan is locked" : "Finish the remaining category below"}</div>
         </div>
       </div>
       <div class="sched-cards">
@@ -5113,7 +5785,7 @@ function renderRound2Box(r2Flight, r2Stay) {
               <div class="r2-opt-name">${esc(info.title)}</div>
               <div class="r2-opt-meta">${info.sub}</div>
             </div>
-            ${isLocked ? '<span class="fp-badge win">Locked</span>' : ""}
+            ${isLocked ? '<span class="fp-muted">Locked</span>' : ""}
           </div>
           <div class="r2-opt-bar"><div class="r2-opt-fill" style="width:${pct}%"></div></div>
           <div class="r2-opt-foot">
@@ -5144,7 +5816,7 @@ function renderRound2Box(r2Flight, r2Stay) {
       <div class="r2-cat">
         <div class="r2-cat-head">
           <span class="r2-cat-kicker">${label}</span>
-          <span class="fp-badge ${r2.locked ? "win" : ""}">${r2.locked ? "Locked (" + r2.locked.ppl + "/" + groupSize() + ")" : (r2.options.length ? r2.options.length + " proposed" : "Open")}</span>
+          <span class="fp-muted">${r2.locked ? "Locked (" + r2.locked.ppl + "/" + groupSize() + ")" : (r2.options.length ? r2.options.length + " proposed" : "Open")}</span>
         </div>
         ${optsHtml}
         ${pickHtml}
@@ -5229,7 +5901,7 @@ function renderFinalPicks(part) {
     ? "No votes yet"
     : part.peopleVoted < majorityNeed()
       ? `Early lead · ${part.peopleVoted} of ${groupSize()} voted`
-      : part.peopleVoted < 7
+      : part.peopleVoted < groupSize()
         ? `${part.peopleVoted} of ${groupSize()} voted`
         : `All ${groupSize()} voted`;
 
@@ -5237,8 +5909,8 @@ function renderFinalPicks(part) {
     if (pick.status === "empty" || pick.status === "no-positive") {
       return `
         <div class="fp-item">
-          <div class="fp-kicker-row"><span class="fp-kicker">${kicker}</span><span class="fp-badge">Waiting</span></div>
-          <div class="fp-sub">${pick.status === "no-positive" ? "Only No votes so far — no leader yet." : "No votes yet."}</div>
+          <div class="fp-kicker-row"><span class="fp-kicker">${kicker}</span><span class="fp-muted">Waiting</span></div>
+          <div class="fp-sub">${pick.status === "no-positive" ? "Only No votes so far. No leader yet." : "No votes yet."}</div>
           <button type="button" class="fp-cta" data-fp-nav="${emptyNav}">${emptyCta}</button>
         </div>
       `;
@@ -5248,7 +5920,7 @@ function renderFinalPicks(part) {
       return `
         <div class="fp-item">
           <div class="fp-kicker-row"><span class="fp-kicker">${kicker}</span><span class="fp-badge tie">Tied (${pick.leaders.length})</span></div>
-          <div class="fp-sub">Tied at ${top.t.yesPpl}/${groupSize()} yes${top.t.maybePpl ? ` · ${top.t.maybePpl} maybe` : ""} — needs more votes to break the tie.</div>
+          <div class="fp-sub">Tied at ${top.t.yesPpl}/${groupSize()} yes${top.t.maybePpl ? ` · ${top.t.maybePpl} maybe` : ""}. Needs more votes to break the tie.</div>
           <div class="fp-tie-list">
             ${pick.leaders.slice(0, 3).map(c => `
               <div class="fp-tie-opt ${c.open ? "clickable" : ""}" ${c.open ? `data-fp-stay="${esc(c.id)}"` : ""}>
@@ -5262,24 +5934,35 @@ function renderFinalPicks(part) {
       `;
     }
     const win = pick.leaders[0];
-    const badgeTxt = part.peopleVoted < majorityNeed() ? "Early lead" : (win.t.noPpl > 0 ? `Leads (${win.t.noPpl} no)` : (win.t.yesPpl >= majorityNeed() ? "Leading pick" : "Leading"));
-    const badgeCls = (part.peopleVoted >= majorityNeed() && win.t.noPpl === 0) ? "win" : "";
+    const locked = getItemLock(win.id);
+    autoLockUncontested(win.id, win.t);
+    const nowLocked = getItemLock(win.id);
+    const badgeTxt = nowLocked
+      ? "Locked"
+      : part.peopleVoted < majorityNeed()
+        ? "Early lead"
+        : (win.t.noPpl > 0 ? `Leads (${win.t.noPpl} no)` : (win.t.yesPpl >= majorityNeed() ? "Leading pick" : "Leading"));
+    const captain = isCaptainProfile(state.profileId);
+    const lockBtn = captain
+      ? `<button type="button" class="fp-cta" data-fp-lock="${esc(win.id)}" data-fp-lock-on="${nowLocked ? "0" : "1"}">${nowLocked ? "Unlock" : "Lock pick"}</button>`
+      : "";
     return `
       <div class="fp-item ${win.open ? "clickable" : ""}" ${win.open ? `data-fp-stay="${esc(win.id)}"` : ""}>
-        <div class="fp-kicker-row"><span class="fp-kicker">${kicker}</span><span class="fp-badge ${badgeCls}">${badgeTxt}</span></div>
+        <div class="fp-kicker-row"><span class="fp-kicker">${kicker}</span><span class="fp-muted">${badgeTxt}</span></div>
         <div class="fp-name">${esc(win.title)}</div>
         <div class="fp-sub">${win.sub}</div>
         <div class="fp-meta">
           <span class="fp-tally">${win.t.yesPpl}/${groupSize()} yes${win.t.maybePpl ? ` · ${win.t.maybePpl} maybe` : ""}${win.t.noPpl ? ` · ${win.t.noPpl} no` : ""}</span>
           ${voterAvatars(win.id)}
         </div>
+        ${lockBtn}
       </div>
     `;
   };
 
   const actCardHtml = topActs.length ? `
     <div class="fp-item">
-      <div class="fp-kicker-row"><span class="fp-kicker">Activities</span><span class="fp-badge ${part.peopleVoted >= majorityNeed() ? "win" : ""}">${topActs.length} leading</span></div>
+      <div class="fp-kicker-row"><span class="fp-kicker">Activities</span><span class="fp-muted">${topActs.length} leading</span></div>
       <div class="fp-tie-list">
         ${topActs.map(a => `
           <div class="fp-tie-opt">
@@ -5294,9 +5977,9 @@ function renderFinalPicks(part) {
     </div>
   ` : `
     <div class="fp-item">
-      <div class="fp-kicker-row"><span class="fp-kicker">Activities</span><span class="fp-badge">Waiting</span></div>
+      <div class="fp-kicker-row"><span class="fp-kicker">Activities</span><span class="fp-muted">Waiting</span></div>
       <div class="fp-sub">No activity votes yet.</div>
-      <button type="button" class="fp-cta" data-fp-nav="activities">Vote in Plan → Activities</button>
+      <button type="button" class="fp-cta" data-fp-nav="activities">Vote in Explore</button>
     </div>
   `;
 
@@ -5325,8 +6008,30 @@ function renderFinalPicks(part) {
   el.querySelectorAll("[data-fp-nav]").forEach(btn => {
     btn.addEventListener("click", () => {
       const target = btn.dataset.fpNav;
-      if (target === "activities") { setNav("plan"); setPlanTab("activities"); }
+      if (target === "activities") { setNav("explore"); setExploreTab("activities"); }
       else setNav(target);
+    });
+  });
+  el.querySelectorAll("[data-fp-lock]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      if (!isCaptainProfile(state.profileId)) {
+        showToast("Only the Captain can lock picks");
+        return;
+      }
+      const id = btn.dataset.fpLock;
+      const on = btn.dataset.fpLockOn === "1";
+      setItemLock(id, on);
+      try {
+        fetch("/api/trip-state?trip=" + encodeURIComponent(activeTripId()), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "locks", tripId: activeTripId(), locks: state.locks }),
+        }).catch(() => {});
+      } catch {}
+      renderResults();
+      renderCalendar?.();
+      showToast(on ? "Pick locked" : "Pick unlocked", "check");
     });
   });
 }
@@ -5397,7 +6102,7 @@ function renderActivityFeed() {
     const title = esc(ev.name || info.title);
     let line = "";
     if (ev.action === "propose") {
-      line = `<strong>${who}</strong> proposed an activity: <strong>${title}</strong>${ev.proposedTime ? ` <span class="feed-badge yes">${esc(ev.proposedTime)}</span>` : ""}`;
+      line = `<strong>${who}</strong> proposed an activity: <strong>${title}</strong>${ev.proposedTime ? ` · <span class="feed-muted">${esc(ev.proposedTime)}</span>` : ""}`;
     } else if (ev.action === "r2-propose") {
       line = `<strong>${who}</strong> proposed a final ${esc(ev.kind || "option")}: <strong>${title}</strong>`;
     } else if (ev.action === "r2-accept") {
@@ -5409,16 +6114,16 @@ function renderActivityFeed() {
       if (taggedMe) line = `<span class="feed-badge tag">Tagged you</span> <strong>${who}</strong> mentioned you in a note on <strong>${title}</strong>`;
       else line = `<strong>${who}</strong> added a note${tags.length ? ` and tagged <strong>${esc(tags.join(", "))}</strong>` : ""} on <strong>${title}</strong>`;
     } else if (ev.action === "r2-lock") {
-      line = `<span class="feed-badge yes">Locked</span> Majority reached on ${esc(ev.kind || "plan")}: <strong>${title}</strong>`;
+      line = `<span class="feed-muted">Locked</span> · Majority reached on ${esc(ev.kind || "plan")}: <strong>${title}</strong>`;
     } else if (ev.vote === "yes") {
       const noun = info.kind === "flight" ? "liked a flight" : info.kind === "stay" ? "liked a stay" : "voted Yes on";
       line = `<strong>${who}</strong> ${noun} <strong>${title}</strong>${ev.proposedTime ? ` · proposed <strong>${esc(ev.proposedTime)}</strong>` : ""}`;
     } else if (ev.vote === "maybe") {
-      line = `<strong>${who}</strong> voted <span class="feed-badge maybe">Maybe</span> on <strong>${title}</strong>`;
+      line = `<strong>${who}</strong> voted <span class="feed-muted">Maybe</span> on <strong>${title}</strong>`;
     } else if (ev.vote === "no") {
-      line = `<strong>${who}</strong> voted <span class="feed-badge no">No</span> on <strong>${title}</strong>`;
+      line = `<strong>${who}</strong> voted <span class="feed-muted">No</span> on <strong>${title}</strong>`;
     } else {
-      line = `<strong>${who}</strong> <span class="feed-badge clear">cleared vote</span> on <strong>${title}</strong>`;
+      line = `<strong>${who}</strong> <span class="feed-muted">cleared vote</span> on <strong>${title}</strong>`;
     }
 
     const clickable = Boolean(info.open) || info.kind === "flight" || info.kind === "activity";
@@ -5470,7 +6175,9 @@ function renderResults() {
   const r2Flight = getRound2Summary("flight");
   const r2Stay = getRound2Summary("stay");
   renderFinalSchedule(r2Flight, r2Stay);
-  renderRound2Box(r2Flight, r2Stay);
+  // P2: Final round UI removed — captain locks winners instead.
+  const r2El = document.getElementById("round2Box");
+  if (r2El) r2El.innerHTML = "";
 
   let items = [];
   const nights = getSelectedNights();
@@ -5488,14 +6195,21 @@ function renderResults() {
     const food = allFoodItems().map(r => ({
       id: r.id, kind: "food", title: r.name,
       sub: `Food · ${[r.area, r.tag].filter(Boolean).join(" · ")}`,
-      priceUsd: null, t: getTally(r.id), open: () => setExploreTab("activities", { actSection: "food" })
+      priceUsd: null, t: getTally(r.id), open: () => openExplorePickSheet(r)
     }));
-    const xp = (EXPLORE_ACTIVITIES || []).map(a => ({
+    const xp = allExploreActivities().map(a => ({
       id: a.id, kind: "activity", title: a.name,
       sub: `Activity · ${[a.area, a.tag].filter(Boolean).join(" · ")}`,
-      priceUsd: null, t: getTally(a.id), open: () => setExploreTab("activities", { actSection: activitySectionOf(a) })
+      priceUsd: null, t: getTally(a.id), open: () => openExplorePickSheet(a)
     }));
-    items = [...flights, ...stays, ...food, ...xp, ...acts];
+    // Deduplicate by id so slot calendar rows don't double-count Explore places
+    const merged = [...flights, ...stays, ...food, ...xp, ...acts];
+    const seen = new Set();
+    items = merged.filter(it => {
+      if (seen.has(it.id)) return false;
+      seen.add(it.id);
+      return true;
+    });
   } else if (state.resTab === "flights") {
     items = FLIGHTS.map(f => ({
       id: f.id, kind: "flight", title: `${f.airline} · ${f.dates}`,
@@ -5561,7 +6275,7 @@ function renderResults() {
         ? idx === 0 && item.t.details.length > 0 && item.t.score > 0
         : idx === 0 && hasPositiveTop && topTiedCount === 1;
       const myVote = state.profileId ? state.votes[state.profileId]?.[item.id]?.vote : null;
-      const badge = isTopTied ? '<span class="rank-top-badge tie">Tied</span>' : (leader ? '<span class="rank-top-badge lead">Leading</span>' : "");
+      const badge = isTopTied ? '<span class="rank-top-badge tie">Tied</span>' : "";
       return `
         <article class="rank-card ${leader ? "leader" : ""}">
           <div class="rank-row rank-open" data-ropen="${esc(item.id)}" role="button" tabindex="0" aria-label="Open ${esc(item.title)}">
@@ -5654,10 +6368,10 @@ async function copyGroupSummary() {
     `Voted: ${part.peopleVoted}/${groupSize()} people`,
     ``,
     `Top Flights (${state.currency}):`,
-    ...topFlights.map((x, i) => `${i + 1}. ${x.f.airline} (${x.f.dates}) — ${moneyText(x.f.ppUsd)} per person | ${x.t.yesPpl}/${groupSize()} yes`),
+    ...topFlights.map((x, i) => `${i + 1}. ${x.f.airline} (${x.f.dates}) · ${moneyText(x.f.ppUsd)} per person | ${x.t.yesPpl}/${groupSize()} yes`),
     ``,
     `Top Stays (${state.currency}, ${nights} nights):`,
-    ...topStays.map((x, i) => `${i + 1}. ${x.stay.name} — ${x.tot != null ? moneyText(x.tot / groupSize()) + " per person" : GROUP_RATE} | ${x.t.yesPpl}/${groupSize()} yes`),
+    ...topStays.map((x, i) => `${i + 1}. ${x.stay.name} · ${x.tot != null ? moneyText(x.tot / groupSize()) + " per person" : GROUP_RATE} | ${x.t.yesPpl}/${groupSize()} yes`),
     ...(topActs.length ? [``, `Top Activities:`, ...topActs.map((a, i) => `${i + 1}. ${a.title} (${a.slotLabel}) | ${a.t.yesPpl}/${groupSize()} yes`)] : []),
     ``,
     `Vote here: ${location.origin}`
@@ -5674,13 +6388,13 @@ async function copyGroupSummary() {
 /* ---------------- Tab (Splitwise-style demo expenses) ---------------- */
 function loadTabExpenses() {
   try {
-    const raw = JSON.parse(localStorage.getItem("travis_tab_expenses") || "null");
+    const raw = JSON.parse(localStorage.getItem(tripStorageKey("tab_expenses")) || "null");
     if (Array.isArray(raw) && raw.length) return raw;
   } catch {}
   return DEMO_EXPENSES.map(e => ({ ...e, splitIds: [...e.splitIds] }));
 }
 function saveTabExpenses(list) {
-  try { localStorage.setItem("travis_tab_expenses", JSON.stringify(list)); } catch {}
+  try { localStorage.setItem(tripStorageKey("tab_expenses"), JSON.stringify(list)); } catch {}
 }
 let tabExpenses = loadTabExpenses();
 
@@ -5691,16 +6405,58 @@ function eurMinorToUsd(minor) {
 function formatTabMoney(eurMinor) {
   return money(eurMinorToUsd(eurMinor));
 }
+function travelerShareWeight(p) {
+  return Math.max(1, Number(p?.people) || 1);
+}
+
+function computeExpenseShares(e) {
+  const mode = e.splitMode || "equal";
+  const ids = (e.splitIds || []).filter(id => getProfile(id));
+  if (!ids.length || !(e.amountMinor > 0)) return [];
+  const total = e.amountMinor;
+  if (mode === "exact" && e.exactMinors) {
+    return ids.map(id => ({ id, amountMinor: Math.round(Number(e.exactMinors[id]) || 0) }));
+  }
+  if (mode === "shares" && e.shareWeights) {
+    const weights = ids.map(id => ({ id, w: Math.max(0, Number(e.shareWeights[id]) || 0) }));
+    const sumW = weights.reduce((s, x) => s + x.w, 0) || 1;
+    let allocated = 0;
+    return weights.map((x, i) => {
+      const amt = i === weights.length - 1 ? total - allocated : Math.round(total * x.w / sumW);
+      allocated += amt;
+      return { id: x.id, amountMinor: amt };
+    });
+  }
+  if (mode === "percent" && e.percents) {
+    let allocated = 0;
+    return ids.map((id, i) => {
+      const pct = Number(e.percents[id]) || 0;
+      const amt = i === ids.length - 1 ? total - allocated : Math.round(total * pct / 100);
+      allocated += amt;
+      return { id, amountMinor: amt };
+    });
+  }
+  const weights = ids.map(id => ({ id, w: travelerShareWeight(getProfile(id)) }));
+  const sumW = weights.reduce((s, x) => s + x.w, 0) || 1;
+  let allocated = 0;
+  return weights.map((x, i) => {
+    const amt = i === weights.length - 1 ? total - allocated : Math.round(total * x.w / sumW);
+    allocated += amt;
+    return { id: x.id, amountMinor: amt };
+  });
+}
+
 function tabBalances() {
   const bal = {};
   for (const p of PROFILES) bal[p.id] = 0;
   for (const e of tabExpenses) {
     const payer = e.payerId;
-    const splits = (e.splitIds || []).filter(id => bal[id] != null);
-    if (!splits.length) continue;
-    const each = Math.round(e.amountMinor / splits.length);
+    const shares = computeExpenseShares(e);
+    if (!shares.length) continue;
     if (bal[payer] != null) bal[payer] += e.amountMinor;
-    for (const id of splits) bal[id] -= each;
+    for (const s of shares) {
+      if (bal[s.id] != null) bal[s.id] -= s.amountMinor;
+    }
   }
   return bal;
 }
@@ -5731,14 +6487,27 @@ function profileLabel(id) {
 function tabCurrencySym() {
   return (FX[state.currency] || FX.USD).symbol;
 }
-function submitTabExpense() {
-  const desc = (document.getElementById("tabDesc")?.value || "").trim();
-  const amtRaw = Number(String(document.getElementById("tabAmount")?.value || "").replace(/[^0-9.]/g, ""));
-  const payerId = document.getElementById("tabPayer")?.value || PROFILES[0]?.id;
-  if (!desc || !(amtRaw > 0)) { showToast("Add a description and amount"); return false; }
+function amountRawToEurMinor(amtRaw) {
   const usd = state.currency === "USD" ? amtRaw : amtRaw / ((FX[state.currency] || FX.USD).rate || 1);
-  const eurMinor = Math.round(usd * (FX.EUR.rate || 0.9365) * 100);
-  tabExpenses = [{
+  return Math.round(usd * (FX.EUR.rate || 0.9365) * 100);
+}
+
+function formatTabMoneyFromMajor(major) {
+  // major is in display currency units
+  return tabCurrencySym() + (Number(major) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function submitTabExpenseFromDraft(draft) {
+  const desc = String(draft.description || "").trim();
+  const amtRaw = Number(draft.amountMajor);
+  const payerId = draft.payerId || PROFILES[0]?.id;
+  const splitIds = (draft.splitIds || []).filter(id => getProfile(id));
+  if (!desc || !(amtRaw > 0) || !splitIds.length) {
+    showToast("Add a name, amount, and at least one person");
+    return false;
+  }
+  const eurMinor = amountRawToEurMinor(amtRaw);
+  const row = {
     id: "exp_local_" + Date.now(),
     description: desc,
     category: "general",
@@ -5746,41 +6515,309 @@ function submitTabExpense() {
     currency: "EUR",
     expenseDate: new Date().toISOString().slice(0, 10),
     payerId,
-    splitIds: PROFILES.map(p => p.id),
-  }, ...tabExpenses];
+    splitIds,
+    splitMode: draft.splitMode || "equal",
+  };
+  if (draft.splitMode === "exact") row.exactMinors = draft.exactMinors || {};
+  if (draft.splitMode === "shares") row.shareWeights = draft.shareWeights || {};
+  if (draft.splitMode === "percent") row.percents = draft.percents || {};
+  tabExpenses = [row, ...tabExpenses];
   saveTabExpenses(tabExpenses);
+  // Persist to shared trip-state store (best-effort)
+  try {
+    fetch("/api/trip-state?trip=" + encodeURIComponent(activeTripId()), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "expenses", tripId: activeTripId(), expenses: tabExpenses }),
+    }).catch(() => {});
+  } catch {}
   return true;
 }
+
 function openTabExpenseSheet() {
   const content = document.getElementById("sheetContent");
   if (!content) return;
-  content.innerHTML = `
-    ${SHEET_TOP}
-    <div class="sheet-head tab-expense-sheet">
-      <div>
-        <div class="sheet-title">Add expense</div>
-        <div class="sheet-sub">Split equally across the group</div>
+  const me = state.profileId || PROFILES[0]?.id;
+  const draft = {
+    description: "",
+    amountMajor: "",
+    payerId: me,
+    splitMode: "equal",
+    splitIds: PROFILES.map(p => p.id),
+    exactMajors: {},
+    shareWeights: Object.fromEntries(PROFILES.map(p => [p.id, travelerShareWeight(p)])),
+    percents: {},
+  };
+
+  const sym = () => tabCurrencySym();
+  const currOpts = (state.currencyOptions || defaultCurrencyOptions()).map(code =>
+    `<button type="button" class="exp-curr-pill${code === state.currency ? " active" : ""}" data-exp-curr="${esc(code)}">${esc((FX[code] || {}).symbol || code)} ${esc(code)}</button>`
+  ).join("");
+
+  function selectedProfiles() {
+    return PROFILES.filter(p => draft.splitIds.includes(p.id));
+  }
+
+  function liveSharesPreview() {
+    const amt = Number(draft.amountMajor) || 0;
+    if (!(amt > 0) || !draft.splitIds.length) return [];
+    const eurMinor = amountRawToEurMinor(amt);
+    const fake = {
+      amountMinor: eurMinor,
+      splitIds: draft.splitIds,
+      splitMode: draft.splitMode,
+      exactMinors: Object.fromEntries(Object.entries(draft.exactMajors || {}).map(([id, maj]) => [id, amountRawToEurMinor(Number(maj) || 0)])),
+      shareWeights: draft.shareWeights,
+      percents: draft.percents,
+    };
+    return computeExpenseShares(fake).map(s => {
+      // convert eur minor back to display currency major for label
+      const usd = (s.amountMinor / 100) / (FX.EUR.rate || 0.9365);
+      const major = state.currency === "USD" ? usd : usd * ((FX[state.currency] || FX.USD).rate || 1);
+      return { id: s.id, major };
+    });
+  }
+
+  function remainingExact() {
+    const amt = Number(draft.amountMajor) || 0;
+    const used = draft.splitIds.reduce((s, id) => s + (Number(draft.exactMajors[id]) || 0), 0);
+    return Math.round((amt - used) * 100) / 100;
+  }
+
+  function percentTotal() {
+    return draft.splitIds.reduce((s, id) => s + (Number(draft.percents[id]) || 0), 0);
+  }
+
+  function summaryLine() {
+    const amt = Number(draft.amountMajor) || 0;
+    const sel = selectedProfiles();
+    if (!(amt > 0) || !sel.length) return "Add a name and amount to preview the split";
+    const payer = getProfile(draft.payerId);
+    const payerName = draft.payerId === me ? "You" : (payer?.label || "Someone");
+    if (sel.length === 2 && draft.splitMode === "equal") {
+      const other = sel.find(p => p.id !== draft.payerId) || sel[0];
+      const shares = liveSharesPreview();
+      const otherShare = shares.find(s => s.id === other.id);
+      if (draft.payerId === me) {
+        return `You paid, split equally · ${esc(other.label)} owes you ${formatTabMoneyFromMajor(otherShare?.major || 0)}`;
+      }
+      return `${esc(payerName)} paid, split equally`;
+    }
+    const modeLbl = { equal: "equally", exact: "by exact amounts", shares: "by shares", percent: "by %" }[draft.splitMode] || "equally";
+    return `${esc(payerName)} paid · split ${modeLbl} among ${sel.length}`;
+  }
+
+  function render() {
+    const shares = liveSharesPreview();
+    const shareMap = Object.fromEntries(shares.map(s => [s.id, s.major]));
+    const rem = remainingExact();
+    const pct = percentTotal();
+    const allSelected = draft.splitIds.length === PROFILES.length;
+
+    content.innerHTML = `
+      ${SHEET_TOP}
+      <div class="sheet-head tab-expense-sheet">
+        <div><div class="sheet-title">Add an expense</div></div>
+        ${CLOSE_BTN}
       </div>
-      ${CLOSE_BTN}
-    </div>
-    <div class="tab-expense-sheet">
-      <input id="tabDesc" class="tab-field" type="text" placeholder="What was it?" maxlength="80" autocomplete="off" />
-      <input id="tabAmount" class="tab-field" type="text" inputmode="decimal" placeholder="Amount (${tabCurrencySym()})" autocomplete="off" />
-      <select id="tabPayer" class="tab-field" aria-label="Paid by">${PROFILES.map(p => `<option value="${esc(p.id)}" ${p.id === state.profileId ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select>
-      <button type="button" class="travis-btn" id="tabAddBtn" style="width:100%;margin-top:4px">Split equally</button>
-      <p class="tab-sheet-note">Demo tracking only — no real payments.</p>
-    </div>
-  `;
+      <div class="tab-expense-sheet exp-sheet" data-scroll-lock-scroll>
+        <label class="exp-label">Expense name</label>
+        <input id="tabDesc" class="tab-field exp-name" type="text" placeholder="Tapas dinner at Juana La Loca" maxlength="80" autocomplete="off" value="${esc(draft.description)}" />
+
+        <label class="exp-label">Amount</label>
+        <div class="exp-amount-row">
+          <input id="tabAmount" class="tab-field exp-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${esc(String(draft.amountMajor))}" />
+          <div class="exp-curr-pills" role="group" aria-label="Currency">${currOpts}</div>
+        </div>
+
+        <label class="exp-label">Paid by</label>
+        <div class="exp-payer-row" role="listbox" aria-label="Paid by">
+          ${PROFILES.map(p => {
+            const you = p.id === me;
+            const on = p.id === draft.payerId;
+            return `<button type="button" class="exp-payer${on ? " active" : ""}" data-payer="${esc(p.id)}" aria-pressed="${on}">${you ? "You" : esc(p.label.split(" ")[0])}</button>`;
+          }).join("")}
+        </div>
+
+        <label class="exp-label">Split</label>
+        <div class="exp-mode-seg" role="tablist" aria-label="Split mode">
+          ${[["equal","Equally"],["exact","Exact"],["shares","Shares"],["percent","%"]].map(([m,l]) =>
+            `<button type="button" class="exp-mode${draft.splitMode === m ? " active" : ""}" data-mode="${m}" role="tab" aria-selected="${draft.splitMode === m}">${l}</button>`
+          ).join("")}
+        </div>
+
+        <div class="exp-divide-head">
+          <span class="exp-label" style="margin:0">Divide among</span>
+          <button type="button" class="exp-select-all" id="expSelectAll">${allSelected ? "Clear all" : "Select all"}</button>
+        </div>
+        <div class="exp-people" role="group" aria-label="Divide among">
+          ${PROFILES.map(p => {
+            const on = draft.splitIds.includes(p.id);
+            const couple = (p.people || 1) > 1;
+            const share = shareMap[p.id];
+            let right = "";
+            if (on && draft.splitMode === "equal") {
+              right = share != null ? `<span class="exp-share">${formatTabMoneyFromMajor(share)}</span>${couple ? `<span class="exp-couple">Couple · ${p.people}</span>` : ""}` : (couple ? `<span class="exp-couple">Couple · ${p.people}</span>` : "");
+            } else if (on && draft.splitMode === "exact") {
+              right = `<input class="exp-mini" data-exact="${esc(p.id)}" type="text" inputmode="decimal" value="${esc(String(draft.exactMajors[p.id] ?? ""))}" placeholder="0.00" />`;
+            } else if (on && draft.splitMode === "shares") {
+              right = `<span class="exp-stepper"><button type="button" data-share-dec="${esc(p.id)}" aria-label="Fewer shares">−</button><span>${draft.shareWeights[p.id] || 1}x</span><button type="button" data-share-inc="${esc(p.id)}" aria-label="More shares">+</button></span>`;
+            } else if (on && draft.splitMode === "percent") {
+              right = `<input class="exp-mini exp-pct" data-pct="${esc(p.id)}" type="text" inputmode="decimal" value="${esc(String(draft.percents[p.id] ?? ""))}" placeholder="0" /><span class="exp-pct-sym">%</span>`;
+            }
+            return `<button type="button" class="exp-person${on ? " on" : ""}" data-toggle-person="${esc(p.id)}" aria-pressed="${on}">
+              <span class="exp-person-left">
+                <span class="exp-check" aria-hidden="true">${on ? "✓" : ""}</span>
+                <span class="exp-person-av" style="background:${p.color}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" />` : esc(p.initials)}</span>
+                <span class="exp-person-name">${esc(p.label)}</span>
+              </span>
+              <span class="exp-person-right">${right}</span>
+            </button>`;
+          }).join("")}
+        </div>
+
+        ${draft.splitMode === "exact" ? `<p class="exp-live-hint${Math.abs(rem) < 0.005 ? " ok" : ""}">${formatTabMoneyFromMajor(rem)} left</p>` : ""}
+        ${draft.splitMode === "percent" ? `<p class="exp-live-hint${Math.abs(pct - 100) < 0.05 ? " ok" : ""}">${pct}% total</p>` : ""}
+
+        ${selectedProfiles().length === 2 ? `
+          <div class="exp-presets" role="group" aria-label="Quick 1-on-1">
+            <button type="button" class="exp-preset" data-preset="you-equal">You paid, split equally</button>
+            <button type="button" class="exp-preset" data-preset="you-owed">You are owed full amount</button>
+            <button type="button" class="exp-preset" data-preset="they-equal">They paid, split equally</button>
+          </div>
+        ` : ""}
+
+        <p class="exp-summary" id="expSummary">${summaryLine()}</p>
+        <button type="button" class="travis-btn exp-save" id="tabAddBtn" ${!(draft.description.trim() && Number(draft.amountMajor) > 0 && draft.splitIds.length) ? "disabled" : ""}>Save expense</button>
+      </div>
+    `;
+
+    document.getElementById("closeSheetBtn")?.addEventListener("click", closeSheet);
+    document.getElementById("tabDesc")?.addEventListener("input", e => { draft.description = e.target.value; syncSave(); });
+    document.getElementById("tabAmount")?.addEventListener("input", e => {
+      draft.amountMajor = e.target.value.replace(/[^0-9.]/g, "");
+      render();
+      const a = document.getElementById("tabAmount");
+      if (a) { a.focus(); try { a.setSelectionRange(a.value.length, a.value.length); } catch {} }
+    });
+    content.querySelectorAll("[data-exp-curr]").forEach(b => b.addEventListener("click", () => {
+      state.currency = b.dataset.expCurr;
+      try { localStorage.setItem("travis_curr_" + (state.profileId || "anon"), state.currency); } catch {}
+      syncCurrencyUI?.();
+      render();
+    }));
+    content.querySelectorAll("[data-payer]").forEach(b => b.addEventListener("click", () => { draft.payerId = b.dataset.payer; render(); }));
+    content.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => { draft.splitMode = b.dataset.mode; render(); }));
+    document.getElementById("expSelectAll")?.addEventListener("click", () => {
+      draft.splitIds = allSelected ? [] : PROFILES.map(p => p.id);
+      render();
+    });
+    content.querySelectorAll("[data-toggle-person]").forEach(b => b.addEventListener("click", e => {
+      if (e.target.closest("input, .exp-stepper, .exp-mini")) return;
+      const id = b.dataset.togglePerson;
+      if (draft.splitIds.includes(id)) draft.splitIds = draft.splitIds.filter(x => x !== id);
+      else draft.splitIds = [...draft.splitIds, id];
+      render();
+    }));
+    content.querySelectorAll("[data-exact]").forEach(inp => {
+      inp.addEventListener("click", e => e.stopPropagation());
+      inp.addEventListener("input", () => {
+        draft.exactMajors[inp.dataset.exact] = inp.value.replace(/[^0-9.]/g, "");
+        const hint = content.querySelector(".exp-live-hint");
+        if (hint) {
+          const r = remainingExact();
+          hint.textContent = formatTabMoneyFromMajor(r) + " left";
+          hint.classList.toggle("ok", Math.abs(r) < 0.005);
+        }
+        syncSave();
+      });
+    });
+    content.querySelectorAll("[data-pct]").forEach(inp => {
+      inp.addEventListener("click", e => e.stopPropagation());
+      inp.addEventListener("input", () => {
+        draft.percents[inp.dataset.pct] = inp.value.replace(/[^0-9.]/g, "");
+        const hint = content.querySelector(".exp-live-hint");
+        if (hint) {
+          const t = percentTotal();
+          hint.textContent = t + "% total";
+          hint.classList.toggle("ok", Math.abs(t - 100) < 0.05);
+        }
+        syncSave();
+      });
+    });
+    content.querySelectorAll("[data-share-inc]").forEach(b => b.addEventListener("click", e => {
+      e.stopPropagation();
+      const id = b.dataset.shareInc;
+      draft.shareWeights[id] = (Number(draft.shareWeights[id]) || 1) + 1;
+      render();
+    }));
+    content.querySelectorAll("[data-share-dec]").forEach(b => b.addEventListener("click", e => {
+      e.stopPropagation();
+      const id = b.dataset.shareDec;
+      draft.shareWeights[id] = Math.max(0, (Number(draft.shareWeights[id]) || 1) - 1);
+      render();
+    }));
+    content.querySelectorAll("[data-preset]").forEach(b => b.addEventListener("click", () => {
+      const sel = selectedProfiles();
+      if (sel.length !== 2) return;
+      const other = sel.find(p => p.id !== me) || sel[1];
+      if (b.dataset.preset === "you-equal") {
+        draft.payerId = me;
+        draft.splitMode = "equal";
+        draft.splitIds = [me, other.id];
+      } else if (b.dataset.preset === "you-owed") {
+        draft.payerId = me;
+        draft.splitMode = "exact";
+        draft.splitIds = [me, other.id];
+        draft.exactMajors = { [me]: "0", [other.id]: String(draft.amountMajor || "0") };
+      } else if (b.dataset.preset === "they-equal") {
+        draft.payerId = other.id;
+        draft.splitMode = "equal";
+        draft.splitIds = [me, other.id];
+      }
+      render();
+    }));
+    document.getElementById("tabAddBtn")?.addEventListener("click", () => {
+      const ok = submitTabExpenseFromDraft({
+        description: draft.description,
+        amountMajor: Number(draft.amountMajor),
+        payerId: draft.payerId,
+        splitIds: draft.splitIds,
+        splitMode: draft.splitMode,
+        exactMinors: Object.fromEntries(Object.entries(draft.exactMajors).map(([id, maj]) => [id, amountRawToEurMinor(Number(maj) || 0)])),
+        shareWeights: draft.shareWeights,
+        percents: draft.percents,
+      });
+      if (!ok) return;
+      closeSheet();
+      renderTab();
+      showToast("Expense saved", "check");
+    });
+  }
+
+  function syncSave() {
+    const btn = document.getElementById("tabAddBtn");
+    const sum = document.getElementById("expSummary");
+    if (sum) sum.textContent = summaryLine().replace(/<[^>]+>/g, "");
+    // summaryLine returns HTML-escaped entities via esc() - for textContent use plain
+    if (sum) {
+      const amt = Number(draft.amountMajor) || 0;
+      const sel = selectedProfiles();
+      if (!(amt > 0) || !sel.length) sum.textContent = "Add a name and amount to preview the split";
+      else {
+        const payer = getProfile(draft.payerId);
+        const payerName = draft.payerId === me ? "You" : (payer?.label || "Someone");
+        sum.textContent = `${payerName} paid · ${sel.length} people`;
+      }
+    }
+    if (btn) btn.disabled = !(draft.description.trim() && Number(draft.amountMajor) > 0 && draft.splitIds.length);
+  }
+
   showSheet();
-  document.getElementById("closeSheetBtn")?.addEventListener("click", closeSheet);
-  document.getElementById("tabAddBtn")?.addEventListener("click", () => {
-    if (!submitTabExpense()) return;
-    closeSheet();
-    renderTab();
-    showToast("Expense added", "check");
-  });
+  render();
   requestAnimationFrame(() => document.getElementById("tabDesc")?.focus());
 }
+
 function renderTab() {
   const sumEl = document.getElementById("tabSummary");
   const listEl = document.getElementById("tabExpenseList");
@@ -5795,7 +6832,7 @@ function renderTab() {
     ? "Pick a traveler to see your balance"
     : myBal > 1 ? "You're owed" : myBal < -1 ? "You owe" : "You're settled up";
   const netAmt = !me
-    ? "—"
+    ? "-"
     : (myBal > 1 ? "+" : myBal < -1 ? "−" : "") + formatTabMoney(Math.abs(myBal));
   const settleDebts = me
     ? debts.filter(d => d.from === me || d.to === me)
@@ -5960,12 +6997,9 @@ function closeTravisAssistant() {
   document.querySelectorAll("[data-open-travis]").forEach(b => b.setAttribute("aria-pressed", "false"));
 }
 function greetTravisHtml() {
-  const name = travelerName();
   const nFlt = FLIGHTS.length;
   const nStay = STAYS.length;
-  const nRec = RECOMMENDATIONS.length;
-  const wed = (WEDDING_EVENTS || []).length;
-  return `Hey ${esc(name)} — I'm your Travis for the Rafa &amp; Maia Madrid wedding. I've got <strong>${nFlt} flights</strong>, <strong>${nStay} stays</strong>, <strong>${nRec} recs</strong>, and <strong>${wed} wedding events</strong> loaded · currency ${esc(state.currency)}. Ask me anything, or tap a chip.`;
+  return `Madrid wedding · <strong>${nFlt} flights</strong> · <strong>${nStay} stays</strong> · currency ${esc(state.currency)}.`;
 }
 function renderTravisChips() {
   const el = document.getElementById("travisChips");
@@ -6005,15 +7039,26 @@ function renderTravisMsgs() {
     jumpFromTravisChat("stays", `[data-open-stay="${CSS.escape(b.dataset.jumpStay)}"]`);
   }));
   el.querySelectorAll("[data-jump-food]").forEach(b => b.addEventListener("click", () => {
-    jumpFromTravisChat("food", `[data-pick-id="${CSS.escape(b.dataset.jumpFood)}"]`);
+    const pick = resolveExplorePick(b.dataset.jumpFood);
+    closeTravisAssistant();
+    if (pick) openExplorePickSheet(pick);
+    else jumpFromTravisChat("food", `[data-pick-id="${CSS.escape(b.dataset.jumpFood)}"]`);
   }));
   el.querySelectorAll("[data-jump-activity]").forEach(b => b.addEventListener("click", () => {
-    jumpFromTravisChat("activities", `[data-pick-id="${CSS.escape(b.dataset.jumpActivity)}"]`);
+    const pick = resolveExplorePick(b.dataset.jumpActivity);
+    closeTravisAssistant();
+    if (pick) openExplorePickSheet(pick);
+    else jumpFromTravisChat("activities", `[data-pick-id="${CSS.escape(b.dataset.jumpActivity)}"]`);
   }));
   el.querySelectorAll("[data-jump-votes]").forEach(b => b.addEventListener("click", () => {
     closeTravisAssistant();
     setNav("results");
   }));
+  el.querySelectorAll("[data-jump-calendar]").forEach(b => b.addEventListener("click", () => {
+    closeTravisAssistant();
+    openCalDay(b.dataset.jumpCalendar || null);
+  }));
+  el.querySelectorAll("[data-chip]").forEach(b => b.addEventListener("click", () => sendTravisMessage(b.dataset.chip)));
   el.scrollTop = el.scrollHeight;
 }
 
@@ -6058,7 +7103,7 @@ function stayPrevHtml(s) {
     thumb,
     kicker: s.name,
     sub: bits.join(" · "),
-    priceHtml: tot != null ? fmtPrice(tot / groupSize()) : "—",
+    priceHtml: tot != null ? fmtPrice(tot / groupSize()) : "-",
   });
 }
 
@@ -6123,11 +7168,11 @@ function replyLeadingVote() {
 function replyConstraint(text) {
   const note = text.replace(/add a constraint[:\s]*/i, "").trim() || text.trim();
   if (!note || /^add a constraint$/i.test(note)) {
-    return `Tell me a hard no or must-do (e.g. “no overnight returns” or “must be near Chamberí”) and I'll keep it for ${esc(travelerName())} on this device.`;
+    return `Add a hard no or must-do (e.g. “no overnight returns” or “must be near Chamberí”). Saved for ${esc(travelerName())} on this device.`;
   }
   travisConstraints.push({ at: Date.now(), text: note, who: state.profileId || "anon" });
   try { localStorage.setItem("travis_constraints_local", JSON.stringify(travisConstraints)); } catch {}
-  return `Got it — saved constraint for ${esc(travelerName())}: <strong>${esc(note)}</strong>. Demo-only on this device; I'll bias suggestions around it next.`;
+  return `Saved constraint for ${esc(travelerName())}: <strong>${esc(note)}</strong>. Demo-only on this device.`;
 }
 function replyWedding() {
   const events = (WEDDING_EVENTS || []).slice(0, 4);
@@ -6137,8 +7182,206 @@ function replyWedding() {
     return `<div class="opt"><div class="opt-title">${esc(ev.title || "Event")}</div><div class="opt-sub">${esc(when)}${ev.place ? " · " + esc(ev.place) : ""}${ev.note ? " · " + esc(ev.note) : ""}</div></div>`;
   }).join("");
 }
+function replyAdaptiveCalendar(text) {
+  const raw = String(text || "").trim();
+  const q = raw.toLowerCase();
+  const wantsPre = /pre[\s-]?trip/.test(q);
+  const wantsPost = /post[\s-]?trip/.test(q);
+  const wantsAdd = /\badd\b|\bschedule\b|\bput\b/.test(q);
+  if (!wantsAdd && !wantsPre && !wantsPost) return null;
+
+  const date = parseLooseDate(raw);
+  if (!date && (wantsPre || wantsPost) && !/may|jun|june|\d{4}-\d{2}-\d{2}|\d{1,2}/.test(q)) {
+    // Adjacent day when no date named
+    const added = wantsPre ? addAdjacentPreTripDay() : addAdjacentPostTripDay();
+    if (!added) return `I couldn't extend the calendar just now.`;
+    const meta = dayMeta(added);
+    return `Added a <strong>${wantsPre ? "pre-trip" : "post-trip"}</strong> day on <strong>${esc(meta.label)}</strong>. It's on Plan → Calendar.` +
+      `<div class="opt-actions"><button type="button" data-jump-calendar="${esc(added)}">Open calendar</button></div>`;
+  }
+  if (!date) return null;
+
+  // Title heuristics: "dinner", "brunch", named activity after add/on
+  let title = "";
+  const dinner = /\b(dinner|lunch|brunch|breakfast|tapas|drinks?|coffee)\b/i.exec(raw);
+  const named = /(?:add(?:\s+a|\s+an)?\s+)(.+?)(?:\s+on\s+|\s+for\s+)/i.exec(raw);
+  if (named) {
+    title = named[1]
+      .replace(/^(pre[\s-]?trip|post[\s-]?trip)\s+/i, "")
+      .replace(/\b(day|night|evening|morning|afternoon)\b/gi, "")
+      .trim();
+  }
+  if (!title && dinner) {
+    const place = /\b(barcelona|toledo|madrid|chueca|malasaña|malasana)\b/i.exec(raw);
+    title = dinner[1].charAt(0).toUpperCase() + dinner[1].slice(1).toLowerCase() +
+      (place ? " in " + place[1].replace(/^./, c => c.toUpperCase()) : "");
+  }
+  if (!title && /barcelona/i.test(q)) title = "Barcelona day";
+  if (!title && (wantsPre || wantsPost) && /\bday\b/.test(q)) {
+    title = wantsPost ? "Post-trip day" : "Pre-trip day";
+    // day-only: just ensure the date, no forced activity title beyond label
+    if (/^(pre|post)[\s-]?trip day$/i.test(title)) title = wantsPost && /barcelona/i.test(q) ? "Barcelona day" : "";
+  }
+
+  let start = null;
+  const timeMatch = raw.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/) || raw.match(/\b(\d{1,2})\s*(am|pm)\b/i);
+  if (timeMatch) {
+    if (timeMatch[2] && /am|pm/i.test(timeMatch[2])) {
+      let h = Number(timeMatch[1]) % 12;
+      if (/pm/i.test(timeMatch[2])) h += 12;
+      start = String(h).padStart(2, "0") + ":00";
+    } else {
+      start = String(timeMatch[1]).padStart(2, "0") + ":" + timeMatch[2];
+    }
+  }
+
+  const category = dinner ? "food" : "Activity";
+  const result = travisAddToAdaptiveCalendar({
+    date,
+    title: title || null,
+    start,
+    notes: wantsPre ? "Pre-trip" : wantsPost ? "Post-trip" : "",
+    place: /barcelona/i.test(q) ? "Barcelona" : "",
+    category,
+    ensureDay: true,
+  });
+  if (!result.ok) return `I couldn't add that: ${esc(result.error || "unknown error")}.`;
+  const meta = dayMeta(result.date);
+  const roleBit = result.role === "pre" ? "pre-trip" : result.role === "post" ? "post-trip" : "trip";
+  if (result.entryTitle) {
+    return `Done. Added <strong>${esc(result.entryTitle)}</strong> on <strong>${esc(meta.label)}</strong> (${esc(roleBit)}) to the adaptive calendar.` +
+      `<div class="opt-actions"><button type="button" data-jump-calendar="${esc(result.date)}">Open day</button></div>`;
+  }
+  return `Done. Added a <strong>${esc(roleBit)}</strong> day on <strong>${esc(meta.label)}</strong>.` +
+    `<div class="opt-actions"><button type="button" data-jump-calendar="${esc(result.date)}">Open calendar</button></div>`;
+}
+
+function guideSpotPrevHtml(spot, target) {
+  const jump = target === "stays"
+    ? `data-jump-stay="${esc(spot.id)}"`
+    : isFoodKind(spot.kind)
+      ? `data-jump-food="${esc(spot.id)}"`
+      : `data-jump-activity="${esc(spot.id)}"`;
+  return travisPrevHtml({
+    jumpAttr: jump,
+    thumb: spot.photo || "",
+    kicker: spot.name,
+    tag: spot.guideBadge || "From guide",
+    sub: [spot.area, spot.tag || spot.kind].filter(Boolean).join(" · "),
+  });
+}
+
+function commitGuideImport(scan) {
+  if (!scan || !scan.spots || !scan.spots.length) return [];
+  const gi = state.guideImports || { food: [], activities: [], stays: [] };
+  const added = [];
+  const stamp = Date.now();
+  for (let i = 0; i < scan.spots.length; i++) {
+    const raw = scan.spots[i];
+    const asStay = scan.target === "stays" || raw.kind === "stay";
+    const asFood = !asStay && (isFoodKind(raw.kind) || !raw.kind || raw.kind === "eat" || raw.kind === "drink" || raw.kind === "coffee" || raw.kind === "bar");
+    const id = raw.id || nextId(asStay ? "stay-guide" : asFood ? "rec-guide" : "xp-guide");
+    if (asStay) {
+      const stay = {
+        id,
+        name: raw.name,
+        category: raw.category || "hotel",
+        categoryLabel: raw.categoryLabel || raw.tag || "Stay",
+        area: raw.area || "",
+        hood: raw.hood || raw.area || "",
+        zone: "preferred",
+        rating: raw.rating || "",
+        reviews: raw.reviews || "",
+        photo: raw.photo || "",
+        photos: raw.photo ? [raw.photo] : [],
+        photoCredit: raw.guideBadge || "Guide import",
+        confirmed: false,
+        statusLabel: raw.statusLabel || "Guide pick",
+        nightlyTotalUsd: raw.nightlyTotalUsd ?? null,
+        sevenNightUsd: raw.sevenNightUsd ?? null,
+        setup: raw.setup || "Imported from a guide",
+        vinuelas: raw.vinuelas || "",
+        note: raw.note || "",
+        fromGuide: true,
+        guideBadge: raw.guideBadge || scan.badge || "From guide",
+        guideSourceUrl: scan.sourceUrl || "",
+        lat: raw.lat,
+        lng: raw.lng,
+      };
+      if (!gi.stays.some(s => s.name === stay.name)) {
+        gi.stays = [stay, ...gi.stays].slice(0, 40);
+        added.push(stay);
+      }
+    } else if (asFood) {
+      const food = {
+        id,
+        name: raw.name,
+        kind: raw.kind || "eat",
+        area: raw.area || "",
+        tag: raw.tag || "Guide pick",
+        photo: raw.photo || "",
+        note: raw.note || "",
+        fromGuide: true,
+        guideBadge: raw.guideBadge || scan.badge || "From guide",
+        guideSourceUrl: scan.sourceUrl || "",
+        couple: false,
+        importedAt: stamp,
+      };
+      if (!gi.food.some(s => s.name === food.name && s.guideBadge === food.guideBadge)) {
+        gi.food = [food, ...gi.food].slice(0, 80);
+        added.push(food);
+      }
+    } else {
+      const act = {
+        id,
+        name: raw.name,
+        area: raw.area || "",
+        tag: raw.tag || "Guide pick",
+        section: raw.section || "entertainment",
+        photo: raw.photo || "",
+        note: raw.note || "",
+        fromGuide: true,
+        guideBadge: raw.guideBadge || scan.badge || "From guide",
+        guideSourceUrl: scan.sourceUrl || "",
+        couple: false,
+        importedAt: stamp,
+      };
+      if (!gi.activities.some(s => s.name === act.name)) {
+        gi.activities = [act, ...gi.activities].slice(0, 80);
+        added.push(act);
+      }
+    }
+  }
+  state.guideImports = gi;
+  persistGuideImports();
+  renderAll();
+  return added;
+}
+
+function replyGuideImport(text) {
+  const target = detectGuideTarget(text);
+  const scan = scanGuideInput(text, { target });
+  if (scan.needsInput) {
+    return `<p class="travis-intro">Paste an Instagram, TikTok, blog, or Maps list URL — or a plain list of spots — and I’ll scan it into Activities or Stays.</p>
+      <p class="travis-hint">Try: <button type="button" class="travis-chip-inline" data-chip="add these to the list https://www.instagram.com/madridfoodies/">IG · @madridfoodies</button> or <button type="button" class="travis-chip-inline" data-chip="scan this guide and add to activities https://www.eater.com/maps/best-madrid-restaurants-38">Blog · Eater Madrid 38</button></p>`;
+  }
+  const added = commitGuideImport(scan);
+  if (!added.length) {
+    return `<p class="travis-intro">Those spots are already on your trip.</p>`;
+  }
+  const where = scan.target === "stays" ? "Stays" : "Activities";
+  const filterHint = scan.target === "stays" ? "" : ` Filter <strong>From guides</strong> to see them.`;
+  return `<p class="travis-intro">Added <strong>${added.length}</strong> pick${added.length === 1 ? "" : "s"} to ${where} <span class="travis-guide-pill">${esc(scan.badge || "From guide")}</span></p>
+    <div class="travis-prevs">${added.slice(0, 6).map(s => guideSpotPrevHtml(s, scan.target)).join("")}</div>
+    <p class="travis-hint">They’re live in Explore now.${filterHint}</p>`;
+}
+
 function travisReply(text) {
   const q = String(text || "").toLowerCase();
+  // Calendar / pre-post intents first so "add dinner" and "pre-trip flight day" don't fall through.
+  const cal = replyAdaptiveCalendar(text);
+  if (cal) return cal;
+  if (isGuideImportIntent(text)) return replyGuideImport(text);
   if (/cheap|nonstop|flight/.test(q) && !/stay|hotel|apartment/.test(q)) return replyCheapestNonstop();
   if (/chueca|stay|hotel|apartment|best stay/.test(q)) return replyChuecaStay();
   if (/food|restaurant|eat|dinner|lunch|tapas/.test(q)) return replyFoodPicks();
@@ -6147,15 +7390,25 @@ function travisReply(text) {
   if (/constraint|hard no|must-do|must do/.test(q)) return replyConstraint(text);
   if (/wedding|schedule|viñuelas|vinuelas|ceremony/.test(q)) return replyWedding();
   if (/currency|shekel|euro|dollar|₪|€|\$/.test(q)) {
-    return `Prices show in <strong>${esc(state.currency)}</strong> right now. Use the header currency switcher, or Profile → Currency to edit options — everything converts live.`;
+    return `Showing <strong>${esc(state.currency)}</strong>. Switch in the header, or Profile → Currency.`;
   }
-  // Default: mix of cheap nonstop + top stay
-  return `I can dig into flights, stays, votes, the wedding schedule, or save a constraint. Try a chip — or ask “cheapest nonstop” / “Chueca stay” / “what's leading?”.`;
+  return `I can dig into flights, stays, votes, guides, the wedding schedule, pre/post-trip days, or save a constraint. Try a chip, or ask “cheapest nonstop” / “add a pre-trip dinner on May 25” / “import a guide”.`;
 }
 function sendTravisMessage(text) {
   const msg = String(text || "").trim();
   if (!msg) return;
   travisThread.push({ role: "user", text: msg });
+  const willScan = isGuideImportIntent(msg) && !scanGuideInput(msg, { target: detectGuideTarget(msg) }).needsInput;
+  if (willScan) {
+    travisThread.push({ role: "bot", html: `<p class="travis-scanning"><span class="travis-scan-dot" aria-hidden="true"></span>Travis is scanning your guide…</p>` });
+    renderTravisMsgs();
+    window.setTimeout(() => {
+      const last = travisThread[travisThread.length - 1];
+      if (last && last.role === "bot") last.html = travisReply(msg);
+      renderTravisMsgs();
+    }, 700);
+    return;
+  }
   travisThread.push({ role: "bot", html: travisReply(msg) });
   renderTravisMsgs();
 }
@@ -6167,16 +7420,16 @@ try {
 
 function foodMatches(r, f) {
   if (f === "all") return true;
-  if (f === "hosts") return !!r.couple;
+  if (f === "guides" || f === "hosts") return isGuideSourced(r);
   if (f === "eat") return r.kind === "eat";
   if (f === "drink") return r.kind === "drink" || r.kind === "coffee" || r.kind === "bar";
   return true;
 }
 function allFoodItems() {
-  return RECOMMENDATIONS
+  return allFoodAndGuideRecs()
     .filter(r => isFoodKind(r.kind))
     .slice()
-    .sort((a, b) => Number(!!b.couple) - Number(!!a.couple) || (a.num || 99) - (b.num || 99) || a.name.localeCompare(b.name));
+    .sort((a, b) => Number(isGuideSourced(b)) - Number(isGuideSourced(a)) || (a.num || 99) - (b.num || 99) || a.name.localeCompare(b.name));
 }
 function exploreFoodItems() {
   return allFoodItems().filter(r => foodMatches(r, state.foodFilter));
@@ -6203,13 +7456,14 @@ function pickVoteAttr(item) {
 }
 function pickCardHtml(item, voteAttr) {
   const myVote = state.profileId ? state.votes[state.profileId]?.[item.id]?.vote : null;
-  const badgeLabel = item.couple ? "Hosts" : (item.tag || "");
-  const badgeClass = item.couple ? "pick-card-badge host" : "pick-card-badge";
+  const guideLabel = guideBadgeForItem(item);
+  const badgeLabel = guideLabel || item.tag || "";
+  const badgeClass = guideLabel ? "pick-card-badge guide" : "pick-card-badge";
   const meta = [item.area, item.tag].filter(Boolean).join(" · ");
   const note = item.note || item.order || "";
   const scheduled = findEntryBySource(state.calEntries, item.id);
   const calTitle = scheduled
-    ? `Scheduled — ${scheduleBadgeLabel(scheduled)}`
+    ? `Scheduled · ${scheduleBadgeLabel(scheduled)}`
     : "Add to calendar";
   const calClass = scheduled ? "pick-card-cal-btn is-scheduled" : "pick-card-cal-btn";
   const calAttr = scheduled ? `data-cal-badge="${esc(item.id)}"` : `data-add-cal="${esc(item.id)}"`;
@@ -6281,6 +7535,24 @@ function wireExploreActList(list) {
   wirePickCalendarActions(list);
   list.querySelectorAll("[data-act-see]").forEach(btn => {
     btn.addEventListener("click", () => setActSection(btn.dataset.actSee, { scroll: true }));
+  });
+  list.querySelectorAll("[data-pick-id]").forEach(card => {
+    card.setAttribute("role", "button");
+    if (!card.hasAttribute("tabindex")) card.tabIndex = 0;
+    const open = () => {
+      const item = resolveExplorePick(card.dataset.pickId);
+      if (item) openExplorePickSheet(item);
+    };
+    card.addEventListener("click", e => {
+      if (e.target.closest("[data-stop-prop], .vote-row, .vbtn, .pick-card-cal-btn, [data-add-cal], [data-cal-badge], button, a, input, textarea, select")) return;
+      open();
+    });
+    card.addEventListener("keydown", e => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      if (e.target !== card) return;
+      e.preventDefault();
+      open();
+    });
   });
 }
 
@@ -6535,6 +7807,15 @@ const shareTrip = createShareTripController({
   SPRING,
 });
 
+const tripSwitcher = createTripSwitcherController(TRIP || {
+  id: "rafa-maia-madrid-2027",
+  name: "Rafa & Maia · Madrid",
+  location: "Madrid",
+  city: "Madrid",
+  dateLabel: "May 2027",
+  splash: { poster: "/plan/splash/madrid-group.jpg" },
+});
+
 /* ---------------- boot ---------------- */
 applyTripChrome();
 renderPicker();
@@ -6559,8 +7840,17 @@ document.getElementById("notiBellBtn")?.addEventListener("click", openNotiPanel)
 document.getElementById("notiCloseBtn")?.addEventListener("click", closeNotiPanel);
 document.getElementById("notiBackdrop")?.addEventListener("click", closeNotiPanel);
 document.addEventListener("keydown", e => { if (e.key === "Escape") { closeTravisAssistant(); closeNotiPanel(); } });
-document.getElementById("brandHome").addEventListener("click", () => setNav("home"));
-document.getElementById("brandHome").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setNav("home"); } });
+document.querySelectorAll("[data-trip-sw-trigger]").forEach(btn => {
+  btn.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (tripSwitcher.isOpen()) tripSwitcher.close();
+    else tripSwitcher.open(btn);
+  });
+});
+document.getElementById("tripSwBackdrop")?.addEventListener("click", e => {
+  if (e.target.id === "tripSwBackdrop") tripSwitcher.close();
+});
 document.querySelectorAll("[data-home-go]").forEach(b => b.addEventListener("click", () => setNav(b.dataset.homeGo)));
 document.querySelectorAll("[data-open-travis]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); openTravisAssistant(); }));
 document.getElementById("travisCloseBtn")?.addEventListener("click", closeTravisAssistant);
@@ -6573,22 +7863,35 @@ document.getElementById("travisCompose")?.addEventListener("submit", e => {
   sendTravisMessage(text);
 });
 document.getElementById("sheetBackdrop").addEventListener("click", e => {
-  if (e.target.id === "sheetBackdrop") { settingsOpen = false; closeSheet(); }
+  if (e.target.id === "sheetBackdrop") {
+    settingsOpen = false;
+    currencyEditOpen = false;
+    currencyEditQuery = "";
+    closeSheet();
+  }
 });
 document.getElementById("shareBackdrop")?.addEventListener("click", e => {
   if (e.target.id === "shareBackdrop") shareTrip.close();
-});
-document.getElementById("currReplaceBackdrop")?.addEventListener("click", e => {
-  if (e.target.id === "currReplaceBackdrop") closeCurrencyReplace();
 });
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   const replaceBd = document.getElementById("currReplaceBackdrop");
   if (replaceBd && !replaceBd.classList.contains("hidden")) { closeCurrencyReplace(); return; }
+  if (typeof currencyPickerOpen !== "undefined" && currencyPickerOpen) { closeCurrencyPicker(); return; }
+  if (typeof tripSwitcher !== "undefined" && tripSwitcher.isOpen()) { tripSwitcher.close(); return; }
   if (shareTrip.isOpen()) { shareTrip.close(); return; }
   if (!document.getElementById("travisSheet")?.classList.contains("hidden")) closeTravisAssistant();
   else if (!document.getElementById("choicesBackdrop")?.classList.contains("hidden")) closeChoicesView();
-  else closeSheet();
+  else if (settingsOpen && currencyEditOpen) {
+    currencyEditOpen = false;
+    currencyEditQuery = "";
+    renderSettings();
+  } else {
+    settingsOpen = false;
+    currencyEditOpen = false;
+    currencyEditQuery = "";
+    closeSheet();
+  }
 });
 document.getElementById("choicesBackdrop")?.addEventListener("click", e => {
   if (e.target.id === "choicesBackdrop") closeChoicesView();
@@ -6604,6 +7907,8 @@ document.addEventListener("click", e => {
 }, true);
 enableSheetDrag();
 shareTrip.enableDrag();
+tripSwitcher.enableDrag();
+tripSwitcher.syncTriggers();
 installOverlayScrollLockObserver();
 setupDecks();
 
@@ -6626,8 +7931,6 @@ document.querySelectorAll("[data-nav]").forEach(btn => {
       const short = el.getAttribute("data-label-short") || el.textContent;
       el.textContent = isExpanded() ? long : short;
     });
-    const brand = document.getElementById("deskRailBrand");
-    if (brand) brand.setAttribute("aria-label", isExpanded() ? "Travis" : "Expand navigation");
   }
   function setRailExpanded(on, { persist = true } = {}) {
     if (on) body.dataset.rail = "expanded";
@@ -6656,21 +7959,15 @@ document.querySelectorAll("[data-nav]").forEach(btn => {
     e.preventDefault();
     setRailExpanded(false);
   });
-  document.getElementById("deskRailBrand")?.addEventListener("click", e => {
-    e.preventDefault();
-    if (!mq.matches) return;
-    // Brand is the expand control when collapsed; when expanded it stays put (« collapses).
-    if (!isExpanded()) setRailExpanded(true);
-  });
-  // Hover the expand control (brand) to open the full sidebar
-  const brand = document.getElementById("deskRailBrand");
+  // Hover the rail head / trip switcher to open the full sidebar when collapsed
+  const railHead = document.querySelector(".desk-rail-head");
   let hoverTimer = null;
-  brand?.addEventListener("mouseenter", () => {
+  railHead?.addEventListener("mouseenter", () => {
     if (!mq.matches || isExpanded()) return;
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => setRailExpanded(true), 280);
   });
-  brand?.addEventListener("mouseleave", () => { clearTimeout(hoverTimer); });
+  railHead?.addEventListener("mouseleave", () => { clearTimeout(hoverTimer); });
 
   document.querySelectorAll("[data-rail-action]").forEach(btn => {
     btn.addEventListener("click", e => {
@@ -6808,7 +8105,10 @@ window.addEventListener("resize", () => { syncCurrencyUI(false); syncSegThumb(fa
 if (document.fonts?.ready) document.fonts.ready.then(() => { syncCurrencyUI(false); syncSegThumb(false); });
 
 hydrateCalendar();
+hydrateGuideImports();
 applySavedUiState();
+if (state.foodFilter === "hosts") state.foodFilter = "guides";
+if (state.recFilter === "couple") state.recFilter = "guides";
 if (state.calDay && typeof state.calDay === "string" && !/^\d{4}-\d{2}-\d{2}$/.test(state.calDay)) state.calDay = null;
 syncFilterControls();
 setNav(state.nav);
@@ -6825,22 +8125,354 @@ if (state.nav === "plan") setPlanTab(state.planTab);
 
 if (planParam === "map") { setExploreTab("stays"); setStaysView("map"); }
 
-/* ================= Option detail modals for flights & activities ================= */
+/* ================= Explore pick detail modal (food + activities) ================= */
+const PICK_CORE_DAYS = [
+  { date: "2027-05-27", label: "Thu 27" },
+  { date: "2027-05-28", label: "Fri 28" },
+  { date: "2027-05-29", label: "Sat 29" },
+  { date: "2027-05-30", label: "Sun 30" },
+];
+const FOOD_SLOTS = ["20:00", "20:30", "21:15", "22:00"];
+const ACTIVITY_SLOTS_UI = ["10:00", "11:30", "14:00", "16:30"];
+const AREA_COORDS = {
+  salesas: [40.4245, -3.6955],
+  retiro: [40.4155, -3.6845],
+  salamanca: [40.425, -3.683],
+  chueca: [40.4225, -3.6975],
+  chamberí: [40.43896, -3.7053],
+  chamberi: [40.43896, -3.7053],
+  almagro: [40.4335, -3.693],
+  sol: [40.4169, -3.7035],
+  malasaña: [40.42671, -3.70423],
+  malasana: [40.42671, -3.70423],
+  "conde duque": [40.4285, -3.7085],
+  "las letras": [40.4145, -3.6995],
+  letras: [40.4145, -3.6995],
+  "la latina": [40.4115, -3.7085],
+  lavapiés: [40.4095, -3.7005],
+  lavapies: [40.4095, -3.7005],
+  justicia: [40.4255, -3.6965],
+  centro: [40.4168, -3.7038],
+  ópera: [40.4182, -3.7125],
+  opera: [40.4182, -3.7125],
+  toledo: [39.8628, -4.0273],
+  "paseo del prado": [40.415, -3.694],
+  "parque del oeste": [40.42407, -3.71761],
+  trafalgar: [40.431, -3.701],
+  ponzano: [40.4385, -3.698],
+  vallehermoso: [40.43414, -3.70873],
+};
+let pickModalMap = null;
+let pickSheetState = null;
+
+function destroyPickModalMap() {
+  if (pickModalMap) { pickModalMap.remove(); pickModalMap = null; }
+}
+
+function hashStr(s) {
+  let h = 2166136261;
+  for (let i = 0; i < String(s || "").length; i++) {
+    h ^= String(s).charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h >>> 0);
+}
+
+function resolveExplorePick(id) {
+  if (!id) return null;
+  return allFoodItems().find(r => r.id === id)
+    || (EXPLORE_ACTIVITIES || []).find(a => a.id === id)
+    || allExploreActivities().find(a => a.id === id)
+    || null;
+}
+
+function pickIsFood(item) {
+  if (!item) return false;
+  if (isFoodKind(item.kind)) return true;
+  return RECOMMENDATIONS.some(r => r.id === item.id);
+}
+
+function pickCoords(item) {
+  if (item?.lat != null && item?.lng != null) return { lat: item.lat, lng: item.lng };
+  const area = String(item?.area || "").toLowerCase();
+  for (const [key, coords] of Object.entries(AREA_COORDS)) {
+    if (area.includes(key)) return { lat: coords[0], lng: coords[1] };
+  }
+  const name = String(item?.name || "").toLowerCase();
+  if (/toledo/.test(name)) return { lat: 39.8628, lng: -4.0273 };
+  if (/prado|thyssen/.test(name)) return { lat: 40.41379, lng: -3.69204 };
+  if (/retiro/.test(name)) return { lat: 40.41495, lng: -3.68328 };
+  if (/debod/.test(name)) return { lat: 40.42407, lng: -3.71761 };
+  if (/palace|palacio/.test(name)) return { lat: 40.41674, lng: -3.71362 };
+  return { lat: 40.4168, lng: -3.7038 };
+}
+
+function explorePickPhotos(item) {
+  const primary = pickPhotoForItem(item);
+  const foodPool = [PHOTOS.dining, PHOTOS.plated, PHOTOS.restaurant, PHOTOS.seafood, PHOTOS.steakPlate, PHOTOS.pasta, PHOTOS.sushi, PHOTOS.cocktail, PHOTOS.wine, PHOTOS.coffee, PHOTOS.dessert, PHOTOS.salad];
+  const actPool = [PHOTOS.centro, PHOTOS.park, PHOTOS.museum, PHOTOS.sunset, PHOTOS.walkCity, PHOTOS.madridStreet, PHOTOS.palacio, PHOTOS.retiro, PHOTOS.granVia, PHOTOS.cultureShow, PHOTOS.travel];
+  const pool = (pickIsFood(item) ? foodPool : actPool).filter(Boolean);
+  const h = hashStr(item.id);
+  const extras = [];
+  for (let i = 0; extras.length < 2 && i < pool.length; i++) {
+    const u = pool[(h + i * 3) % pool.length];
+    if (u && u !== primary && !extras.includes(u)) extras.push(u);
+  }
+  if (extras.length < 2) {
+    for (const u of Object.values(PHOTOS)) {
+      if (u && u !== primary && !extras.includes(u)) extras.push(u);
+      if (extras.length >= 2) break;
+    }
+  }
+  return [primary, ...extras].filter(Boolean).slice(0, 3);
+}
+
+function pickDetailMeta(item) {
+  const food = pickIsFood(item);
+  const h = hashStr(item.id);
+  const stars = Number(item.linStars) || 0;
+  const rating = food
+    ? (stars >= 3 ? 4.8 : stars === 2 ? 4.6 : stars === 1 ? 4.4 : 4.2 + (h % 6) / 10)
+    : (4.3 + (h % 7) / 10);
+  const reviews = 120 + (h % 1800);
+  const tag = item.tag || (food ? "Food" : "Activity");
+  // Prefer cuisine/category tag; curated couple picks show a generic guide label (not Hosts).
+  const category = tag || (item.couple ? "From guide" : "Curated");
+  const priceUsd = food
+    ? (item.kind === "coffee" ? 9 + (h % 6)
+      : item.kind === "drink" || item.kind === "bar" ? 14 + (h % 10)
+      : /seafood|steak|japanese|grill|fusion|creative/i.test(tag) ? 45 + (h % 25)
+      : /tapas|tortilla|vermouth|market/i.test(tag) ? 18 + (h % 12)
+      : 28 + (h % 18))
+    : (/museum|palace|flamenco|day trip/i.test(tag) ? 14 + (h % 16) : (h % 3 === 0 ? 0 : 8 + (h % 12)));
+  const hours = food
+    ? (item.kind === "coffee" ? "08:30 to 18:00"
+      : item.kind === "drink" || item.kind === "bar" ? "18:00 to 01:30"
+      : "13:00 to 16:00 · 20:00 to 23:30")
+    : null;
+  const duration = food ? null
+    : (/day trip/i.test(tag) ? "Full day" : /museum|palace/i.test(tag) ? "About 2 hours" : /park|walk|neighborhood/i.test(tag) ? "1 to 2 hours" : "About 90 min");
+  const addrBase = String(item.area || "Madrid").split("·")[0].trim();
+  const streets = ["Calle de Hortaleza", "Calle de Ponzano", "Calle de Serrano", "Calle de Fuencarral", "Plaza de Olavide", "Calle de Prim", "Calle de Alcalá"];
+  const address = food
+    ? `${streets[h % streets.length]} · ${addrBase}, Madrid`
+    : `${addrBase}, Madrid`;
+  const highlightPool = food
+    ? ["Great for groups", "Book ahead on weekends", "Share plates work well", "Walk-in friendly off-peak", "From guide", "Good for a party of 7"]
+    : ["Great for groups", "Go early for lighter crowds", "Easy meetup point", "Photo stop built in", "Curated", "Simple to slot in"];
+  const highlights = [highlightPool[h % highlightPool.length], highlightPool[(h + 2) % highlightPool.length], highlightPool[(h + 4) % highlightPool.length]]
+    .filter((v, i, a) => a.indexOf(v) === i)
+    .slice(0, 3);
+  const reviewBlurb = food
+    ? `Loved for ${tag.toLowerCase()} and easy group pacing - reserve May weekends if you can.`
+    : `Loved as a ${tag.toLowerCase()} stop with an easy meetup - go earlier for lighter crowds.`;
+  const cleanCopy = (s) => String(s || "")
+    .replace(/[\u2014\u2013\u2212]/g, "-")
+    .replace(/\s*-\s*/g, " - ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  const note = cleanCopy(item.note);
+  const order = cleanCopy(item.order);
+  let desc = note;
+  if (order && (!desc || desc.length < 40)) desc = desc ? `${desc} ${order}` : order;
+  if (!desc) desc = food
+    ? `${item.name} in ${addrBase}. Solid pick for a group night out.`
+    : `${item.name} around ${addrBase}. Easy to slot into the Madrid days.`;
+  const sentences = desc.split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 2);
+  desc = sentences.join(" ");
+  const mapsQuery = encodeURIComponent(`${item.name} ${addrBase} Madrid`);
+  const maps = item.maps || `https://www.google.com/maps/search/?api=1&query=${mapsQuery}`;
+  const reviewsUrl = item.maps || `https://www.google.com/maps/search/?api=1&query=${mapsQuery}`;
+  return {
+    food,
+    rating: Math.round(rating * 10) / 10,
+    reviews,
+    category,
+    tag,
+    priceUsd,
+    hours,
+    duration,
+    address,
+    highlights,
+    reviewBlurb,
+    desc,
+    maps,
+    reviewsUrl,
+    neighborhood: addrBase,
+  };
+}
+
+function pickGalleryHtml(item, photos) {
+  const n = photos.length;
+  const fallback = photos[0] || "";
+  return '<div class="gal gal-sheet" data-gal data-pick-gal>' +
+    '<div class="gal-track" data-gal-track>' +
+    photos.map((u, i) => '<div class="gal-slide"><img src="' + esc(u) + '" alt="' + esc(item.name) + ' photo ' + (i + 1) + '" loading="' + (i === 0 ? "eager" : "lazy") + '" decoding="async" draggable="false"' + (fallback && fallback !== u ? ' data-fallback="' + esc(fallback) + '"' : "") + " /></div>").join("") +
+    "</div>" +
+    (n > 1 ? '<button type="button" class="gal-arrow gal-prev" data-gal-prev aria-label="Previous photo">‹</button><button type="button" class="gal-arrow gal-next" data-gal-next aria-label="Next photo">›</button>' +
+      '<div class="gal-dots" aria-hidden="true">' + photos.map((_, i) => '<span class="' + (i === 0 ? "on" : "") + '"></span>').join("") + "</div>" +
+      '<div class="gal-count">1 / ' + n + "</div>" : "") +
+    "</div>";
+}
+
+async function renderPickModalMap(item) {
+  const el = document.getElementById("pickModalMap");
+  if (!el) return;
+  const c = pickCoords(item);
+  const L = await loadLeaflet();
+  if (!document.getElementById("pickModalMap") || openSheetStayId !== item.id) return;
+  destroyPickModalMap();
+  const map = L.map(el, { scrollWheelZoom: false, zoomControl: false, attributionControl: false });
+  pickModalMap = map;
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(map);
+  const pin = L.divIcon({ className: "stay-map-pin", html: `<span>${esc(item.name)}</span>`, iconSize: [0, 0] });
+  L.marker([c.lat, c.lng], { icon: pin, zIndexOffset: 600, title: item.name }).addTo(map);
+  map.setView([c.lat, c.lng], 15);
+  setTimeout(() => { if (pickModalMap === map) { map.invalidateSize(); map.setView([c.lat, c.lng], 15); } }, 280);
+}
+
+function updatePickCta() {
+  const btn = document.getElementById("pickSheetCta");
+  if (!btn || !pickSheetState) return;
+  const t = pickSheetState.time;
+  btn.textContent = t ? `Add ${t} to Plan` : (pickSheetState.food ? "Request slot" : "Add to Plan");
+}
+
+function openExplorePickSheet(item) {
+  if (!item?.id) return;
+  const meta = pickDetailMeta(item);
+  const photos = explorePickPhotos(item);
+  const t = getTally(item.id);
+  const existing = findEntryBySource(state.calEntries, item.id);
+  const slots = meta.food ? FOOD_SLOTS : ACTIVITY_SLOTS_UI;
+  const defDay = existing?.date && PICK_CORE_DAYS.some(d => d.date === existing.date)
+    ? existing.date
+    : PICK_CORE_DAYS[0].date;
+  const defTime = existing?.start && slots.includes(existing.start) ? existing.start : "";
+  const content = prepDetailSheet("pick-sheet");
+  // pickSheetState set after prepDetailSheet (prep clears it)
+  pickSheetState = { id: item.id, food: meta.food, day: defDay, time: defTime, item, meta };
+  const subBits = [
+    meta.category,
+    meta.neighborhood,
+    `★ ${meta.rating} (${meta.reviews.toLocaleString("en-US")})`,
+  ].filter(Boolean);
+  const ctaLabel = defTime ? `Add ${defTime} to Plan` : (meta.food ? "Request slot" : "Add to Plan");
+  content.innerHTML = `
+    <div class="sheet-body">
+      ${SHEET_TOP}
+      ${pickGalleryHtml(item, photos)}
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-title">${esc(item.name)}</div>
+          <div class="sheet-sub">${subBits.map(esc).join(" · ")}</div>
+        </div>
+        ${CLOSE_BTN}
+      </div>
+      ${sheetAvsRow(item.id)}
+
+      <div class="split-grid">
+        <div class="split-box">
+          <div class="lbl">${meta.food ? "Typical spend" : "Entry"}</div>
+          <div class="val">${meta.priceUsd > 0 ? `~${fmt(meta.priceUsd)}` : "Free"}</div>
+        </div>
+        <div class="split-box">
+          <div class="lbl">${meta.hours ? "Hours" : "Duration"}</div>
+          <div class="val" style="font-size:15px">${esc(meta.hours || meta.duration || "Flexible")}</div>
+        </div>
+      </div>
+
+      <div class="sheet-sec">
+        <h4>About</h4>
+        <div>${esc(meta.desc)}</div>
+        <div class="muted" style="margin-top:4px">${esc(meta.address)}</div>
+      </div>
+
+      <div class="sheet-sec">
+        <h4>Review summary</h4>
+        <div class="pick-review-line">${meta.rating} · ${meta.reviews.toLocaleString("en-US")} reviews</div>
+        <p class="pick-review-blurb">${esc(meta.reviewBlurb)}</p>
+        <ul class="pick-review-points">${meta.highlights.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+        <a class="pick-reviews-link" href="${esc(meta.reviewsUrl)}" target="_blank" rel="noopener">Read all reviews on Google ↗</a>
+      </div>
+
+      <div class="sheet-sec">
+        <h4>Location</h4>
+        <div class="stay-modal-map" id="pickModalMap" aria-label="Map showing ${esc(item.name)}"></div>
+        <div style="margin-top:8px"><a href="${esc(meta.maps)}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600">Open in Maps ↗</a></div>
+      </div>
+
+      <div class="sheet-sec">
+        <h4>Booking slots</h4>
+        <div class="cal-sheet-section" style="margin:0">
+          <div class="cal-sheet-label">Day</div>
+          <div class="cal-chip-row" data-pick-days>
+            ${PICK_CORE_DAYS.map(d => `<button type="button" class="cal-chip${d.date === defDay ? " active" : ""}" data-pick-day="${esc(d.date)}">${esc(d.label)}</button>`).join("")}
+          </div>
+        </div>
+        <div class="cal-sheet-section" style="margin:12px 0 0">
+          <div class="cal-sheet-label">Time</div>
+          <div class="cal-chip-row" data-pick-slots>
+            ${slots.map(s => `<button type="button" class="cal-chip${s === defTime ? " active" : ""}" data-pick-slot="${esc(s)}">${esc(s)}</button>`).join("")}
+          </div>
+        </div>
+      </div>
+
+      ${commentsBlock(item.id, t)}
+    </div>
+    ${sheetFootHtml(item.id, `<button type="button" class="sheet-foot-cta" id="pickSheetCta">${esc(ctaLabel)}</button>`)}
+  `;
+  openSheetStayId = item.id;
+  showSheet();
+  wireGalleries(content);
+  wireVotes(content, "data-sheetvote");
+  wireSheetClose(item.id);
+
+  content.querySelectorAll("[data-pick-day]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      pickSheetState.day = btn.dataset.pickDay;
+      content.querySelectorAll("[data-pick-day]").forEach(b => b.classList.toggle("active", b === btn));
+      updatePickCta();
+    });
+  });
+  content.querySelectorAll("[data-pick-slot]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const val = btn.dataset.pickSlot;
+      pickSheetState.time = pickSheetState.time === val ? "" : val;
+      content.querySelectorAll("[data-pick-slot]").forEach(b => b.classList.toggle("active", b.dataset.pickSlot === pickSheetState.time));
+      updatePickCta();
+    });
+  });
+  document.getElementById("pickSheetCta")?.addEventListener("click", () => {
+    if (!pickSheetState) return;
+    const time = pickSheetState.time || (meta.food ? "20:30" : "11:30");
+    const day = pickSheetState.day || PICK_CORE_DAYS[0].date;
+    scheduleSourceOnCalendar({
+      sourceId: item.id,
+      title: item.name,
+      place: item.area || meta.neighborhood || "",
+      notes: item.note || "",
+      category: meta.food ? "food" : "activity",
+      date: day,
+      start: time,
+      durationMin: meta.food ? 90 : (/day trip/i.test(meta.tag) ? 360 : 90),
+    });
+    closeSheet();
+    setNav("plan");
+    setPlanTab("calendar");
+    requestAnimationFrame(() => openCalDay(day));
+  });
+
+  renderPickModalMap(item);
+}
+
 function openOption(itemId) {
   if (!itemId) return;
   if (getStay(itemId)) return openStaySheet(itemId);
   if (getFlight(itemId)) return openFlightSheet(itemId);
   if (String(itemId).startsWith("act-")) return openActivitySheet(itemId);
-  const foodItem = RECOMMENDATIONS.find(r => r.id === itemId);
-  if (foodItem) {
-    setExploreTab("activities", { actSection: "food" });
-    return;
-  }
-  const xpItem = (EXPLORE_ACTIVITIES || []).find(a => a.id === itemId);
-  if (xpItem) {
-    setExploreTab("activities", { actSection: activitySectionOf(xpItem) });
-    return;
-  }
+  const pick = resolveExplorePick(itemId);
+  if (pick) return openExplorePickSheet(pick);
 }
 
 /* ---------------- flight fare, bags & class ---------------- */
@@ -7100,7 +8732,7 @@ function openFlightSheet(flightId) {
   const f = getFlight(flightId);
   if (!f) return;
   const t = getTally(f.id);
-  const content = document.getElementById("sheetContent");
+  const content = prepDetailSheet();
   const ORIGIN = "TLV", DEST = "MAD";
   const hub = f.stops > 0 ? (f.hub || "FCO") : null;
   const leg = (label, from, dep, to, arr, dur, stops, stopHub) => `
@@ -7113,28 +8745,30 @@ function openFlightSheet(flightId) {
       </div>
     </div>`;
   content.innerHTML = `
-    ${SHEET_TOP}
-    ${sheetVoteBlock(f.id)}
-    <div class="sheet-head">
-      <div class="flt-sheet-hero">
-        ${airlineLogos(f.airline)}
-        <div>
-          <div class="sheet-title">${esc(f.airline)}</div>
-          <div class="sheet-sub">${esc(f.dates)}${f.weddingClash ? ' · <span class="f-status clash">Timing conflict</span>' : ""}</div>
+    <div class="sheet-body">
+      ${SHEET_TOP}
+      <div class="sheet-head">
+        <div class="flt-sheet-hero">
+          ${airlineLogos(f.airline)}
+          <div>
+            <div class="sheet-title">${esc(f.airline)}</div>
+            <div class="sheet-sub">${esc(f.dates)}${f.weddingClash ? ' · <span class="f-status clash">Timing conflict</span>' : ""}</div>
+          </div>
         </div>
+        ${CLOSE_BTN}
       </div>
-      ${CLOSE_BTN}
+      ${sheetAvsRow(f.id)}
+      <div class="split-grid">
+        <div class="split-box"><div class="lbl">Per person</div><div class="val">${fmt(f.ppUsd)}</div></div>
+        <div class="split-box"><div class="lbl">Stops</div><div class="val" style="font-size:15px">${f.stops === 0 ? "Nonstop" : "1 stop"}</div></div>
+      </div>
+      ${leg("Outbound", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub)}
+      ${leg("Return", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub)}
+      ${f.clashNote || f.clashReason ? `<div class="sheet-sec"><div class="muted">${esc(f.clashNote || f.clashReason)}</div></div>` : ""}
+      ${flightFareSection(f)}
+      ${commentsBlock(f.id, t)}
     </div>
-    <div class="split-grid">
-      <div class="split-box"><div class="lbl">Per person</div><div class="val">${fmt(f.ppUsd)}</div></div>
-      <div class="split-box"><div class="lbl">Stops</div><div class="val" style="font-size:15px">${f.stops === 0 ? "Nonstop" : "1 stop"}</div></div>
-    </div>
-    ${leg("Outbound", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub)}
-    ${leg("Return", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub)}
-    ${flightEngineLinks(f)}
-    ${f.clashNote || f.clashReason ? `<div class="sheet-sec"><div class="muted">${esc(f.clashNote || f.clashReason)}</div></div>` : ""}
-    ${flightFareSection(f)}
-    ${commentsBlock(f.id, t)}
+    ${sheetFootHtml(f.id, sheetFootCtaFlight(f))}
   `;
   openSheetStayId = f.id;
   showSheet();
@@ -7156,25 +8790,25 @@ function openActivitySheet(itemId) {
   const { item, slot } = found;
   const t = getTally(item.id);
   const proposer = item.proposedBy ? getProfile(item.proposedBy) : null;
-  const content = document.getElementById("sheetContent");
+  const content = prepDetailSheet();
   content.innerHTML = `
-    ${SHEET_TOP}
-    ${sheetVoteBlock(item.id)}
-    <div class="sheet-head">
-      <div>
-        <div class="act-sheet-hero" aria-hidden="true">${item.official ? "💍" : "📍"}</div>
-        <div class="sheet-title">${esc(item.name)}</div>
-        <div class="sheet-sub">${esc(slot.label)} · ${esc(slot.when || "")}</div>
+    <div class="sheet-body">
+      ${SHEET_TOP}
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-title">${esc(item.name)}</div>
+          <div class="sheet-sub">${esc(slot.label)}${slot.when ? " · " + esc(slot.when) : ""}</div>
+        </div>
+        ${CLOSE_BTN}
       </div>
-      ${CLOSE_BTN}
+      ${sheetAvsRow(item.id)}
+      ${proposer ? `<div class="act-by">${smallAvHtml(proposer, "act-by-av")}Proposed by ${esc(proposer.label)}</div>` : ""}
+      ${item.meta ? `<div class="sheet-sec"><div>${esc(item.meta)}</div></div>` : ""}
+      ${item.note ? `<div class="sheet-sec"><div class="muted">${esc(item.note)}</div></div>` : ""}
+      <div class="sheet-sec">${renderTimeChips(t, item.id, false) || '<div class="muted">No times proposed yet.</div>'}</div>
+      ${commentsBlock(item.id, t)}
     </div>
-    ${item.official ? `<div style="margin:6px 0">${COUPLE_BADGE}</div>` : ""}
-    ${proposer ? `<div class="act-by">${smallAvHtml(proposer, "act-by-av")}Proposed by ${esc(proposer.label)}</div>` : ""}
-    ${item.meta ? `<div class="sheet-sec"><div>${esc(item.meta)}</div></div>` : ""}
-    ${item.note ? `<div class="sheet-sec"><div class="muted">${esc(item.note)}</div></div>` : ""}
-    <div class="sheet-sec">${renderTimeChips(t, item.id, false) || '<div class="muted">No times proposed yet.</div>'}</div>
-    <div class="sheet-sec"><button type="button" class="fp-cta" id="actGoPlan">Open in Plan → Activities</button></div>
-    ${commentsBlock(item.id, t)}
+    ${sheetFootHtml(item.id, `<button type="button" class="sheet-foot-cta" id="actGoPlan">Open in Plan</button>`)}
   `;
   openSheetStayId = item.id;
   showSheet();
@@ -7323,11 +8957,13 @@ var travelerDraft = null; // { mode, id, name, type, avatar, busy, host }
 function travelerFormHtml() {
   const d = travelerDraft;
   const types = [["solo", "Solo", "1 person"], ["shared", "Shared", "shares a room"], ["couple", "Couple", "counts as 2"]];
+  const backBtn = d.host === "settings" ? '<button type="button" class="propose-cancel" id="tfBack" style="align-self:flex-start;margin-bottom:2px">Back</button>' : "";
   return `
     <form class="traveler-form" id="travelerFormEl">
+      ${backBtn}
       <h3>${d.mode === "add" ? "Add traveler" : "Edit traveler"}</h3>
       <div class="tf-photo">
-        <div class="tf-preview" id="tfPreview">${d.busy ? "Making cartoon…" : (d.avatar ? `<img src="${esc(d.avatar)}" alt="Cartoon avatar preview" />` : "Cartoon<br>avatar")}</div>
+        <div class="tf-preview" id="tfPreview">${d.busy ? "Processing photo…" : (d.avatar ? `<img src="${esc(d.avatar)}" alt="Avatar preview" />` : "Photo<br>avatar")}</div>
         <div class="tf-photo-actions">
           <label class="propose-cancel" style="cursor:pointer">${d.avatar ? "Change photo" : "Add photo"}<input type="file" accept="image/*" id="tfPhoto" hidden /></label>
           <span class="tf-hint">The photo turns into a cartoon-style avatar automatically.</span>
@@ -7384,6 +9020,7 @@ function renderTravelerForm() {
     travelerDraft.busy = false;
     renderTravelerForm();
   });
+  host.querySelector("#tfBack")?.addEventListener("click", closeTravelerForm);
   host.querySelector("#tfCancel")?.addEventListener("click", closeTravelerForm);
   host.querySelector("#travelerFormEl")?.addEventListener("submit", e => {
     e.preventDefault();
@@ -7469,6 +9106,63 @@ function setTravelerType(id, type) {
 
 /* ================= Settings / profile sheet ================= */
 var settingsOpen = false;
+const PFP_STUB_COVERS = [
+  "/images/trips/destination-plaza.jpg",
+  "/images/trips/destination-madrid.jpg",
+  "/images/trips/destination-coast.jpg",
+  "/images/trips/destination-garden.jpg",
+  "/plan/avatars/arik.jpg",
+];
+function saveProfileAvatar(profileId, dataUrl) {
+  const r = loadRoster();
+  const added = r.added.find(a => a.id === profileId);
+  if (added) added.avatar = dataUrl;
+  else {
+    r.edits = r.edits || {};
+    r.edits[profileId] = { ...(r.edits[profileId] || {}), avatar: dataUrl };
+  }
+  if (!saveRoster(r)) return false;
+  applyRoster();
+  updateProfileBtn();
+  return true;
+}
+function bindSettingsProfilePhoto(p) {
+  const file = document.getElementById("setPfpFile");
+  const upload = document.getElementById("setPfpUpload");
+  const create = document.getElementById("setPfpCreate");
+  const avBtn = document.getElementById("setPfpAvBtn");
+  if (!file) return;
+  const openPicker = () => file.click();
+  upload?.addEventListener("click", openPicker);
+  avBtn?.addEventListener("click", openPicker);
+  file.addEventListener("change", () => {
+    const f = file.files && file.files[0];
+    file.value = "";
+    if (!f || !/^image\//.test(f.type)) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") return;
+      if (!saveProfileAvatar(p.id, reader.result)) return;
+      renderSettings();
+    };
+    reader.readAsDataURL(f);
+  });
+  create?.addEventListener("click", () => {
+    if (create.dataset.busy === "1") return;
+    create.dataset.busy = "1";
+    create.disabled = true;
+    const av = document.querySelector("#setProfilePhotoSec .set-pfp-av");
+    if (av) av.classList.add("is-skel");
+    window.setTimeout(() => {
+      let h = 0;
+      const seed = String(p.id || p.label || "");
+      for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+      const url = PFP_STUB_COVERS[h % PFP_STUB_COVERS.length];
+      saveProfileAvatar(p.id, url);
+      renderSettings();
+    }, 600);
+  });
+}
 function openSettings() {
   if (!state.profileId || !getProfile(state.profileId)) { showPicker(); return; }
   settingsOpen = true;
@@ -7499,13 +9193,26 @@ function renderSettings() {
       ${CLOSE_BTN}
     </div>
     <div class="set-row-btns">
+      <p class="set-note" id="setVotingAs">Voting as ${esc(p.label)}</p>
       <button type="button" class="fp-cta" id="setSwitch">Switch profile</button>
       <button type="button" class="roster-edit" id="setEditMe" aria-label="Edit my name and photo">${PENCIL_SVG}</button>
     </div>
 
+    <div class="set-sec" id="setProfilePhotoSec">
+      <h4>Profile photo</h4>
+      <div class="set-pfp-row">
+        <button type="button" class="set-pfp-av" id="setPfpAvBtn" style="background:${p.color}" aria-label="Upload profile photo">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" />` : esc(p.initials)}</button>
+        <div class="set-pfp-actions">
+          <button type="button" class="set-pfp-link" id="setPfpUpload">Upload photo</button>
+          <button type="button" class="set-pfp-link muted" id="setPfpCreate">Create avatar</button>
+          <input type="file" id="setPfpFile" accept="image/*" class="hidden" />
+        </div>
+      </div>
+    </div>
+
     <div class="set-sec">
       <h4>Appearance</h4>
-      <p class="set-note">Matches your device by default. Choose Light or Dark to lock it in.</p>
+
       <div class="appear-seg" id="appearSeg" role="group" aria-label="Appearance">
         <button type="button" data-theme-pref="system" aria-pressed="false">System</button>
         <button type="button" data-theme-pref="light" aria-pressed="false">Light</button>
@@ -7518,12 +9225,18 @@ function renderSettings() {
     <div class="set-sec">
       <h4>Notifications</h4>
       <form class="set-fields" id="settingsContactForm">
-        <label class="set-label">Email
-          <input class="propose-input" type="email" name="email" maxlength="120" placeholder="you@example.com" value="${esc(c.email || "")}" />
-        </label>
-        <label class="set-label">WhatsApp
-          <input class="propose-input" type="tel" name="whatsapp" maxlength="40" placeholder="+52 55 1234 5678" value="${esc(c.whatsapp || "")}" />
-        </label>
+        <div class="ios-group">
+          <div class="ios-row">
+            <label class="set-label">Email
+              <input class="propose-input" type="email" name="email" maxlength="120" placeholder="you@example.com" value="${esc(c.email || "")}" />
+            </label>
+          </div>
+          <div class="ios-row">
+            <label class="set-label">WhatsApp
+              <input class="propose-input" type="tel" name="whatsapp" maxlength="40" placeholder="+52 55 1234 5678" value="${esc(c.whatsapp || "")}" />
+            </label>
+          </div>
+        </div>
         <div class="set-actions">
           <button type="submit" class="propose-submit">Save</button>
         </div>
@@ -7544,9 +9257,26 @@ function renderSettings() {
       <button type="button" class="empty-btn" id="setAddTraveler">+ Add traveler</button>
     </div>
   `;
-  document.getElementById("closeSheetBtn").addEventListener("click", () => { settingsOpen = false; closeSheet(); });
-  document.getElementById("setSwitch").addEventListener("click", () => { settingsOpen = false; closeSheet(); setTimeout(showPicker, 260); });
+  document.getElementById("closeSheetBtn").addEventListener("click", () => {
+    settingsOpen = false;
+    currencyEditOpen = false;
+    currencyEditQuery = "";
+    closeSheet();
+  });
+  document.getElementById("setSwitch").addEventListener("click", () => {
+    const cur = getProfile(state.profileId);
+    const name = cur?.label || "this traveler";
+    // Guarded profile switch: confirm before leaving votes-as context
+    const ok = window.confirm(`Voting as ${name}. Switch to another traveler?`);
+    if (!ok) return;
+    settingsOpen = false;
+    currencyEditOpen = false;
+    currencyEditQuery = "";
+    closeSheet();
+    setTimeout(showPicker, 260);
+  });
   document.getElementById("setEditMe").addEventListener("click", () => openTravelerForm("edit", p.id, "settings"));
+  bindSettingsProfilePhoto(p);
   document.getElementById("settingsContactForm").addEventListener("submit", e => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);

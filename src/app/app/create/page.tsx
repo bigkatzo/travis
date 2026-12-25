@@ -1,17 +1,25 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ShareCodePanel } from "@/components/app/ShareCodePanel";
 import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
+import { shareUrlForCode } from "@/lib/share-code";
 import type { IntakeQuestion, VoyagerExpression } from "@/lib/types";
 import type { ExtractedTrip } from "@/lib/intake";
+import {
+  coverForDestination,
+  pickGeneratedCover,
+  resolveTripCover,
+} from "@/lib/trip-covers";
 
 type Step =
   | "intake"
   | "quiz"
   | "travelers"
+  | "cover"
   | "building"
   | "success";
 
@@ -24,6 +32,15 @@ type TravelerDraft = {
 const SAMPLE =
   "Family trip to Madrid for Rafa and Maia's wedding at Castillo de Viñuelas, late May 2027. Seven of us: Arik, Batya, Adina, Eitan & Gabi, Noy & Sebas. Need flights TLV–MAD, stays near Chamberí / Malasaña, a Toledo day trip, and group dinners. Mix of couples and shared rooms.";
 
+const STEP_LABEL: Record<Step, string> = {
+  intake: "New trip",
+  quiz: "Details",
+  travelers: "Travelers",
+  cover: "Trip cover",
+  building: "Building",
+  success: "Share",
+};
+
 export default function CreateTripPage() {
   const router = useRouter();
   const {
@@ -31,6 +48,7 @@ export default function CreateTripPage() {
     createTripFromIntake,
     saveQuizAnswers,
     setTravelers,
+    setTripCover,
     finalizeTrip,
     setInvitePin,
   } = useDemoStore();
@@ -43,29 +61,56 @@ export default function CreateTripPage() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [freeText, setFreeText] = useState<Record<string, string>>({});
   const [travelers, setTravelerDrafts] = useState<TravelerDraft[]>([
-    { displayName: currentUser?.displayName || "", loreDescription: "Trip captain", role: "Leader" },
+    { displayName: currentUser?.displayName || "", loreDescription: "", role: "Captain" },
   ]);
   const [pin, setPin] = useState("");
+  const [coverUrl, setCoverUrl] = useState("");
+  const [coverGenerating, setCoverGenerating] = useState(false);
+  const [coverUserPicked, setCoverUserPicked] = useState(false);
+  const coverFileRef = useRef<HTMLInputElement>(null);
   const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const [shareCode, setShareCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [expression, setExpression] = useState<VoyagerExpression>("idle");
 
   const inviteUrl = useMemo(() => {
+    if (shareCode) {
+      const origin = typeof window !== "undefined" ? window.location.origin : undefined;
+      return shareUrlForCode(shareCode, origin);
+    }
     if (!inviteToken || typeof window === "undefined") return "";
     return `${window.location.origin}/invite/${inviteToken}`;
-  }, [inviteToken]);
+  }, [inviteToken, shareCode]);
+
+  const canContinueIntake = raw.trim().length >= 12;
+  const canContinueTravelers = travelers.some((t) => t.displayName.trim());
+
+  // Auto-generate a curated cover when the Trip cover step opens.
+  useEffect(() => {
+    if (step !== "cover" || coverUserPicked) return;
+    let cancelled = false;
+    setCoverGenerating(true);
+    setCoverUrl("");
+    const seed = `${extracted?.destination || ""}:${extracted?.occasion || ""}:${travelers.map((t) => t.displayName).join(",")}`;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setCoverUrl(pickGeneratedCover(seed) || coverForDestination(extracted?.destination));
+      setCoverGenerating(false);
+    }, 750);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // Only re-run when entering the cover step.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
 
   if (!currentUser) {
     return (
       <div className="app-signin-shell grid min-h-dvh place-items-center px-5 py-10">
         <div className="w-full max-w-[380px] text-center">
           <Voyager size={64} expression="waiting" className="mx-auto" />
-          <h1 className="mt-4 font-display text-2xl font-bold tracking-tight">
-            Sign in to start a trip
-          </h1>
-          <p className="mt-2 text-[15px] text-[var(--muted-foreground)]">
-            Plan trips together in one place.
-          </p>
+          <h1 className="mt-4 font-display text-2xl font-bold tracking-tight">Sign in</h1>
           <button
             type="button"
             className="mt-6 flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
@@ -82,6 +127,7 @@ export default function CreateTripPage() {
     setExpression("thinking");
     const { trip, extracted: ex, questions: qs } = createTripFromIntake(raw);
     setTripId(trip.id);
+    setShareCode(trip.shareCode);
     setExtracted(ex);
     setQuestions(qs);
     const count = Math.max(ex.groupSize, 2);
@@ -91,8 +137,8 @@ export default function CreateTripPage() {
         next[0] = {
           ...next[0],
           displayName: currentUser.displayName,
-          loreDescription: next[0].loreDescription || "Trip captain",
-          role: next[0].role || "Leader",
+          loreDescription: next[0].loreDescription || "",
+          role: next[0].role || "Captain",
         };
       }
       while (next.length < Math.min(count, 12)) {
@@ -121,17 +167,15 @@ export default function CreateTripPage() {
   function onTravelersNext() {
     if (!tripId) return;
     const seats = [...travelers];
-    // Always keep a named leader seat.
     if (!seats[0]?.displayName.trim() && currentUser?.displayName) {
       seats[0] = {
-        ...(seats[0] || { loreDescription: "", role: "Leader" }),
+        ...(seats[0] || { loreDescription: "", role: "Captain" }),
         displayName: currentUser.displayName,
-        role: seats[0]?.role || "Leader",
-        loreDescription: seats[0]?.loreDescription || "Trip captain",
+        role: seats[0]?.role || "Captain",
+        loreDescription: seats[0]?.loreDescription || "",
       };
     }
     if (!seats.some((t) => t.displayName.trim())) return;
-    // Pad to group size so invite picker shows every open seat (P2…Pn).
     const target = Math.max(extracted?.groupSize || seats.length, seats.length, 2);
     while (seats.length < Math.min(target, 12)) {
       seats.push({ displayName: "", loreDescription: "", role: "" });
@@ -141,9 +185,52 @@ export default function CreateTripPage() {
       seats.map((t, i) => ({
         displayName: t.displayName.trim() || (i === 0 ? currentUser?.displayName || `P${i + 1}` : `P${i + 1}`),
         loreDescription: t.loreDescription.trim() || undefined,
-        role: t.role.trim() || (i === 0 ? "Leader" : undefined),
+        role: t.role.trim() || (i === 0 ? "Captain" : undefined),
       })),
     );
+    // P2: skip Cover step — auto-assign cover and create immediately
+    setCoverUserPicked(false);
+    const seed = `${tripId || ""}:${extracted?.destination || ""}:${Date.now()}`;
+    const finalCover = pickGeneratedCover(seed) || coverForDestination(extracted?.destination);
+    setCoverUrl(finalCover);
+    if (tripId) setTripCover(tripId, finalCover);
+    setStep("building");
+    setExpression("thinking");
+    window.setTimeout(() => {
+      if (!tripId) return;
+      setExpression("found");
+      const { token } = finalizeTrip(tripId, pin ? { pin } : undefined);
+      if (pin) void setInvitePin(tripId, pin);
+      setInviteToken(token);
+      setStep("success");
+      setExpression("celebrating");
+      // Land directly on the trip plan
+      router.push(`/plan?trip=${encodeURIComponent(tripId)}`);
+    }, 900);
+  }
+
+  function onUploadCover(file: File | null) {
+    if (!file || !file.type.startsWith("image/")) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setCoverUserPicked(true);
+        setCoverGenerating(false);
+        setCoverUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function onCoverNext() {
+    if (!tripId) return;
+    const finalCover =
+      coverUrl ||
+      resolveTripCover({
+        coverImageUrl: null,
+        destination: extracted?.destination,
+      });
+    setTripCover(tripId, finalCover);
     setStep("building");
     setExpression("thinking");
     setTimeout(() => {
@@ -171,54 +258,50 @@ export default function CreateTripPage() {
         <Voyager size={56} expression={expression} pose={step === "building" ? "cruise" : "hover"} />
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-[var(--travis-green)]">
-            {step === "intake" && "Tell Travis"}
-            {step === "quiz" && "A few more things"}
-            {step === "travelers" && "Who's coming?"}
-            {step === "building" && "Putting it together"}
-            {step === "success" && "You're live"}
+            {STEP_LABEL[step]}
           </p>
           <h1 className="font-display text-2xl font-bold lg:text-3xl">
-            {step === "success" ? extracted?.name || "Your trip" : "Start a trip"}
+            {step === "success" ? extracted?.name || "Trip" : "New trip"}
           </h1>
         </div>
       </div>
 
       {step === "intake" && (
-        <GlassCard className="space-y-4 p-5" surface="frosted">
-          <p className="text-sm text-[var(--muted-foreground)]">
-            Tell me about the trip — where you&apos;re going, who&apos;s coming, what&apos;s the
-            occasion…
-          </p>
-          <textarea
-            className="min-h-[160px] w-full rounded-2xl border border-[var(--border)] bg-[var(--card)]/90 p-4 text-[15px] outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-            value={raw}
-            onChange={(e) => setRaw(e.target.value)}
-            placeholder={SAMPLE}
-          />
+        <div className="space-y-4">
+          <div className="ios-group">
+            <label className="ios-row ios-row-stack">
+              <span className="ios-label">Description</span>
+              <textarea
+                className="ios-control min-h-[160px] w-full resize-y"
+                value={raw}
+                onChange={(e) => setRaw(e.target.value)}
+                placeholder={SAMPLE}
+              />
+            </label>
+          </div>
           <button
             type="button"
             className="text-xs font-semibold text-[var(--sky)] underline"
             onClick={() => setRaw(SAMPLE)}
           >
-            Use sample (Madrid wedding)
+            Use Madrid sample
           </button>
           <GlassButton
             size="lg"
             material="tinted"
             className="w-full bg-[var(--travis-green)] font-bold text-white"
-            disabled={raw.trim().length < 12}
+            disabled={!canContinueIntake}
             onClick={() => void onIntakeNext()}
           >
             Continue
           </GlassButton>
-        </GlassCard>
+        </div>
       )}
 
       {step === "quiz" && (
         <div className="space-y-4">
           {extracted && (
             <GlassCard className="p-4" surface="frosted">
-              <p className="text-sm font-semibold text-[var(--travis-green)]">Travis heard</p>
               <p className="font-display text-lg font-bold">{extracted.name}</p>
               <p className="text-sm text-[var(--muted-foreground)]">
                 {extracted.destination} · {extracted.groupSize} travelers · {extracted.vibe}
@@ -226,37 +309,42 @@ export default function CreateTripPage() {
             </GlassCard>
           )}
           {questions.map((q) => (
-            <GlassCard key={q.id} className="space-y-3 p-5" surface="frosted">
-              <p className="font-semibold">{q.question}</p>
-              <div className="flex flex-wrap gap-2">
-                {q.options.map((opt) => (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() =>
-                      setAnswers((a) => ({ ...a, [q.id]: opt }))
-                    }
-                    className={`rounded-full px-3 py-1.5 text-sm font-semibold transition ${
-                      answers[q.id] === opt
-                        ? "bg-[var(--travis-green)] text-white"
-                        : "bg-[var(--card)]/80 text-[var(--deep-forest)]"
-                    }`}
-                  >
-                    {opt}
-                  </button>
-                ))}
+            <div key={q.id} className="ios-group space-y-0">
+              <div className="ios-row ios-row-stack">
+                <p className="ios-label">{q.question}</p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {q.options.map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() =>
+                        setAnswers((a) => ({ ...a, [q.id]: opt }))
+                      }
+                      className={`rounded-full px-3 py-1.5 text-sm font-semibold transition ${
+                        answers[q.id] === opt
+                          ? "bg-[var(--travis-green)] text-white"
+                          : "bg-[var(--muted)] text-[var(--foreground)]"
+                      }`}
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
               </div>
               {q.allowFreeText && (
-                <input
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-                  placeholder="Something else…"
-                  value={freeText[q.id] || ""}
-                  onChange={(e) =>
-                    setFreeText((f) => ({ ...f, [q.id]: e.target.value }))
-                  }
-                />
+                <label className="ios-row">
+                  <span className="ios-label shrink-0">Other</span>
+                  <input
+                    className="ios-control min-w-0 flex-1 text-right"
+                    placeholder="Optional"
+                    value={freeText[q.id] || ""}
+                    onChange={(e) =>
+                      setFreeText((f) => ({ ...f, [q.id]: e.target.value }))
+                    }
+                  />
+                </label>
               )}
-            </GlassCard>
+            </div>
           ))}
           <GlassButton
             size="lg"
@@ -272,43 +360,54 @@ export default function CreateTripPage() {
       {step === "travelers" && (
         <div className="space-y-4">
           {travelers.map((t, i) => (
-            <GlassCard key={i} className="space-y-3 p-5" surface="frosted">
-              <p className="text-xs font-bold uppercase tracking-wide text-[var(--muted-foreground)]">
-                P{i + 1}
-                {i === 0 ? " · You" : ""}
-              </p>
-              <input
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2.5 font-semibold outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-                placeholder="Name"
-                value={t.displayName}
-                onChange={(e) => {
-                  const next = [...travelers];
-                  next[i] = { ...t, displayName: e.target.value };
-                  setTravelerDrafts(next);
-                }}
-              />
-              <input
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-                placeholder="Role (finance guy, party guy…)"
-                value={t.role}
-                onChange={(e) => {
-                  const next = [...travelers];
-                  next[i] = { ...t, role: e.target.value };
-                  setTravelerDrafts(next);
-                }}
-              />
-              <textarea
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-                placeholder="Lore — who are they on this trip?"
-                rows={2}
-                value={t.loreDescription}
-                onChange={(e) => {
-                  const next = [...travelers];
-                  next[i] = { ...t, loreDescription: e.target.value };
-                  setTravelerDrafts(next);
-                }}
-              />
-            </GlassCard>
+            <div key={i} className="ios-group">
+              <div className="ios-row">
+                <span className="ios-label">
+                  P{i + 1}
+                  {i === 0 ? " · You" : ""}
+                </span>
+              </div>
+              <label className="ios-row">
+                <span className="ios-label shrink-0">Name</span>
+                <input
+                  className="ios-control min-w-0 flex-1 text-right font-semibold"
+                  placeholder="Required"
+                  value={t.displayName}
+                  onChange={(e) => {
+                    const next = [...travelers];
+                    next[i] = { ...t, displayName: e.target.value };
+                    setTravelerDrafts(next);
+                  }}
+                />
+              </label>
+              <label className="ios-row">
+                <span className="ios-label shrink-0">Role</span>
+                <input
+                  className="ios-control min-w-0 flex-1 text-right"
+                  placeholder="Optional"
+                  value={t.role}
+                  onChange={(e) => {
+                    const next = [...travelers];
+                    next[i] = { ...t, role: e.target.value };
+                    setTravelerDrafts(next);
+                  }}
+                />
+              </label>
+              <label className="ios-row ios-row-stack">
+                <span className="ios-label">Notes</span>
+                <textarea
+                  className="ios-control w-full resize-none"
+                  placeholder="Optional"
+                  rows={2}
+                  value={t.loreDescription}
+                  onChange={(e) => {
+                    const next = [...travelers];
+                    next[i] = { ...t, loreDescription: e.target.value };
+                    setTravelerDrafts(next);
+                  }}
+                />
+              </label>
+            </div>
           ))}
           <button
             type="button"
@@ -323,29 +422,86 @@ export default function CreateTripPage() {
             + Add traveler
           </button>
 
-          <GlassCard className="space-y-2 p-5" surface="frosted">
-            <p className="font-semibold">Optional invite PIN</p>
-            <p className="text-xs text-[var(--muted-foreground)]">
-              Friends must enter this PIN to join. Only you see the invite link.
-            </p>
-            <input
-              className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2.5 tracking-[0.3em] outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-              placeholder="····"
-              inputMode="numeric"
-              maxLength={8}
-              value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-            />
-          </GlassCard>
+          <div className="ios-group">
+            <label className="ios-row">
+              <span className="ios-label shrink-0">Invite PIN</span>
+              <input
+                className="ios-control min-w-0 flex-1 text-right tracking-[0.3em]"
+                placeholder="Optional"
+                inputMode="numeric"
+                maxLength={8}
+                value={pin}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+              />
+            </label>
+          </div>
 
           <GlassButton
             size="lg"
             material="tinted"
             className="w-full bg-[var(--travis-green)] font-bold text-white"
-            disabled={!travelers.some((t) => t.displayName.trim())}
+            disabled={!canContinueTravelers}
             onClick={onTravelersNext}
           >
-            GOT IT! Putting your trip together. Let&apos;s go
+            Create trip
+          </GlassButton>
+        </div>
+      )}
+
+      {step === "cover" && (
+        <div className="space-y-4">
+          <div className="overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)]">
+            <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
+              {coverGenerating || !coverUrl ? (
+                <div className="absolute inset-0 animate-pulse bg-[color-mix(in_srgb,var(--muted)_70%,var(--card))]" />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={coverUrl}
+                  alt=""
+                  className="h-full w-full object-cover"
+                />
+              )}
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/65 via-black/20 to-transparent" />
+              <p className="absolute bottom-3 left-4 right-4 truncate font-display text-lg font-bold text-white drop-shadow">
+                {(extracted?.destination || "Trip").split(",")[0]}
+              </p>
+            </div>
+            <div className="space-y-1 px-4 py-3">
+              <p className="font-display text-base font-bold tracking-tight">
+                {extracted?.name || "Trip"}
+              </p>
+              <p className="text-[13px] text-[var(--muted-foreground)]">
+                Travis creates a custom cover from your trip details
+              </p>
+              <button
+                type="button"
+                className="pt-1 text-[13px] font-semibold text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
+                onClick={() => coverFileRef.current?.click()}
+              >
+                Upload photo
+              </button>
+              <input
+                ref={coverFileRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  onUploadCover(e.target.files?.[0] || null);
+                  e.target.value = "";
+                }}
+              />
+            </div>
+          </div>
+
+          <GlassButton
+            size="lg"
+            material="tinted"
+            className="w-full bg-[var(--travis-green)] font-bold text-white"
+            disabled={coverGenerating || !coverUrl}
+            onClick={onCoverNext}
+          >
+            Create trip
           </GlassButton>
         </div>
       )}
@@ -353,84 +509,69 @@ export default function CreateTripPage() {
       {step === "building" && (
         <div className="flex min-h-[40vh] flex-col items-center justify-center text-center">
           <Voyager size={100} expression="thinking" pose="cruise" />
-          <p className="mt-6 font-display text-xl font-bold">
-            GOT IT! Putting your trip together.
-          </p>
-          <p className="mt-2 text-[var(--muted-foreground)]">Let&apos;s go.</p>
+          <p className="mt-6 font-display text-xl font-bold">Building trip</p>
         </div>
       )}
 
       {step === "success" && tripId && (
         <div className="space-y-4">
           <GlassCard className="overflow-hidden p-0" surface="frosted">
-            <div
-              className="flex flex-col items-center px-5 py-10 text-center text-white"
-              style={{
-                background:
-                  "linear-gradient(145deg, #073B30 0%, #19C76B 70%, #FFDA55 140%)",
-              }}
-            >
-              <Voyager size={88} expression="celebrating" pose="lift-off" color="#FFDA55" />
-              <h2 className="mt-4 font-display text-2xl font-bold">
-                {extracted?.name}
-              </h2>
-              <p className="mt-1 text-white/85">{extracted?.destination}</p>
+            <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={
+                  coverUrl ||
+                  coverForDestination(extracted?.destination)
+                }
+                alt=""
+                className="h-full w-full object-cover"
+              />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/65 via-black/25 to-transparent" />
+              <div className="absolute bottom-3 left-4 right-4 text-white">
+                <h2 className="font-display text-xl font-bold drop-shadow">
+                  {extracted?.name}
+                </h2>
+                <p className="text-sm text-white/90">{extracted?.destination}</p>
+              </div>
             </div>
             <div className="space-y-3 p-5">
-              <p className="text-sm font-semibold">Invite link (owner only)</p>
-              <div className="flex gap-2">
-                <input
-                  readOnly
-                  className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-xs"
-                  value={inviteUrl}
-                />
-                <GlassButton
-                  size="sm"
-                  onClick={async () => {
-                    await navigator.clipboard.writeText(inviteUrl);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1500);
-                  }}
-                >
-                  {copied ? "Copied" : "Copy"}
-                </GlassButton>
-              </div>
+              <p className="text-sm font-semibold">Share with friends</p>
+              {shareCode ? (
+                <ShareCodePanel shareCode={shareCode} tripName={extracted?.name || "Trip"} />
+              ) : (
+                <div className="ios-group">
+                  <label className="ios-row">
+                    <span className="ios-label shrink-0">Invite link</span>
+                    <input
+                      readOnly
+                      className="ios-control min-w-0 flex-1 truncate text-right text-xs"
+                      value={inviteUrl}
+                    />
+                  </label>
+                </div>
+              )}
               <div className="flex flex-wrap gap-2">
-                <GlassButton
-                  asChild
-                  size="sm"
-                  surface="frosted"
-                >
+                <GlassButton asChild size="sm" surface="frosted" className="flex-1">
+
                   <a
-                    href={`https://wa.me/?text=${encodeURIComponent(`You're invited to ${extracted?.name} — ${inviteUrl}`)}`}
+                    href={`https://wa.me/?text=${encodeURIComponent(`You're invited to ${extracted?.name}: ${inviteUrl}`)}`}
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    Share WhatsApp
-                  </a>
-                </GlassButton>
-                <GlassButton
-                  asChild
-                  size="sm"
-                  surface="frosted"
-                >
-                  <a
-                    href={`mailto:?subject=${encodeURIComponent(`You're invited to ${extracted?.name}`)}&body=${encodeURIComponent(inviteUrl)}`}
-                  >
-                    Share email
+                    WhatsApp
                   </a>
                 </GlassButton>
               </div>
-              {pin && (
-                <p className="text-xs text-[var(--muted-foreground)]">
-                  PIN enabled — friends will need it to join.
+              {pin ? (
+                <p className="text-center text-xs text-[var(--muted-foreground)]">
+                  PIN enabled. Friends will need it to join.
                 </p>
-              )}
+              ) : null}
               <GlassButton
                 size="lg"
                 material="tinted"
                 className="w-full bg-[var(--travis-green)] font-bold text-white"
-                onClick={() => router.push(`/app/trips/${tripId}`)}
+                onClick={() => router.push(`/plan?trip=${encodeURIComponent(tripId)}`)}
               >
                 Open trip
               </GlassButton>

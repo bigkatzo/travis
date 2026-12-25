@@ -88,7 +88,7 @@ export default function InviteJoinPage() {
   function claim(memberId: string | "new") {
     joinTrip(token, memberId, name || undefined);
     setPhase("done");
-    setTimeout(() => router.push(`/app/trips/${trip.id}`), 900);
+    setTimeout(() => router.push(`/plan?trip=${encodeURIComponent(trip.id)}`), 900);
   }
 
   if (phase === "splash") {
@@ -260,7 +260,7 @@ export default function InviteJoinPage() {
   return (
     <div className="grid min-h-dvh place-items-center">
       <Voyager size={88} expression="celebrating" pose="lift-off" />
-      <p className="mt-4 font-display text-xl font-bold">Welcome aboard</p>
+      <p className="mt-4 font-display text-xl font-bold">Joined</p>
     </div>
   );
 }

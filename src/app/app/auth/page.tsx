@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { Voyager } from "@/components/voyager/Voyager";
 import { AppearanceControl } from "@/components/AppearanceControl";
+import { ProfilePhotoControl } from "@/components/app/ProfilePhotoControl";
 import { useDemoStore } from "@/lib/demo-store";
 
 function AppleIcon() {
@@ -72,7 +73,7 @@ function AuthInner() {
   const router = useRouter();
   const params = useSearchParams();
   const next = params.get("next") || "/app";
-  const { currentUser, signInDemo, signOut } = useDemoStore();
+  const { currentUser, signInDemo, signOut, updateProfileAvatar } = useDemoStore();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [note, setNote] = useState<string | null>(null);
@@ -94,9 +95,7 @@ function AuthInner() {
         <div className="auth-column w-full max-w-[380px]">
           <div className="flex flex-col items-center text-center">
             <Voyager size={72} expression="found" />
-            <h1 className="mt-4 font-display text-2xl font-bold tracking-tight">
-              You&apos;re in
-            </h1>
+            <h1 className="mt-4 font-display text-2xl font-bold tracking-tight">Settings</h1>
             <p className="mt-1 text-[15px] text-[var(--muted-foreground)]">
               {currentUser.displayName}
             </p>
@@ -105,8 +104,19 @@ function AuthInner() {
             )}
           </div>
           <div className="mt-8 space-y-3">
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[var(--shadow-soft)]">
-              <AppearanceControl />
+            <div className="ios-group">
+              <div className="px-3 py-3">
+                <ProfilePhotoControl
+                  name={currentUser.displayName}
+                  avatarUrl={currentUser.avatarUrl}
+                  onChange={(url) => updateProfileAvatar(url)}
+                />
+              </div>
+            </div>
+            <div className="ios-group p-1">
+              <div className="px-3 py-3">
+                <AppearanceControl />
+              </div>
             </div>
             <button
               type="button"
@@ -134,11 +144,8 @@ function AuthInner() {
         <div className="flex flex-col items-center text-center">
           <Voyager size={64} expression="idle" pose="hover" />
           <h1 className="mt-4 font-display text-[1.75rem] font-bold tracking-tight text-[var(--foreground)] sm:text-3xl">
-            Sign in to Travis
+            Sign in
           </h1>
-          <p className="mt-2 text-[15px] leading-relaxed text-[var(--muted-foreground)]">
-            Plan trips together in one place.
-          </p>
         </div>
 
         <div className="mt-8 flex flex-col gap-2.5">
@@ -146,21 +153,21 @@ function AuthInner() {
             icon={<AppleIcon />}
             label="Continue with Apple"
             onClick={() => {
-              flashNote("Apple Sign In is on the way — continue with your name below.");
+              flashNote("Apple Sign In coming soon. Continue with name below.");
             }}
           />
           <AuthProviderButton
             icon={<GoogleIcon />}
             label="Continue with Google"
             onClick={() => {
-              flashNote("Google Sign In is on the way — continue with your name below.");
+              flashNote("Google Sign In coming soon. Continue with name below.");
             }}
           />
           <AuthProviderButton
             icon={<WhatsAppIcon />}
             label="Continue with WhatsApp"
             onClick={() => {
-              flashNote("WhatsApp codes are on the way — continue with your name below.");
+              flashNote("WhatsApp codes coming soon. Continue with name below.");
             }}
           />
         </div>
@@ -181,42 +188,39 @@ function AuthInner() {
         </div>
 
         <form
-          className="mt-3 space-y-3"
+          className="mt-3 space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
             continueWith();
           }}
         >
-          <label className="block">
-            <span className="mb-1.5 block text-[13px] font-semibold text-[var(--foreground)]">
-              Name
-            </span>
-            <input
-              className="auth-input h-12 w-full rounded-2xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-[15px] text-[var(--foreground)] outline-none transition placeholder:text-[color-mix(in_srgb,var(--muted-foreground)_70%,transparent)] focus:border-[var(--travis-green)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--travis-green)_35%,transparent)]"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Your name"
-              autoComplete="name"
-              autoFocus
-            />
-          </label>
-          <label className="block">
-            <span className="mb-1.5 block text-[13px] font-semibold text-[var(--foreground)]">
-              Email{" "}
-              <span className="font-normal text-[var(--muted-foreground)]">(optional)</span>
-            </span>
-            <input
-              className="auth-input h-12 w-full rounded-2xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-[15px] text-[var(--foreground)] outline-none transition placeholder:text-[color-mix(in_srgb,var(--muted-foreground)_70%,transparent)] focus:border-[var(--travis-green)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--travis-green)_35%,transparent)]"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              type="email"
-              autoComplete="email"
-            />
-          </label>
+          <div className="ios-group">
+            <label className="ios-row">
+              <span className="ios-label shrink-0">Name</span>
+              <input
+                className="ios-control min-w-0 flex-1 text-right"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Required"
+                autoComplete="name"
+                autoFocus
+              />
+            </label>
+            <label className="ios-row">
+              <span className="ios-label shrink-0">Email</span>
+              <input
+                className="ios-control min-w-0 flex-1 text-right"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Optional"
+                type="email"
+                autoComplete="email"
+              />
+            </label>
+          </div>
           <button
             type="submit"
-            className="auth-continue-btn mt-1 flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
+            className="auth-continue-btn flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
           >
             Continue
           </button>
@@ -224,7 +228,7 @@ function AuthInner() {
 
         <p className="mt-6 text-center text-sm text-[var(--muted-foreground)]">
           <Link href="/" className="font-semibold text-[var(--foreground)] underline-offset-2 hover:underline">
-            Back to Travis
+            Back
           </Link>
         </p>
       </div>
