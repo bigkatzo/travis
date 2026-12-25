@@ -1842,10 +1842,10 @@ const CURR_OPTS_KEY = pid => (pid ? "travis_curr_opts_" + pid : "travis_curr_opt
 const CURR_ACTIVE_KEY = pid => (pid ? "travis_curr_" + pid : "travis_curr_default");
 let currencyEditOpen = false;
 let currencyEditQuery = "";
-let replaceTarget = null;
+let currencyPickerOpen = false;
 let replaceQuery = "";
-const LONG_PRESS_MS = 450;
-const LONG_PRESS_SLOP = 8;
+const LONG_PRESS_MS = 420;
+const LONG_PRESS_SLOP = 14;
 
 function tripDestinationCurrency() {
   return currencyForTripDestination(typeof TRIP !== "undefined" ? TRIP : { city: "Madrid", country: "Spain", countryCode: "ES", currency: "EUR" });
@@ -1927,9 +1927,16 @@ function renderHeaderCurrencySwitch() {
   switchEl.innerHTML =
     '<span class="curr-thumb" id="currThumb" aria-hidden="true"></span>' +
     opts.map(code =>
-      `<button class="curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" type="button" aria-pressed="${code === state.currency ? "true" : "false"}" aria-label="${esc((FX[code]?.name || code) + ". Hold to replace")}">${currencyButtonHtml(code)}</button>`
+      `<button class="curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" type="button" aria-pressed="${code === state.currency ? "true" : "false"}" aria-label="${esc((FX[code]?.name || code) + ". Hold to choose currencies")}">${currencyButtonHtml(code)}</button>`
     ).join("");
   switchEl.querySelectorAll(".curr-btn").forEach(btn => bindCurrencyPill(btn));
+  if (!switchEl.dataset.ctxBound) {
+    switchEl.dataset.ctxBound = "1";
+    switchEl.addEventListener("contextmenu", e => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+  }
 }
 
 function syncCurrencyUI(animateIt = true) {
@@ -2013,25 +2020,33 @@ function setCurrencyOptions(list, { select } = {}) {
   syncCurrencyUI(prev !== state.currency);
   withPreservedScroll(() => {
     if (settingsOpen) renderSettings();
+    if (currencyPickerOpen) renderCurrencyPicker();
     renderAll();
     if (prev !== state.currency) rollPrices(prev);
   });
   fetchPrices(false);
 }
 
+/** Lenient 1–3 toggle: keep at least one; at max, swap oldest non-active. */
 function toggleCurrencyOption(code) {
   if (!FX[code]) return;
   const cur = [...(state.currencyOptions || [])];
   const idx = cur.indexOf(code);
   if (idx >= 0) {
-    if (cur.length <= 1) { showToast("Keep at least one currency"); return; }
+    if (cur.length <= 1) {
+      // Soft min: stay at 1, ensure it's the active display currency.
+      if (state.currency !== code) saveCurrency(code);
+      return;
+    }
     cur.splice(idx, 1);
     setCurrencyOptions(cur);
     return;
   }
   if (cur.length >= MAX_CURRENCY_OPTIONS) {
-    showToast(`Up to ${MAX_CURRENCY_OPTIONS} currencies in the header`);
-    return;
+    // Swap out the oldest option that isn't the current active currency.
+    let dropIdx = cur.findIndex(c => c !== state.currency);
+    if (dropIdx < 0) dropIdx = 0;
+    cur.splice(dropIdx, 1);
   }
   cur.push(code);
   setCurrencyOptions(cur, { select: code });
@@ -2081,18 +2096,24 @@ function renderSettingsCurrencySection() {
         <h4>Currency</h4>
         <button type="button" class="set-link-btn" id="setCurrEditBtn">${currencyEditOpen ? "Done" : "Edit options"}</button>
       </div>
-      <p class="set-note">Defaults: USD · your local (${esc(local)}) · ${esc((typeof TRIP !== "undefined" && TRIP.city) || "trip")} (${esc(dest)}).</p>
+      <p class="set-note">Defaults: USD · your local (${esc(local)}) · ${esc((typeof TRIP !== "undefined" && TRIP.city) || "trip")} (${esc(dest)}). Pick 1–${MAX_CURRENCY_OPTIONS} for the header.</p>
       <div class="set-curr-switch" id="setCurrSwitch" role="group" aria-label="Display currency">
         ${opts.map(code =>
-          `<button type="button" class="set-curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" aria-pressed="${code === state.currency ? "true" : "false"}" aria-label="${esc((FX[code]?.name || code) + ". Hold to replace")}">${currencyButtonHtml(code)}<span class="set-curr-code">${esc(code)}</span></button>`
+          `<button type="button" class="set-curr-btn curr-hold${code === state.currency ? " active" : ""}" data-curr="${esc(code)}" aria-pressed="${code === state.currency ? "true" : "false"}" aria-label="${esc((FX[code]?.name || code) + ". Hold to choose currencies")}">${currencyButtonHtml(code)}<span class="set-curr-code">${esc(code)}</span></button>`
         ).join("")}
       </div>
-      <p class="set-note curr-hold-hint">Hold any currency to replace it.</p>
+      <p class="set-note curr-hold-hint">Tap to switch · hold to choose up to ${MAX_CURRENCY_OPTIONS} currencies.</p>
       ${edited ? `<button type="button" class="set-reset-link" id="setCurrReset">Reset to defaults</button>` : ""}
       ${currencyEditOpen ? `
         <div class="curr-edit" id="currEditPanel">
           <input type="search" class="curr-edit-search propose-input" id="currEditSearch" placeholder="Search currencies" value="${esc(currencyEditQuery)}" autocomplete="off" />
-          <div class="curr-edit-hint">${opts.length}/${MAX_CURRENCY_OPTIONS} in header picker</div>
+          <div class="curr-edit-hint">${opts.length}/${MAX_CURRENCY_OPTIONS} in header · tap to toggle</div>
+          <div class="curr-chip-row" role="group" aria-label="Quick currencies">
+            ${POPULAR_CURRENCIES.slice(0, 8).filter(c => CURRENCY_CATALOG[c]).map(code => {
+              const on = opts.includes(code);
+              return `<button type="button" class="curr-chip${on ? " on" : ""}" data-toggle-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}">${currencyButtonHtml(code)}<span class="curr-chip-code">${esc(code)}</span></button>`;
+            }).join("")}
+          </div>
           <div class="curr-edit-list" role="listbox" aria-label="Currency options">
             ${filtered.map(code => {
               const on = opts.includes(code);
@@ -2119,8 +2140,10 @@ function bindCurrencyPill(btn) {
   let sx = 0;
   let sy = 0;
   let longFired = false;
+  const clearPress = () => btn.classList.remove("is-pressing");
   const cancel = () => {
     if (timer) { clearTimeout(timer); timer = 0; }
+    clearPress();
   };
   const suppressClick = () => {
     longFired = true;
@@ -2132,6 +2155,7 @@ function bindCurrencyPill(btn) {
     sx = e.clientX;
     sy = e.clientY;
     cancel();
+    btn.classList.add("is-pressing");
     // Avoid setPointerCapture on coarse pointers — iOS Safari can swallow the following click.
     const coarse = window.matchMedia?.("(pointer: coarse)")?.matches;
     if (!coarse) {
@@ -2139,8 +2163,9 @@ function bindCurrencyPill(btn) {
     }
     timer = window.setTimeout(() => {
       timer = 0;
+      clearPress();
       suppressClick();
-      openCurrencyReplace(code);
+      openCurrencyPicker();
     }, LONG_PRESS_MS);
   });
   btn.addEventListener("pointermove", (e) => {
@@ -2150,6 +2175,7 @@ function bindCurrencyPill(btn) {
   btn.addEventListener("pointerup", cancel);
   btn.addEventListener("pointercancel", cancel);
   btn.addEventListener("click", (e) => {
+    clearPress();
     if (longFired || performance.now() < currencyClickSuppressUntil) {
       e.preventDefault();
       e.stopPropagation();
@@ -2163,7 +2189,7 @@ function bindCurrencyPill(btn) {
     e.stopPropagation();
     cancel();
     suppressClick();
-    openCurrencyReplace(code);
+    openCurrencyPicker();
   });
 }
 
@@ -2201,96 +2227,84 @@ function bindSettingsCurrency(root) {
   });
 }
 
-function renderCurrencyReplace() {
+function renderCurrencyPicker() {
   const sheet = document.getElementById("currReplaceSheet");
-  if (!sheet || !replaceTarget) return;
-  const from = replaceTarget;
-  const meta = CURRENCY_CATALOG[from] || FX[from] || { symbol: from, name: from };
+  if (!sheet || !currencyPickerOpen) return;
   const opts = state.currencyOptions || [];
   const filtered = filterCurrencyCatalog(replaceQuery);
+  const quick = POPULAR_CURRENCIES.filter(c => CURRENCY_CATALOG[c]).slice(0, 10);
   sheet.innerHTML = `
     <div class="sheet-grab" aria-hidden="true"></div>
     <div class="sheet-head">
       <div>
-        <div class="sheet-title">Replace ${esc(from)}</div>
-        <div class="sheet-sub">${currencyButtonHtml(from)} ${esc(meta.name || from)}</div>
+        <div class="sheet-title">Currencies</div>
+        <div class="sheet-sub">Choose 1–${MAX_CURRENCY_OPTIONS} for the header</div>
       </div>
-      <button class="sheet-close" id="currReplaceClose" type="button" aria-label="Close">${ICON.x}</button>
+      <button class="sheet-close" id="currReplaceClose" type="button" aria-label="Done">${ICON.x}</button>
+    </div>
+    <p class="curr-picker-hint">${opts.length}/${MAX_CURRENCY_OPTIONS} selected · tap to toggle · at 3, a new pick swaps the oldest</p>
+    <div class="curr-chip-row" role="group" aria-label="Quick currencies">
+      ${quick.map(code => {
+        const on = opts.includes(code);
+        return `<button type="button" class="curr-chip${on ? " on" : ""}" data-toggle-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}">${currencyButtonHtml(code)}<span class="curr-chip-code">${esc(code)}</span></button>`;
+      }).join("")}
     </div>
     <input type="search" class="curr-edit-search propose-input" id="currReplaceSearch" placeholder="Search currencies" value="${esc(replaceQuery)}" autocomplete="off" />
-    <div class="curr-edit-list curr-replace-list" role="listbox" aria-label="Replacement currency">
+    <div class="curr-edit-list curr-picker-list curr-replace-list" role="listbox" aria-label="Currency options">
       ${filtered.map(code => {
-        const selected = opts.includes(code);
-        const isSlot = code === from;
+        const on = opts.includes(code);
         const rowMeta = CURRENCY_CATALOG[code];
-        return `<button type="button" class="curr-edit-row${selected ? " on" : ""}${isSlot ? " is-slot" : ""}" data-replace-curr="${esc(code)}" role="option" aria-selected="${isSlot ? "true" : "false"}">
+        return `<button type="button" class="curr-edit-row${on ? " on" : ""}" data-toggle-curr="${esc(code)}" role="option" aria-selected="${on ? "true" : "false"}">
           <span class="curr-edit-sym">${currencyButtonHtml(code)}</span>
-          <span class="curr-edit-meta"><strong>${esc(code)}</strong><small>${esc(rowMeta.name)}${selected && !isSlot ? " · swap" : ""}</small></span>
-          <span class="curr-edit-check" aria-hidden="true">${isSlot ? "•" : selected ? "✓" : ""}</span>
+          <span class="curr-edit-meta"><strong>${esc(code)}</strong><small>${esc(rowMeta.name)}</small></span>
+          <span class="curr-edit-check" aria-hidden="true">${on ? "✓" : ""}</span>
         </button>`;
       }).join("") || `<div class="curr-edit-empty">No matches</div>`}
     </div>
   `;
-  document.getElementById("currReplaceClose")?.addEventListener("click", closeCurrencyReplace);
+  document.getElementById("currReplaceClose")?.addEventListener("click", closeCurrencyPicker);
   const search = document.getElementById("currReplaceSearch");
   if (search) {
     search.addEventListener("input", () => {
       replaceQuery = search.value || "";
-      renderCurrencyReplace();
+      const caret = search.selectionStart ?? search.value.length;
+      renderCurrencyPicker();
       const again = document.getElementById("currReplaceSearch");
       if (again) {
-        again.focus();
-        const len = again.value.length;
-        try { again.setSelectionRange(len, len); } catch {}
+        again.focus({ preventScroll: true });
+        try { again.setSelectionRange(caret, caret); } catch {}
       }
     });
   }
-  sheet.querySelectorAll("[data-replace-curr]").forEach(btn => {
-    btn.addEventListener("click", () => replaceCurrencySlot(from, btn.dataset.replaceCurr));
+  sheet.querySelectorAll("[data-toggle-curr]").forEach(btn => {
+    btn.addEventListener("click", () => toggleCurrencyOption(btn.dataset.toggleCurr));
   });
 }
 
-function openCurrencyReplace(code) {
-  const target = String(code || "").toUpperCase();
-  if (!FX[target] || !(state.currencyOptions || []).includes(target)) return;
-  replaceTarget = target;
+function openCurrencyPicker() {
+  currencyPickerOpen = true;
   replaceQuery = "";
-  renderCurrencyReplace();
+  renderCurrencyPicker();
   const bd = document.getElementById("currReplaceBackdrop");
   if (!bd) return;
   bd.classList.remove("hidden");
   bd.setAttribute("aria-hidden", "false");
+  bd.setAttribute("aria-label", "Choose currencies");
 }
 
-function closeCurrencyReplace() {
+function closeCurrencyPicker() {
   const bd = document.getElementById("currReplaceBackdrop");
   if (bd) {
     bd.classList.add("hidden");
     bd.setAttribute("aria-hidden", "true");
   }
-  replaceTarget = null;
+  currencyPickerOpen = false;
   replaceQuery = "";
 }
 
-function replaceCurrencySlot(fromCode, toCode) {
-  const from = String(fromCode || "").toUpperCase();
-  const to = String(toCode || "").toUpperCase();
-  if (!FX[to] || !FX[from]) return;
-  if (from === to) { closeCurrencyReplace(); return; }
-  const cur = [...(state.currencyOptions || [])];
-  const fromIdx = cur.indexOf(from);
-  if (fromIdx < 0) { closeCurrencyReplace(); return; }
-  const toIdx = cur.indexOf(to);
-  if (toIdx >= 0) {
-    cur[toIdx] = from;
-    cur[fromIdx] = to;
-  } else {
-    cur[fromIdx] = to;
-  }
-  const wasActive = state.currency === from;
-  closeCurrencyReplace();
-  setCurrencyOptions(cur, { select: wasActive ? to : state.currency });
-}
+/** @deprecated alias — long-hold now opens the multi-select picker */
+function openCurrencyReplace() { openCurrencyPicker(); }
+function closeCurrencyReplace() { closeCurrencyPicker(); }
 
 
 /* ---------------- traveler summary (Home view) ---------------- */

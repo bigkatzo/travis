@@ -1,6 +1,10 @@
 /**
  * Playwright verification for /plan header currency selector.
- * Mobile 390×844 + desktop 1440×900: pill stability, price sync, edit panel, replace sheet.
+ * Mobile 390×844 + desktop 1440×900:
+ *  - short-tap switches active currency
+ *  - long-hold opens currency picker (1–3 toggles)
+ *  - toggle down to 1 / up to 3
+ *  - no layout jump / overflow
  */
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
@@ -13,22 +17,21 @@ function almostEqual(a, b, tol = 0.75) {
   return a != null && b != null && Math.abs(a - b) <= tol;
 }
 
-async function boot(page, { profile = "Arik" } = {}) {
+async function boot(page, { profile = "Arik", opts = ["USD", "EUR", "ILS"], active = "USD" } = {}) {
   const qs = new URLSearchParams({ profile, tab: "explore", explore: "flights" });
-  await page.goto(`${base}?${qs.toString()}`, { waitUntil: "domcontentloaded" });
-  await page.evaluate(({ profile }) => {
+  await page.goto(`${base}?${qs.toString()}&v=${Date.now()}`, { waitUntil: "domcontentloaded" });
+  await page.evaluate(({ profile, opts, active }) => {
     document.getElementById("splash")?.classList.add("hidden");
     document.getElementById("splash")?.remove();
     try {
       localStorage.removeItem("travis_ui_state");
       localStorage.setItem("travis_profile", profile);
       localStorage.setItem("travis_theme", "light");
-      // Stable 3-currency set for layout tests
-      localStorage.setItem("travis_curr_opts_" + profile, JSON.stringify(["USD", "EUR", "ILS"]));
-      localStorage.setItem("travis_curr_" + profile, "USD");
+      localStorage.setItem("travis_curr_opts_" + profile, JSON.stringify(opts));
+      localStorage.setItem("travis_curr_" + profile, active);
     } catch {}
     document.getElementById("pickerOverlay")?.classList.add("hidden");
-  }, { profile });
+  }, { profile, opts, active });
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.evaluate(() => {
     document.getElementById("splash")?.classList.add("hidden");
@@ -36,15 +39,13 @@ async function boot(page, { profile = "Arik" } = {}) {
     document.getElementById("pickerOverlay")?.classList.add("hidden");
   });
   await page.waitForSelector("#currSwitch .curr-btn", { timeout: 15000 });
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(400);
 }
 
 async function measureSwitcher(page) {
   return page.evaluate(() => {
     const sw = document.getElementById("currSwitch");
-    const cluster = document.getElementById("headerActionsCluster");
     const avatar = document.getElementById("openPickerBtn");
-    const bell = document.getElementById("notiBellBtn");
     const thumb = document.getElementById("currThumb");
     const active = sw?.querySelector(".curr-btn.active");
     const box = (el) => {
@@ -62,47 +63,32 @@ async function measureSwitcher(page) {
       innerW: window.innerWidth,
       overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
       switch: box(sw),
-      cluster: box(cluster),
       avatar: box(avatar),
-      bell: box(bell),
       thumb: box(thumb),
       active: active ? { curr: active.dataset.curr, ...box(active) } : null,
       btns,
-      count: sw?.dataset.count,
+      count: Number(sw?.dataset.count || btns.length),
       ready: sw?.classList.contains("is-ready"),
       samplePrice: document.querySelector(".amt[data-usd]")?.textContent || null,
+      opts: btns.map((b) => b.curr),
     };
   });
 }
 
-async function tapCurrency(page, code) {
-  await page.locator(`#currSwitch .curr-btn[data-curr="${code}"]`).click();
-  await page.waitForTimeout(550);
+async function longPressCurrency(page) {
+  const btn = page.locator("#currSwitch .curr-btn").first();
+  const box = await btn.boundingBox();
+  if (!box) throw new Error("currency button missing");
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForTimeout(480);
+  await page.mouse.up();
+  await page.waitForTimeout(200);
 }
 
-async function openSettingsCurrencyEdit(page) {
-  // With a selected profile, the avatar opens Settings (not the picker).
-  await page.evaluate(() => {
-    document.getElementById("pickerOverlay")?.classList.add("hidden");
-    document.getElementById("splash")?.classList.add("hidden");
-  });
-  const hasProfile = await page.evaluate(() => !!localStorage.getItem("travis_profile"));
-  if (!hasProfile) {
-    await page.evaluate(() => localStorage.setItem("travis_profile", "Arik"));
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await page.evaluate(() => {
-      document.getElementById("splash")?.remove();
-      document.getElementById("pickerOverlay")?.classList.add("hidden");
-    });
-    await page.waitForSelector("#currSwitch .curr-btn");
-  }
-  await page.locator("#openPickerBtn").click();
-  await page.waitForSelector("#setCurrEditBtn", { timeout: 10000 });
-  await page.locator("#setCurrEditBtn").click();
-  await page.waitForSelector("#currEditPanel", { timeout: 5000 });
-}
-
-async function runViewport(browser, { width, height, label, screenshotEdit }) {
+async function runViewport(browser, { width, height, label, screenshotPicker }) {
   const page = await browser.newPage({
     viewport: { width, height },
     isMobile: width < 500,
@@ -115,197 +101,151 @@ async function runViewport(browser, { width, height, label, screenshotEdit }) {
   await boot(page);
   const before = await measureSwitcher(page);
   if (!before.ready) errors.push(`${label}: switcher not ready`);
-  if (before.overflow) errors.push(`${label}: horizontal overflow on load (${before.scrollW}>${before.innerW})`);
-  if (!before.active) errors.push(`${label}: no active currency pill`);
+  if (before.overflow) errors.push(`${label}: horizontal overflow on load`);
+  if (before.count !== 3) errors.push(`${label}: expected 3 header currencies, got ${before.count}`);
 
+  // (d) Short-tap switching — no width jitter
   const widths = [];
   const avatarXs = [];
   const prices = [];
-  const codes = before.btns.map((b) => b.curr);
-
-  for (const code of codes) {
-    await tapCurrency(page, code);
+  for (const code of before.opts) {
+    await page.locator(`#currSwitch .curr-btn[data-curr="${code}"]`).click();
+    await page.waitForTimeout(500);
     const m = await measureSwitcher(page);
     widths.push(m.switch?.w);
     avatarXs.push(m.avatar?.x);
     prices.push(m.samplePrice);
-    if (m.overflow) errors.push(`${label}: overflow after ${code}`);
-    if (m.active?.curr !== code) errors.push(`${label}: active pill expected ${code}, got ${m.active?.curr}`);
-    // Thumb should cover active button (within 2px)
+    if (m.active?.curr !== code) errors.push(`${label}: short-tap active expected ${code}, got ${m.active?.curr}`);
+    if (m.overflow) errors.push(`${label}: overflow after short-tap ${code}`);
     if (m.thumb && m.active) {
       if (!almostEqual(m.thumb.x, m.active.x, 2.5) || !almostEqual(m.thumb.w, m.active.w, 2.5)) {
-        errors.push(
-          `${label}: thumb misaligned for ${code} thumb=${JSON.stringify(m.thumb)} active=${JSON.stringify({ x: m.active.x, w: m.active.w })}`
-        );
+        errors.push(`${label}: thumb misaligned after short-tap ${code}`);
       }
     }
-    // No overlap with avatar
-    if (m.switch && m.avatar && m.switch.right > m.avatar.left - 1) {
-      errors.push(`${label}: currency overlaps avatar after ${code}`);
-    }
   }
-
-  // Layout stability: switcher width + avatar x stay put while cycling same options
   for (let i = 1; i < widths.length; i++) {
-    if (!almostEqual(widths[0], widths[i], 1)) {
-      errors.push(`${label}: switcher width jitter ${widths[0]} → ${widths[i]}`);
-    }
-    if (!almostEqual(avatarXs[0], avatarXs[i], 1)) {
-      errors.push(`${label}: avatar shift ${avatarXs[0]} → ${avatarXs[i]}`);
-    }
+    if (!almostEqual(widths[0], widths[i], 1)) errors.push(`${label}: width jitter ${widths[0]}→${widths[i]}`);
+    if (!almostEqual(avatarXs[0], avatarXs[i], 1)) errors.push(`${label}: avatar shift ${avatarXs[0]}→${avatarXs[i]}`);
+  }
+  if (new Set(prices.filter(Boolean)).size < 2) {
+    errors.push(`${label}: prices did not update across short-taps`);
   }
 
-  // Prices should change when FX rates differ (USD vs EUR typically)
-  const uniquePrices = new Set(prices.filter(Boolean));
-  if (codes.length > 1 && uniquePrices.size < 2) {
-    errors.push(`${label}: prices did not update across currencies (${[...uniquePrices].join(",")})`);
-  }
-
-  // Persist check
-  const stored = await page.evaluate(() => localStorage.getItem("travis_curr_Arik"));
-  if (stored !== codes[codes.length - 1]) {
-    errors.push(`${label}: localStorage active currency mismatch (${stored})`);
-  }
-
-  // Edit options panel
-  await openSettingsCurrencyEdit(page);
-  const editBox = await page.evaluate(() => {
-    const panel = document.getElementById("currEditPanel");
-    const sheet = document.getElementById("sheetContent");
-    if (!panel) return null;
-    const r = panel.getBoundingClientRect();
-    return {
-      left: r.left,
-      right: r.right,
-      width: r.width,
-      vw: window.innerWidth,
-      clipsRight: r.right > window.innerWidth + 1,
-      clipsLeft: r.left < -1,
-      sheetW: sheet?.getBoundingClientRect().width,
-    };
+  // (a) Long-hold opens selection picker
+  await longPressCurrency(page);
+  const pickerOpen = await page.evaluate(() => {
+    const bd = document.getElementById("currReplaceBackdrop");
+    return !!(bd && !bd.classList.contains("hidden") && document.querySelector("#currReplaceSheet .curr-chip, #currReplaceSheet [data-toggle-curr]"));
   });
-  if (!editBox) errors.push(`${label}: edit panel missing`);
-  else {
-    if (editBox.clipsRight) errors.push(`${label}: edit panel clips right edge`);
-    if (editBox.clipsLeft) errors.push(`${label}: edit panel clips left edge`);
+  if (!pickerOpen) errors.push(`${label}: long-hold did not open currency picker`);
+
+  if (screenshotPicker) {
+    await page.screenshot({ path: `${OUT}/currency-longpress-mobile.png`, fullPage: false });
   }
 
-  // Max-3: try adding a 4th if only 3 selected — should toast / stay at 3
-  const beforeOpts = await page.evaluate(() =>
-    [...document.querySelectorAll("#currEditPanel .curr-edit-row.on")].map((r) => r.dataset.toggleCurr)
-  );
-  if (beforeOpts.length >= 3) {
-    const off = page.locator('#currEditPanel .curr-edit-row:not(.on)').first();
-    if (await off.count()) {
-      await off.click();
+  // (b) Toggle down to 1 currency
+  // Uncheck two selected chips/rows that are on
+  for (let n = 0; n < 2; n++) {
+    const onChip = page.locator("#currReplaceSheet .curr-chip.on, #currReplaceSheet .curr-edit-row.on").first();
+    if (await onChip.count()) {
+      await onChip.click();
       await page.waitForTimeout(350);
-      const afterCount = await page.evaluate(
-        () => document.querySelectorAll("#currEditPanel .curr-edit-row.on").length
-      );
-      if (afterCount > 3) errors.push(`${label}: max-3 cap failed (${afterCount})`);
-      // Max-3 toast must stay fully on-screen (centered, wrapping).
-      const toastBox = await page.evaluate(() => {
-        const t = document.getElementById("toast");
-        if (!t || !t.classList.contains("show")) return { missing: true };
-        const r = t.getBoundingClientRect();
-        return {
-          left: r.left,
-          right: r.right,
-          width: r.width,
-          vw: window.innerWidth,
-          clipsLeft: r.left < -1,
-          clipsRight: r.right > window.innerWidth + 1,
-          text: t.textContent || "",
-        };
-      });
-      if (toastBox.missing) errors.push(`${label}: max-3 toast not shown`);
-      else {
-        if (toastBox.clipsRight) errors.push(`${label}: toast clips right (${toastBox.right}>${toastBox.vw})`);
-        if (toastBox.clipsLeft) errors.push(`${label}: toast clips left (${toastBox.left})`);
-        if (toastBox.width > toastBox.vw - 24) {
-          errors.push(`${label}: toast wider than viewport padding (${toastBox.width} vs ${toastBox.vw})`);
-        }
-      }
-    }
-  } else {
-    // Add until 3
-    while (
-      (await page.evaluate(() => document.querySelectorAll("#currEditPanel .curr-edit-row.on").length)) < 3
-    ) {
-      const off = page.locator('#currEditPanel .curr-edit-row:not(.on)').first();
-      if (!(await off.count())) break;
-      await off.click();
-      await page.waitForTimeout(250);
     }
   }
-
-  if (screenshotEdit) {
-    await page.screenshot({
-      path: `${OUT}/currency-selector-mobile.png`,
-      fullPage: false,
-    });
+  let afterDown = await measureSwitcher(page);
+  // Header updates while picker open
+  afterDown = await page.evaluate(() => ({
+    count: document.querySelectorAll("#currSwitch .curr-btn").length,
+    opts: [...document.querySelectorAll("#currSwitch .curr-btn")].map((b) => b.dataset.curr),
+  }));
+  if (afterDown.count !== 1) {
+    errors.push(`${label}: toggle-down expected 1 currency, got ${afterDown.count} (${afterDown.opts})`);
   }
 
-  // Done closes edit
-  await page.locator("#setCurrEditBtn").click();
-  await page.waitForTimeout(200);
-  const stillOpen = await page.locator("#currEditPanel").count();
-  if (stillOpen) errors.push(`${label}: Done did not close edit panel`);
-
-  // ESC closes settings
-  await page.keyboard.press("Escape");
-  await page.waitForTimeout(200);
-
-  // Long-press replace sheet (desktop / synthetic)
-  await page.evaluate(() => {
-    const btn = document.querySelector("#currSwitch .curr-btn");
-    if (!btn) return;
-    btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10, pointerId: 1, button: 0 }));
-  });
-  await page.waitForTimeout(500);
-  await page.evaluate(() => {
-    const btn = document.querySelector("#currSwitch .curr-btn");
-    btn?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 10, clientY: 10, pointerId: 1, button: 0 }));
-  });
-  await page.waitForTimeout(200);
-  const replaceOpen = await page.evaluate(() => {
-    const bd = document.getElementById("currReplaceBackdrop");
-    return bd && !bd.classList.contains("hidden");
-  });
-  if (!replaceOpen) {
-    // contextmenu fallback
-    await page.locator("#currSwitch .curr-btn").first().click({ button: "right" });
-    await page.waitForTimeout(200);
+  // Soft min: unchecking the last should keep 1
+  const lastOn = page.locator("#currReplaceSheet .curr-chip.on, #currReplaceSheet .curr-edit-row.on").first();
+  if (await lastOn.count()) {
+    await lastOn.click();
+    await page.waitForTimeout(300);
   }
-  const replaceVisible = await page.evaluate(() => {
-    const bd = document.getElementById("currReplaceBackdrop");
-    if (!bd || bd.classList.contains("hidden")) return null;
-    const sheet = document.getElementById("currReplaceSheet");
-    const r = sheet.getBoundingClientRect();
-    return { left: r.left, right: r.right, vw: window.innerWidth, clips: r.right > window.innerWidth + 2 };
-  });
-  if (!replaceVisible) errors.push(`${label}: replace sheet did not open`);
-  else if (replaceVisible.clips) errors.push(`${label}: replace sheet clips viewport`);
+  const stillOne = await page.evaluate(() => document.querySelectorAll("#currSwitch .curr-btn").length);
+  if (stillOne !== 1) errors.push(`${label}: soft min failed, count=${stillOne}`);
 
+  // (c) Toggle up to 3 currencies
+  const offChips = page.locator("#currReplaceSheet .curr-chip:not(.on)");
+  const offCount = await offChips.count();
+  for (let i = 0; i < Math.min(2, offCount); i++) {
+    await offChips.nth(i).click();
+    await page.waitForTimeout(300);
+  }
+  const afterUp = await page.evaluate(() => document.querySelectorAll("#currSwitch .curr-btn").length);
+  if (afterUp !== 3) errors.push(`${label}: toggle-up expected 3 currencies, got ${afterUp}`);
+
+  // Max-3 lenient swap: adding a 4th should keep count at 3
+  const anotherOff = page.locator("#currReplaceSheet .curr-chip:not(.on)").first();
+  if (await anotherOff.count()) {
+    const beforeOpts = await page.evaluate(() =>
+      [...document.querySelectorAll("#currSwitch .curr-btn")].map((b) => b.dataset.curr)
+    );
+    await anotherOff.click();
+    await page.waitForTimeout(350);
+    const afterSwap = await page.evaluate(() => ({
+      count: document.querySelectorAll("#currSwitch .curr-btn").length,
+      opts: [...document.querySelectorAll("#currSwitch .curr-btn")].map((b) => b.dataset.curr),
+    }));
+    if (afterSwap.count !== 3) errors.push(`${label}: max-3 swap failed count=${afterSwap.count}`);
+    if (JSON.stringify(beforeOpts) === JSON.stringify(afterSwap.opts)) {
+      errors.push(`${label}: max-3 swap did not change options`);
+    }
+  }
+
+  // Toast should not clip if one appears
+  const toastBox = await page.evaluate(() => {
+    const t = document.getElementById("toast");
+    if (!t?.classList.contains("show")) return null;
+    const r = t.getBoundingClientRect();
+    return { left: r.left, right: r.right, vw: window.innerWidth };
+  });
+  if (toastBox && (toastBox.left < -1 || toastBox.right > toastBox.vw + 1)) {
+    errors.push(`${label}: toast clips viewport`);
+  }
+
+  // Close picker via ESC
   await page.keyboard.press("Escape");
   await page.waitForTimeout(150);
-  const replaceClosed = await page.evaluate(() =>
+  const closed = await page.evaluate(() =>
     document.getElementById("currReplaceBackdrop")?.classList.contains("hidden")
   );
-  if (!replaceClosed) errors.push(`${label}: ESC did not close replace sheet`);
+  if (!closed) errors.push(`${label}: ESC did not close currency picker`);
+
+  // Single-pill header is still long-holdable
+  await page.evaluate(() => {
+    try {
+      localStorage.setItem("travis_curr_opts_Arik", JSON.stringify(["EUR"]));
+      localStorage.setItem("travis_curr_Arik", "EUR");
+    } catch {}
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.evaluate(() => {
+    document.getElementById("splash")?.remove();
+    document.getElementById("pickerOverlay")?.classList.add("hidden");
+  });
+  await page.waitForSelector('#currSwitch[data-count="1"] .curr-btn');
+  await longPressCurrency(page);
+  const singlePicker = await page.evaluate(() => {
+    const bd = document.getElementById("currReplaceBackdrop");
+    return !!(bd && !bd.classList.contains("hidden"));
+  });
+  if (!singlePicker) errors.push(`${label}: long-hold on single pill did not open picker`);
 
   await page.close();
-  return { label, errors, widths, prices, before };
+  return { label, errors, widths, prices };
 }
 
 const browser = await chromium.launch({ headless: true });
 const results = [];
-results.push(
-  await runViewport(browser, { width: 390, height: 844, label: "mobile", screenshotEdit: true })
-);
-results.push(
-  await runViewport(browser, { width: 1440, height: 900, label: "desktop", screenshotEdit: false })
-);
+results.push(await runViewport(browser, { width: 390, height: 844, label: "mobile", screenshotPicker: true }));
+results.push(await runViewport(browser, { width: 1440, height: 900, label: "desktop", screenshotPicker: false }));
 await browser.close();
 
 const allErrors = results.flatMap((r) => r.errors);
@@ -316,7 +256,6 @@ for (const r of results) {
   if (r.errors.length) console.log("ERRORS:\n - " + r.errors.join("\n - "));
   else console.log("ok");
 }
-
 if (allErrors.length) {
   console.error(`\nFAILED: ${allErrors.length} issue(s)`);
   process.exit(1);

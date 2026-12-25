@@ -614,9 +614,11 @@
       letter-spacing: -0.01em;
     }
     .curr-btn.active { color: var(--text); }
+    .curr-btn.is-pressing { transform: scale(0.92); opacity: 0.88; }
     .curr-btn:focus-visible { outline: 2px solid var(--travis-green); outline-offset: 1px; }
+    .curr-switch, .curr-btn { -webkit-touch-callout: none; }
     /* Plus Jakarta's shekel glyph is unreadable at UI sizes; use a system font for ₪ only */
-    .ils, .curr-btn[data-curr="ILS"], .set-curr-btn[data-curr="ILS"] .ils, .curr-edit-sym .ils { font-family: "Noto Sans", "DejaVu Sans", "Segoe UI", Arial, sans-serif; font-weight: 600; }
+    .ils, .curr-btn[data-curr="ILS"], .set-curr-btn[data-curr="ILS"] .ils, .curr-edit-sym .ils, .curr-chip .ils { font-family: "Noto Sans", "DejaVu Sans", "Segoe UI", Arial, sans-serif; font-weight: 600; }
     .profile-btn {
       display: inline-flex; align-items: center; gap: 7px;
       background: var(--card); border: 1px solid var(--line); border-radius: var(--pill);
@@ -3248,10 +3250,11 @@
       display: inline-flex; align-items: center; gap: 6px;
       border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
       font: inherit; font-size: 13px; font-weight: 700; padding: 8px 12px;
-      border-radius: var(--pill); cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s;
+      border-radius: var(--pill); cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.12s, opacity 0.12s;
       user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
       -webkit-tap-highlight-color: transparent; touch-action: manipulation;
     }
+    .set-curr-btn.is-pressing { transform: scale(0.96); opacity: 0.88; }
     .set-curr-btn.active, .set-curr-btn[aria-pressed="true"] {
       background: var(--travis-green, #19C76B); color: #04140c; border-color: transparent;
     }
@@ -3307,21 +3310,45 @@
       color: var(--travis-green, #19C76B);
     }
     .curr-hold-hint { margin: 8px 0 0; }
-    .curr-replace-backdrop {
+    .curr-replace-backdrop,
+    .curr-picker-backdrop {
       z-index: 1200;
       padding-left: max(0px, env(safe-area-inset-left));
       padding-right: max(0px, env(safe-area-inset-right));
       box-sizing: border-box;
     }
-    .curr-replace-sheet {
+    .curr-replace-sheet,
+    .curr-picker-sheet {
       max-height: min(78vh, 640px);
       width: min(100%, 560px);
       max-width: 100%;
       box-sizing: border-box;
       overflow-x: hidden;
     }
-    .curr-replace-list { max-height: min(52vh, 420px); }
+    .curr-replace-list,
+    .curr-picker-list { max-height: min(48vh, 380px); }
     .curr-edit-row.is-slot { outline: 1px solid var(--travis-green, #19C76B); }
+    .curr-chip-row {
+      display: flex; flex-wrap: wrap; gap: 8px;
+      margin: 4px 0 12px;
+    }
+    .curr-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+      font: inherit; font-size: 13px; font-weight: 700; padding: 8px 12px;
+      border-radius: var(--pill); cursor: pointer;
+      -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+      user-select: none; -webkit-user-select: none;
+      transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.12s;
+    }
+    .curr-chip:active { transform: scale(0.96); }
+    .curr-chip.on {
+      background: var(--travis-green, #19C76B); color: #04140c; border-color: transparent;
+    }
+    .curr-chip-code { font-size: 11.5px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.9; }
+    .curr-picker-hint {
+      font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 10px;
+    }
 
 
     /* ---------- Desktop left rail (Store.fun style) + Travis FAB ---------- */
@@ -4363,9 +4390,9 @@
     <div class="sheet share-sheet" id="shareSheet" data-scroll-lock-scroll></div>
   </div>
 
-  <!-- Long-press replace currency -->
-  <div id="currReplaceBackdrop" class="sheet-backdrop curr-replace-backdrop hidden" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Replace currency">
-    <div class="sheet curr-replace-sheet" id="currReplaceSheet"></div>
+  <!-- Long-press currency picker (1–3 header options) -->
+  <div id="currReplaceBackdrop" class="sheet-backdrop curr-picker-backdrop curr-replace-backdrop hidden" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Choose currencies">
+    <div class="sheet curr-picker-sheet curr-replace-sheet" id="currReplaceSheet"></div>
   </div>
 
   <!-- Mobile bottom navigation: Explore | Plan | Voyager | Votes | Tab -->
