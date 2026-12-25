@@ -312,7 +312,8 @@ function AppHomePage() {
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <JoinWithCode compact />
+            {/* Empty state already has Join with code under New trip — avoid a duplicate. */}
+            {trips.length > 0 ? <JoinWithCode compact /> : null}
             <GlassButton size="sm" surface="frosted" onClick={() => router.push("/app/auth")}>
               Settings
             </GlassButton>
@@ -322,7 +323,7 @@ function AppHomePage() {
         <header className="mb-8 hidden items-end justify-between gap-6 lg:flex">
           <h1 className="font-display text-3xl font-bold tracking-tight xl:text-4xl">Trips</h1>
           <div className="flex shrink-0 items-center gap-3">
-            <JoinWithCode />
+            {trips.length > 0 ? <JoinWithCode /> : null}
             <button
               type="button"
               className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-5 py-2.5 text-sm font-bold leading-none text-white shadow-[0_8px_20px_rgba(25,199,107,0.25)] transition hover:brightness-105 active:scale-[0.985]"
