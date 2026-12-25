@@ -1,11 +1,20 @@
 "use client";
 
 import { useId } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/utils";
+
+/** Keep in sync with HeroVoyager fly-in duration. */
+const VOYAGER_INTRO_DURATION = 1.2;
 
 type MotifProps = {
   className?: string;
   tone?: "light" | "dark" | "brand";
+};
+
+type FlightTrailProps = MotifProps & {
+  /** Draw the dashed path in sync with the hero UFO intro. */
+  animateDraw?: boolean;
 };
 
 function tones(tone: MotifProps["tone"] = "brand") {
@@ -144,19 +153,62 @@ export function SkiMark({ className, tone = "brand" }: MotifProps) {
   );
 }
 
-export function FlightTrail({ className, tone = "light" }: MotifProps) {
+export function FlightTrail({ className, tone = "light", animateDraw = false }: FlightTrailProps) {
   const c = tones(tone);
+  const reduce = useReducedMotion();
+  const draw = animateDraw && !reduce;
+  const uid = useId();
+  const clipId = `${uid}-trail-clip`;
+  // Approximate path length for stroke-dashoffset draw-in of the dashed trail.
+  const pathLen = 290;
+
   return (
     <svg viewBox="0 0 240 80" className={cn("overflow-visible", className)} aria-hidden fill="none">
-      <path
-        d="M8 62 C60 12 120 8 180 28 C200 36 220 40 232 38"
-        stroke={c.fill}
-        strokeWidth="2"
-        strokeDasharray="2 10"
-        strokeLinecap="round"
-        opacity="0.55"
+      <defs>
+        <clipPath id={clipId}>
+          <motion.rect
+            x="0"
+            y="0"
+            height="80"
+            initial={draw ? { width: 0 } : false}
+            animate={{ width: 240 }}
+            transition={
+              draw
+                ? { duration: VOYAGER_INTRO_DURATION, ease: [0.16, 1, 0.3, 1] }
+                : { duration: 0 }
+            }
+          />
+        </clipPath>
+      </defs>
+      <g clipPath={draw ? `url(#${clipId})` : undefined}>
+        <motion.path
+          d="M8 62 C60 12 120 8 180 28 C200 36 220 40 232 38"
+          stroke={c.fill}
+          strokeWidth="2"
+          strokeDasharray="2 10"
+          strokeLinecap="round"
+          opacity={0.55}
+          initial={draw ? { strokeDashoffset: pathLen } : false}
+          animate={{ strokeDashoffset: 0 }}
+          transition={
+            draw
+              ? { duration: VOYAGER_INTRO_DURATION, ease: [0.16, 1, 0.3, 1] }
+              : { duration: 0 }
+          }
+        />
+      </g>
+      <motion.path
+        d="M218 28 L236 36 L218 46 L224 36 Z"
+        fill={c.accent}
+        initial={draw ? { opacity: 0, scale: 0.6 } : false}
+        animate={{ opacity: 0.9, scale: 1 }}
+        transition={
+          draw
+            ? { duration: 0.28, delay: VOYAGER_INTRO_DURATION * 0.82, ease: [0.16, 1, 0.3, 1] }
+            : { duration: 0 }
+        }
+        style={{ transformOrigin: "224px 36px" }}
       />
-      <path d="M218 28 L236 36 L218 46 L224 36 Z" fill={c.accent} opacity="0.9" />
     </svg>
   );
 }

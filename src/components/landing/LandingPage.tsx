@@ -10,6 +10,7 @@ import {
   useTransform,
 } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
+import { HeroVoyager } from "@/components/landing/HeroVoyager";
 import { LandingBotGathering } from "@/components/landing/LandingBotGathering";
 import { LandingChromeLock } from "@/components/landing/LandingChromeLock";
 import { ScrollVoyager } from "@/components/landing/ScrollVoyager";
@@ -214,6 +215,7 @@ function Hero() {
 
       <motion.div style={{ y: drift }} className="pointer-events-none absolute inset-0" aria-hidden>
         <FlightTrail
+          animateDraw
           className="absolute left-[2%] top-[32%] hidden w-[min(400px,38vw)] opacity-30 lg:block xl:left-[4%] xl:top-[30%] xl:w-[min(420px,36vw)]"
           tone="light"
         />
@@ -240,45 +242,40 @@ function Hero() {
         style={{ y, opacity }}
         className="relative z-10 mx-auto grid min-h-[calc(100dvh-68px)] w-full max-w-6xl items-center gap-10 px-5 pb-28 pt-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-8 lg:pb-20 lg:pt-4 sm:px-8"
       >
-        <motion.div
-          initial={reduce ? false : { opacity: 0, y: 28 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.9, ease: EASE }}
-          className="flex flex-col items-center text-center lg:items-start lg:text-left"
-        >
+        <div className="flex flex-col items-center text-center lg:items-start lg:text-left">
           <div className="flex flex-col items-center lg:flex-row lg:items-center lg:gap-3 xl:gap-4">
-            <motion.div
-              animate={reduce ? undefined : { y: [0, -10, 0], rotate: [-4, -2, -4] }}
-              transition={{ duration: 4.8, repeat: Infinity, ease: "easeInOut" }}
-              className="mb-1 shrink-0 lg:mb-0 lg:translate-y-3"
+            <HeroVoyager />
+            <motion.h1
+              initial={reduce ? false : { opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.42, delay: reduce ? 0 : 0.52, ease: EASE }}
+              className="font-display text-[clamp(3.5rem,12vw,7rem)] font-extrabold leading-[0.9] tracking-[-0.045em] text-white"
             >
-              <span className="inline-flex lg:hidden">
-                <Voyager size={112} expression="idle" pose="lift-off" color="#19C76B" />
-              </span>
-              {/* Desktop: match capital "T" cap height (~116–128px box next to 7rem Travis) */}
-              <span className="hidden lg:inline-flex xl:hidden">
-                <Voyager size={116} expression="idle" pose="lift-off" color="#19C76B" />
-              </span>
-              <span className="hidden xl:inline-flex">
-                <Voyager size={128} expression="idle" pose="lift-off" color="#19C76B" />
-              </span>
-            </motion.div>
-            <h1 className="font-display text-[clamp(3.5rem,12vw,7rem)] font-extrabold leading-[0.9] tracking-[-0.045em] text-white">
               Travis
-            </h1>
+            </motion.h1>
           </div>
-          <p className="mt-4 max-w-md font-display text-xl font-semibold tracking-tight text-[#FFDA55] sm:text-2xl">
+          <motion.p
+            initial={reduce ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4, delay: reduce ? 0 : 0.66, ease: EASE }}
+            className="mt-4 max-w-md font-display text-xl font-semibold tracking-tight text-[#FFDA55] sm:text-2xl"
+          >
             Travel, made multiplayer.
-          </p>
-          <div className="mt-9 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
+          </motion.p>
+          <motion.div
+            initial={reduce ? false : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.38, delay: reduce ? 0 : 0.78, ease: EASE }}
+            className="mt-9 flex flex-wrap items-center justify-center gap-3 lg:justify-start"
+          >
             <CtaLink href="/app" variant="primary" className="min-w-[168px]">
               Start trip
             </CtaLink>
             <CtaLink href="#group-chat" variant="ghost-dark" className="min-w-[140px]">
               See how
             </CtaLink>
-          </div>
-        </motion.div>
+          </motion.div>
+        </div>
 
         <div className="hidden justify-center lg:flex lg:justify-end">
           <HeroProductPreview />
