@@ -1242,7 +1242,7 @@
       box-shadow: none;
     }
     @media (min-width: 700px) {
-      .explore-tabs { max-width: 520px; }
+      .explore-tabs { max-width: 420px; }
       .plan-tabs { max-width: 460px; }
     }
     .explore-tab, .plan-tab {
@@ -1264,20 +1264,101 @@
     .explore-panel.hidden { display: none; }
     .plan-panel { padding: 0 var(--gutter); }
     @media (min-width: 700px) { .plan-panel { padding: 0; } }
-    .pick-list { display: flex; flex-direction: column; gap: 10px; }
+    .pick-list { display: flex; flex-direction: column; gap: 14px; }
     .pick-card {
-      border: 1px solid var(--border); border-radius: var(--r-lg); padding: 14px;
-      background: var(--card); display: flex; flex-direction: column; gap: 10px;
+      border: 1px solid var(--border); border-radius: 18px; padding: 0;
+      background: var(--card); display: flex; flex-direction: column; gap: 0;
+      overflow: hidden; min-width: 0;
     }
-    .pick-card-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
-    .pick-card-title { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; }
-    .pick-card-meta { font-size: 13px; color: var(--muted); margin-top: 3px; font-weight: 500; }
-    .pick-card-note { font-size: 13.5px; color: var(--text); margin-top: 6px; line-height: 1.4; }
+    .pick-card-media {
+      position: relative;
+      aspect-ratio: 16 / 10;
+      width: 100%;
+      background: var(--surface-2);
+      overflow: hidden;
+    }
+    .pick-card-photo {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
     .pick-card-badge {
-      flex-shrink: 0; font-size: 11px; font-weight: 800; padding: 5px 9px;
-      border-radius: var(--pill); background: var(--surface-2); color: var(--deep-forest);
+      position: absolute; left: 10px; top: 10px; z-index: 2;
+      font-size: 11px; font-weight: 800; padding: 5px 9px;
+      border-radius: var(--pill); background: rgba(255,255,255,0.92);
+      color: var(--deep-forest); backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px); box-shadow: 0 1px 4px rgba(0,0,0,0.12);
     }
     .pick-card-badge.host { background: #1f1a17; color: #f6e7c8; }
+    .pick-card-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    .pick-card-head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+    .pick-card-copy { flex: 1; min-width: 0; }
+    .pick-card-title { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; }
+    .pick-card-meta { font-size: 13px; color: var(--muted); margin-top: 3px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pick-card-note {
+      font-size: 13px; color: var(--muted); margin-top: 4px; line-height: 1.4;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .pick-card-cal-btn {
+      flex-shrink: 0; width: 36px; height: 36px; border-radius: 12px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--deep-forest);
+      display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
+    }
+    .pick-card-cal-btn svg { width: 16px; height: 16px; }
+    .pick-card-cal-btn.is-scheduled {
+      background: color-mix(in srgb, var(--travis-green) 18%, transparent);
+      border-color: color-mix(in srgb, var(--travis-green) 40%, transparent);
+    }
+    .pick-card .vote-row { margin: 0; }
+    .pick-card-cal { display: none; }
+
+    /* Activities: category pills with icon + count */
+    .act-sec-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .act-sec-pill svg { width: 14px; height: 14px; flex-shrink: 0; opacity: 0.85; }
+    .act-sec-pill .pill-cnt {
+      font-size: 11px; font-weight: 800; opacity: 0.72;
+      background: color-mix(in srgb, currentColor 12%, transparent);
+      padding: 1px 6px; border-radius: 999px;
+    }
+    .cat-pill.active.act-sec-pill .pill-cnt { opacity: 0.9; }
+
+    /* Activities All: grouped sections */
+    .act-groups { display: flex; flex-direction: column; gap: 22px; }
+    .act-group-head {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+      margin: 0 0 10px; padding: 0 2px;
+    }
+    .act-group-title {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 17px; font-weight: 800; letter-spacing: -0.02em; margin: 0;
+    }
+    .act-group-title .pill-cnt {
+      font-size: 12px; font-weight: 800; color: var(--muted);
+      background: var(--surface-2); padding: 2px 8px; border-radius: 999px;
+    }
+    .act-group-see {
+      border: 0; background: transparent; color: var(--deep-forest);
+      font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; padding: 4px 0;
+      white-space: nowrap;
+    }
+    html[data-theme="dark"] .act-group-see { color: var(--travis-green); }
+    @media (prefers-color-scheme: dark) {
+      html:not([data-theme="light"]) .act-group-see { color: var(--travis-green); }
+    }
+    .act-groups,
+    .act-group { width: 100%; min-width: 0; }
+    .act-group-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    @media (min-width: 700px) and (max-width: 1023px) {
+      .pick-list:not(.pick-list--grouped),
+      .act-group-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px 14px;
+      }
+    }
     .pick-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
     .pick-toolbar .page-sub { margin: 0; }
     .plan-head { margin: 0 0 12px; }
@@ -3433,7 +3514,6 @@
     .tab-desktop { display: contents; }
     .plan-desktop { display: contents; }
     .votes-board { display: contents; }
-    .pick-card-photo { display: none; }
     .plan-side-card, .plan-side-stat { display: none; }
 
     @media (min-width: 1024px) {
@@ -3456,7 +3536,8 @@
       .brand-mark { width: 38px; height: 38px; }
       .header-actions { gap: 10px; }
       .pin-tabs-row { padding: 8px var(--gutter) 10px; }
-      .explore-tabs, .plan-tabs { max-width: 560px; }
+      .explore-tabs { max-width: 460px; }
+      .plan-tabs { max-width: 560px; }
 
       /* Flights: full-width horizontal scannable rows */
       .flight-list {
@@ -3546,44 +3627,34 @@
         gap: 28px 20px;
       }
 
-      /* Food & Activities: visual multi-column cards */
-      .pick-list {
+      /* Activities (incl. Food subsection): visual multi-column cards.
+         Grouped All view keeps the outer list as a single-column stack;
+         only the inner card grids use 3 columns. */
+      .pick-list--grouped {
+        display: flex;
+        flex-direction: column;
+        gap: 0;
+      }
+      .pick-list:not(.pick-list--grouped),
+      .act-group-grid {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 20px 18px;
       }
+      .act-groups,
+      .act-group {
+        width: 100%;
+        min-width: 0;
+        grid-column: 1 / -1;
+      }
       .pick-card {
-        padding: 0;
-        overflow: hidden;
-        gap: 0;
         border-radius: 20px;
         transition: transform 0.2s var(--ease-out);
       }
       .pick-card:hover { transform: translateY(-2px); }
-      .pick-card-photo {
-        display: block;
-        aspect-ratio: 16 / 10;
-        width: 100%;
-        object-fit: cover;
-        background: var(--surface-2);
-      }
-      .pick-card-top {
-        padding: 14px 14px 6px;
-        flex-direction: column;
-        gap: 6px;
-      }
-      .pick-card .vote-row,
-      .pick-card-cal {
-        margin: 0 14px 14px;
-      }
-      .pick-card-note {
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
-        font-size: 13px;
-        color: var(--muted);
-      }
+      .act-groups { gap: 28px; }
+      .act-group-head { margin-bottom: 12px; }
+      .act-group-title { font-size: 20px; }
 
       /* Plan: day list + sticky trip overview */
       .plan-desktop {
@@ -3927,7 +3998,6 @@
             <div class="explore-tabs" id="exploreTabs" role="tablist" aria-label="Explore">
               <button class="explore-tab active" data-explore="flights" type="button" role="tab" aria-selected="true">Flights</button>
               <button class="explore-tab" data-explore="stays" type="button" role="tab" aria-selected="false">Stays</button>
-              <button class="explore-tab" data-explore="food" type="button" role="tab" aria-selected="false">Food</button>
               <button class="explore-tab" data-explore="activities" type="button" role="tab" aria-selected="false">Activities</button>
             </div>
           </div>
@@ -3986,9 +4056,19 @@
         </div>
       </div>
 
-      <div class="pin-band hidden" id="pinFiltersFood">
+      <div class="pin-band hidden" id="pinFiltersActivities">
         <div class="filter-row">
-          <div class="pill-group" id="foodFilterPills">
+          <div class="pill-group" id="actSectionPills" role="group" aria-label="Activity categories">
+            <button class="cat-pill active" data-actsec="all" type="button">All</button>
+            <button class="cat-pill" data-actsec="food" type="button">Food</button>
+            <button class="cat-pill" data-actsec="culture" type="button">Culture</button>
+            <button class="cat-pill" data-actsec="entertainment" type="button">Entertainment</button>
+            <button class="cat-pill" data-actsec="outdoors" type="button">Outdoors</button>
+            <button class="cat-pill" data-actsec="business" type="button">Business</button>
+          </div>
+        </div>
+        <div class="filter-row hidden" id="actFoodSubFilters">
+          <div class="pill-group" id="foodFilterPills" role="group" aria-label="Food filters">
             <button class="cat-pill active" data-foodf="all" type="button">All</button>
             <button class="cat-pill" data-foodf="hosts" type="button">Hosts</button>
             <button class="cat-pill" data-foodf="eat" type="button">Eat</button>
@@ -4023,7 +4103,7 @@
       <div id="homeSummary" class="home-shell"></div>
     </section>
 
-    <!-- EXPLORE: Flights · Stays · Food · Activities (tabs/filters live in fixed chrome) -->
+    <!-- EXPLORE: Flights · Stays · Activities (tabs/filters live in fixed chrome; Food lives under Activities) -->
     <section id="view-explore" class="view">
       <div id="explore-flights" class="explore-panel">
         <div class="pick-toolbar">
@@ -4050,13 +4130,6 @@
           <div class="deck-right"><span class="deck-pos" id="stayPos"></span><div class="deck-arrows"><button class="deck-arrow" data-deck="staysGrid:-1" type="button" aria-label="Previous stay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button><button class="deck-arrow" data-deck="staysGrid:1" type="button" aria-label="Next stay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button></div></div>
         </div>
         <button class="view-fab" id="staysViewFab" type="button"></button>
-      </div>
-
-      <div id="explore-food" class="explore-panel hidden">
-        <div class="pick-toolbar">
-          <div class="page-sub soft" id="foodMeta">Restaurants, tapas &amp; bars</div>
-        </div>
-        <div id="foodList" class="pick-list"></div>
       </div>
 
       <div id="explore-activities" class="explore-panel hidden">
