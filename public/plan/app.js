@@ -366,6 +366,10 @@ function openAddToCalendarSheet(item) {
   ).join("");
 
   const content = document.getElementById("sheetContent");
+  content.classList.remove("pick-sheet");
+  document.getElementById("sheetBackdrop")?.classList.remove("pick-open");
+  destroyPickModalMap();
+  pickSheetState = null;
   openSheetStayId = null;
   content.innerHTML =
     '<div class="sheet-grab"></div>' +
@@ -4463,23 +4467,43 @@ function showSheet() {
   const sheet = document.getElementById("sheetContent");
   bd.classList.remove("hidden");
   sheet.scrollTop = 0;
+  const scroll = sheet.querySelector(".pick-sheet-scroll");
+  if (scroll) scroll.scrollTop = 0;
   if (M) {
-    anim(bd, { backgroundColor: ["rgba(0,0,0,0)", "rgba(0,0,0,0.45)"] }, { duration: 0.25 });
-    if (window.innerWidth < 640) anim(sheet, { y: ["100%", "0%"] }, { type: "spring", stiffness: 380, damping: 38 });
+    const mobileBreak = sheet.classList.contains("pick-sheet") ? 768 : 640;
+    anim(bd, { backgroundColor: ["rgba(0,0,0,0)", sheet.classList.contains("pick-sheet") ? "rgba(18,22,34,0.48)" : "rgba(0,0,0,0.45)"] }, { duration: 0.25 });
+    if (window.innerWidth < mobileBreak) anim(sheet, { y: ["100%", "0%"] }, { type: "spring", stiffness: 380, damping: 38 });
     else anim(sheet, { opacity: [0, 1], scale: [0.96, 1], y: [12, 0] }, SPRING);
   }
 }
 
 let sheetClosing = false;
+function resetSheetChrome() {
+  destroyStayModalMap();
+  destroyPickModalMap();
+  pickSheetState = null;
+  openSheetStayId = null;
+  const sheet = document.getElementById("sheetContent");
+  const bd = document.getElementById("sheetBackdrop");
+  sheet?.classList.remove("pick-sheet");
+  bd?.classList.remove("pick-open");
+}
 function closeSheet() {
   const bd = document.getElementById("sheetBackdrop");
   if (bd.classList.contains("hidden") || sheetClosing) return;
   const sheet = document.getElementById("sheetContent");
-  const done = () => { destroyStayModalMap(); openSheetStayId = null; sheetClosing = false; bd.classList.add("hidden"); sheet.style.transform = ""; sheet.style.opacity = ""; };
+  const done = () => {
+    resetSheetChrome();
+    sheetClosing = false;
+    bd.classList.add("hidden");
+    sheet.style.transform = "";
+    sheet.style.opacity = "";
+  };
   if (!M) return done();
   sheetClosing = true;
   anim(bd, { backgroundColor: "rgba(0,0,0,0)" }, { duration: 0.22 });
-  const a = window.innerWidth < 640
+  const mobile = window.innerWidth < (sheet.classList.contains("pick-sheet") ? 768 : 640);
+  const a = mobile
     ? anim(sheet, { y: "100%" }, { duration: 0.24, ease: [0.4, 0, 1, 1] })
     : anim(sheet, { opacity: 0, scale: 0.97 }, { duration: 0.18 });
   if (a?.finished) a.finished.then(done).catch(done); else done();
@@ -4496,7 +4520,8 @@ function enableSheetDrag() {
     bd.style.backgroundColor = `rgba(0,0,0,${(0.45 * (1 - p)).toFixed(3)})`;
   };
   sheet.addEventListener("touchstart", e => {
-    if (window.innerWidth >= 640 || sheetClosing) return;
+    const mobileBreak = sheet.classList.contains("pick-sheet") ? 768 : 640;
+    if (window.innerWidth >= mobileBreak || sheetClosing) return;
     fromGal = !!e.target.closest("[data-gal]");
     const onGrab = e.target.closest(".sheet-grab, .sheet-head");
     if (sheet.scrollTop > 0 && !onGrab) { startY = null; return; }
@@ -4535,7 +4560,6 @@ function enableSheetDrag() {
     const flick = vy > 0.55 && dy > 36;
     if (dy > 110 || flick) {
       sheetClosing = true;
-      openSheetStayId = null;
       const dist = Math.max(0, sheet.offsetHeight - dy);
       const ms = Math.round(Math.min(320, Math.max(160, dist * 0.45)));
       sheet.style.transition = `transform ${ms}ms cubic-bezier(0.22, 0.8, 0.28, 1)`;
@@ -4547,6 +4571,7 @@ function enableSheetDrag() {
         bd.style.transition = "";
         sheet.style.transform = "";
         bd.style.backgroundColor = "";
+        resetSheetChrome();
         bd.classList.add("hidden");
         sheetClosing = false;
       }, ms + 20);
@@ -4815,6 +4840,10 @@ function openStaySheet(stayId) {
   const t = getTally(stay.id);
 
   const content = document.getElementById("sheetContent");
+  content.classList.remove("pick-sheet");
+  document.getElementById("sheetBackdrop")?.classList.remove("pick-open");
+  destroyPickModalMap();
+  pickSheetState = null;
   content.innerHTML = `
     ${SHEET_TOP}
     ${galleryHtml(stay, "sheet")}
@@ -5488,12 +5517,12 @@ function renderResults() {
     const food = allFoodItems().map(r => ({
       id: r.id, kind: "food", title: r.name,
       sub: `Food · ${[r.area, r.tag].filter(Boolean).join(" · ")}`,
-      priceUsd: null, t: getTally(r.id), open: () => setExploreTab("activities", { actSection: "food" })
+      priceUsd: null, t: getTally(r.id), open: () => openExplorePickSheet(r)
     }));
     const xp = (EXPLORE_ACTIVITIES || []).map(a => ({
       id: a.id, kind: "activity", title: a.name,
       sub: `Activity · ${[a.area, a.tag].filter(Boolean).join(" · ")}`,
-      priceUsd: null, t: getTally(a.id), open: () => setExploreTab("activities", { actSection: activitySectionOf(a) })
+      priceUsd: null, t: getTally(a.id), open: () => openExplorePickSheet(a)
     }));
     items = [...flights, ...stays, ...food, ...xp, ...acts];
   } else if (state.resTab === "flights") {
@@ -6005,10 +6034,16 @@ function renderTravisMsgs() {
     jumpFromTravisChat("stays", `[data-open-stay="${CSS.escape(b.dataset.jumpStay)}"]`);
   }));
   el.querySelectorAll("[data-jump-food]").forEach(b => b.addEventListener("click", () => {
-    jumpFromTravisChat("food", `[data-pick-id="${CSS.escape(b.dataset.jumpFood)}"]`);
+    const pick = resolveExplorePick(b.dataset.jumpFood);
+    closeTravisAssistant();
+    if (pick) openExplorePickSheet(pick);
+    else jumpFromTravisChat("food", `[data-pick-id="${CSS.escape(b.dataset.jumpFood)}"]`);
   }));
   el.querySelectorAll("[data-jump-activity]").forEach(b => b.addEventListener("click", () => {
-    jumpFromTravisChat("activities", `[data-pick-id="${CSS.escape(b.dataset.jumpActivity)}"]`);
+    const pick = resolveExplorePick(b.dataset.jumpActivity);
+    closeTravisAssistant();
+    if (pick) openExplorePickSheet(pick);
+    else jumpFromTravisChat("activities", `[data-pick-id="${CSS.escape(b.dataset.jumpActivity)}"]`);
   }));
   el.querySelectorAll("[data-jump-votes]").forEach(b => b.addEventListener("click", () => {
     closeTravisAssistant();
@@ -6281,6 +6316,24 @@ function wireExploreActList(list) {
   wirePickCalendarActions(list);
   list.querySelectorAll("[data-act-see]").forEach(btn => {
     btn.addEventListener("click", () => setActSection(btn.dataset.actSee, { scroll: true }));
+  });
+  list.querySelectorAll("[data-pick-id]").forEach(card => {
+    card.setAttribute("role", "button");
+    if (!card.hasAttribute("tabindex")) card.tabIndex = 0;
+    const open = () => {
+      const item = resolveExplorePick(card.dataset.pickId);
+      if (item) openExplorePickSheet(item);
+    };
+    card.addEventListener("click", e => {
+      if (e.target.closest("[data-stop-prop], .vote-row, .vbtn, .pick-card-cal-btn, [data-add-cal], [data-cal-badge], button, a, input, textarea, select")) return;
+      open();
+    });
+    card.addEventListener("keydown", e => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      if (e.target !== card) return;
+      e.preventDefault();
+      open();
+    });
   });
 }
 
@@ -6825,22 +6878,396 @@ if (state.nav === "plan") setPlanTab(state.planTab);
 
 if (planParam === "map") { setExploreTab("stays"); setStaysView("map"); }
 
-/* ================= Option detail modals for flights & activities ================= */
+/* ================= Explore pick detail modal (food + activities) ================= */
+const PICK_CORE_DAYS = [
+  { date: "2027-05-27", label: "Thu 27" },
+  { date: "2027-05-28", label: "Fri 28" },
+  { date: "2027-05-29", label: "Sat 29" },
+  { date: "2027-05-30", label: "Sun 30" },
+];
+const FOOD_SLOTS = ["20:00", "20:30", "21:15", "22:00"];
+const ACTIVITY_SLOTS_UI = ["10:00", "11:30", "14:00", "16:30"];
+const AREA_COORDS = {
+  salesas: [40.4245, -3.6955],
+  retiro: [40.4155, -3.6845],
+  salamanca: [40.425, -3.683],
+  chueca: [40.4225, -3.6975],
+  chamberí: [40.43896, -3.7053],
+  chamberi: [40.43896, -3.7053],
+  almagro: [40.4335, -3.693],
+  sol: [40.4169, -3.7035],
+  malasaña: [40.42671, -3.70423],
+  malasana: [40.42671, -3.70423],
+  "conde duque": [40.4285, -3.7085],
+  "las letras": [40.4145, -3.6995],
+  letras: [40.4145, -3.6995],
+  "la latina": [40.4115, -3.7085],
+  lavapiés: [40.4095, -3.7005],
+  lavapies: [40.4095, -3.7005],
+  justicia: [40.4255, -3.6965],
+  centro: [40.4168, -3.7038],
+  ópera: [40.4182, -3.7125],
+  opera: [40.4182, -3.7125],
+  toledo: [39.8628, -4.0273],
+  "paseo del prado": [40.415, -3.694],
+  "parque del oeste": [40.42407, -3.71761],
+  trafalgar: [40.431, -3.701],
+  ponzano: [40.4385, -3.698],
+  vallehermoso: [40.43414, -3.70873],
+};
+let pickModalMap = null;
+let pickSheetState = null;
+
+function destroyPickModalMap() {
+  if (pickModalMap) { pickModalMap.remove(); pickModalMap = null; }
+}
+
+function hashStr(s) {
+  let h = 2166136261;
+  for (let i = 0; i < String(s || "").length; i++) {
+    h ^= String(s).charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h >>> 0);
+}
+
+function resolveExplorePick(id) {
+  if (!id) return null;
+  return allFoodItems().find(r => r.id === id)
+    || (EXPLORE_ACTIVITIES || []).find(a => a.id === id)
+    || allExploreActivities().find(a => a.id === id)
+    || null;
+}
+
+function pickIsFood(item) {
+  if (!item) return false;
+  if (isFoodKind(item.kind)) return true;
+  return RECOMMENDATIONS.some(r => r.id === item.id);
+}
+
+function pickCoords(item) {
+  if (item?.lat != null && item?.lng != null) return { lat: item.lat, lng: item.lng };
+  const area = String(item?.area || "").toLowerCase();
+  for (const [key, coords] of Object.entries(AREA_COORDS)) {
+    if (area.includes(key)) return { lat: coords[0], lng: coords[1] };
+  }
+  const name = String(item?.name || "").toLowerCase();
+  if (/toledo/.test(name)) return { lat: 39.8628, lng: -4.0273 };
+  if (/prado|thyssen/.test(name)) return { lat: 40.41379, lng: -3.69204 };
+  if (/retiro/.test(name)) return { lat: 40.41495, lng: -3.68328 };
+  if (/debod/.test(name)) return { lat: 40.42407, lng: -3.71761 };
+  if (/palace|palacio/.test(name)) return { lat: 40.41674, lng: -3.71362 };
+  return { lat: 40.4168, lng: -3.7038 };
+}
+
+function explorePickPhotos(item) {
+  const primary = pickPhotoForItem(item);
+  const foodPool = [PHOTOS.dining, PHOTOS.plated, PHOTOS.restaurant, PHOTOS.seafood, PHOTOS.steakPlate, PHOTOS.pasta, PHOTOS.sushi, PHOTOS.cocktail, PHOTOS.wine, PHOTOS.coffee, PHOTOS.dessert, PHOTOS.salad];
+  const actPool = [PHOTOS.centro, PHOTOS.park, PHOTOS.museum, PHOTOS.sunset, PHOTOS.walkCity, PHOTOS.madridStreet, PHOTOS.palacio, PHOTOS.retiro, PHOTOS.granVia, PHOTOS.cultureShow, PHOTOS.travel];
+  const pool = (pickIsFood(item) ? foodPool : actPool).filter(Boolean);
+  const h = hashStr(item.id);
+  const extras = [];
+  for (let i = 0; extras.length < 2 && i < pool.length; i++) {
+    const u = pool[(h + i * 3) % pool.length];
+    if (u && u !== primary && !extras.includes(u)) extras.push(u);
+  }
+  if (extras.length < 2) {
+    for (const u of Object.values(PHOTOS)) {
+      if (u && u !== primary && !extras.includes(u)) extras.push(u);
+      if (extras.length >= 2) break;
+    }
+  }
+  return [primary, ...extras].filter(Boolean).slice(0, 3);
+}
+
+function pickDetailMeta(item) {
+  const food = pickIsFood(item);
+  const h = hashStr(item.id);
+  const stars = Number(item.linStars) || 0;
+  const rating = food
+    ? (stars >= 3 ? 4.8 : stars === 2 ? 4.6 : stars === 1 ? 4.4 : 4.2 + (h % 6) / 10)
+    : (4.3 + (h % 7) / 10);
+  const reviews = 120 + (h % 1800);
+  const tag = item.tag || (food ? "Food" : "Activity");
+  const category = item.couple ? "Hosts" : tag;
+  const priceUsd = food
+    ? (item.kind === "coffee" ? 9 + (h % 6)
+      : item.kind === "drink" || item.kind === "bar" ? 14 + (h % 10)
+      : /seafood|steak|japanese|grill|fusion|creative/i.test(tag) ? 45 + (h % 25)
+      : /tapas|tortilla|vermouth|market/i.test(tag) ? 18 + (h % 12)
+      : 28 + (h % 18))
+    : (/museum|palace|flamenco|day trip/i.test(tag) ? 14 + (h % 16) : (h % 3 === 0 ? 0 : 8 + (h % 12)));
+  const hours = food
+    ? (item.kind === "coffee" ? "08:30 to 18:00"
+      : item.kind === "drink" || item.kind === "bar" ? "18:00 to 01:30"
+      : "13:00 to 16:00 · 20:00 to 23:30")
+    : null;
+  const duration = food ? null
+    : (/day trip/i.test(tag) ? "Full day" : /museum|palace/i.test(tag) ? "About 2 hours" : /park|walk|neighborhood/i.test(tag) ? "1 to 2 hours" : "About 90 min");
+  const addrBase = String(item.area || "Madrid").split("·")[0].trim();
+  const streets = ["Calle de Hortaleza", "Calle de Ponzano", "Calle de Serrano", "Calle de Fuencarral", "Plaza de Olavide", "Calle de Prim", "Calle de Alcalá"];
+  const address = food
+    ? `${streets[h % streets.length]} · ${addrBase}, Madrid`
+    : `${addrBase}, Madrid`;
+  const highlightPool = food
+    ? ["Great for groups", "Book ahead", "Walk-in friendly", "Late kitchen", "Host pick", "Good for 7"]
+    : ["Great for groups", "Book ahead", "Go early", "Photo stop", "Host pick", "Easy meetup"];
+  const highlights = [highlightPool[h % highlightPool.length], highlightPool[(h + 2) % highlightPool.length], highlightPool[(h + 4) % highlightPool.length]]
+    .filter((v, i, a) => a.indexOf(v) === i)
+    .slice(0, 3);
+  const snippetPool = food
+    ? [
+      { text: "Perfect for our group of seven. Share plates, easy pacing.", by: "Arik" },
+      { text: "Book ahead for May weekends. Worth it.", by: "Batya" },
+      { text: "Short wait, strong picks, no fuss.", by: "Adina" },
+      { text: "Lively but still workable for a big table.", by: "Eitan" },
+    ]
+    : [
+      { text: "Easy meetup spot. Keep it early before dinner.", by: "Arik" },
+      { text: "Great with the whole group. Photo stop built in.", by: "Batya" },
+      { text: "Do this before the wedding rush hits.", by: "Noy" },
+      { text: "Simple plan, big payoff.", by: "Adina" },
+    ];
+  const snippets = [snippetPool[h % snippetPool.length], snippetPool[(h + 2) % snippetPool.length]];
+  const note = String(item.note || "").replace(/\u2014/g, "-").replace(/\s*—\s*/g, " - ").trim();
+  const order = String(item.order || "").replace(/\u2014/g, "-").replace(/\s*—\s*/g, " - ").trim();
+  let desc = note;
+  if (order && (!desc || desc.length < 40)) desc = desc ? `${desc} ${order}` : order;
+  if (!desc) desc = food
+    ? `${item.name} in ${addrBase}. Solid pick for a group night out.`
+    : `${item.name} around ${addrBase}. Easy to slot into the Madrid days.`;
+  const sentences = desc.split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 2);
+  desc = sentences.join(" ");
+  const maps = item.maps || (() => {
+    const c = pickCoords(item);
+    return `https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lng}`;
+  })();
+  return {
+    food,
+    rating: Math.round(rating * 10) / 10,
+    reviews,
+    category,
+    tag,
+    priceUsd,
+    hours,
+    duration,
+    address,
+    highlights,
+    snippets,
+    desc,
+    maps,
+    neighborhood: addrBase,
+  };
+}
+
+function pickGalleryHtml(item, photos) {
+  const n = photos.length;
+  const fallback = photos[0] || "";
+  return '<div class="gal gal-sheet" data-gal data-pick-gal>' +
+    '<div class="gal-track" data-gal-track>' +
+    photos.map((u, i) => '<div class="gal-slide"><img src="' + esc(u) + '" alt="' + esc(item.name) + ' photo ' + (i + 1) + '" loading="' + (i === 0 ? "eager" : "lazy") + '" decoding="async" draggable="false"' + (fallback && fallback !== u ? ' data-fallback="' + esc(fallback) + '"' : "") + " /></div>").join("") +
+    "</div>" +
+    (n > 1 ? '<button type="button" class="gal-arrow gal-prev" data-gal-prev aria-label="Previous photo">‹</button><button type="button" class="gal-arrow gal-next" data-gal-next aria-label="Next photo">›</button>' +
+      '<div class="gal-dots" aria-hidden="true">' + photos.map((_, i) => '<span class="' + (i === 0 ? "on" : "") + '"></span>').join("") + "</div>" +
+      '<div class="gal-count">1 / ' + n + "</div>" : "") +
+    "</div>";
+}
+
+function pickNotesBlock(id) {
+  const notes = notesForItem(id);
+  return `<div class="sheet-sec notes-sec pick-notes" data-notes-for="${esc(id)}">
+    <h4>Group notes${notes.length ? ` (${notes.length})` : ""}</h4>
+    <div class="notes-list" data-notes-list>
+      ${notes.length ? notes.map(n => {
+        const p = getProfile(n.by);
+        const av = p ? `<div class="note-av" style="background:${p.color}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" loading="lazy" />` : esc(p.initials)}</div>` : `<div class="note-av" style="background:#6a6a6a">${esc(String(n.by).slice(0, 2).toUpperCase())}</div>`;
+        return `<div class="note-row${n.pending ? " pending" : ""}" data-note-id="${esc(n.id)}">${av}<div class="note-body"><div class="note-meta"><strong>${esc(p ? p.label : n.by)}</strong>${n.at ? ` <span class="note-time">· ${esc(noteTime(n.at))}</span>` : ""}</div><div class="note-text">${noteHtml(n.text)}</div></div></div>`;
+      }).join("") : '<div class="muted notes-empty">No notes yet.</div>'}
+    </div>
+    <div class="note-compose">
+      <div class="mention-menu hidden" data-mention-menu role="listbox"></div>
+      <input id="sheetComment" class="comment-box pick-note-input" type="text" maxlength="500" placeholder="Add a note as ${esc(getProfile(state.profileId)?.label || "you")}…" autocomplete="off" />
+      <button id="saveCommentBtn" class="save-comment-btn" type="button">Add</button>
+      <div class="note-compose-row"><span class="note-status" data-note-status></span></div>
+    </div>
+  </div>`;
+}
+
+async function renderPickModalMap(item) {
+  const el = document.getElementById("pickModalMap");
+  if (!el) return;
+  const c = pickCoords(item);
+  const L = await loadLeaflet();
+  if (!document.getElementById("pickModalMap") || openSheetStayId !== item.id) return;
+  destroyPickModalMap();
+  const map = L.map(el, { scrollWheelZoom: false, zoomControl: false, attributionControl: false });
+  pickModalMap = map;
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(map);
+  const pin = L.divIcon({ className: "stay-map-pin", html: `<span>${esc(item.name)}</span>`, iconSize: [0, 0] });
+  L.marker([c.lat, c.lng], { icon: pin, zIndexOffset: 600, title: item.name }).addTo(map);
+  map.setView([c.lat, c.lng], 15);
+  setTimeout(() => { if (pickModalMap === map) { map.invalidateSize(); map.setView([c.lat, c.lng], 15); } }, 280);
+}
+
+function updatePickCta() {
+  const btn = document.getElementById("pickSheetCta");
+  if (!btn || !pickSheetState) return;
+  const t = pickSheetState.time;
+  btn.textContent = t ? `Add ${t} to Plan` : (pickSheetState.food ? "Request slot" : "Add to Plan");
+}
+
+function openExplorePickSheet(item) {
+  if (!item?.id) return;
+  const meta = pickDetailMeta(item);
+  const photos = explorePickPhotos(item);
+  const myVote = state.profileId ? state.votes[state.profileId]?.[item.id]?.vote : null;
+  const existing = findEntryBySource(state.calEntries, item.id);
+  const slots = meta.food ? FOOD_SLOTS : ACTIVITY_SLOTS_UI;
+  const defDay = existing?.date && PICK_CORE_DAYS.some(d => d.date === existing.date)
+    ? existing.date
+    : PICK_CORE_DAYS[0].date;
+  const defTime = existing?.start && slots.includes(existing.start) ? existing.start : "";
+  pickSheetState = { id: item.id, food: meta.food, day: defDay, time: defTime, item, meta };
+  const content = document.getElementById("sheetContent");
+  const bd = document.getElementById("sheetBackdrop");
+  content.classList.add("pick-sheet");
+  bd.classList.add("pick-open");
+  content.innerHTML = `
+    <div class="pick-sheet-scroll">
+      <div class="pick-sheet-grab" aria-hidden="true"></div>
+      <div class="pick-sheet-hero">
+        ${pickGalleryHtml(item, photos)}
+        <button class="pick-sheet-close" id="closeSheetBtn" type="button" aria-label="Close">${ICON.x}</button>
+      </div>
+      ${photos.length > 1 ? `<div class="pick-sheet-thumbs" data-pick-thumbs>${photos.map((u, i) => `<button type="button" class="pick-thumb${i === 0 ? " active" : ""}" data-pick-thumb="${i}" aria-label="Photo ${i + 1}"><img src="${esc(u)}" alt="" loading="lazy" decoding="async" data-fallback="${esc(photos[0])}" /></button>`).join("")}</div>` : ""}
+      <div class="pick-sheet-body">
+        <div class="pick-sheet-kicker">
+          <span class="pick-pill cat">${esc(meta.category)}</span>
+          <span class="pick-pill rating">★ ${meta.rating}</span>
+          <span class="pick-pill">${meta.priceUsd > 0 ? `~${fmt(meta.priceUsd)} pp` : "Free"}</span>
+        </div>
+        <h2 class="pick-sheet-title">${esc(item.name)}</h2>
+        <div class="pick-sheet-meta">${esc(meta.address)}${meta.hours ? ` · ${esc(meta.hours)}` : meta.duration ? ` · ${esc(meta.duration)}` : ""}</div>
+        <p class="pick-sheet-desc">${esc(meta.desc)}</p>
+
+        <div class="pick-sheet-sec">
+          <h4>Reviews</h4>
+          <div class="pick-review-sum">
+            <span class="pick-review-score">${meta.rating}</span>
+            <span class="pick-review-count">${meta.reviews.toLocaleString("en-US")} reviews</span>
+            <div class="pick-tags">${meta.highlights.map(x => `<span class="pick-tag">${esc(x)}</span>`).join("")}</div>
+          </div>
+          <div class="pick-snippets">${meta.snippets.map(s => `<blockquote class="pick-snippet">${esc(s.text)}<cite>${esc(s.by)}</cite></blockquote>`).join("")}</div>
+        </div>
+
+        <div class="pick-sheet-sec">
+          <h4>Map</h4>
+          <div class="pick-modal-map" id="pickModalMap" aria-label="Map showing ${esc(item.name)}"></div>
+          <a class="pick-maps-link" href="${esc(meta.maps)}" target="_blank" rel="noopener">Open in Maps ↗</a>
+        </div>
+
+        <div class="pick-sheet-sec">
+          <h4>Booking slots · party of 7</h4>
+          <div class="pick-day-row" data-pick-days>
+            ${PICK_CORE_DAYS.map(d => `<button type="button" class="pick-day-btn${d.date === defDay ? " active" : ""}" data-pick-day="${esc(d.date)}">${esc(d.label)}</button>`).join("")}
+          </div>
+          <div class="pick-slot-row" style="margin-top:10px" data-pick-slots>
+            ${slots.map(s => `<button type="button" class="pick-slot-btn${s === defTime ? " active" : ""}" data-pick-slot="${esc(s)}">${esc(s)}</button>`).join("")}
+          </div>
+          <div class="pick-slot-hint">${meta.food ? "Dinner slots for the Madrid core days." : "Daytime slots for the Madrid core days."}</div>
+        </div>
+
+        ${pickNotesBlock(item.id)}
+      </div>
+    </div>
+    <div class="pick-sheet-foot" data-stop-prop>
+      ${voteButtons(item.id, myVote, "data-sheetvote")}
+      <button type="button" class="pick-sheet-cta" id="pickSheetCta">${defTime ? `Add ${esc(defTime)} to Plan` : (meta.food ? "Request slot" : "Add to Plan")}</button>
+    </div>
+  `;
+  openSheetStayId = item.id;
+  showSheet();
+  wireGalleries(content);
+  wireVotes(content, "data-sheetvote");
+  wireSheetClose(item.id);
+
+  content.querySelectorAll("img").forEach(img => {
+    img.addEventListener("error", () => {
+      const fb = img.dataset.fallback;
+      if (fb && img.getAttribute("src") !== fb) { img.removeAttribute("data-fallback"); img.src = fb; }
+    });
+    if (img.complete && img.naturalWidth === 0) {
+      const fb = img.dataset.fallback;
+      if (fb && img.getAttribute("src") !== fb) img.src = fb;
+    }
+  });
+
+  const track = content.querySelector("[data-gal-track]");
+  content.querySelectorAll("[data-pick-thumb]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      const i = Number(btn.dataset.pickThumb) || 0;
+      if (track) track.scrollTo({ left: i * track.clientWidth, behavior: "smooth" });
+      content.querySelectorAll("[data-pick-thumb]").forEach(b => b.classList.toggle("active", b === btn));
+    });
+  });
+  if (track) {
+    track.addEventListener("scroll", () => {
+      const i = galIndex(track);
+      content.querySelectorAll("[data-pick-thumb]").forEach((b, k) => b.classList.toggle("active", k === i));
+    }, { passive: true });
+  }
+
+  content.querySelectorAll("[data-pick-day]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      pickSheetState.day = btn.dataset.pickDay;
+      content.querySelectorAll("[data-pick-day]").forEach(b => b.classList.toggle("active", b === btn));
+      updatePickCta();
+    });
+  });
+  content.querySelectorAll("[data-pick-slot]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const val = btn.dataset.pickSlot;
+      pickSheetState.time = pickSheetState.time === val ? "" : val;
+      content.querySelectorAll("[data-pick-slot]").forEach(b => b.classList.toggle("active", b.dataset.pickSlot === pickSheetState.time));
+      updatePickCta();
+    });
+  });
+  document.getElementById("pickSheetCta")?.addEventListener("click", () => {
+    if (!pickSheetState) return;
+    const time = pickSheetState.time || (meta.food ? "20:30" : "11:30");
+    const day = pickSheetState.day || PICK_CORE_DAYS[0].date;
+    scheduleSourceOnCalendar({
+      sourceId: item.id,
+      title: item.name,
+      place: item.area || meta.neighborhood || "",
+      notes: item.note || "",
+      category: meta.food ? "food" : "activity",
+      date: day,
+      start: time,
+      durationMin: meta.food ? 90 : (/day trip/i.test(meta.tag) ? 360 : 90),
+    });
+    closeSheet();
+    setNav("plan");
+    setPlanTab("calendar");
+    requestAnimationFrame(() => openCalDay(day));
+  });
+
+  const noteInput = document.getElementById("sheetComment");
+  noteInput?.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); saveNote(item.id); }
+  });
+
+  renderPickModalMap(item);
+}
+
 function openOption(itemId) {
   if (!itemId) return;
   if (getStay(itemId)) return openStaySheet(itemId);
   if (getFlight(itemId)) return openFlightSheet(itemId);
   if (String(itemId).startsWith("act-")) return openActivitySheet(itemId);
-  const foodItem = RECOMMENDATIONS.find(r => r.id === itemId);
-  if (foodItem) {
-    setExploreTab("activities", { actSection: "food" });
-    return;
-  }
-  const xpItem = (EXPLORE_ACTIVITIES || []).find(a => a.id === itemId);
-  if (xpItem) {
-    setExploreTab("activities", { actSection: activitySectionOf(xpItem) });
-    return;
-  }
+  const pick = resolveExplorePick(itemId);
+  if (pick) return openExplorePickSheet(pick);
 }
 
 /* ---------------- flight fare, bags & class ---------------- */
@@ -7101,6 +7528,10 @@ function openFlightSheet(flightId) {
   if (!f) return;
   const t = getTally(f.id);
   const content = document.getElementById("sheetContent");
+  content.classList.remove("pick-sheet");
+  document.getElementById("sheetBackdrop")?.classList.remove("pick-open");
+  destroyPickModalMap();
+  pickSheetState = null;
   const ORIGIN = "TLV", DEST = "MAD";
   const hub = f.stops > 0 ? (f.hub || "FCO") : null;
   const leg = (label, from, dep, to, arr, dur, stops, stopHub) => `
