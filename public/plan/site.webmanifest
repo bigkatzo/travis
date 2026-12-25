@@ -1,11 +1,11 @@
 {
-  "name": "Travis",
+  "name": "Travis: Multiplayer Group Travel Planner",
   "short_name": "Travis",
-  "description": "Travel, made multiplayer",
+  "description": "Plan trips with friends. Vote on flights and stays, build a shared itinerary, and split travel expenses.",
   "start_url": "/plan/",
   "display": "standalone",
-  "background_color": "#F6F5EF",
-  "theme_color": "#073B30",
+  "background_color": "#19C76B",
+  "theme_color": "#19C76B",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

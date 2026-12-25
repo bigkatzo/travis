@@ -539,24 +539,27 @@ export function EveryoneHappySection() {
         className="relative z-10 mx-auto max-w-3xl text-center"
       >
         <div className="font-display text-[clamp(1.65rem,4.2vw,2.65rem)] font-bold leading-[1.35] tracking-tight text-[#0B1215]">
-          {"One shared trip with "}
+          {"Everyone talks to "}
           <InlineChip rotate={-4} className="!gap-1.5">
             <Voyager size={22} expression="idle" pose="hover" color="#19C76B" animate={false} />
             <span className="font-display text-sm font-bold tracking-tight text-[#0B1215] sm:text-[15px]">
               Travis
             </span>
-          </InlineChip>{" for dates, votes, and "}
+          </InlineChip>
+          {": dates, must-haves, "}
           <InlineChip rotate={3} className="!mr-0 !py-1">
             <span className="font-display text-[12px] font-bold tracking-tight text-[#0B1215] sm:text-[13px]">
               Budget · $180/nt
             </span>
-          </InlineChip>{". No spreadsheets. No herding cats. Just "}
-          <InlineChip rotate={-2.5} className="!gap-1 bg-[#E8F7EE] !border-[var(--travis-green)]/20">
+          </InlineChip>
+          {". No herding cats. Travis balances the group "}
+          <InlineChip rotate={-2.5} className="!mr-0 !gap-1 bg-[#E8F7EE] !border-[var(--travis-green)]/20">
             <CheckIcon className="size-3.5 text-[var(--travis-green)]" />
             <span className="font-display text-[12px] font-bold tracking-tight text-[var(--travis-green)] sm:text-[13px]">
               7/7 happy · Booked
             </span>
           </InlineChip>
+          {"."}
         </div>
       </motion.div>
     </section>
@@ -647,7 +650,7 @@ export function DarkFooter() {
               </span>
             </Link>
             <p className="mt-4 font-display text-sm font-semibold tracking-tight text-white/70">
-              Travel, made multiplayer.
+              Group trip planner. Travel, made multiplayer.
             </p>
             <p className="mt-6 text-xs text-white/35">© 2026 Travis</p>
           </div>

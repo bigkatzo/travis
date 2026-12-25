@@ -85,7 +85,7 @@ const BENEFITS = [
   {
     id: "organize",
     title: "Everything in one live plan.",
-    body: "Flights, stays, daily schedule, and updates. Zero spreadsheets.",
+    body: "Shared itinerary for flights, stays, and updates. Zero spreadsheets.",
     step: "04",
     band: "canvas" as const,
     destination: undefined as DestinationVariant | undefined,
@@ -94,7 +94,7 @@ const BENEFITS = [
   {
     id: "tabs",
     title: "Clear tabs, long friendships.",
-    body: "Track every expense, split costs, and settle up in one tap.",
+    body: "Split travel expenses, track every cost, settle up in one tap.",
     step: "05",
     band: "canvas" as const,
     destination: undefined as DestinationVariant | undefined,
