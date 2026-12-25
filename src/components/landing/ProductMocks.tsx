@@ -131,7 +131,7 @@ export function MockGroupChat({ className }: { className?: string }) {
             <Voyager size={28} expression="thinking" pose="cruise" animate={false} />
             <div>
               <p className="text-[11px] font-bold text-[var(--deep-forest)]">Travis plan</p>
-              <p className="text-[10px] text-[var(--muted-foreground)]">One thread. Everyone in.</p>
+              <p className="text-[10px] text-[var(--muted-foreground)]">One plan. Everyone in.</p>
             </div>
           </div>
           <div className="space-y-1.5">
@@ -183,7 +183,7 @@ export function MockExplore({ className }: { className?: string }) {
         <div className="mb-3 flex items-center justify-between">
           <div>
             <p className="text-xs font-bold text-[var(--deep-forest)]">Explore</p>
-            <p className="text-[10px] text-[var(--muted-foreground)]">Same options for everyone</p>
+            <p className="text-[10px] text-[var(--muted-foreground)]">Shared shortlist · vote fast</p>
           </div>
           <Voyager size={32} expression="searching" pose="bank" animate={false} />
         </div>
@@ -277,7 +277,7 @@ export function MockOrganize({ className }: { className?: string }) {
         <div className="mb-4 flex items-center justify-between px-1">
           <div>
             <p className="text-sm font-bold text-white">Cali weekend</p>
-            <p className="text-[10px] text-white/55">Travis keeps it moving</p>
+            <p className="text-[10px] text-white/55">Live itinerary</p>
           </div>
           <Voyager size={36} expression="found" pose="hover" color="#FFDA55" animate={false} />
         </div>
@@ -462,7 +462,7 @@ export function MockVote({ className }: { className?: string }) {
           <Voyager size={34} expression="celebrating" pose="lift-off" animate={false} />
           <div>
             <p className="text-sm font-bold text-[var(--deep-forest)]">Flight vote</p>
-            <p className="text-[10px] text-[var(--muted-foreground)]">The group decides</p>
+            <p className="text-[10px] text-[var(--muted-foreground)]">Agree · then book</p>
           </div>
         </div>
 
@@ -520,7 +520,7 @@ export function MockVote({ className }: { className?: string }) {
           transition={{ duration: 0.55, delay: 0.3, ease: EASE }}
         >
           <p className="text-xs font-bold text-white">Book when everyone&apos;s in</p>
-          <p className="mt-0.5 text-[10px] text-white/65">Find. Agree. Book. Go.</p>
+          <p className="mt-0.5 text-[10px] text-white/65">Idea → boarding pass</p>
         </motion.div>
       </PhoneChrome>
     </div>

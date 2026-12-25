@@ -44,42 +44,42 @@ const VOICE = [
 ];
 
 /**
- * Numbered product-showcase bands. Lead `01` is the original MockGroupChat visual
- * with updated positioning copy; craft sections sit between 01 and 02 in the page flow.
+ * Numbered product bands — one selling point each.
+ * Story: 01 outcome → craft demos → pillars 02–05 → close.
  */
 const BENEFITS = [
   {
     id: "happen",
     title: "Make the trip actually happen.",
-    body: "One agent that builds and follows the plan — not fifty unread messages.",
+    body: "One agent builds the plan — not fifty unread messages.",
     band: "canvas" as const,
     Mock: MockGroupChat,
   },
   {
     id: "explore",
-    title: "Explore together.",
-    body: "Flights, stays, and nights out — everyone sees the same options.",
+    title: "Explore & vote together.",
+    body: "Shared shortlists. Fast group votes.",
     band: "sky" as const,
     Mock: MockExplore,
   },
   {
     id: "organize",
-    title: "Let Travis organize.",
-    body: "Start trip. Invite friends. Travis keeps the plan moving.",
+    title: "Travis organizes everything.",
+    body: "Itinerary, bookings, updates — no spreadsheets.",
     band: "canvas" as const,
     Mock: MockOrganize,
   },
   {
     id: "tabs",
     title: "Clear tabs, long friendships.",
-    body: "Travis tracks every expense, splits costs, and settles payments.",
+    body: "Track, split, and settle in one tap.",
     band: "sky" as const,
     Mock: MockTabs,
   },
   {
     id: "flow",
     title: "Find. Agree. Book. Go.",
-    body: "The group votes. You leave with a trip — Travis in control.",
+    body: "From first idea to boarding pass.",
     band: "forest" as const,
     Mock: MockVote,
   },
@@ -410,17 +410,17 @@ export function LandingPage() {
         </div>
       </div>
 
-      {/* Lead 01: original MockGroupChat visual with updated positioning copy. */}
+      {/* 01 — thesis / outcome, then live chat demo (complement, don't repeat). */}
       <BenefitSection item={BENEFITS[0]} index={0} />
-
       <GroupChatSection />
+
+      {/* Personal asks → editorial proof → product pillars. */}
       <TellTravisSection />
+      <EveryoneHappySection />
 
       {BENEFITS.slice(1).map((item, index) => (
         <BenefitSection key={item.id} item={item} index={index + 1} />
       ))}
-
-      <EveryoneHappySection />
 
       <section
         id="start"

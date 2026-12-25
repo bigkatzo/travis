@@ -113,7 +113,7 @@ export function TellTravisSection() {
             transition={{ duration: 0.55, ease: EASE }}
             className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--travis-green)]"
           >
-            1:1 with Travis
+            Your Travis
           </motion.p>
           <motion.h2
             initial={reduce ? false : { opacity: 0, y: 16 }}
@@ -131,7 +131,7 @@ export function TellTravisSection() {
             transition={{ duration: 0.55, delay: reduce ? 0 : 0.1, ease: EASE }}
             className="mt-4 max-w-sm text-base text-[#4B5563] sm:text-lg"
           >
-            Make the group trip happen — one ask at a time.
+            Dates, budget, vibe — privately.
           </motion.p>
 
           <div className="mt-8 flex flex-col gap-2.5">
@@ -304,7 +304,7 @@ export function GroupChatSection() {
             Drop Travis into the chat.
           </h2>
           <p className="mt-4 text-base text-[#4B5563] sm:text-lg">
-            Let him do the work — the app stays synced.
+            Matched picks. Live votes. Synced to the trip.
           </p>
         </motion.div>
 
@@ -328,7 +328,7 @@ export function GroupChatSection() {
               </div>
               <div className="min-w-0">
                 <p className="font-display text-sm font-bold text-[#0B1215]">Madrid Crew · 7</p>
-                <p className="text-[11px] text-[#6B7280]">Travis is in the chat</p>
+                <p className="text-[11px] text-[#6B7280]">Travis is on it</p>
               </div>
             </div>
 
@@ -362,7 +362,7 @@ export function GroupChatSection() {
                 <div className="min-w-0 flex-1">
                   <p className="mb-1.5 text-[11px] font-bold text-[var(--travis-green)]">Travis</p>
                   <div className="rounded-[18px] rounded-bl-md bg-white px-3.5 py-2.5 text-[13px] font-medium leading-snug text-[#0B1215] shadow-[0_2px_8px_rgba(15,23,42,0.05)]">
-                    On it — matching picks in-chat. Synced to your trip.
+                    On it — matched picks below. Synced to your trip.
                   </div>
 
                   <div className="mt-2.5 overflow-hidden rounded-2xl border border-black/[0.06] bg-white shadow-[0_10px_28px_rgba(15,23,42,0.08)]">
@@ -410,7 +410,7 @@ export function GroupChatSection() {
               href="/app"
               className="inline-flex h-12 min-w-[180px] items-center justify-center rounded-full bg-[var(--travis-green)] px-7 text-[15px] font-bold tracking-tight text-white shadow-[0_8px_24px_rgba(25,199,107,0.32)] transition hover:brightness-105"
             >
-              Add to your chat
+              Drop Travis in
             </Link>
           </div>
         </motion.div>
@@ -462,13 +462,13 @@ export function EveryoneHappySection() {
               Travis
             </span>
           </InlineChip>
-          what they want — dates, must-haves,
+          — dates, must-haves,
           <InlineChip rotate={3} className="!py-1">
             <span className="font-display text-[12px] font-bold tracking-tight text-[#0B1215] sm:text-[13px]">
               Budget · $180/nt
             </span>
           </InlineChip>
-          . No awkward polls. Travis stays in control and keeps everyone
+          . No herding cats. Travis balances the group
           <InlineChip rotate={-2.5} className="!gap-1 bg-[#E8F7EE] !border-[var(--travis-green)]/20">
             <CheckIcon className="size-3.5 text-[var(--travis-green)]" />
             <span className="font-display text-[12px] font-bold tracking-tight text-[var(--travis-green)] sm:text-[13px]">
