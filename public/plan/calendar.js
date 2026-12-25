@@ -34,7 +34,7 @@ const MONTH_PARSE = {
 };
 
 export function emptyCalendarStore() {
-  return { version: 1, entries: [], customActivities: [], extraDates: [] };
+  return { version: 1, entries: [], customActivities: [], extraDates: [], seedMarks: [] };
 }
 
 export function loadCalendarStore() {
@@ -59,6 +59,9 @@ export function loadCalendarStore() {
       extraDates: Array.isArray(raw.extraDates)
         ? uniqueSortedIsos(raw.extraDates.map(normalizeIsoDate).filter(Boolean)).slice(0, 60)
         : [],
+      seedMarks: Array.isArray(raw.seedMarks)
+        ? raw.seedMarks.filter(m => typeof m === "string").slice(0, 40)
+        : [],
     };
   } catch {
     return emptyCalendarStore();
@@ -74,6 +77,9 @@ export function saveCalendarStore(store) {
         entries: (store.entries || []).filter(validEntry).slice(0, 200),
         customActivities: (store.customActivities || []).filter(a => a && a.id && a.name).slice(0, 100),
         extraDates: uniqueSortedIsos((store.extraDates || []).map(normalizeIsoDate).filter(Boolean)).slice(0, 60),
+        seedMarks: Array.isArray(store.seedMarks)
+          ? store.seedMarks.filter(m => typeof m === "string").slice(0, 40)
+          : [],
       }),
     );
   } catch {
@@ -275,6 +281,25 @@ export function findEntryBySource(userEntries, sourceId, systemExtras = []) {
 
 export function findEntryById(userEntries, id, systemExtras = []) {
   return mergeEntries(userEntries, systemExtras).find(e => e.id === id) || null;
+}
+
+/** User entries already proposed for an exact day + start time (competing options). */
+export function entriesAtSlot(userEntries, date, start) {
+  const d = normalizeIsoDate(date);
+  const t = String(start || "");
+  if (!d || !t) return [];
+  return (userEntries || []).filter(e =>
+    e && !e.locked && e.date === d && e.start === t && !String(e.id || "").startsWith("ev-") && !String(e.id || "").startsWith("sys-")
+  );
+}
+
+/** Same catalog item already sitting in this exact day + time slot. */
+export function findSlotDuplicate(userEntries, { sourceId, date, start, title }) {
+  const at = entriesAtSlot(userEntries, date, start);
+  if (sourceId) return at.find(e => e.sourceId === sourceId) || null;
+  const name = String(title || "").trim().toLowerCase();
+  if (!name) return null;
+  return at.find(e => String(e.title || "").trim().toLowerCase() === name) || null;
 }
 
 export function catalogItems(customActivities = []) {

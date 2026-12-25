@@ -1292,7 +1292,7 @@
       min-height: 38px;
     }
     .vbtn svg { width: 15px; height: 15px; stroke-width: 2.4; }
-    .vbtn.yes.active { background: var(--green); color: #fff; box-shadow: 0 2px 6px rgba(0,138,5,0.28); }
+    .vbtn.yes.active { background: var(--travis-green); color: #071A12; box-shadow: 0 2px 6px rgba(25,199,107,0.28); }
     .vbtn.maybe.active { background: #f0a500; color: #fff; box-shadow: 0 2px 6px rgba(240,165,0,0.3); }
     .vbtn.no.active { background: var(--red); color: #fff; box-shadow: 0 2px 6px rgba(193,53,21,0.28); }
     .burst { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; pointer-events: none; }
@@ -2237,6 +2237,126 @@
       background: var(--surface-2); font-weight: 800; font-size: 14px;
     }
     .cal-slot-cont { height: 8px; }
+
+    /* ---------- Multi-option time-slot polls ---------- */
+    .cal-slot-solo { display: flex; flex-direction: column; gap: 6px; }
+    .cal-solo-votes {
+      display: flex; flex-direction: column; gap: 8px;
+      padding: 0 2px 2px;
+    }
+    .cal-solo-votes .voter-avs { margin-bottom: 0; }
+    .cal-solo-votes .vote-row { margin-top: 0; background: var(--surface-2); }
+    .cal-propose-alt {
+      align-self: flex-start;
+      border: 0; background: transparent; color: var(--muted);
+      font: inherit; font-size: 12px; font-weight: 700; padding: 2px 4px;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .cal-propose-alt:hover, .cal-propose-alt:focus-visible { color: var(--text); }
+    .cal-propose-alt span { font-weight: 800; color: var(--travis-green); }
+    .cal-propose-alt.compact {
+      width: 28px; height: 28px; padding: 0; border-radius: 9px;
+      border: 1px solid var(--border); background: var(--card); color: var(--text);
+      justify-content: center; flex-shrink: 0;
+    }
+    .cal-propose-alt.compact:hover, .cal-propose-alt.compact:focus-visible {
+      border-color: var(--travis-green); color: var(--text);
+    }
+
+    .cal-slot-poll {
+      display: flex; flex-direction: column; gap: 10px;
+      padding: 10px; border-radius: 14px;
+      background: var(--card); border: 1px solid var(--border);
+      isolation: isolate;
+    }
+    .cal-poll-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .cal-poll-head-main {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+      font-size: 12px; font-weight: 700; color: var(--muted); min-width: 0;
+    }
+    .cal-poll-time { color: var(--text); font-weight: 800; font-variant-numeric: tabular-nums; }
+    .cal-poll-dot { opacity: 0.45; }
+    .cal-poll-vote-lbl { color: var(--travis-green); font-weight: 800; }
+
+    .cal-poll-option {
+      display: flex; flex-direction: column; gap: 8px;
+      padding: 10px; border-radius: 12px; background: var(--surface);
+      border: 1px solid transparent;
+      position: relative; z-index: 0; overflow: hidden;
+    }
+    .cal-poll-option.is-top { background: color-mix(in srgb, var(--travis-green) 10%, var(--surface)); }
+    .cal-poll-hit {
+      display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 10px; align-items: start;
+      width: 100%; border: 0; background: transparent; padding: 0; text-align: left; cursor: pointer; color: inherit;
+    }
+    .cal-poll-hit:focus-visible { outline: 2px solid var(--travis-green); outline-offset: 2px; border-radius: 10px; }
+    .cal-poll-thumb {
+      width: 56px; height: 56px; border-radius: 10px; object-fit: cover; flex-shrink: 0;
+      background: var(--surface-2); display: block;
+    }
+    .cal-poll-thumb.placeholder { background: var(--surface-2); }
+    .cal-poll-body { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .cal-poll-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .cal-poll-title {
+      font-size: 14px; font-weight: 800; letter-spacing: -0.015em; line-height: 1.25;
+      color: var(--text);
+    }
+    .cal-poll-meta {
+      font-size: 12px; color: var(--muted); font-weight: 600;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .cal-poll-avs {
+      display: flex; flex-wrap: nowrap; align-items: center; gap: 8px;
+      min-height: 24px; overflow: visible; padding-left: 2px;
+    }
+    .cal-poll-avs .voter-avs {
+      display: inline-flex !important; flex-direction: row !important; align-items: center; flex-wrap: nowrap;
+    }
+    .cal-poll-avs .voter-av { width: 22px; height: 22px; flex-shrink: 0; }
+    .cal-poll-badge {
+      flex-shrink: 0; font-size: 10px; font-weight: 800; letter-spacing: 0.02em;
+      text-transform: uppercase; padding: 3px 7px; border-radius: 999px;
+    }
+    .cal-poll-badge.leading {
+      background: var(--travis-green); color: #071A12;
+    }
+    .cal-poll-badge.tied {
+      background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
+    }
+    .cal-poll-foot {
+      display: flex; flex-direction: column; gap: 6px; min-width: 0;
+      position: relative; z-index: 1;
+    }
+    .cal-poll-foot .vote-row {
+      margin-top: 0; background: var(--card);
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .cal-poll-foot .vbtn { min-width: 0; padding: 8px 4px; font-size: 12.5px; }
+    .cal-poll-foot-meta {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .cal-poll-score { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+    .cal-poll-withdraw {
+      border: 0; background: transparent;
+      color: var(--muted); font: inherit; font-size: 11.5px; font-weight: 700;
+      padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+    }
+    .cal-poll-withdraw:hover, .cal-poll-withdraw:focus-visible { color: var(--red); }
+
+    html[data-theme="dark"] .cal-poll-option.is-top {
+      background: color-mix(in srgb, var(--travis-green) 14%, var(--surface));
+    }
+    html[data-theme="dark"] .cal-poll-foot .vote-row { background: var(--surface-2); }
+    html[data-theme="dark"] .cal-poll-badge.leading { color: #071A12; }
+    @media (prefers-color-scheme: dark) {
+      html:not([data-theme="light"]) .cal-poll-option.is-top {
+        background: color-mix(in srgb, var(--travis-green) 14%, var(--surface));
+      }
+      html:not([data-theme="light"]) .cal-poll-foot .vote-row { background: var(--surface-2); }
+      html:not([data-theme="light"]) .cal-poll-badge.leading { color: #071A12; }
+    }
 
     .cal-add-btn, .cal-sched-badge {
       border: 0; font: inherit; cursor: pointer; border-radius: var(--pill);
@@ -3832,7 +3952,7 @@
         .bell-badge { background: #19C76B; color: #071A12; border-color: var(--bg); }
         .vbtn { color: var(--text); }
         .vote-row { background: var(--surface-2); }
-        .vbtn.yes.active, .vbtn.yes.on { background: var(--travis-green); color: #04140c; box-shadow: none; }
+        .vbtn.yes.active, .vbtn.yes.on { background: var(--travis-green); color: #071A12; box-shadow: none; }
         .vbtn.maybe.active { background: #FBBF24; color: #1a1400; box-shadow: none; }
         .vbtn.no.active { background: #F87171; color: #1a0505; box-shadow: none; }
         .date-chip, .profile-btn { backdrop-filter: none; }
@@ -3906,7 +4026,7 @@
       .bell-badge { background: #19C76B; color: #071A12; border-color: var(--bg); }
       .vbtn { color: var(--text); }
       .vote-row { background: var(--surface-2); }
-      .vbtn.yes.active, .vbtn.yes.on { background: var(--travis-green); color: #04140c; box-shadow: none; }
+      .vbtn.yes.active, .vbtn.yes.on { background: var(--travis-green); color: #071A12; box-shadow: none; }
       .vbtn.maybe.active { background: #FBBF24; color: #1a1400; box-shadow: none; }
       .vbtn.no.active { background: #F87171; color: #1a0505; box-shadow: none; }
       .date-chip, .profile-btn { backdrop-filter: none; }
