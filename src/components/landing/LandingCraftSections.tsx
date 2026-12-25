@@ -69,7 +69,7 @@ const PROMPTS = [
   },
   {
     id: "rebook",
-    label: "Rebook our stay if a better one opens",
+    label: "Watch our stay and rebook if a better one opens",
     reply: "Watching Madrid stays under $180/nt near Retiro.",
     card: {
       airline: "Casa Luz",
@@ -80,15 +80,15 @@ const PROMPTS = [
     },
   },
   {
-    id: "split",
-    label: "Split the dinner tab 7 ways",
-    reply: "Split logged. Everyone owes the same share.",
+    id: "activity",
+    label: "Book a Saturday dinner + evening plan",
+    reply: "Locked a table and a nearby show — synced to the trip.",
     card: {
-      airline: "Dinner · Botín",
-      route: "7 travelers",
-      price: "$38 ea",
-      meta: "Total $266 · even split",
-      badge: "Synced to the trip",
+      airline: "Botín · 8:30pm",
+      route: "Dinner + flamenco",
+      price: "$42 ea",
+      meta: "7 seats · walking distance",
+      badge: "Pinned to Saturday",
     },
   },
 ] as const;
@@ -125,7 +125,7 @@ export function TellTravisSection() {
             transition={{ duration: 0.55, ease: EASE }}
             className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--travis-green)]"
           >
-            Your Travis
+            Direct to Travis
           </motion.p>
           <motion.h2
             initial={reduce ? false : { opacity: 0, y: 16 }}
@@ -143,7 +143,7 @@ export function TellTravisSection() {
             transition={{ duration: 0.55, delay: reduce ? 0 : 0.1, ease: EASE }}
             className="mt-4 max-w-sm text-base text-[#4B5563] sm:text-lg"
           >
-            Dates, budget, vibe — privately.
+            DM your dates, budget, or must-haves privately — Travis balances the group.
           </motion.p>
 
           <div className="mt-8 flex flex-col gap-2.5">
@@ -368,7 +368,7 @@ export function GroupChatSection() {
             Drop Travis into the chat.
           </h2>
           <p className="mt-4 text-base text-[#4B5563] sm:text-lg">
-            Matched picks. Live votes. Synced to the trip.
+            Make the trip actually happen — not fifty unread messages.
           </p>
           <ul
             className="mt-5 flex flex-wrap items-center justify-center gap-2"
@@ -615,7 +615,7 @@ const FOOTER_COLS = [
   {
     title: "Company",
     links: [
-      { label: "About", href: "#everyone-happy" },
+      { label: "About", href: "#meet-travis" },
       { label: "Privacy", href: "/privacy" },
       { label: "Terms", href: "/terms" },
     ],

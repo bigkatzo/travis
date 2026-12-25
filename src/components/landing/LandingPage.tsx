@@ -19,14 +19,10 @@ import {
   HeroProductPreview,
   MeetTravisCard,
   MockExplore,
-  MockGroupChat,
-  MockOrganize,
   MockTabs,
-  MockVote,
 } from "@/components/landing/ProductMocks";
 import {
   DarkFooter,
-  EveryoneHappySection,
   GroupChatSection,
   TellTravisSection,
 } from "@/components/landing/LandingCraftSections";
@@ -50,22 +46,14 @@ const VOICE = [
 ];
 
 /**
- * Numbered product bands — one selling point each (01–06).
- * Destination washes: ski@01, forest@05 (Clear tabs). Beach/city live on craft sections.
+ * Story beats (no numbered eyebrows) — Meet Travis → Explore → Clear tabs.
+ * GroupChat + TellTravis craft sections sit between them in LandingPage.
  */
 const BENEFITS = [
   {
-    id: "happen",
-    title: "Make the trip actually happen.",
-    body: "One agent builds the plan — not fifty unread messages.",
-    band: "canvas" as const,
-    destination: "ski" as DestinationVariant,
-    Mock: MockGroupChat,
-  },
-  {
-    id: "meet",
+    id: "meet-travis",
     title: "Meet Travis, your group's travel agent.",
-    body: "Always in the chat — tastes synced into one plan.",
+    body: "One agent in your chat that turns group ideas into a booked trip.",
     band: "purple" as const,
     destination: undefined,
     Mock: MeetTravisCard,
@@ -73,34 +61,18 @@ const BENEFITS = [
   {
     id: "explore",
     title: "Explore & vote together.",
-    body: "Shared shortlists. Fast group votes.",
+    body: "Shared shortlists, fast group votes, one live plan — no spreadsheets.",
     band: "sky" as const,
     destination: undefined,
     Mock: MockExplore,
   },
   {
-    id: "organize",
-    title: "Travis organizes everything.",
-    body: "Itinerary, bookings, updates — no spreadsheets.",
-    band: "canvas" as const,
-    destination: undefined,
-    Mock: MockOrganize,
-  },
-  {
     id: "tabs",
     title: "Clear tabs, long friendships.",
-    body: "Track, split, and settle in one tap.",
+    body: "Track every expense, split costs, and settle up in one tap.",
     band: "canvas" as const,
     destination: "forest" as DestinationVariant,
     Mock: MockTabs,
-  },
-  {
-    id: "flow",
-    title: "Find. Agree. Book. Go.",
-    body: "From first idea to boarding pass.",
-    band: "forest" as const,
-    destination: undefined,
-    Mock: MockVote,
   },
 ];
 
@@ -241,31 +213,18 @@ function BenefitSection({
 
   const bandClass = showDestination
     ? "bg-transparent"
-    : item.band === "forest"
-      ? "landing-band-forest"
-      : item.band === "purple"
-        ? "landing-band-purple"
-        : item.band === "sky"
-          ? "landing-band-sky"
-          : "landing-band-canvas";
+    : item.band === "purple"
+      ? "landing-band-purple"
+      : item.band === "sky"
+        ? "landing-band-sky"
+        : "landing-band-canvas";
 
   const isPurple = item.band === "purple";
-  const isForest = item.band === "forest";
-  const titleColor = isForest || isPurple ? "text-white" : "text-[var(--deep-forest)]";
-  const bodyColor = isPurple
-    ? "text-[#E8E0FF]"
-    : isForest
-      ? "text-white/80"
-      : "text-[var(--muted-foreground)]";
-  const numberColor = isPurple
-    ? "text-[#CDBFFF]"
-    : isForest
-      ? "text-[#FFDA55]"
-      : "text-[var(--travis-green)]";
+  const titleColor = isPurple ? "text-white" : "text-[var(--deep-forest)]";
+  const bodyColor = isPurple ? "text-[#E8E0FF]" : "text-[var(--muted-foreground)]";
   const Mock = item.Mock;
 
-  const headerTheme: HeaderTheme =
-    item.band === "purple" || item.band === "forest" ? "dark" : "light";
+  const headerTheme: HeaderTheme = isPurple ? "dark" : "light";
 
   return (
     <section
@@ -274,7 +233,7 @@ function BenefitSection({
       data-benefit={item.id}
       data-header-theme={headerTheme}
       className={`relative flex min-h-[min(88dvh,920px)] items-center overflow-hidden px-5 py-16 sm:px-8 sm:py-20 lg:py-24 ${
-        index === 0 ? "-mt-6 pt-20 sm:-mt-8 sm:pt-24" : ""
+        isPurple ? "-mt-6 pt-20 sm:-mt-8 sm:pt-24" : ""
       } ${bandClass}`}
     >
       {showDestination && item.destination ? (
@@ -286,30 +245,21 @@ function BenefitSection({
           <div className="absolute -left-[18%] bottom-[-22%] h-[48%] w-[48%] rounded-full bg-[#5B3CE8]" />
         </div>
       ) : (
-        <HorizonGlow
-          variant={
-            item.band === "forest" ? "forest" : item.band === "sky" ? "sky" : "green"
-          }
-        />
+        <HorizonGlow variant={item.band === "sky" ? "sky" : "green"} />
       )}
 
       <div className="relative z-10 mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
         <motion.div
           style={{ y: visualY }}
-          className={`relative sm:scale-[1.02] ${flip ? "lg:order-2" : ""} ${
-            index === 0 ? "pb-8 sm:pb-12" : ""
-          }`}
+          className={`relative sm:scale-[1.02] ${flip ? "lg:order-2" : ""}`}
         >
           <Mock />
         </motion.div>
 
         <motion.div style={{ y: textY }} className={flip ? "lg:order-1" : undefined}>
           <Reveal>
-            <p className={`text-xs font-bold uppercase tracking-[0.22em] ${numberColor}`}>
-              {String(index + 1).padStart(2, "0")}
-            </p>
             <h2
-              className={`mt-3 font-display font-bold leading-[1.05] tracking-tight ${titleColor} ${
+              className={`font-display font-bold leading-[1.05] tracking-tight ${titleColor} ${
                 isPurple
                   ? "text-[clamp(2.6rem,5.8vw,4.1rem)]"
                   : "text-[clamp(2.35rem,5.2vw,3.75rem)]"
@@ -495,10 +445,10 @@ function Hero() {
             className="mt-9 flex flex-wrap items-center justify-center gap-3 lg:justify-start"
           >
             <CtaLink href="/app" variant="primary" className="min-w-[168px]">
-              Start trip
+              Try Now
             </CtaLink>
-            <CtaLink href="#group-chat" variant="secondary" className="min-w-[168px]">
-              Add to your chat
+            <CtaLink href="#meet-travis" variant="secondary" className="min-w-[168px]">
+              See how it works
             </CtaLink>
           </motion.div>
         </div>
@@ -560,16 +510,12 @@ export function LandingPage() {
         </div>
       </div>
 
-      {/* 01 outcome → 02 Meet Travis → chat demo → personal asks → editorial → pillars 03–06. */}
+      {/* 6-beat arc: Meet Travis → Drop into chat → Explore → Clear tabs → Tell Travis → close. */}
       <BenefitSection item={BENEFITS[0]} index={0} />
-      <BenefitSection item={BENEFITS[1]} index={1} />
       <GroupChatSection />
+      <BenefitSection item={BENEFITS[1]} index={1} />
+      <BenefitSection item={BENEFITS[2]} index={2} />
       <TellTravisSection />
-      <EveryoneHappySection />
-
-      {BENEFITS.slice(2).map((item, index) => (
-        <BenefitSection key={item.id} item={item} index={index + 2} />
-      ))}
 
       <section
         id="start"

@@ -20,7 +20,7 @@ const STAGES: Array<{ expression: VoyagerExpression; pose: VoyagerPose }> = [
  * Desktop-only UFO guide — banks along the right edge after the hero,
  * reacting to scroll progress. Hidden while the hero is in view so it
  * doesn't compete with the hero Voyager. Also fades out over the Meet
- * Travis purple showcase (#meet) so the centerpiece stays uncluttered.
+ * Travis purple showcase (#meet-travis) so the centerpiece stays uncluttered.
  */
 export function ScrollVoyager() {
   const reduce = useReducedMotion();
@@ -45,7 +45,7 @@ export function ScrollVoyager() {
   }, [smooth, reduce]);
 
   useEffect(() => {
-    const el = document.getElementById("meet");
+    const el = document.getElementById("meet-travis");
     if (!el) return;
     const io = new IntersectionObserver(
       ([entry]) => setMeetVisible(Boolean(entry?.isIntersecting)),
