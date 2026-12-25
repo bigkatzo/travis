@@ -1,15 +1,17 @@
 import { Suspense } from "react";
+import type { Metadata } from "next";
+import { TravisBrandSplash } from "@/components/app/AppSplash";
+import { NOINDEX_ROBOTS } from "@/lib/seo";
 import InviteJoinPage from "./invite-client";
 
+export const metadata: Metadata = {
+  title: "Invite",
+  description: "Join a shared Travis trip invite.",
+  robots: NOINDEX_ROBOTS,
+};
+
 function Fallback() {
-  return (
-    <div
-      className="grid min-h-dvh place-items-center text-white"
-      style={{ background: "linear-gradient(160deg, #073B30, #19C76B)" }}
-    >
-      <p className="font-display font-bold">Loading invite…</p>
-    </div>
-  );
+  return <TravisBrandSplash className="min-h-dvh w-full" />;
 }
 
 export default function InviteRoutePage() {

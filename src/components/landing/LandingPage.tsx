@@ -42,6 +42,12 @@ const GET_BANNER_KEY = "travis_landing_get_banner_dismissed";
 /** Matches `landing-band-canvas` so the hero → purple ribbon → next band has zero seam. */
 const HERO_FADE_TO = "#F6F5EF";
 
+/** Early, gentle in-view reveals — avoid blank voids on fast mobile scroll. */
+const REVEAL_VIEWPORT = { once: true, amount: 0.15 } as const;
+/** Shared band padding + sticky Get banner / fixed desktop header clearance. */
+const BAND_PAD =
+  "scroll-mt-[3.75rem] px-5 py-14 sm:px-8 sm:py-16 md:scroll-mt-[4.75rem] lg:py-20";
+
 const VOICE = [
   "Drop Travis in the chat",
   "Vote together",
@@ -76,7 +82,7 @@ const BENEFITS = [
   {
     id: "explore",
     title: "Explore & vote together.",
-    body: "Shared shortlists for flights, stays, and activities — decide as a group.",
+    body: "Shared shortlists for flights, stays, and activities. Decide as a group.",
     step: "03",
     band: "sky" as const,
     destination: undefined as DestinationVariant | undefined,
@@ -85,7 +91,7 @@ const BENEFITS = [
   {
     id: "organize",
     title: "Everything in one live plan.",
-    body: "Flights, stays, daily schedule, and updates — zero spreadsheets.",
+    body: "Shared itinerary for flights, stays, and updates. Zero spreadsheets.",
     step: "04",
     band: "canvas" as const,
     destination: undefined as DestinationVariant | undefined,
@@ -94,7 +100,7 @@ const BENEFITS = [
   {
     id: "tabs",
     title: "Clear tabs, long friendships.",
-    body: "Track every expense, split costs, and settle up in one tap.",
+    body: "Split travel expenses, track every cost, settle up in one tap.",
     step: "05",
     band: "canvas" as const,
     destination: undefined as DestinationVariant | undefined,
@@ -121,16 +127,16 @@ function Reveal({
   delay?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const inView = useInView(ref, { once: true, margin: "-12% 0px" });
+  const inView = useInView(ref, REVEAL_VIEWPORT);
   const reduce = useReducedMotion();
 
   return (
     <motion.div
       ref={ref}
       className={className}
-      initial={reduce ? false : { opacity: 0, y: 36 }}
+      initial={reduce ? false : { opacity: 0, y: 18 }}
       animate={inView || reduce ? { opacity: 1, y: 0 } : undefined}
-      transition={{ duration: 0.8, ease: EASE, delay }}
+      transition={{ duration: 0.55, ease: EASE, delay }}
     >
       {children}
     </motion.div>
@@ -206,7 +212,7 @@ function GetAppBanner() {
           </p>
         </div>
         <Link
-          href="/app"
+          href="/get"
           className="inline-flex h-8 shrink-0 items-center justify-center rounded-full bg-[var(--travis-green)] px-4 text-[13px] font-bold tracking-tight text-[#0B1215] shadow-[0_3px_12px_rgba(25,199,107,0.35)] hover:brightness-105 sm:h-9 sm:px-5"
         >
           Get
@@ -240,8 +246,8 @@ function BenefitSection({
     target: ref,
     offset: ["start end", "end start"],
   });
-  const visualY = useTransform(scrollYProgress, [0, 1], [reduce ? 0 : 48, reduce ? 0 : -32]);
-  const textY = useTransform(scrollYProgress, [0, 1], [reduce ? 0 : 24, reduce ? 0 : -12]);
+  const visualY = useTransform(scrollYProgress, [0, 1], [reduce ? 0 : 22, reduce ? 0 : -14]);
+  const textY = useTransform(scrollYProgress, [0, 1], [reduce ? 0 : 12, reduce ? 0 : -8]);
 
   const showDestination =
     SHOW_DESTINATION_SILHOUETTES && Boolean(item.destination);
@@ -274,8 +280,8 @@ function BenefitSection({
       id={item.id}
       data-benefit={item.id}
       data-header-theme={headerTheme}
-      className={`relative flex min-h-[min(88dvh,920px)] items-center overflow-hidden px-5 py-16 sm:px-8 sm:py-20 lg:py-24 ${
-        isPurple ? "-mt-6 pt-20 sm:-mt-8 sm:pt-24" : ""
+      className={`relative flex items-center overflow-hidden ${BAND_PAD} ${
+        isPurple ? "-mt-6 !pt-20 sm:-mt-8 sm:!pt-24" : ""
       } ${bandClass}`}
     >
       {showDestination && item.destination ? (
@@ -294,7 +300,7 @@ function BenefitSection({
         />
       )}
 
-      <div className="relative z-10 mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
+      <div className="relative z-10 mx-auto grid w-full max-w-6xl items-center gap-8 sm:gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:py-2">
         <motion.div
           style={{ y: visualY }}
           className={`relative sm:scale-[1.02] ${flip ? "lg:order-2" : ""}`}
@@ -324,7 +330,7 @@ function BenefitSection({
             </h2>
             {item.body ? (
               <p
-                className={`mt-5 max-w-md text-lg leading-relaxed sm:text-xl ${bodyColor} ${
+                className={`mt-4 max-w-md text-lg leading-relaxed sm:text-xl ${bodyColor} ${
                   isPurple ? "font-medium tracking-tight" : ""
                 }`}
               >
@@ -473,7 +479,7 @@ function Hero() {
 
       <motion.div
         style={{ y, opacity }}
-        className="relative z-10 mx-auto grid min-h-[calc(100dvh-68px)] w-full max-w-6xl items-center gap-10 px-5 pb-28 pt-4 sm:px-8 md:min-h-dvh md:pb-24 md:pt-20 lg:grid-cols-[1.05fr_0.95fr] lg:gap-8 lg:pb-20 lg:pt-24"
+        className="relative z-10 mx-auto grid min-h-[calc(100dvh-68px)] w-full max-w-6xl items-center gap-8 px-5 pb-24 pt-4 sm:gap-10 sm:px-8 sm:pb-28 md:min-h-dvh md:pb-24 md:pt-24 lg:grid-cols-[1.05fr_0.95fr] lg:gap-10 lg:pb-20 lg:pt-28"
       >
         <div className="flex flex-col items-center text-center lg:items-start lg:text-left">
           <div className="flex flex-col items-center lg:flex-row lg:items-center lg:gap-3 xl:gap-4">
@@ -583,7 +589,7 @@ export function LandingPage() {
         id="start"
         data-benefit="closing"
         data-header-theme="light"
-        className="relative flex min-h-[min(72dvh,780px)] flex-col items-center justify-center overflow-x-clip px-5 py-20 text-center sm:px-8 sm:py-24"
+        className={`relative flex flex-col items-center justify-center overflow-x-clip text-center ${BAND_PAD} sm:py-20 lg:py-24`}
         style={{
           background:
             "radial-gradient(ellipse 65% 50% at 50% 30%, rgba(232,247,238,0.55), transparent 60%), #FAF9F5",
@@ -591,13 +597,13 @@ export function LandingPage() {
       >
         <Reveal className="relative z-10 w-full max-w-lg">
           <LandingBotGathering className="mb-2" />
-          <h2 className="mt-6 font-display text-[clamp(2.5rem,6vw,3.75rem)] font-bold leading-[1.05] tracking-tight text-[var(--deep-forest)]">
+          <h2 className="mt-5 font-display text-[clamp(2.5rem,6vw,3.75rem)] font-bold leading-[1.05] tracking-tight text-[var(--deep-forest)]">
             Start trip.
           </h2>
           <p className="mt-4 text-lg tracking-tight text-[#4B5563] sm:text-xl">
             Try Travis on your next adventure.
           </p>
-          <div className="mt-9 flex justify-center">
+          <div className="mt-8 flex justify-center">
             <CtaLink href="/app" variant="primary" className="min-w-[180px]">
               Try Now
             </CtaLink>

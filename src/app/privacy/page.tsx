@@ -4,7 +4,9 @@ import { Voyager } from "@/components/voyager/Voyager";
 
 export const metadata: Metadata = {
   title: "Privacy",
-  description: "Travis privacy policy — how we handle trip and account data.",
+  description: "Travis privacy policy. How we handle trip and account data.",
+  alternates: { canonical: "/privacy" },
+  robots: { index: true, follow: true },
 };
 
 export default function PrivacyPage() {
@@ -19,8 +21,8 @@ export default function PrivacyPage() {
           Privacy
         </h1>
         <p className="mt-4 text-base leading-relaxed text-[#4B5563]">
-          Travis uses the information you and your co-travelers share — trip preferences,
-          votes, and bookings — only to plan and run your trips. We do not sell personal
+          Travis uses the information you and your co-travelers share (trip preferences,
+          votes, and bookings) only to plan and run your trips. We do not sell personal
           data. Contact us if you need a copy or deletion of your account data.
         </p>
         <p className="mt-8 text-sm text-[#6B7280]">

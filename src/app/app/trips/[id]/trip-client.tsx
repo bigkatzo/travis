@@ -10,6 +10,7 @@ import {
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app/DeskRail";
+import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { Voyager, VoyagerFab } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
@@ -183,11 +184,7 @@ export default function TripPage() {
   const filtered = options.filter((o) => filter === "all" || o.type === filter);
 
   if (!api.ready) {
-    return (
-      <div className="grid min-h-dvh place-items-center">
-        <Voyager size={64} expression="thinking" />
-      </div>
-    );
+    return <TravisBrandSplash className="min-h-dvh w-full" />;
   }
 
   if (!trip) {

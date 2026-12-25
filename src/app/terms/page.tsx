@@ -4,7 +4,9 @@ import { Voyager } from "@/components/voyager/Voyager";
 
 export const metadata: Metadata = {
   title: "Terms",
-  description: "Travis terms of use for the multiplayer travel planning product.",
+  description: "Travis terms of use for the multiplayer group travel planner.",
+  alternates: { canonical: "/terms" },
+  robots: { index: true, follow: true },
 };
 
 export default function TermsPage() {

@@ -97,12 +97,134 @@
         font-size: 0.75rem;
         color: #557066;
       }
+      .lede {
+        margin: 0 0 1rem;
+        font-size: 0.95rem;
+        color: #557066;
+      }
+      .dl {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-top: 0.35rem;
+        padding: 0.4rem 0.85rem;
+        border-radius: 999px;
+        background: var(--green);
+        color: #fff;
+        font-size: 0.75rem;
+        font-weight: 700;
+        text-decoration: none;
+        letter-spacing: 0.01em;
+      }
+      .dl:hover {
+        filter: brightness(1.05);
+      }
+      .dl.secondary {
+        background: #fff;
+        color: var(--forest);
+        border: 1px solid #dddcd3;
+      }
+      .dl-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        justify-content: center;
+        margin-top: 0.35rem;
+      }
+      .banner {
+        background: #fff;
+        border: 1px solid #eceae3;
+        border-radius: 16px;
+        padding: 1rem;
+        margin-bottom: 1.25rem;
+      }
+      .banner img {
+        display: block;
+        width: 100%;
+        height: auto;
+        border-radius: 10px;
+      }
+      .banner-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin-top: 0.85rem;
+      }
+      .phone-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 1rem;
+      }
+      .phone-card {
+        background: #fff;
+        border: 1px solid #eceae3;
+        border-radius: 16px;
+        padding: 0.85rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.65rem;
+      }
+      .phone-card img {
+        width: 100%;
+        height: auto;
+        border-radius: 12px;
+        border: 1px solid #eceae3;
+      }
+      .phone-card strong {
+        font-size: 0.85rem;
+        letter-spacing: -0.01em;
+      }
+      .phone-card span {
+        font-size: 0.72rem;
+        color: #557066;
+        word-break: break-all;
+      }
+      .og-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 1rem;
+      }
+      .og-card {
+        background: #fff;
+        border: 1px solid #eceae3;
+        border-radius: 16px;
+        padding: 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+      }
+      .og-card img {
+        width: 100%;
+        height: auto;
+        border-radius: 10px;
+        border: 1px solid #eceae3;
+      }
+      .og-card h3 {
+        margin: 0;
+        font-size: 0.95rem;
+      }
+      .og-card p {
+        margin: 0;
+        font-size: 0.8rem;
+        color: #557066;
+      }
+      .icon-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+        gap: 1rem;
+        margin-top: 1rem;
+      }
     </style>
   </head>
   <body>
     <header>
       <h1>Travis brand kit</h1>
-      <p>Vector assets for logos, Voyager mascot, product &amp; UI icons, and app icons.</p>
+      <p>
+        Logos, Voyager mascot, product &amp; UI icons, app icons, Open Graph previews, and App
+        Store screenshots.
+      </p>
     </header>
     <main>
       <section>
@@ -218,12 +340,120 @@
       </section>
 
       <section>
-        <h2>App icons &amp; social</h2>
-        <div class="grid">
-          <div class="card"><img src="../app-icons/icon-primary.svg" alt="Primary" width="64" height="64" /><span>icon-primary.svg</span></div>
-          <div class="card"><img src="../app-icons/icon-dark.svg" alt="Dark" width="64" height="64" /><span>icon-dark.svg</span></div>
-          <div class="card"><img src="../app-icons/icon-accent.svg" alt="Accent" width="64" height="64" /><span>icon-accent.svg</span></div>
-          <div class="card wide"><img src="../social/og-image.svg" alt="OG" style="max-width:100%;height:auto;width:320px"/><span>social/og-image.svg</span></div>
+        <h2>App icons</h2>
+        <p class="lede">Flat Travis Green tiles and production favicons / touch icons.</p>
+        <div class="icon-grid">
+          <div class="card">
+            <img src="../app-icons/icon-primary.svg" alt="Primary" width="64" height="64" />
+            <span>icon-primary.svg</span>
+            <a class="dl" href="../app-icons/icon-primary.svg" download>Download SVG</a>
+          </div>
+          <div class="card">
+            <img src="../app-icons/icon-dark.svg" alt="Dark" width="64" height="64" />
+            <span>icon-dark.svg</span>
+            <a class="dl" href="../app-icons/icon-dark.svg" download>Download SVG</a>
+          </div>
+          <div class="card">
+            <img src="../app-icons/icon-accent.svg" alt="Accent" width="64" height="64" />
+            <span>icon-accent.svg</span>
+            <a class="dl" href="../app-icons/icon-accent.svg" download>Download SVG</a>
+          </div>
+          <div class="card">
+            <img src="../app-icons/apple-touch-icon-180.png" alt="Apple touch" width="64" height="64" />
+            <span>apple-touch-icon-180.png</span>
+            <a class="dl" href="../app-icons/apple-touch-icon-180.png" download>Download PNG</a>
+          </div>
+          <div class="card">
+            <img src="../app-icons/icon-192.png" alt="192" width="64" height="64" />
+            <span>icon-192.png</span>
+            <a class="dl" href="../app-icons/icon-192.png" download>Download PNG</a>
+          </div>
+          <div class="card">
+            <img src="../app-icons/icon-512.png" alt="512" width="64" height="64" />
+            <span>icon-512.png</span>
+            <a class="dl" href="../app-icons/icon-512.png" download>Download PNG</a>
+          </div>
+          <div class="card">
+            <img src="/apple-touch-icon.png" alt="Site apple touch" width="64" height="64" />
+            <span>/apple-touch-icon.png</span>
+            <a class="dl" href="/apple-touch-icon.png" download>Download PNG</a>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>Open Graph &amp; social previews</h2>
+        <p class="lede">1200 × 630 share cards. Active default is the light cream card; flat green is kept as an alternate.</p>
+        <div class="og-grid">
+          <article class="og-card">
+            <h3>Active · light cream</h3>
+            <p>Default for opengraph-image / twitter-image / /og-image.png</p>
+            <img src="/og-image.png" alt="Travis Open Graph light cream preview" width="1200" height="630" />
+            <div class="dl-row">
+              <a class="dl" href="/og-image.png" download="og-image.png">Download PNG</a>
+              <a class="dl secondary" href="../social/og-image.svg" download="og-image.svg">Download SVG</a>
+            </div>
+          </article>
+          <article class="og-card">
+            <h3>Alternate · flat #19C76B</h3>
+            <p>Switchable green variant at /og-image-green.png</p>
+            <img src="/og-image-green.png" alt="Travis Open Graph flat green preview" width="1200" height="630" />
+            <div class="dl-row">
+              <a class="dl" href="/og-image-green.png" download="og-image-green.png">Download PNG</a>
+              <a class="dl secondary" href="../social/og-image-green.svg" download="og-image-green.svg">Download SVG</a>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <h2>App Store screenshots</h2>
+        <p class="lede">1290 × 2796 · iPhone 6.7&quot;. Overview banner plus the five store slides.</p>
+        <div class="banner">
+          <img
+            src="../appstore/appstore-preview-grid.png"
+            alt="Travis App Store screenshots five-up overview"
+            width="3432"
+            height="1444"
+          />
+          <div class="banner-meta">
+            <span class="chip">appstore/appstore-preview-grid.png</span>
+            <a class="dl" href="../appstore/appstore-preview-grid.png" download="appstore-preview-grid.png"
+              >Download overview PNG</a
+            >
+          </div>
+        </div>
+        <div class="phone-grid">
+          <article class="phone-card">
+            <img src="../appstore/01-multiplayer.png" alt="01 Travel, made multiplayer." width="1290" height="2796" />
+            <strong>01 Travel, made multiplayer.</strong>
+            <span>appstore/01-multiplayer.png</span>
+            <a class="dl" href="../appstore/01-multiplayer.png" download="01-multiplayer.png">Download PNG</a>
+          </article>
+          <article class="phone-card">
+            <img src="../appstore/02-group-chat.png" alt="02 Drop Travis in the chat." width="1290" height="2796" />
+            <strong>02 Drop Travis in the chat.</strong>
+            <span>appstore/02-group-chat.png</span>
+            <a class="dl" href="../appstore/02-group-chat.png" download="02-group-chat.png">Download PNG</a>
+          </article>
+          <article class="phone-card">
+            <img src="../appstore/03-explore-vote.png" alt="03 Vote on flights &amp; stays." width="1290" height="2796" />
+            <strong>03 Vote on flights &amp; stays.</strong>
+            <span>appstore/03-explore-vote.png</span>
+            <a class="dl" href="../appstore/03-explore-vote.png" download="03-explore-vote.png">Download PNG</a>
+          </article>
+          <article class="phone-card">
+            <img src="../appstore/04-live-plan.png" alt="04 One live group plan." width="1290" height="2796" />
+            <strong>04 One live group plan.</strong>
+            <span>appstore/04-live-plan.png</span>
+            <a class="dl" href="../appstore/04-live-plan.png" download="04-live-plan.png">Download PNG</a>
+          </article>
+          <article class="phone-card">
+            <img src="../appstore/05-clear-tabs.png" alt="05 Settle payments." width="1290" height="2796" />
+            <strong>05 Settle payments.</strong>
+            <span>appstore/05-clear-tabs.png</span>
+            <a class="dl" href="../appstore/05-clear-tabs.png" download="05-clear-tabs.png">Download PNG</a>
+          </article>
         </div>
       </section>
     </main>

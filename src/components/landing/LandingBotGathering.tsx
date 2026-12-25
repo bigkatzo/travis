@@ -199,7 +199,7 @@ type LandingBotGatheringProps = {
 
 export function LandingBotGathering({ className }: LandingBotGatheringProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const inView = useInView(ref, { once: true, margin: "-10% 0px" });
+  const inView = useInView(ref, { once: true, amount: 0.15 });
   const reduce = useReducedMotion();
   const gathered = reduce || inView;
 

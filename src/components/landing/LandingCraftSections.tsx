@@ -10,6 +10,10 @@ import {
 } from "@/components/landing/DestinationSilhouettes";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
+/** Early reveal — matches LandingPage Reveal (amount 0.12–0.2, gentle y). */
+const REVEAL_VIEWPORT = { once: true, amount: 0.15 } as const;
+const BAND_PAD =
+  "scroll-mt-[3.75rem] px-5 py-14 sm:px-8 sm:py-16 md:scroll-mt-[4.75rem] lg:py-20";
 
 function CheckIcon({ className = "" }: { className?: string }) {
   return (
@@ -82,7 +86,7 @@ const PROMPTS = [
   {
     id: "activity",
     label: "Book a Saturday dinner + evening plan",
-    reply: "Locked a table and a nearby show — synced to the trip.",
+    reply: "Locked a table and a nearby show. Synced to the trip.",
     card: {
       airline: "Botín · 8:30pm",
       route: "Dinner + flamenco",
@@ -103,7 +107,7 @@ export function TellTravisSection() {
     <section
       id="tell-travis"
       data-header-theme="light"
-      className={`relative overflow-hidden px-5 py-16 sm:px-8 sm:py-20 lg:py-24 ${
+      className={`relative overflow-hidden ${BAND_PAD} ${
         SHOW_DESTINATION_SILHOUETTES ? "bg-transparent" : ""
       }`}
       style={
@@ -116,13 +120,13 @@ export function TellTravisSection() {
       }
     >
       {SHOW_DESTINATION_SILHOUETTES ? <DestinationWash variant="beach" /> : null}
-      <div className="relative z-10 mx-auto grid w-full max-w-5xl items-center gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:gap-14">
+      <div className="relative z-10 mx-auto grid w-full max-w-5xl items-center gap-8 sm:gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:gap-14 lg:py-2">
         <div>
           <motion.p
-            initial={reduce ? false : { opacity: 0, y: 12 }}
+            initial={reduce ? false : { opacity: 0, y: 14 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: "-10%" }}
-            transition={{ duration: 0.55, ease: EASE }}
+            viewport={REVEAL_VIEWPORT}
+            transition={{ duration: 0.5, ease: EASE }}
             className="font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--travis-green)]"
           >
             02
@@ -130,23 +134,23 @@ export function TellTravisSection() {
           <motion.h2
             initial={reduce ? false : { opacity: 0, y: 16 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: "-10%" }}
-            transition={{ duration: 0.6, delay: reduce ? 0 : 0.06, ease: EASE }}
+            viewport={REVEAL_VIEWPORT}
+            transition={{ duration: 0.55, delay: reduce ? 0 : 0.05, ease: EASE }}
             className="mt-3 font-display text-[clamp(2.2rem,5vw,3.4rem)] font-bold leading-[1.05] tracking-tight text-[#0B1215]"
           >
             Tell Travis what you want.
           </motion.h2>
           <motion.p
-            initial={reduce ? false : { opacity: 0, y: 12 }}
+            initial={reduce ? false : { opacity: 0, y: 14 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: "-10%" }}
-            transition={{ duration: 0.55, delay: reduce ? 0 : 0.1, ease: EASE }}
+            viewport={REVEAL_VIEWPORT}
+            transition={{ duration: 0.5, delay: reduce ? 0 : 0.08, ease: EASE }}
             className="mt-4 max-w-sm text-base text-[#4B5563] sm:text-lg"
           >
-            DM your dates, budget, or vibe privately — Travis balances the group.
+            Share dates, budget, or vibe in a private note. The shared trip stays current.
           </motion.p>
 
-          <div className="mt-8 flex flex-col gap-2.5">
+          <div className="mt-7 flex flex-col gap-2.5">
             {PROMPTS.map((p, i) => {
               const isActive = i === active;
               return (
@@ -154,10 +158,10 @@ export function TellTravisSection() {
                   key={p.id}
                   type="button"
                   onClick={() => setActive(i)}
-                  initial={reduce ? false : { opacity: 0, x: -12 }}
-                  whileInView={{ opacity: 1, x: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ duration: 0.45, delay: reduce ? 0 : 0.08 * i, ease: EASE }}
+                  initial={reduce ? false : { opacity: 0, y: 14 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={REVEAL_VIEWPORT}
+                  transition={{ duration: 0.45, delay: reduce ? 0 : 0.06 * i, ease: EASE }}
                   className={`group flex w-full items-start gap-3 rounded-2xl border px-4 py-3.5 text-left transition ${
                     isActive
                       ? "border-[var(--travis-green)]/35 bg-white shadow-[0_10px_28px_rgba(15,23,42,0.08)]"
@@ -191,10 +195,10 @@ export function TellTravisSection() {
 
         {/* Chat demo card with Voyager peeking */}
         <motion.div
-          initial={reduce ? false : { opacity: 0, y: 28 }}
+          initial={reduce ? false : { opacity: 0, y: 18 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: "-8%" }}
-          transition={{ duration: 0.7, ease: EASE }}
+          viewport={REVEAL_VIEWPORT}
+          transition={{ duration: 0.55, ease: EASE }}
           className="relative mx-auto w-full max-w-[400px] pt-10"
         >
           <motion.div
@@ -343,7 +347,7 @@ export function GroupChatSection() {
     <section
       id="group-chat"
       data-header-theme="light"
-      className={`relative overflow-hidden px-5 py-16 sm:px-8 sm:py-20 lg:py-24 ${
+      className={`relative overflow-hidden ${BAND_PAD} ${
         SHOW_DESTINATION_SILHOUETTES ? "bg-transparent" : ""
       }`}
       style={
@@ -360,8 +364,8 @@ export function GroupChatSection() {
         <motion.div
           initial={reduce ? false : { opacity: 0, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: "-10%" }}
-          transition={{ duration: 0.6, ease: EASE }}
+          viewport={REVEAL_VIEWPORT}
+          transition={{ duration: 0.55, ease: EASE }}
           className="max-w-xl text-center"
         >
           <p className="mb-3 font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--travis-green)]">
@@ -392,11 +396,11 @@ export function GroupChatSection() {
         </motion.div>
 
         <motion.div
-          initial={reduce ? false : { opacity: 0, y: 32 }}
+          initial={reduce ? false : { opacity: 0, y: 18 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: "-8%" }}
-          transition={{ duration: 0.7, delay: reduce ? 0 : 0.08, ease: EASE }}
-          className="relative mt-12 w-full max-w-[420px]"
+          viewport={REVEAL_VIEWPORT}
+          transition={{ duration: 0.55, delay: reduce ? 0 : 0.06, ease: EASE }}
+          className="relative mt-10 w-full max-w-[420px] sm:mt-11"
         >
           <div className="overflow-hidden rounded-[28px] border border-black/[0.06] bg-white shadow-[0_32px_72px_rgba(15,23,42,0.14)]">
             {/* Thread header */}
@@ -420,10 +424,10 @@ export function GroupChatSection() {
                 <motion.div
                   key={m.text}
                   className="flex items-end gap-2"
-                  initial={reduce ? false : { opacity: 0, y: 10 }}
+                  initial={reduce ? false : { opacity: 0, y: 14 }}
                   whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ duration: 0.4, delay: reduce ? 0 : 0.06 * i, ease: EASE }}
+                  viewport={REVEAL_VIEWPORT}
+                  transition={{ duration: 0.4, delay: reduce ? 0 : 0.05 * i, ease: EASE }}
                 >
                   <Avatar initials={m.who} color={m.color} size={26} />
                   <div className="max-w-[82%] rounded-[18px] rounded-bl-md bg-white px-3.5 py-2.5 text-[13px] font-medium leading-snug text-[#0B1215] shadow-[0_2px_8px_rgba(15,23,42,0.05)]">
@@ -436,8 +440,8 @@ export function GroupChatSection() {
                 className="flex items-end gap-2"
                 initial={reduce ? false : { opacity: 0, y: 14 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.5, delay: reduce ? 0 : 0.28, ease: EASE }}
+                viewport={REVEAL_VIEWPORT}
+                transition={{ duration: 0.45, delay: reduce ? 0 : 0.22, ease: EASE }}
               >
                 <span className="mb-0.5 inline-grid size-[26px] shrink-0 place-items-center rounded-full bg-[var(--travis-green)]">
                   <Voyager size={16} expression="thinking" pose="cruise" color="#FFFFFF" animate={false} />
@@ -445,7 +449,7 @@ export function GroupChatSection() {
                 <div className="min-w-0 flex-1">
                   <p className="mb-1.5 text-[11px] font-bold text-[var(--travis-green)]">Travis</p>
                   <div className="rounded-[18px] rounded-bl-md bg-white px-3.5 py-2.5 text-[13px] font-medium leading-snug text-[#0B1215] shadow-[0_2px_8px_rgba(15,23,42,0.05)]">
-                    On it — matched picks below. Synced to your trip.
+                    On it. Matched picks are below, synced to your trip.
                   </div>
 
                   <div className="mt-2.5 overflow-hidden rounded-2xl border border-black/[0.06] bg-white shadow-[0_10px_28px_rgba(15,23,42,0.08)]">
@@ -461,12 +465,12 @@ export function GroupChatSection() {
                         <motion.li
                           key={pick.name}
                           className="flex items-center justify-between gap-3 px-3 py-2.5"
-                          initial={reduce ? false : { opacity: 0, x: 8 }}
-                          whileInView={{ opacity: 1, x: 0 }}
-                          viewport={{ once: true }}
+                          initial={reduce ? false : { opacity: 0, y: 10 }}
+                          whileInView={{ opacity: 1, y: 0 }}
+                          viewport={REVEAL_VIEWPORT}
                           transition={{
                             duration: 0.4,
-                            delay: reduce ? 0 : 0.36 + i * 0.08,
+                            delay: reduce ? 0 : 0.28 + i * 0.06,
                             ease: EASE,
                           }}
                         >
@@ -488,7 +492,7 @@ export function GroupChatSection() {
             </div>
           </div>
 
-          <div className="mt-8 flex justify-center">
+          <div className="mt-7 flex justify-center sm:mt-8">
             <Link
               href="/app"
               className="inline-flex h-12 min-w-[180px] items-center justify-center rounded-full bg-[var(--travis-green)] px-7 text-[15px] font-bold tracking-tight text-white shadow-[0_8px_24px_rgba(25,199,107,0.32)] transition hover:brightness-105"
@@ -529,37 +533,37 @@ export function EveryoneHappySection() {
     <section
       id="everyone-happy"
       data-header-theme="light"
-      className="relative overflow-hidden bg-white px-5 py-16 sm:px-8 sm:py-20 lg:py-24"
+      className={`relative overflow-hidden bg-white ${BAND_PAD}`}
     >
       <motion.div
-        initial={reduce ? false : { opacity: 0, y: 20 }}
+        initial={reduce ? false : { opacity: 0, y: 16 }}
         whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, margin: "-12%" }}
-        transition={{ duration: 0.7, ease: EASE }}
+        viewport={REVEAL_VIEWPORT}
+        transition={{ duration: 0.55, ease: EASE }}
         className="relative z-10 mx-auto max-w-3xl text-center"
       >
         <div className="font-display text-[clamp(1.65rem,4.2vw,2.65rem)] font-bold leading-[1.35] tracking-tight text-[#0B1215]">
-          Everyone DMs
+          {"Everyone talks to "}
           <InlineChip rotate={-4} className="!gap-1.5">
             <Voyager size={22} expression="idle" pose="hover" color="#19C76B" animate={false} />
             <span className="font-display text-sm font-bold tracking-tight text-[#0B1215] sm:text-[15px]">
               Travis
             </span>
           </InlineChip>
-          — dates, must-haves,
-          <InlineChip rotate={3} className="!py-1">
+          {": dates, must-haves, "}
+          <InlineChip rotate={3} className="!mr-0 !py-1">
             <span className="font-display text-[12px] font-bold tracking-tight text-[#0B1215] sm:text-[13px]">
               Budget · $180/nt
             </span>
           </InlineChip>
-          . No herding cats. Travis balances the group
-          <InlineChip rotate={-2.5} className="!gap-1 bg-[#E8F7EE] !border-[var(--travis-green)]/20">
+          {". No herding cats. Travis balances the group "}
+          <InlineChip rotate={-2.5} className="!mr-0 !gap-1 bg-[#E8F7EE] !border-[var(--travis-green)]/20">
             <CheckIcon className="size-3.5 text-[var(--travis-green)]" />
             <span className="font-display text-[12px] font-bold tracking-tight text-[var(--travis-green)] sm:text-[13px]">
               7/7 happy · Booked
             </span>
           </InlineChip>
-          .
+          {"."}
         </div>
       </motion.div>
     </section>
@@ -638,10 +642,10 @@ export function DarkFooter() {
   return (
     <footer
       data-header-theme="dark"
-      className="bg-[#0B1215] px-5 pb-10 pt-12 text-white sm:px-8 sm:pt-14"
+      className="scroll-mt-[3.75rem] bg-[#0B1215] px-5 pb-10 pt-12 text-white sm:px-8 sm:pb-12 sm:pt-14 md:scroll-mt-[4.75rem]"
     >
       <div className="mx-auto max-w-6xl">
-        <div className="flex flex-col gap-10 lg:flex-row lg:items-start lg:justify-between lg:gap-16">
+        <div className="flex flex-col gap-9 sm:gap-10 lg:flex-row lg:items-start lg:justify-between lg:gap-16">
           <div className="max-w-xs">
             <Link href="/" className="inline-flex items-center gap-2.5">
               <Voyager size={36} expression="idle" pose="hover" color="#19C76B" animate={false} />
@@ -650,7 +654,7 @@ export function DarkFooter() {
               </span>
             </Link>
             <p className="mt-4 font-display text-sm font-semibold tracking-tight text-white/70">
-              Travel, made multiplayer.
+              Group trip planner. Travel, made multiplayer.
             </p>
             <p className="mt-6 text-xs text-white/35">© 2026 Travis</p>
           </div>

@@ -793,6 +793,8 @@ html[data-theme="dark"] {
  */
 .landing-root {
   color-scheme: light;
+  /* Sticky Get banner (mobile) / fixed desktop header clearance for anchors. */
+  scroll-padding-top: 3.75rem;
   /* Travis brand — light editorial palette */
   --travis-green: #19c76b;
   --deep-forest: #073b30;
@@ -842,6 +844,12 @@ html[data-theme="dark"] {
   background-color: #f6f5ef;
   color: var(--foreground);
   min-height: 100dvh;
+}
+
+@media (min-width: 768px) {
+  .landing-root {
+    scroll-padding-top: 4.75rem;
+  }
 }
 
 /* Landing benefit / closing bands — always light brand surfaces */

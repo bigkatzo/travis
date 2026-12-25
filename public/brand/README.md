@@ -73,7 +73,21 @@ Mascot SVGs use `#hull`, `#orbital-ring`, `#left-eye`, and `#right-eye` groups f
 
 | File | Description |
 |------|-------------|
-| `og-image.svg` | 1200×630 Open Graph / invite preview |
+| `og-image.svg` | 1200×630 light cream Open Graph (active default) |
+| `og-image.png` | Raster of the active cream OG card |
+| `og-image-green.svg` | 1200×630 flat `#19C76B` alternate |
+| `og-image-green.png` | Raster of the flat green alternate |
+
+### `appstore/`
+
+| File | Description |
+|------|-------------|
+| `appstore-preview-grid.png` | 5-up overview banner for App Store screenshots |
+| `01-multiplayer.png` | 1290×2796 · Travel, made multiplayer. |
+| `02-group-chat.png` | 1290×2796 · Drop Travis in the chat. |
+| `03-explore-vote.png` | 1290×2796 · Vote on flights & stays. |
+| `04-live-plan.png` | 1290×2796 · One live group plan. |
+| `05-clear-tabs.png` | 1290×2796 · Settle payments. |
 
 ### `animations/`
 
@@ -89,8 +103,8 @@ Mascot SVGs use `#hull`, `#orbital-ring`, `#left-eye`, and `#right-eye` groups f
 
 ## Related public files
 
-- `/public/favicon.svg` — copy of `app-icons/favicon.svg`
-- `/public/site.webmanifest` — PWA manifest (theme Deep Forest / Canvas)
+- `/public/favicon.svg`: copy of `app-icons/favicon.svg`
+- `/public/site.webmanifest`: PWA manifest (theme Deep Forest / Canvas)
 
 ## Regenerating
 
