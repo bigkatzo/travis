@@ -176,7 +176,38 @@ Travis distributes in strict priority order. Chat-native presence comes first; t
 
 ---
 
-## 10. Guardrails and Open Decisions
+## 10. iOS Native Surfaces: Widgets, Live Activities & 1-Tap Real-World Launcher
+
+### Core Philosophy
+
+On an active trip, Travis is not just a destination app; it is a **1-tap launcher to the real world** that gets out of the way. Every widget, Live Activity, and Plan card should let travelers navigate, walk, hail a ride, or contact a venue immediately without detouring through menus.
+
+### Core Home Screen Widgets (WidgetKit)
+
+1. **Day-by-Day Plan Calendar (Medium / Large):** Active trip timeline showing today's schedule hour by hour, with 1-tap real-world actions on the next item.
+2. **Trip Summary & Todos (Medium / Large):** Key trip details (dates, flight/stay overview, open group action items, personal checklist, pending votes).
+3. **Travis Chat Widget (Small / Medium):** Direct 1-tap entry to talk or type to Travis straight from the Home Screen (including voice/quick-prompt triggers).
+4. **Tab Balance + Quick Expense (Small / Medium):** Live net balance ("You're owed $142" or "You owe Arik €48"), 1-tap `+ Expense` / receipt snap, and mini trip currency converter for active header currencies.
+5. **Interactive Group Votes (Medium):** Native iOS interactive widget buttons so travelers can tap thumbs up/down on pending stays, flights, or restaurants without opening the app.
+6. **Trip Pass & Local Address Card (Small / Medium):** 1-tap hotel address (including a large local-language "Show to Driver" taxi view), check-in PIN, Wi-Fi details, and today's flight PNR.
+7. **Smart Stack Auto-Switch (Pre-Trip -> Live Day):** Before departure shows countdown ("Madrid in 14d"), weather preview, and open votes; automatically flips to the live day-by-day schedule once the trip begins.
+
+### Live Activities, Dynamic Island & System Surfaces
+
+- **Live Activities & Dynamic Island:** Auto-surfaces the next itinerary item ("La Previa in 25 min" with 1-tap directions), live flight gate/boarding/baggage countdown, and live group dinner-split progress.
+- **Lock Screen, Control Center & Action Button:** Compact Lock Screen pills ("Next: 20:30 Shabbat Dinner", live Tab balance) plus Control Center / Action Button shortcuts for instant voice "Ask Travis" or "Snap receipt."
+
+### 1-Tap Real-World Launcher (No-Detour Actions)
+
+- **Navigate / Walk / Drive:** Respects a single user preference in Settings (`Google Maps`, `Apple Maps`, or `Waze`) so 1 tap starts walking or driving directions immediately.
+- **Direct Contact:** 1-tap `tel:` phone call, `mailto:` email, or WhatsApp message to the restaurant, hotel front desk, or Airbnb host.
+- **1-Tap Ride:** Deep-link to Uber, Bolt, or Cabify with destination coordinates prefilled.
+- **Show-to-Driver Card:** Full-screen large-type address in the local language for taxis abroad.
+- **Offline-First Cache:** Pre-caches today's addresses, phone numbers, and booking codes on-device so calling and navigation work even with weak or zero roaming signal.
+
+---
+
+## 11. Guardrails and Open Decisions
 
 ### Always Do
 - Keep every trip universal and Splitwise-group-first.
