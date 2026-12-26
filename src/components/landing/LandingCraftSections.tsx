@@ -561,7 +561,7 @@ function InlineChip({
 }) {
   return (
     <span
-      className={`mx-1.5 inline-flex translate-y-[-0.12em] items-center gap-1.5 rounded-full border border-black/[0.06] bg-white px-2.5 py-1 align-middle shadow-[0_6px_18px_rgba(15,23,42,0.1)] sm:mx-2 sm:px-3 sm:py-1.5 ${className}`}
+      className={`mx-1.5 inline-flex translate-y-[-0.12em] items-center gap-1.5 rounded-full border border-black/[0.06] bg-white px-2 py-0.5 align-middle shadow-[0_6px_18px_rgba(15,23,42,0.1)] sm:mx-2 sm:px-2.5 sm:py-1 ${className}`}
       style={{ transform: `rotate(${rotate}deg)` }}
     >
       {children}
@@ -569,9 +569,9 @@ function InlineChip({
   );
 }
 
-/** Punctuation glued to the preceding chip — pulls tight past chip margin/rotate. */
+/** Punctuation after a rotated chip — keeps a hair of clearance from the pill edge. */
 function ChipPunctuation({ children }: { children: string }) {
-  return <span className="-ml-0.5 inline tracking-tight">{children}</span>;
+  return <span className="inline tracking-tight">{children}</span>;
 }
 
 /** Editorial statement with floating inline UI chips. */
@@ -595,10 +595,10 @@ export function EveryoneHappySection() {
           {"Everyone talks to "}
           <InlineChip
             rotate={-4}
-            className="!mr-0 !gap-1.5 border-black/[0.08] bg-[#FFFFFF] shadow-[0_8px_22px_rgba(15,23,42,0.14)]"
+            className="!mx-2.5 !gap-1.5 border-black/[0.08] bg-[#FFFFFF] shadow-[0_8px_22px_rgba(15,23,42,0.14)] sm:!mx-3"
           >
-            <Voyager size={22} expression="idle" pose="hover" color="#19C76B" animate={false} />
-            <span className="font-display text-sm font-bold tracking-tight text-[#0F172A] sm:text-[15px]">
+            <Voyager size={24} expression="idle" pose="hover" color="#19C76B" animate={false} />
+            <span className="font-display text-[16px] font-bold tracking-tight text-[#0F172A] sm:text-[18px]">
               Travis
             </span>
           </InlineChip>
@@ -606,9 +606,9 @@ export function EveryoneHappySection() {
           {" dates, must-haves, "}
           <InlineChip
             rotate={3}
-            className="!mr-0 !py-1 border-black/[0.08] bg-[#FFFFFF] shadow-[0_8px_22px_rgba(15,23,42,0.14)]"
+            className="!mx-2.5 border-black/[0.08] bg-[#FFFFFF] shadow-[0_8px_22px_rgba(15,23,42,0.14)] sm:!mx-3"
           >
-            <span className="font-display text-[12px] font-bold tracking-tight text-[#0F172A] sm:text-[13px]">
+            <span className="font-display text-[14px] font-bold tracking-tight text-[#0F172A] sm:text-[15px]">
               Budget · $180/nt
             </span>
           </InlineChip>
@@ -616,10 +616,10 @@ export function EveryoneHappySection() {
           {" No herding cats. Travis in control. "}
           <InlineChip
             rotate={-2.5}
-            className="!mr-0 !gap-1 border-black/[0.08] bg-[#FFFFFF] shadow-[0_8px_22px_rgba(15,23,42,0.14)]"
+            className="!gap-1 border-black/[0.08] bg-[#FFFFFF] shadow-[0_8px_22px_rgba(15,23,42,0.14)]"
           >
-            <CheckIcon className="size-3.5 text-[#0B8F4B]" />
-            <span className="font-display text-[12px] font-bold tracking-tight text-[#0B8F4B] sm:text-[13px]">
+            <CheckIcon className="size-4 text-[#0B8F4B]" />
+            <span className="font-display text-[14px] font-bold tracking-tight text-[#0B8F4B] sm:text-[15px]">
               7/7 happy · Booked
             </span>
           </InlineChip>

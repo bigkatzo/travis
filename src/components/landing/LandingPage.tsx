@@ -109,7 +109,7 @@ const BENEFITS = [
   {
     id: "lock-in",
     title: "Lock it in. Go.",
-    body: "Travis books the winning picks. You just pack your bags.",
+    body: "Travis books for you. You just pack your bags.",
     step: "06",
     band: "forest" as const,
     destination: undefined as DestinationVariant | undefined,
@@ -338,7 +338,7 @@ function BenefitSection({
               {item.title}
             </h2>
             {item.id === "meet-travis" ? (
-              <div className="mt-7 flex flex-wrap gap-3 sm:gap-3.5">
+              <div className="mt-7 flex flex-nowrap items-center gap-2 sm:gap-3.5">
                 {(
                   [
                     // Bright Gathering fills + dark ink for crisp KVP badges.
@@ -350,7 +350,7 @@ function BenefitSection({
                 ).map((pill) => (
                   <span
                     key={pill.label}
-                    className="rounded-full px-5 py-2.5 font-display text-[15px] font-bold tracking-tight shadow-[0_6px_18px_rgba(11,18,21,0.16)] sm:px-6 sm:py-2.5 sm:text-base"
+                    className="shrink-0 whitespace-nowrap rounded-full px-3 py-2 font-display text-[13px] font-bold tracking-tight shadow-[0_6px_18px_rgba(11,18,21,0.16)] sm:px-6 sm:py-2.5 sm:text-base"
                     style={{ backgroundColor: pill.bg, color: "#111318" }}
                   >
                     {pill.label}
