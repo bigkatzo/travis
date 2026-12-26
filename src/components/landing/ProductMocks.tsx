@@ -631,7 +631,7 @@ export function MockTabs({ className }: { className?: string }) {
         <CurrencyCoin symbol="£" tone="cream" className="rotate-[-6deg]" />
       </motion.div>
 
-      {/* 1 — Split booking payment */}
+      {/* 1 — Split booking payment (ticket) */}
       <motion.div
         className="relative z-10"
         initial={reduce ? false : { opacity: 0, y: 18 }}
@@ -639,36 +639,46 @@ export function MockTabs({ className }: { className?: string }) {
         viewport={{ once: true, amount: 0.15 }}
         transition={{ duration: 0.6, delay: 0.05, ease: EASE }}
       >
-        <div className="rounded-[1.35rem] border border-black/[0.05] bg-white p-4 shadow-[0_22px_48px_rgba(7,59,48,0.14)] sm:p-5">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--travis-green)]">
-                Booking
-              </p>
-              <p className="mt-1 truncate text-base font-extrabold text-[var(--deep-forest)] sm:text-lg">
-                Chamberí Villa
-              </p>
-              <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">Madrid · May 26–Jun 1</p>
-            </div>
-            <div className="shrink-0 text-right">
-              <p className="text-xl font-extrabold tracking-tight text-[var(--deep-forest)] sm:text-2xl">
-                €1,200
-              </p>
-              <div className="mt-1 flex justify-end gap-1">
-                {(["$", "€", "£"] as const).map((s) => (
-                  <span
-                    key={s}
-                    className="grid size-5 place-items-center rounded-full bg-[#E8F7EE] text-[10px] font-bold text-[var(--travis-green)]"
-                  >
-                    {s}
-                  </span>
-                ))}
+        <div className="relative overflow-visible rounded-[1.25rem] border border-black/[0.05] bg-white shadow-[0_22px_48px_rgba(7,59,48,0.14)]">
+          {/* Ticket header / price */}
+          <div className="px-4 pb-3.5 pt-4 sm:px-5 sm:pb-4 sm:pt-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--travis-green)]">
+                  Booking
+                </p>
+                <p className="mt-1 truncate text-base font-extrabold text-[var(--deep-forest)] sm:text-lg">
+                  Chamberí Villa
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">Madrid · May 26–Jun 1</p>
+              </div>
+              <div className="shrink-0 text-right">
+                <p className="text-xl font-extrabold tracking-tight text-[var(--deep-forest)] sm:text-2xl">
+                  €1,200
+                </p>
+                <div className="mt-1 flex justify-end gap-1">
+                  {(["$", "€", "£"] as const).map((s) => (
+                    <span
+                      key={s}
+                      className="grid size-5 place-items-center rounded-full bg-[#E8F7EE] text-[10px] font-bold text-[var(--travis-green)]"
+                    >
+                      {s}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Segmented 4-way split bar */}
-          <div className="mt-4">
+          {/* Perforation + semicircular side notches */}
+          <div className="relative h-0" aria-hidden>
+            <span className="absolute left-0 top-1/2 z-10 size-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--canvas)] shadow-[inset_0_0_0_1px_rgba(7,59,48,0.06)]" />
+            <span className="absolute right-0 top-1/2 z-10 size-[18px] -translate-y-1/2 translate-x-1/2 rounded-full bg-[var(--canvas)] shadow-[inset_0_0_0_1px_rgba(7,59,48,0.06)]" />
+            <div className="absolute inset-x-[14px] top-1/2 -translate-y-1/2 border-t border-dashed border-[var(--deep-forest)]/18" />
+          </div>
+
+          {/* Ticket stub — split */}
+          <div className="px-4 pb-4 pt-3.5 sm:px-5 sm:pb-5 sm:pt-4">
             <div className="mb-2 flex items-center justify-between gap-2">
               <p className="text-[11px] font-semibold text-[var(--deep-forest)]/70">
                 Split 4 ways · €300 ea
@@ -681,18 +691,22 @@ export function MockTabs({ className }: { className?: string }) {
             </div>
             <div className="flex h-2.5 overflow-hidden rounded-full">
               {friends.map((f) => (
-                <span key={f.who} className="h-full flex-1 first:rounded-l-full last:rounded-r-full" style={{ background: f.color }} />
+                <span
+                  key={f.who}
+                  className="h-full flex-1 first:rounded-l-full last:rounded-r-full"
+                  style={{ background: f.color }}
+                />
               ))}
             </div>
           </div>
         </div>
       </motion.div>
 
-      {/* Connector: booking → Travis hub */}
-      <div className="relative z-[5] mx-auto h-10 w-full max-w-[200px] sm:h-12" aria-hidden>
-        <svg className="h-full w-full" viewBox="0 0 200 48" fill="none" preserveAspectRatio="none">
+      {/* Connector: booking → Travis hub (tight) */}
+      <div className="relative z-[5] mx-auto h-5 w-full max-w-[160px] sm:h-6" aria-hidden>
+        <svg className="h-full w-full" viewBox="0 0 160 24" fill="none" preserveAspectRatio="none">
           <motion.path
-            d="M100 2 C100 18 100 28 100 46"
+            d="M80 1 C80 8 80 14 80 23"
             stroke="var(--travis-green)"
             strokeWidth="1.75"
             strokeLinecap="round"
@@ -706,36 +720,22 @@ export function MockTabs({ className }: { className?: string }) {
         </svg>
       </div>
 
-      {/* 2 — Travis as financial hub */}
+      {/* 2 — Bare Voyager hub (no badge, no legend) */}
       <motion.div
-        className="relative z-10 flex flex-col items-center"
-        initial={reduce ? false : { opacity: 0, y: 14, scale: 0.94 }}
+        className="relative z-10 flex justify-center"
+        initial={reduce ? false : { opacity: 0, y: 10, scale: 0.94 }}
         whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
         viewport={{ once: true, amount: 0.15 }}
         transition={{ duration: 0.55, delay: 0.18, ease: EASE }}
       >
-        <div className="relative grid place-items-center">
-          <span
-            className="absolute size-[5.5rem] rounded-full bg-[#E8F7EE] sm:size-24"
-            aria-hidden
-          />
-          <span
-            className="absolute size-[4.25rem] rounded-full border border-[var(--travis-green)]/25 bg-white shadow-[0_14px_32px_rgba(25,199,107,0.22)] sm:size-[4.75rem]"
-            aria-hidden
-          />
-          <Voyager size={56} expression="found" pose="hover" animate={!reduce} />
-        </div>
-        <p className="mt-2.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--travis-green)]">
-          Travis
-        </p>
-        <p className="text-[11px] font-semibold text-[var(--deep-forest)]/55">orchestrating the tab</p>
+        <Voyager size={48} expression="found" pose="hover" animate={!reduce} />
       </motion.div>
 
-      {/* Connector: hub → settlements */}
-      <div className="relative z-[5] mx-auto h-11 w-full max-w-[280px] sm:h-12" aria-hidden>
-        <svg className="h-full w-full" viewBox="0 0 280 48" fill="none" preserveAspectRatio="none">
+      {/* Connector: hub → settlements (tight) */}
+      <div className="relative z-[5] mx-auto h-6 w-full max-w-[280px] sm:h-7" aria-hidden>
+        <svg className="h-full w-full" viewBox="0 0 280 28" fill="none" preserveAspectRatio="none">
           <motion.path
-            d="M140 2 C140 16 70 22 48 46"
+            d="M140 1 C140 10 70 14 48 27"
             stroke="var(--travis-green)"
             strokeWidth="1.75"
             strokeLinecap="round"
@@ -747,7 +747,7 @@ export function MockTabs({ className }: { className?: string }) {
             transition={{ duration: 0.65, delay: 0.28, ease: EASE }}
           />
           <motion.path
-            d="M140 2 C140 16 210 22 232 46"
+            d="M140 1 C140 10 210 14 232 27"
             stroke="var(--travis-green)"
             strokeWidth="1.75"
             strokeLinecap="round"
@@ -798,7 +798,7 @@ export function MockTabs({ className }: { className?: string }) {
 
       {/* Resolution badge */}
       <motion.div
-        className="relative z-20 mx-auto mt-4 w-fit sm:mt-5"
+        className="relative z-20 mx-auto mt-3 w-fit sm:mt-3.5"
         initial={reduce ? false : { opacity: 0, y: 14, scale: 0.96 }}
         whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
         viewport={{ once: true, amount: 0.15 }}
