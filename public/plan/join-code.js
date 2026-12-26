@@ -68,7 +68,7 @@ function submit() {
     setError(
       String(raw).trim()
         ? "Paste a code like mad-9k4x7p2q or a travis.run/t/… link"
-        : "Paste a code or travis.run/t/… link",
+        : "Paste a code or link",
     );
     input?.focus();
     return;

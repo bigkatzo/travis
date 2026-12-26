@@ -51,7 +51,7 @@ export function JoinTripModal({ open, onClose, onJoin }: Props) {
       setError(
         value.trim()
           ? "Paste a code like mad-9k4x7p2q or a travis.run/t/… link"
-          : "Paste a code or travis.run/t/… link",
+          : "Paste a code or link",
       );
       inputRef.current?.focus();
       return;
@@ -97,7 +97,7 @@ export function JoinTripModal({ open, onClose, onJoin }: Props) {
             id={titleId}
             className="pt-0.5 text-sm font-semibold leading-snug text-[var(--muted-foreground)]"
           >
-            Paste a code or travis.run/t/… link
+            Paste a code or link
           </p>
           <button
             type="button"

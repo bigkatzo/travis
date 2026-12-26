@@ -130,6 +130,20 @@ async function assertModalChrome(page, { sheetSel, inputSel, pasteSel, label, pa
   );
   if (!m) return fail(`${label}: missing sheet/input/paste`);
 
+  const titleText = await page.evaluate((sheetSel) => {
+    const sheet = document.querySelector(sheetSel);
+    if (!sheet) return "";
+    const titled = sheet.querySelector("[id]")?.closest("[aria-labelledby]") || sheet;
+    const id = titled.getAttribute?.("aria-labelledby");
+    const el = (id && document.getElementById(id)) || sheet.querySelector("p, h1, h2, h3");
+    return (el?.textContent || "").trim();
+  }, sheetSel);
+  if (titleText !== "Paste a code or link") {
+    fail(`${label}: heading ${JSON.stringify(titleText)}`);
+  } else {
+    ok(`${label}: heading Paste a code or link`);
+  }
+
   if (m.placeholder !== "mad-9k4x7p2q") fail(`${label}: bad placeholder ${m.placeholder}`);
   else if ([...m.placeholder].some((c) => c.charCodeAt(0) === 0xd7)) fail(`${label}: × in placeholder`);
   else ok(`${label}: placeholder ASCII mad-9k4x7p2q`);
