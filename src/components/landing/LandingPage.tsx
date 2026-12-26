@@ -100,7 +100,7 @@ const BENEFITS = [
   {
     id: "tabs",
     title: "Clear tabs, long friendships.",
-    body: "Split travel expenses, track every cost, settle up in one tap.",
+    body: "Split travel expenses, track every cost, settle payments in one tap.",
     step: "05",
     band: "canvas" as const,
     destination: undefined as DestinationVariant | undefined,
