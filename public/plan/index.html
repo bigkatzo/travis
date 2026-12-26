@@ -1707,7 +1707,27 @@
     .mention-opt { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px; border: 0; background: transparent; border-radius: 9px; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
     .mention-opt:hover, .mention-opt:focus { background: var(--surface); }
     .feed-badge.tag { background: rgba(11, 87, 208, 0.12); color: #0b57d0; }
-    .comment-box { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; font-size: 16px; resize: vertical; min-height: 64px; margin-top: 6px; }
+    .comment-box {
+      width: 100%; border: 1px solid var(--line); border-radius: 12px;
+      padding: 11px 12px; font-size: 16px; resize: vertical; min-height: 64px; margin-top: 6px;
+      background: var(--input-bg); color: var(--text);
+    }
+    .comment-box::placeholder { color: var(--muted); opacity: 1; }
+    /* Avoid UA pure-black when color-scheme:dark is set without an explicit fill */
+    html[data-theme="dark"] .comment-box,
+    html[data-theme="dark"] textarea.comment-box {
+      background: var(--input-bg);
+      color: var(--text);
+      border-color: var(--border);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .comment-box,
+      :root:not([data-theme="light"]) textarea.comment-box {
+        background: var(--input-bg);
+        color: var(--text);
+        border-color: var(--border);
+      }
+    }
     .save-comment-btn { margin-top: 8px; border: none; background: var(--travis-green); color: #04140c; font-size: 14px; font-weight: 800; padding: 11px 18px; border-radius: var(--pill); cursor: pointer; box-shadow: none; }
 
     /* ---------- Bottom nav (slim floating Liquid Glass dock) ---------- */
@@ -2203,6 +2223,47 @@
     .pick-badge.couple svg { fill: var(--travis-green); stroke: none; }
     .pick-badge.wedding { background: var(--card); color: #1f1a17; box-shadow: 0 1px 4px rgba(0,0,0,0.18); }
     .pick-badge.wedding svg { stroke: #b8892f; fill: none; }
+    /* Dark: warm amber ink on tinted slate — never dark-on-dark */
+    html[data-theme="dark"] .pick-badge.wedding,
+    html[data-theme="dark"] .mpc-badge .pick-badge.wedding {
+      background: rgba(245, 158, 11, 0.14);
+      color: #F6C86A;
+      border: 1px solid rgba(245, 158, 11, 0.28);
+      box-shadow: none;
+    }
+    html[data-theme="dark"] .pick-badge.wedding svg {
+      stroke: #FDE68A;
+    }
+    html[data-theme="dark"] .pick-badge.couple,
+    html[data-theme="dark"] .pick-badge.guide {
+      background: color-mix(in srgb, var(--travis-green) 18%, var(--card));
+      color: #B8F5CF;
+      border-color: color-mix(in srgb, var(--travis-green) 38%, transparent);
+    }
+    html[data-theme="dark"] .mpc-badge .pick-badge {
+      border-color: rgba(245, 158, 11, 0.28);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .pick-badge.wedding,
+      :root:not([data-theme="light"]) .mpc-badge .pick-badge.wedding {
+        background: rgba(245, 158, 11, 0.14);
+        color: #F6C86A;
+        border: 1px solid rgba(245, 158, 11, 0.28);
+        box-shadow: none;
+      }
+      :root:not([data-theme="light"]) .pick-badge.wedding svg {
+        stroke: #FDE68A;
+      }
+      :root:not([data-theme="light"]) .pick-badge.couple,
+      :root:not([data-theme="light"]) .pick-badge.guide {
+        background: color-mix(in srgb, var(--travis-green) 18%, var(--card));
+        color: #B8F5CF;
+        border-color: color-mix(in srgb, var(--travis-green) 38%, transparent);
+      }
+      :root:not([data-theme="light"]) .mpc-badge .pick-badge {
+        border-color: rgba(245, 158, 11, 0.28);
+      }
+    }
     .pick-badge.on-photo { position: absolute; left: 10px; bottom: 10px; z-index: 2; }
     .lin-stars { display: inline-flex; gap: 1px; color: #b8892f; font-size: 12px; letter-spacing: 1px; vertical-align: -1px; }
     .lin-stars .off { color: #ddd; }
