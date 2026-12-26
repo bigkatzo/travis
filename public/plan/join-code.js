@@ -12,13 +12,29 @@ function els() {
     sheet: document.getElementById("joinCodeSheet"),
     input: document.getElementById("joinCodeInput"),
     error: document.getElementById("joinCodeError"),
+    hint: document.getElementById("joinCodeHint"),
     closeBtn: document.getElementById("joinCodeClose"),
+    pasteBtn: document.getElementById("joinCodePaste"),
     submitBtn: document.getElementById("joinCodeSubmit"),
   };
 }
 
+let hintTimer = 0;
+
+function clearHint() {
+  const { hint } = els();
+  if (hintTimer) {
+    window.clearTimeout(hintTimer);
+    hintTimer = 0;
+  }
+  if (!hint) return;
+  hint.textContent = "";
+  hint.classList.add("hidden");
+}
+
 function setError(msg) {
   const { error } = els();
+  clearHint();
   if (!error) return;
   if (!msg) {
     error.textContent = "";
@@ -29,6 +45,21 @@ function setError(msg) {
   error.classList.remove("hidden");
 }
 
+function setHint(msg) {
+  const { hint, error } = els();
+  if (error) {
+    error.textContent = "";
+    error.classList.add("hidden");
+  }
+  clearHint();
+  if (!hint || !msg) return;
+  hint.textContent = msg;
+  hint.classList.remove("hidden");
+  hintTimer = window.setTimeout(() => {
+    clearHint();
+  }, 2400);
+}
+
 function submit() {
   const { input } = els();
   const raw = input?.value || "";
@@ -37,7 +68,7 @@ function submit() {
     setError(
       String(raw).trim()
         ? "Paste a code like mad-9k4x7p2q or a travis.run/t/… link"
-        : "Paste a code or travis.run/t/… link",
+        : "Paste a code or link",
     );
     input?.focus();
     return;
@@ -46,14 +77,37 @@ function submit() {
   window.location.href = parsed.href;
 }
 
+async function pasteFromClipboard() {
+  const { input } = els();
+  setHint("");
+  try {
+    if (!navigator.clipboard?.readText) {
+      throw new Error("clipboard unavailable");
+    }
+    const text = (await navigator.clipboard.readText()).trim();
+    if (input) {
+      input.value = text;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.focus();
+    }
+    setError("");
+  } catch {
+    input?.focus();
+    setHint("Clipboard unavailable — paste with your keyboard");
+  }
+}
+
 let bound = false;
 let closing = false;
 
 function bindOnce() {
   if (bound) return;
   bound = true;
-  const { bd, closeBtn, submitBtn, input } = els();
+  const { bd, closeBtn, pasteBtn, submitBtn, input } = els();
   closeBtn?.addEventListener("click", () => close());
+  pasteBtn?.addEventListener("click", () => {
+    void pasteFromClipboard();
+  });
   submitBtn?.addEventListener("click", () => submit());
   bd?.addEventListener("click", (e) => {
     if (e.target === bd) close();

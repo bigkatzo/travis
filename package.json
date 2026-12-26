@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "verify:plan-layout": "node scripts/verify-plan-layout.mjs",
     "verify:tab-math": "node scripts/verify-tab-math.mjs",
-    "verify:tab-expense-split": "node scripts/verify-tab-expense-split.mjs"
+    "verify:tab-expense-split": "node scripts/verify-tab-expense-split.mjs",
+    "verify:join-trip-modal": "node scripts/verify-join-trip-modal.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
