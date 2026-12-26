@@ -4,6 +4,7 @@ Living product guide for **Travis** (`travis.run`, repo `bigkatzo/travis`): Spli
 
 - Live Canvas Page: https://cursor.com/canvas/store-b91b1ff7-ac67-42ab-9f45-97006ddcde75/d9e0a749-8d80-4e19-ba92-d1453a582a7f
 - Companion Technical Plan: `docs/TECHNICAL_MASTERPLAN.md`
+- Security & Vault Architecture: `docs/SECURITY_VAULT_ARCHITECTURE.md`
 
 ---
 
@@ -71,7 +72,9 @@ The financial layer is elemental to Travis. Group chats already hold the highest
 - **Free P2P wedge:** Same-currency bill splitting stays free as a ledger + local payment deep-links (Venmo/Zelle, SPEI/DiMo, SEPA Instant, Bit/PayBox), beating Splitwise's free cap with zero KYC or processing burn.
 - **Day-1 cash (Group Pass):** Splittable Per-trip Group Pass ($19 to $29/trip via Stripe Billing + Adaptive Pricing) targeting 15% to 25% conversion and 70% to 80% gross margin (cap AI/search COGS under $3 to $4 per trip; use fair-use caps, never "unlimited AI").
 - **Partner commerce (MoR):** Lead with high-margin partners as Merchant of Record: Stays (Expedia Rapid/Booking/LiteAPI, 3% to 15%), Experiences (Viator/GetYourGuide, 8% to 20%), eSIMs (10% to 18%), and Insurance (15% to 35%), auto-logged into Tab. Treat Flights (Duffel/Amadeus, 1% to 3%) as planning utility, not core margin.
-- **Headless payment links:** Travis does not need to own a custom checkout. Generate payments anywhere, everywhere via QR code, one-time link (WhatsApp/Telegram/SMS), in-app checkout (saved card or Apple Pay), or saved card via vault/tokenized secrets (PCI-DSS SAQ-A via Stripe SetupIntents + Network Tokens / certified vault with explicit consent and spend limits). When the group says "Travis, let's book", Travis issues per-traveler links tied to the exact trip expense and split, supports single-payer overrides ("Daniel will pay for everyone, create a link for him" auto-credits Daniel in Tab) and spending pool top-ups, and relies solely on signed idempotent webhooks to update Tab and post live funding updates ("Gabi paid $279, 5/7 funded") back to chat.
+- **Headless payment links (Mode A):** Travis does not own a custom checkout DOM. Generate payments anywhere via QR code or one-time `/pay/<token>` links (WhatsApp/Telegram/SMS) that **redirect to Stripe Checkout (Hosted Page)** with Apple Pay, Link, PayPal, and Klarna enabled there (cleanest PCI DSS v4.0.1 SAQ-A; zero Travis payment iframe monitoring). When the group says "Travis, let's book", Travis issues per-traveler links tied to the exact trip expense and split, supports single-payer overrides ("Daniel will pay for everyone, create a link for him" auto-credits Daniel in Tab) and spending pool top-ups, and relies solely on signed idempotent webhooks to update Tab and post live funding updates ("Gabi paid $279, 5/7 funded") back to chat. PayPal and Klarna stay Mode A specific-booking checkout only (never Tab splits, pots, or crypto).
+- **Autonomous checkout (Mode B, opt-in):** Prepaid B2B travel APIs only, via Stripe Shared Payment Tokens / Agentic Commerce Protocol where supported, or Stripe Issuing Travel virtual cards (commercial, virtual-only) with exact-amount + Travel MCC lock + 10-minute TTL. Pay-at-property hotels and car rentals always fall back to Mode A. Each booking stores Passkey / WebAuthn-signed consumer intent; Kill Switch synchronously freezes Issuing cards and revokes SPTs. No consumer PAN-replay proxies.
+- **Licensing / AML rails:** Travel partners remain Merchant of Record on Mode A; zero customer funds on Travis's balance sheet; fiat<->USDC only through Bridge; USDC non-custodial via Privy/Phantom; same-rail refunds only; `mcp.travis.run` x402 pays Travis for its own services only. Full split-vault, LLM blindfold, and compliance roadmap: `docs/SECURITY_VAULT_ARCHITECTURE.md`.
 - **Core fintech stack (Stripe + Bridge):** ~70% to 80% on Stripe + Bridge: Bridge bank-to-bank rails (USD/EUR/MXN) priced at 0.8% to 1.2% user-facing to net 30 to 50 bps after rail costs (plus Wise Platform/Airwallex for ILS), paired with Bridge or Privy wallets and Stripe Issuing (Travel single-use virtual cards + stablecoin-backed group cards earning ~1% to 2%+ interchange).
 - **What NOT to touch early:** Do not use Stripe Treasury or Connect for consumer P2P/pots (B2B/commercial only), do not absorb credit-card on-ramp fees, keep KYC out of the viral loop, and cut idle trip-pot yield early (GENIUS Act/MiCA/tax risk and negligible return below $10M+ TVL).
 
@@ -115,7 +118,33 @@ Big visuals, simple UI, minimalist copy. Every screen should feel like a calm, h
 
 ---
 
-## 8. Guardrails and Open Decisions
+## 8. Agentic-First Distribution Strategy
+
+Travis distributes in strict priority order. Chat-native presence comes first; the app is the taste-first canvas and deep-link target; MCP and discoverable agentic payments unlock third-party agents; miniapps reuse the same Domain API and stay secondary.
+
+### Priority Order
+
+1. **Chat Member (WhatsApp first, then Telegram / iMessage)**  
+   Travis joins the group as a participant like Rick or Rose: parses pasted links, logs expenses into Tab, runs votes, and drops `/t/<hash>` invite links plus `/pay/<token>` checkout links. WhatsApp is the primary viral surface; Telegram and iMessage follow with the same member behaviors.
+
+2. **App / Web (`travis.run`)**  
+   Taste-first, auth-after visual multiplayer canvas. Guests land on exciting `/t/<hash>` invites with zero login wall; signed-in travelers deepen into `/app`. The web/app surface is the canonical deep-link target for everything chat and MCP emit.
+
+3. **MCP Server (`mcp.travis.run`) + Discoverable Agentic Payments**  
+   Streamable HTTP transport with OAuth 2.1 PKCE. Publish discovery documents at `/.well-known/mcp.json`, `/.well-known/agent-card.json`, and `/.well-known/llms.txt`. External agents plan and pay under the same vault and spend-policy invariants as first-party Travis (Stripe / Apple Pay for travel Mode A/B paths). Scope **x402 / USDC on Solana** discovery to paying **Travis directly for its own services** (API / concierge / Group Pass), not multi-merchant routing. See `docs/SECURITY_VAULT_ARCHITECTURE.md` for SAQ-A Checkout Redirect, prepaid-only Mode B, licensing/AML, and Kill Switch rules.
+
+4. **Miniapps (Secondary)**  
+   ChatGPT Apps SDK, Claude Connectors, and Telegram Mini Apps reuse the same MCP / Domain API. They are distribution adapters, not a separate product surface or second source of truth.
+
+### Distribution Invariants
+
+- One Domain API and one Tab ledger behind every channel.
+- Chat and MCP may only pass vault aliases and signed `/pay/<token>` or `/t/<hash>` links, never raw PAN, CVV, passport numbers, or national IDs.
+- Kill Switch synchronously freezes/cancels Stripe Issuing cards and revokes SPTs; spend ceilings apply globally across Chat Member, App, MCP, and Miniapps.
+
+---
+
+## 9. Guardrails and Open Decisions
 
 ### Always Do
 - Keep every trip universal and Splitwise-group-first.
