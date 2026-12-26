@@ -2004,13 +2004,12 @@ function renderPicks() {
 }
 
 /* ---------- Map (Airbnb-style: price pills, preview cards, search as the map moves) ---------- */
-let leafletLoading = null, tripMap = null, mapGroups = {}, mapSig = "", touchHintTimer = null;
+let leafletLoading = null, tripMap = null, mapGroups = {}, mapSig = "";
 let stayMarkers = {}, groupMarkers = [], selectedStayId = null, programmaticMove = false, mapReady = false;
 let previewIds = [], suppressCardScroll = false, regroupTimer = null;
 const CITY_BOUNDS = [[40.404, -3.724], [40.453, -3.676]];
 const CITY_CENTER = [40.4245, -3.7005];
 const defaultZoom = () => 14;
-const isTouch = window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
 function loadScript(src) {
   return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
 }
@@ -2055,7 +2054,7 @@ function renderMapShell() {
     '<button type="button" data-layer="picks"><i class="lg-pick"></i>Picks <small><b class="lg-gold"></b>Guides</small></button>' +
     '<button type="button" data-layer="sights"><i class="lg-sight"></i>Sights</button>' +
     '<button type="button" id="mapVenueBtn"><i class="lg-venue"></i>Meetup spot</button></div>' +
-    '<div class="map-box"><div id="tripMap"></div>' + (isTouch ? '<div class="touch-hint" id="touchHint" aria-hidden="true">Use two fingers to move the map</div>' : "") +
+    '<div class="map-box"><div id="tripMap"></div>' +
     '<div class="map-preview" id="mapPreview" hidden><div class="map-preview-track" id="mapPreviewTrack"></div></div></div>' +
     '<div class="map-area-foot" id="mapAreaFoot"></div>';
   el.querySelectorAll("[data-layer]").forEach(b => b.addEventListener("click", () => {
@@ -2392,38 +2391,6 @@ function closePreview() {
   scheduleRegroup();
 }
 
-function setupTouchGestures(L) {
-  if (!isTouch) return;
-  const map = tripMap;
-  map.dragging.disable(); // one finger scrolls the page; two fingers move the map
-  const c = map.getContainer();
-  const hint = document.getElementById("touchHint");
-  const showHint = () => {
-    if (!hint) return;
-    hint.classList.add("show");
-    clearTimeout(touchHintTimer);
-    touchHintTimer = setTimeout(() => hint.classList.remove("show"), 1400);
-  };
-  const mid = t => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
-  let last = null;
-  c.addEventListener("touchstart", e => {
-    if (e.touches.length === 2) { last = mid(e.touches); if (hint) hint.classList.remove("show"); }
-    else last = null;
-  }, { passive: true });
-  c.addEventListener("touchmove", e => {
-    if (e.touches.length === 2 && last) {
-      const m = mid(e.touches);
-      const dx = last.x - m.x, dy = last.y - m.y;
-      last = m;
-      if (Math.abs(dx) + Math.abs(dy) > 0.5) map.panBy([dx, dy], { animate: false, noMoveStart: true });
-    } else if (e.touches.length === 1) {
-      showHint();
-    }
-  }, { passive: true });
-  const end = e => { if (e.touches.length < 2) last = null; };
-  c.addEventListener("touchend", end, { passive: true });
-  c.addEventListener("touchcancel", end, { passive: true });
-}
 function onMapMoved() {
   scheduleRegroup();
   if (programmaticMove || !mapReady) return;
@@ -2444,14 +2411,19 @@ function renderMap() {
       }, 60);
       return;
     }
-    tripMap = L.map("tripMap", { scrollWheelZoom: false, zoomControl: false, dragging: !isTouch, tap: true });
+    tripMap = L.map("tripMap", {
+      scrollWheelZoom: false,
+      zoomControl: false,
+      dragging: true,
+      touchZoom: true,
+      tap: true,
+    });
     L.control.zoom({ position: "topright" }).addTo(tripMap);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(tripMap);
     tripMap.setView(CITY_CENTER, defaultZoom());
     L.marker([VENUE.lat, VENUE.lng], { icon: plainIcon(L, "venue", "★", 30), zIndexOffset: 900, title: VENUE.name })
       .bindPopup('<div class="mp-title">' + esc(VENUE.name) + '</div><div class="mp-sub">Group meetup</div>', { maxWidth: 200 }).addTo(tripMap);
     tripMap.on("click", () => closePreview());
-    setupTouchGestures(L);
     tripMap.on("moveend zoomend", onMapMoved);
     refreshMapData(false);
     setTimeout(() => {
