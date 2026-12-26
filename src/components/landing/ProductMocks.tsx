@@ -912,31 +912,12 @@ export function MockVote({ className }: { className?: string }) {
   );
 }
 
-/** Hero product preview — stacked voting + plan cards. */
+/** Hero product preview — weekend plan phone with ready-to-book accent. */
 export function HeroProductPreview({ className }: { className?: string }) {
   const reduce = useReducedMotion();
 
   return (
-    <div className={cn("relative mx-auto w-full max-w-[380px]", className)}>
-      <motion.div
-        className="absolute -left-2 top-8 z-0 w-[70%] -rotate-6 sm:-left-6"
-        animate={reduce ? undefined : { y: [0, -8, 0] }}
-        transition={{ duration: 5.5, repeat: Infinity, ease: "easeInOut" }}
-      >
-        <div className="rounded-2xl border border-[#0B1324]/10 bg-white/80 p-3 shadow-[0_12px_32px_rgba(15,40,80,0.12)] backdrop-blur-md">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[#1B3A6B]">Stay vote</p>
-          <p className="mt-1 text-sm font-bold text-[#0B1324]">Casa Granada</p>
-          <div className="mt-2 flex gap-1">
-            <span className="rounded-full bg-[var(--travis-green)] px-2 py-0.5 text-[10px] font-bold text-white">
-              Yes 4
-            </span>
-            <span className="rounded-full bg-[#0B1324]/08 px-2 py-0.5 text-[10px] font-bold text-[#0B1324]/70">
-              Maybe 1
-            </span>
-          </div>
-        </div>
-      </motion.div>
-
+    <div className={cn("relative mx-auto w-full max-w-[340px] pb-6", className)}>
       <motion.div
         className="relative z-10"
         initial={reduce ? false : { opacity: 0, y: 18 }}
@@ -977,19 +958,24 @@ export function HeroProductPreview({ className }: { className?: string }) {
       </motion.div>
 
       <motion.div
-        className="absolute -bottom-4 -right-1 z-20 w-[62%] rotate-3 sm:-right-5"
-        animate={reduce ? undefined : { y: [0, 6, 0] }}
-        transition={{ duration: 4.8, repeat: Infinity, ease: "easeInOut", delay: 0.4 }}
+        className="absolute -bottom-1 right-2 z-20 w-[min(210px,68%)] rotate-[2deg] sm:right-0 sm:w-[200px]"
+        initial={reduce ? false : { opacity: 0, y: 10, rotate: 2 }}
+        animate={{ opacity: 1, y: 0, rotate: 2 }}
+        transition={{ duration: 0.7, delay: reduce ? 0 : 0.45, ease: EASE }}
       >
-        <div className="rounded-2xl bg-[var(--travis-green)] p-3 shadow-[0_16px_40px_rgba(25,199,107,0.45)]">
-          <div className="flex items-center gap-2">
+        <motion.div
+          animate={reduce ? undefined : { y: [0, 5, 0] }}
+          transition={{ duration: 4.8, repeat: Infinity, ease: "easeInOut", delay: 0.4 }}
+          className="rounded-2xl bg-[var(--travis-green)] px-3.5 py-3 shadow-[0_14px_36px_rgba(25,199,107,0.38)]"
+        >
+          <div className="flex items-center gap-2.5">
             <Voyager size={28} expression="celebrating" pose="lift-off" color="#FFDA55" animate={false} />
             <div>
-              <p className="text-[11px] font-bold text-white">Everyone&apos;s in</p>
-              <p className="text-[10px] text-white/80">Ready to book</p>
+              <p className="text-[11px] font-bold leading-tight text-white">Everyone&apos;s in</p>
+              <p className="text-[10px] leading-tight text-white/80">Ready to book</p>
             </div>
           </div>
-        </div>
+        </motion.div>
       </motion.div>
     </div>
   );
