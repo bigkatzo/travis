@@ -61,6 +61,12 @@ type StoreApi = {
   isDemo: boolean;
   currentUser: Profile | null;
   signInDemo: (name: string, email?: string) => Profile;
+  /**
+   * Silent local identity for trip-first / taste-first flows.
+   * Creates a lightweight "You" profile when unsigned so create + try
+   * never hit an auth wall. Does not replace the optional Sign in screen.
+   */
+  ensureLocalCreator: (displayName?: string) => Profile;
   signOut: () => void;
   myTrips: () => Trip[];
   getTrip: (id: string) => Trip | undefined;
@@ -215,6 +221,25 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         return profile;
       },
 
+      ensureLocalCreator(displayName) {
+        if (store.currentUserId) {
+          const existing = store.profiles.find((p) => p.id === store.currentUserId);
+          if (existing) return existing;
+        }
+        const profile: Profile = {
+          id: `user_local_${nanoid(8)}`,
+          displayName: (displayName || "You").trim() || "You",
+          homeCurrency: "USD",
+          createdAt: new Date().toISOString(),
+        };
+        update((prev) => ({
+          ...prev,
+          profiles: [...prev.profiles.filter((p) => p.id !== profile.id), profile],
+          currentUserId: profile.id,
+        }));
+        return profile;
+      },
+
       signOut() {
         update((prev) => ({ ...prev, currentUserId: null }));
       },
@@ -270,7 +295,6 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
       },
 
       createTripFromIntake(raw, intakeContext) {
-        if (!store.currentUserId) throw new Error("Sign in first");
         const extracted = extractTripFromText(raw);
         const questions = buildFollowUpQuestions(extracted, raw);
         const ctx = intakeContext || {};
@@ -300,47 +324,71 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
           label: destination || name,
           existing: existingShareCodes(store.trips),
         });
-        const trip: Trip = {
-          id: `trip_${nanoid(8)}`,
-          shareCode,
-          ownerId: store.currentUserId,
-          name,
-          destination,
-          occasion,
-          honoree: extracted.honoree,
-          groupSize,
-          budgetLevel,
-          vibe,
-          dateFlexibility,
-          currency: "USD",
-          status: "draft",
-          intakeRawText: raw,
-          extractedJson: {
-            ...(extracted as unknown as Record<string, unknown>),
-            intakeContext: ctx,
-          },
-          invitePinEnabled: false,
-          invitePinHash: null,
-          coverImageUrl: coverForDestination(destination),
-          createdAt: new Date().toISOString(),
-        };
-        update((prev) => ({
-          ...prev,
-          trips: [...prev.trips, trip],
-          activity: [
-            ...prev.activity,
-            {
-              id: `act_${nanoid(6)}`,
-              tripId: trip.id,
-              actorMemberId: undefined,
-              type: "trip_drafted",
-              payload: { name: trip.name },
-              source: "system",
+
+        // Trip-first: mint a silent local creator in the same write as the trip
+        // so follow-up setTravelers / finalizeTrip see a consistent owner.
+        let created: Trip | null = null;
+        update((prev) => {
+          let ownerId = prev.currentUserId;
+          let profiles = prev.profiles;
+          if (!ownerId) {
+            const profile: Profile = {
+              id: `user_local_${nanoid(8)}`,
+              displayName: "You",
+              homeCurrency: "USD",
               createdAt: new Date().toISOString(),
+            };
+            profiles = [
+              ...prev.profiles.filter((p) => p.id !== profile.id),
+              profile,
+            ];
+            ownerId = profile.id;
+          }
+          const trip: Trip = {
+            id: `trip_${nanoid(8)}`,
+            shareCode,
+            ownerId,
+            name,
+            destination,
+            occasion,
+            honoree: extracted.honoree,
+            groupSize,
+            budgetLevel,
+            vibe,
+            dateFlexibility,
+            currency: "USD",
+            status: "draft",
+            intakeRawText: raw,
+            extractedJson: {
+              ...(extracted as unknown as Record<string, unknown>),
+              intakeContext: ctx,
             },
-          ],
-        }));
-        return { trip, extracted, questions };
+            invitePinEnabled: false,
+            invitePinHash: null,
+            coverImageUrl: coverForDestination(destination),
+            createdAt: new Date().toISOString(),
+          };
+          created = trip;
+          return {
+            ...prev,
+            profiles,
+            currentUserId: ownerId,
+            trips: [...prev.trips, trip],
+            activity: [
+              ...prev.activity,
+              {
+                id: `act_${nanoid(6)}`,
+                tripId: trip.id,
+                actorMemberId: undefined,
+                type: "trip_drafted",
+                payload: { name: trip.name },
+                source: "system",
+                createdAt: new Date().toISOString(),
+              },
+            ],
+          };
+        });
+        return { trip: created!, extracted, questions };
       },
 
       saveQuizAnswers(tripId, answers) {
@@ -470,41 +518,53 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
       },
 
       setTravelers(tripId, travelers) {
-        const owner = store.profiles.find((p) => p.id === store.currentUserId);
-        const trip = store.trips.find((t) => t.id === tripId);
-        const targetSize = Math.max(trip?.groupSize || 0, travelers.length, 2);
-        const padded = [...travelers];
-        while (padded.length < Math.min(targetSize, 12)) {
-          padded.push({ displayName: "" });
-        }
-        const members: TripMember[] = padded.map((t, i) => {
-          const named = (t.displayName || "").trim();
-          const isOpen = !named || /^P\d+$/i.test(named);
+        update((prev) => {
+          const trip = prev.trips.find((t) => t.id === tripId);
+          const captainUserId = prev.currentUserId || trip?.ownerId || null;
+          const owner = prev.profiles.find((p) => p.id === captainUserId);
+          const targetSize = Math.max(trip?.groupSize || 0, travelers.length, 2);
+          const padded = [...travelers];
+          while (padded.length < Math.min(targetSize, 12)) {
+            padded.push({ displayName: "" });
+          }
+          const members: TripMember[] = padded.map((t, i) => {
+            const named = (t.displayName || "").trim();
+            const isOpen = !named || /^P\d+$/i.test(named);
+            return {
+              id: `mem_${nanoid(8)}`,
+              tripId,
+              userId: i === 0 ? captainUserId : null,
+              slotLabel: `P${i + 1}`,
+              displayName: named || `P${i + 1}`,
+              loreDescription: t.loreDescription,
+              role: t.role,
+              photoUrl: t.photoUrl,
+              isLeader: i === 0,
+              // Open seats stay unjoined so invitees can claim them.
+              joinedAt: i === 0 ? new Date().toISOString() : isOpen && i > 0 ? null : null,
+              color: COLORS[i % COLORS.length],
+            };
+          });
+          if (
+            owner &&
+            members[0] &&
+            (!members[0].displayName || /^P\d+$/i.test(members[0].displayName))
+          ) {
+            members[0].displayName = owner.displayName;
+          }
           return {
-            id: `mem_${nanoid(8)}`,
-            tripId,
-            userId: i === 0 ? store.currentUserId : null,
-            slotLabel: `P${i + 1}`,
-            displayName: named || `P${i + 1}`,
-            loreDescription: t.loreDescription,
-            role: t.role,
-            photoUrl: t.photoUrl,
-            isLeader: i === 0,
-            // Open seats stay unjoined so invitees can claim them.
-            joinedAt: i === 0 ? new Date().toISOString() : isOpen && i > 0 ? null : null,
-            color: COLORS[i % COLORS.length],
+            ...prev,
+            members: [
+              ...prev.members.filter((m) => m.tripId !== tripId),
+              ...members,
+            ],
+            trips: prev.trips.map((t) =>
+              t.id === tripId
+                ? { ...t, groupSize: Math.max(t.groupSize, members.length) }
+                : t,
+            ),
           };
         });
-        if (owner && members[0] && (!members[0].displayName || /^P\d+$/i.test(members[0].displayName))) {
-          members[0].displayName = owner.displayName;
-        }
-        update((prev) => ({
-          ...prev,
-          members: [...prev.members.filter((m) => m.tripId !== tripId), ...members],
-          trips: prev.trips.map((t) =>
-            t.id === tripId ? { ...t, groupSize: Math.max(t.groupSize, members.length) } : t,
-          ),
-        }));
       },
 
       finalizeTrip(tripId, opts) {
@@ -519,6 +579,8 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
           const trips = prev.trips.map((t) =>
             t.id === tripId ? { ...t, status: "planning" as const } : t,
           );
+          const createdBy =
+            prev.currentUserId || trip?.ownerId || leader?.userId || "user_local";
           const invites = [
             ...prev.invites.map((i) =>
               i.tripId === tripId ? { ...i, active: false } : i,
@@ -527,7 +589,7 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
               id: `inv_${nanoid(8)}`,
               tripId,
               token,
-              createdBy: prev.currentUserId!,
+              createdBy,
               uses: 0,
               active: true,
             },
@@ -556,22 +618,27 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
 
       rotateInvite(tripId) {
         const token = nanoid(12);
-        update((prev) => ({
-          ...prev,
-          invites: [
-            ...prev.invites.map((i) =>
-              i.tripId === tripId ? { ...i, active: false } : i,
-            ),
-            {
-              id: `inv_${nanoid(8)}`,
-              tripId,
-              token,
-              createdBy: prev.currentUserId!,
-              uses: 0,
-              active: true,
-            },
-          ],
-        }));
+        update((prev) => {
+          const trip = prev.trips.find((t) => t.id === tripId);
+          const createdBy =
+            prev.currentUserId || trip?.ownerId || "user_local";
+          return {
+            ...prev,
+            invites: [
+              ...prev.invites.map((i) =>
+                i.tripId === tripId ? { ...i, active: false } : i,
+              ),
+              {
+                id: `inv_${nanoid(8)}`,
+                tripId,
+                token,
+                createdBy,
+                uses: 0,
+                active: true,
+              },
+            ],
+          };
+        });
         return token;
       },
 

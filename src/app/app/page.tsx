@@ -150,7 +150,7 @@ function AppHomePage() {
 
   usePullToRefresh({
     onRefresh: onPullRefresh,
-    disabled: !ready || !splashDone || !currentUser || joinOpen,
+    disabled: !ready || !splashDone || joinOpen,
     topInset: 16,
   });
 
@@ -165,11 +165,12 @@ function AppHomePage() {
   }, [ready, store.splashSeenAt]);
 
   useEffect(() => {
-    if (currentUser) ensureSeedTrip();
-  }, [currentUser, ensureSeedTrip]);
+    // Seed demo trip for signed-in and unsigned visitors so Join / try paths work.
+    if (ready) ensureSeedTrip();
+  }, [ready, ensureSeedTrip]);
 
   useEffect(() => {
-    if (!ready || !splashDone || !currentUser) return;
+    if (!ready || !splashDone) return;
     if (searchParams.get("new") === "1") {
       router.replace("/app/create");
       return;
@@ -178,15 +179,10 @@ function AppHomePage() {
       setJoinOpen(true);
       router.replace("/app", { scroll: false });
     }
-  }, [ready, splashDone, currentUser, searchParams, router]);
+  }, [ready, splashDone, searchParams, router]);
 
-  // Skip the redundant Travis / Sign in / Back gate; go straight to auth.
-  useEffect(() => {
-    if (!ready || !splashDone || currentUser) return;
-    const qs = searchParams.toString();
-    const nextPath = qs ? `/app?${qs}` : "/app";
-    router.replace(`/app/auth?next=${encodeURIComponent(nextPath)}`);
-  }, [ready, splashDone, currentUser, searchParams, router]);
+  // Taste-first: never hard-redirect /app to auth. Sign-in stays optional
+  // (header button) so visitors can create, join, and try trips immediately.
 
   if (!ready) {
     return (
@@ -215,10 +211,6 @@ function AppHomePage() {
 
   if (!splashDone) {
     return <AppSplash onDone={onSplashDone} />;
-  }
-
-  if (!currentUser) {
-    return <TravisBrandSplash className="min-h-dvh w-full" />;
   }
 
   const trips = myTrips();
@@ -260,7 +252,7 @@ function AppHomePage() {
               className="inline-flex h-10 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3.5 text-sm font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))] sm:h-11 sm:px-5"
               onClick={() => router.push("/app/auth")}
             >
-              Settings
+              {currentUser ? "Settings" : "Sign in"}
             </button>
           </div>
         </header>
