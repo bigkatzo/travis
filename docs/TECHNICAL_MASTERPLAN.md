@@ -145,7 +145,41 @@ Product distribution priority is strict and agentic-first. Implementation workst
 
 ---
 
-## 9. Enterprise Outreach Queue & Phased Build Roadmap
+## 9. iOS Companion & WidgetKit Build Plan (Post-Web Core)
+
+Ship after the web core is solid. Widgets, Live Activities, and 1-tap launchers require a native iOS companion surface that shares auth and trip data with `travis.run`. Product intent: `docs/PRODUCT_BIBLE.md` §10.
+
+### Wrapper Architecture
+
+Lightweight native iOS shell (SwiftUI WidgetKit + ActivityKit for Live Activities + App Intents for interactive voting / quick-expense / voice-Travis) wrapping or sharing auth/data with the `travis.run` web app (Capacitor or native SwiftUI shell). Prefer the Expo / React Native Path B app as the host when available; WidgetKit and ActivityKit targets still ship as native Swift extensions either way.
+
+### Data & Offline Sync
+
+App Groups shared container (`group.run.travis.shared`) with a compact JSON snapshot of the active trip (today's Plan items with lat/lng/local address/phone/email, open votes, Tab balance, and Trip Pass codes) refreshed via background App Refresh and silent push notifications so widgets and 1-tap actions work offline.
+
+### URL Scheme / Universal Link Launcher Matrix
+
+| Action | Primary scheme | Fallback |
+| --- | --- | --- |
+| Google Maps | `comgooglemaps://` | `https://maps.google.com/...` |
+| Apple Maps | `maps://` | System Maps URL |
+| Waze | `waze://` | App Store deep-link if missing |
+| Phone | `tel:` | n/a |
+| Email | `mailto:` | n/a |
+| WhatsApp | `https://wa.me/` | WhatsApp app scheme if installed |
+| Ride | `uber://`, `bolt://` (Cabify as available) | HTTPS booking deep-links |
+
+User maps preference (`Google Maps` / `Apple Maps` / `Waze`) is a single Settings value reused by widgets, Live Activities, Plan cards, and Show-to-Driver.
+
+### Phased Rollout
+
+1. **Phase 1 (MVP iOS Wrapper):** Day-by-Day Plan widget, Trip Summary & Todos widget, Travis Chat widget, and 1-Tap Launcher (Maps/Waze/Call/Email) with offline snapshot cache.
+2. **Phase 2 (Interactive & Live):** ActivityKit Live Activities + Dynamic Island ("Next Up" + flight status), Interactive Vote widget buttons (App Intents), Tab Balance + Quick Expense widget.
+3. **Phase 3 (Power Surfaces):** Lock Screen widgets, Smart Stack relevance hints, Control Center & Action Button triggers, and Show-to-Driver local-language card.
+
+---
+
+## 10. Enterprise Outreach Queue & Phased Build Roadmap
 
 ### Apply / Pitch This Week (Wave 1)
 1. **Apple Developer ($99/yr) & Google Play ($25)** (1-2 wks)
