@@ -4,6 +4,7 @@ Enterprise-grade architecture blueprint for **Path A** (backend, travel supply e
 
 - Live Interactive Canvas Page: https://cursor.com/canvas/store-b91b1ff7-ac67-42ab-9f45-97006ddcde75/529aa346-ee5b-4cac-a359-828c741bae9f
 - Companion Product Guide: `docs/PRODUCT_BIBLE.md`
+- Security & Vault Architecture: `docs/SECURITY_VAULT_ARCHITECTURE.md`
 
 ---
 
@@ -11,7 +12,7 @@ Enterprise-grade architecture blueprint for **Path A** (backend, travel supply e
 
 - **Scale target:** 100k+ concurrent trips (`trip_id`-partitioned Postgres from day 1).
 - **AI COGS target:** <$3.50/trip ($2.10 modeled per 5-day group trip with 3-tier routing + prompt caching).
-- **PCI posture:** 0 raw PANs touched (PCI-DSS SAQ-A via Stripe tokens & certified proxy vault).
+- **PCI posture:** 0 raw PANs touched (cleanest PCI DSS v4.0.1 SAQ-A via Stripe Checkout Redirect; no Travis payment DOM; no consumer PAN-replay proxy). Full hardenings: `docs/SECURITY_VAULT_ARCHITECTURE.md`.
 - **Financial math invariant:** 100% cent-exact integer minor units across every ledger path (`sum(balances) === 0`).
 - **Identity model:** Creator must authenticate (`owner_user_id`). Invited friends join `/t/<hash>` with zero login wall via signed guest session, then atomically claim their `trip_member` row on sign-in to unlock My Trips and Travis Wallet.
 - **Locked fintech guardrails:** 70%-80% Stripe + Bridge. No Stripe Treasury or Connect for consumer P2P pots, never absorb 3% card on-ramp fees, keep KYC out of the viral loop, and skip idle pot yield early (GENIUS Act / MiCA / tax risk).
@@ -103,11 +104,40 @@ Zero custom checkout ownership. Generate payments anywhere (QR code, one-time li
 - **Group Pass Monetization:** Stripe Billing + Adaptive Pricing ($19-$29 splittable Per-trip Group Pass).
 - **Cross-Border FX & Wallets:** Bridge (USD/EUR/MXN bank-to-bank rails) + Wise Platform / Airwallex (ILS) + opt-in Privy Wallet.
 - **Group Spend Cards:** Stripe Issuing (single-use virtual travel cards + capped group spend cards with MCC locks and auto-freeze).
-- **Saved-Card Vault & Agentic Payment Authorization (PCI-DSS SAQ-A):** Never store raw PANs or CVVs in app databases or standard secrets vaults. Use **Stripe SetupIntents + Network Tokens / Shared Payment Tokens** (scoped to merchant, exact dollar cap, and expiry). For future third-party merchant checkouts outside Stripe, isolate vaulting behind a certified PCI Level-1 proxy vault (**Basis Theory**, **Evervault**, or **VGS**) or fund single-use **Stripe Issuing** virtual cards, gated by per-trip spend caps and Passkey / Face ID step-up confirmation.
+- **Saved-Card Vault & Agentic Payment Authorization (PCI DSS v4.0.1 SAQ-A):** Never store raw PANs or CVVs in app databases or secrets stores. **Mode A:** Stripe Checkout Redirect (Hosted Page) for `/pay/<token>` with Apple Pay, Link, PayPal, and Klarna on Checkout only (zero Travis parent payment DOM; avoids PCI v4.0.1 iframe script-monitoring). **Mode B:** hybrid **Stripe Shared Payment Tokens / Agentic Commerce Protocol** (Visa Intelligent Commerce / Mastercard Agent Pay) where supported, plus **Stripe Issuing "Travel" Virtual Cards** (commercial, virtual-only) for prepaid travel APIs (Duffel, prepaid LiteAPI/Expedia Rapid) with exact-amount + Travel MCC lock + 10-minute TTL. **Do not** use Basis Theory / Evervault / VGS consumer PAN-replay into airline/hotel forms or agent keystrokes (avoids SAQ-D SP scope). Identity/Passport vault (Skyflow / AWS KMS) stays DOM-decoupled from card surfaces. Kill Switch must synchronously freeze/cancel Issuing cards and revoke SPTs. Canonical hardenings (prepaid-only Mode B, signed consumer intent, licensing/AML multi-rail rules): `docs/SECURITY_VAULT_ARCHITECTURE.md`.
 
 ---
 
-## 7. Path B: iOS & Android Architecture & App Store Strategy (No Shortcuts)
+## 7. Agentic-First Distribution Strategy (Implementation Priority)
+
+Product distribution priority is strict and agentic-first. Implementation workstreams should follow this order even when parallelized; do not invert the stack (for example shipping miniapps before Chat Member + Domain API).
+
+1. **Chat Member (WhatsApp first, then Telegram / iMessage)**  
+   Permanent group participant (Rick/Rose pattern): parse links, log expenses, run votes, emit `/t/<hash>` and `/pay/<token>`. WhatsApp Cloud API is the primary channel; Telegram Bot API + Mini Apps and iMessage/RCS (Linq / Sendblue) reuse the same Domain API and identity_links graph. (Section 5 remains the messaging stack detail; this section locks product priority with WhatsApp first.)
+
+2. **App / Web (`travis.run`)**  
+   Taste-first, auth-after multiplayer canvas and deep-link target for all chat/MCP actions. Guest `/t/<hash>` entry and atomic claim stay as specified in Section 3.
+
+3. **MCP Server (`mcp.travis.run`) + Discoverable Agentic Payments**  
+   - Transport: Streamable HTTP.  
+   - Auth: OAuth 2.1 with PKCE for agent clients.  
+   - Discovery: `/.well-known/mcp.json`, `/.well-known/agent-card.json`, `/.well-known/llms.txt`.  
+   - Payments: Stripe / Apple Pay for travel checkout paths; **x402 / USDC on Solana scoped to paying Travis directly for its own services** (API / concierge / Group Pass), not as an unlicensed multi-merchant router. Fiat<->USDC only via **Bridge**; USDC settles non-custodially from Privy/Phantom. Always under vault aliases and spend mandates from `docs/SECURITY_VAULT_ARCHITECTURE.md`.  
+   - Agents receive opaque aliases only (`{{vault.payment.default}}`, `{{vault.passport.user_id}}`); Identity PII resolves at the attested edge at booking submission; payments never replay consumer PAN into supplier forms.
+
+4. **Miniapps (Secondary)**  
+   ChatGPT Apps SDK, Claude Connectors, and Telegram Mini Apps are thin clients over the same MCP / Domain API. No separate ledger, vault, or policy engine.
+
+### Cross-Channel Security Hooks
+
+- Mode A default: signed expiring `/pay/<token>` links that **redirect to Stripe Checkout (Hosted Page)**; PayPal/Klarna only for Mode A specific travel booking checkout.  
+- Mode B opt-in: prepaid B2B APIs only via SPT/ACP or Stripe Issuing Travel VCs (exact amount + Travel MCC + 10-minute TTL); pay-at-property hotels and car rentals forced to Mode A.  
+- Each Mode B booking stores Passkey / WebAuthn-signed consumer intent; same-rail refunds only; zero customer funds on Travis's balance sheet.  
+- Global Kill Switch synchronously freezes/cancels Issuing cards and revokes SPTs across Chat, App, MCP, and Miniapps.
+
+---
+
+## 8. Path B: iOS & Android Architecture & App Store Strategy (No Shortcuts)
 
 - **Skip Capacitor:** High Apple Guideline 4.2 rejection risk ("repackaged website"), webview scroll/gesture feel, fragile Share Sheet and Live Activities.
 - **Recommended Enterprise Path:** Keep `travis.run/t/<hash>` web + PWA for zero-friction guest entry, and build the native iOS & Android app in **Expo / React Native inside a Turborepo monorepo** sharing 100% of TypeScript domain logic, API client, Zod schemas, and cent-exact Tab math. Delivers 60fps native navigation, haptics, **iOS/Android Share Sheet Extension** (share IG Reels/TikTok/Airbnb straight into a trip), Universal Links / App Links, APNs/FCM push (Knock or OneSignal), Sign in with Apple, Apple Pay, and iOS Live Activities.
@@ -115,7 +145,7 @@ Zero custom checkout ownership. Generate payments anywhere (QR code, one-time li
 
 ---
 
-## 8. Enterprise Outreach Queue & Phased Build Roadmap
+## 9. Enterprise Outreach Queue & Phased Build Roadmap
 
 ### Apply / Pitch This Week (Wave 1)
 1. **Apple Developer ($99/yr) & Google Play ($25)** (1-2 wks)
