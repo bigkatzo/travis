@@ -921,14 +921,14 @@ export function MockVote({ className }: { className?: string }) {
         </div>
 
         <motion.div
-          className="mt-3 rounded-2xl bg-[var(--deep-forest)] px-3 py-3 text-center"
+          className="mt-3 rounded-2xl bg-[var(--travis-green)] px-3 py-3 text-center"
           initial={reduce ? false : { opacity: 0, y: 12 }}
           whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 0.15 }}
           transition={{ duration: 0.55, delay: 0.3, ease: EASE }}
         >
-          <p className="text-xs font-bold text-white">Book when everyone&apos;s in</p>
-          <p className="mt-0.5 text-[10px] text-white/65">Idea → boarding pass</p>
+          <p className="text-xs font-bold text-[#0B1215]">Book when everyone&apos;s in</p>
+          <p className="mt-0.5 text-[10px] text-[#0B1215]/70">Idea → boarding pass</p>
         </motion.div>
       </PhoneChrome>
     </div>
