@@ -158,9 +158,9 @@ function CtaLink({
     variant === "primary"
       ? "bg-[var(--travis-green)] text-white shadow-[0_6px_20px_rgba(25,199,107,0.28)] hover:brightness-105"
       : variant === "get-app"
-        ? "bg-[var(--travis-green)] text-[#0B1215] shadow-[0_4px_18px_rgba(25,199,107,0.38)] hover:brightness-105"
+        ? "bg-[var(--travis-green)] text-white shadow-[0_4px_18px_rgba(25,199,107,0.38)] hover:brightness-105"
         : variant === "secondary"
-          ? "border border-black/[0.04] bg-white text-[#0B1215] shadow-[0_6px_20px_rgba(15,23,42,0.08)] hover:bg-white/95"
+          ? "border border-black/[0.04] bg-white text-[#111318] shadow-[0_6px_20px_rgba(15,23,42,0.08)] hover:bg-white/95"
           : "bg-white text-[var(--deep-forest)] shadow-[0_12px_32px_rgba(0,0,0,0.25)] hover:bg-[#F6F5EF]";
   return (
     <Link
@@ -213,7 +213,7 @@ function GetAppBanner() {
         </div>
         <Link
           href="/get"
-          className="inline-flex h-8 shrink-0 items-center justify-center rounded-full bg-[var(--travis-green)] px-4 text-[13px] font-bold tracking-tight text-[#0B1215] shadow-[0_3px_12px_rgba(25,199,107,0.35)] hover:brightness-105 sm:h-9 sm:px-5"
+          className="inline-flex h-8 shrink-0 items-center justify-center rounded-full bg-[var(--travis-green)] px-4 text-[13px] font-bold tracking-tight text-white shadow-[0_3px_12px_rgba(25,199,107,0.35)] hover:brightness-105 sm:h-9 sm:px-5"
         >
           Get
         </Link>
@@ -399,7 +399,7 @@ function readHeaderTheme(): HeaderTheme {
 function MobileLandingHeader() {
   return (
     <header className="relative z-50 flex items-center justify-between bg-transparent px-5 pt-4 sm:px-8 sm:pt-5 md:hidden">
-      <Link href="/" className="flex items-center gap-2.5 text-[#042419]">
+      <Link href="/" className="flex items-center gap-2.5 text-[#111318]">
         <Travis size={34} expression="idle" pose="hover" color="#19C76B" />
         <span className="font-display text-lg font-bold tracking-tight">Travis</span>
       </Link>
@@ -455,7 +455,7 @@ function DesktopLandingHeader() {
         <Link
           href="/"
           className={`flex items-center gap-3 transition-colors duration-200 ${
-            dark ? "text-white" : "text-[#042419]"
+            dark ? "text-white" : "text-[#111318]"
           }`}
         >
           <Travis size={40} expression="idle" pose="hover" color="#19C76B" />
@@ -518,7 +518,7 @@ function Hero() {
               initial={reduce ? false : { opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.42, delay: reduce ? 0 : 0.52, ease: EASE }}
-              className="font-display text-[clamp(3.5rem,12vw,7rem)] font-extrabold leading-[0.9] tracking-[-0.045em] text-[#0B1215]"
+              className="font-display text-[clamp(3.5rem,12vw,7rem)] font-extrabold leading-[0.9] tracking-[-0.045em] text-[var(--travis-green)]"
             >
               Travis
             </motion.h1>
