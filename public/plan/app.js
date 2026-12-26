@@ -10453,6 +10453,9 @@ mountAllTravisSelects(document);
 hydrateCalendar();
 hydrateGuideImports();
 applySavedUiState();
+// Re-render after restore so chips / More / active window match persisted dates
+// (earlier boot renderDateStrip ran before applySavedUiState).
+renderDateStrip();
 if (state.foodFilter === "hosts") state.foodFilter = "guides";
 if (state.recFilter === "couple") state.recFilter = "guides";
 if (state.calDay && typeof state.calDay === "string" && !/^\d{4}-\d{2}-\d{2}$/.test(state.calDay)) state.calDay = null;
