@@ -152,7 +152,7 @@ export function MockGroupChat({ className }: { className?: string }) {
   );
 }
 
-const MEET_TRAVIS_LINE = "Hello! Ready to take off?";
+const MEET_TRAVIS_LINE = "Hello! Where are we heading?";
 const MEET_TRAVIS_DOTS_MS = 450;
 const MEET_TRAVIS_CHAR_MS = 40;
 
