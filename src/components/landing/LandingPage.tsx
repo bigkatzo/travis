@@ -341,17 +341,17 @@ function BenefitSection({
               <div className="mt-7 flex flex-wrap gap-3 sm:gap-3.5">
                 {(
                   [
-                    // Vibrant Gathering fills + pure white text for crisp KVP badges.
-                    { label: "Plan", bg: "#14B861" },
-                    { label: "Book", bg: "#E59400" },
-                    { label: "Organize", bg: "#2F8CFF" },
-                    { label: "Settle", bg: "#F05642" },
+                    // Bright Gathering fills + dark ink for crisp KVP badges.
+                    { label: "Plan", bg: "#19C76B" },
+                    { label: "Book", bg: "#F5B731" },
+                    { label: "Organize", bg: "#3B9EFF" },
+                    { label: "Settle", bg: "#FF6B57" },
                   ] as const
                 ).map((pill) => (
                   <span
                     key={pill.label}
-                    className="rounded-full px-5 py-2.5 font-display text-[15px] font-bold tracking-tight text-white shadow-[0_6px_18px_rgba(11,18,21,0.16)] sm:px-6 sm:py-2.5 sm:text-base"
-                    style={{ backgroundColor: pill.bg, color: "#FFFFFF" }}
+                    className="rounded-full px-5 py-2.5 font-display text-[15px] font-bold tracking-tight shadow-[0_6px_18px_rgba(11,18,21,0.16)] sm:px-6 sm:py-2.5 sm:text-base"
+                    style={{ backgroundColor: pill.bg, color: "#111318" }}
                   >
                     {pill.label}
                   </span>
