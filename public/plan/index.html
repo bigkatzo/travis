@@ -786,17 +786,20 @@
     }
     .join-code-sheet {
       width: 100%;
-      max-width: 360px;
+      max-width: none;
       background: var(--card);
       border: 1px solid var(--border);
+      border-bottom: 0;
       border-radius: 20px 20px 0 0;
-      padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+      padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px));
       box-shadow: var(--shadow-float);
       color: var(--text);
     }
     @media (min-width: 640px) {
       .join-code-sheet {
+        max-width: 360px;
         border-radius: 20px;
+        border-bottom: 1px solid var(--border);
         padding: 20px;
       }
     }
@@ -840,24 +843,53 @@
       color: var(--text);
       outline: none;
     }
-    .join-code-input {
+    .join-code-field {
+      position: relative;
       margin-top: 12px;
+    }
+    .join-code-input {
       width: 100%;
       height: 44px;
       border-radius: 999px;
       border: 1px solid var(--border);
       background: var(--input-bg, var(--bg));
       color: var(--text);
-      padding: 0 16px;
+      padding: 0 4.25rem 0 16px;
       font-size: 14px;
       font-weight: 650;
       outline: none;
     }
-    .join-code-input::placeholder { color: var(--muted); font-weight: 560; }
+    .join-code-input::placeholder {
+      color: color-mix(in srgb, var(--muted) 48%, transparent);
+      font-weight: 500;
+    }
     .join-code-input:focus {
       border-color: #19C76B;
       box-shadow: 0 0 0 3px rgba(25, 199, 107, 0.35);
     }
+    .join-code-paste {
+      position: absolute;
+      right: 6px;
+      top: 50%;
+      transform: translateY(-50%);
+      height: 32px;
+      border: 0;
+      border-radius: 999px;
+      padding: 0 10px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 650;
+      cursor: pointer;
+      letter-spacing: -0.01em;
+    }
+    .join-code-paste:hover,
+    .join-code-paste:focus-visible {
+      background: var(--surface-2);
+      color: var(--text);
+      outline: none;
+    }
+    .join-code-paste:active { transform: translateY(-50%) scale(0.97); }
     .join-code-error {
       margin: 6px 0 0;
       font-size: 12px;
@@ -865,6 +897,13 @@
       color: var(--red, #c13515);
     }
     .join-code-error.hidden { display: none; }
+    .join-code-hint {
+      margin: 6px 0 0;
+      font-size: 12px;
+      font-weight: 550;
+      color: color-mix(in srgb, var(--muted) 80%, transparent);
+    }
+    .join-code-hint.hidden { display: none; }
     .join-code-submit {
       margin-top: 12px;
       width: 100%;
@@ -6101,18 +6140,22 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
       </div>
-      <input
-        type="text"
-        id="joinCodeInput"
-        class="join-code-input"
-        placeholder="mad-9k4x7p2q"
-        autocomplete="off"
-        autocapitalize="off"
-        autocorrect="off"
-        spellcheck="false"
-        inputmode="text"
-      />
+      <div class="join-code-field">
+        <input
+          type="text"
+          id="joinCodeInput"
+          class="join-code-input"
+          placeholder="mad-9k4x7p2q"
+          autocomplete="off"
+          autocapitalize="off"
+          autocorrect="off"
+          spellcheck="false"
+          inputmode="text"
+        />
+        <button type="button" class="join-code-paste" id="joinCodePaste">Paste</button>
+      </div>
       <p class="join-code-error hidden" id="joinCodeError" role="alert"></p>
+      <p class="join-code-hint hidden" id="joinCodeHint" aria-live="polite"></p>
       <button type="button" class="join-code-submit" id="joinCodeSubmit">Join trip</button>
     </div>
   </div>
