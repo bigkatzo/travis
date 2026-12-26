@@ -11165,6 +11165,16 @@ function flightEngineLinks(f) {
   let hidden = false;
   let ticking = false;
 
+  function syncStickyTop(padPx, collapsePx) {
+    // Plan day-strip sticky offset: under full chrome when visible; when the top
+    // bar is translated away, sit flush with whatever pin/remnant remains (0 on
+    // Plan/Votes/Tab where pin bands are empty) so cards never bleed above it.
+    const pad = padPx != null ? padPx : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--plan-chrome-pad")) || 0);
+    const collapse = collapsePx != null ? collapsePx : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--collapse-h")) || 0);
+    const sticky = hidden ? Math.max(0, Math.round(pad - collapse)) : Math.round(pad);
+    document.documentElement.style.setProperty("--plan-sticky-top", `${sticky}px`);
+  }
+
   function measure() {
     // collapse-h = top chrome + dates (when dates open). Pin stays flush at y=0 when translated.
     const ch = Math.max(0, Math.round(collapseEl.getBoundingClientRect().height));
@@ -11175,6 +11185,7 @@ function flightEngineLinks(f) {
     const box = header.getBoundingClientRect();
     const full = Math.max(0, Math.round(Math.max(box.height, box.bottom)));
     document.documentElement.style.setProperty("--plan-chrome-pad", `${full}px`);
+    syncStickyTop(full, ch);
   }
   function measureSoon() {
     measure();
@@ -11186,6 +11197,7 @@ function flightEngineLinks(f) {
     hidden = next;
     header.classList.toggle("is-chrome-hidden", hidden);
     header.setAttribute("data-chrome", hidden ? "hidden" : "visible");
+    syncStickyTop();
   }
   window.__setPlanChromeHidden = setChromeHidden;
 
