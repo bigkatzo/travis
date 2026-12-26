@@ -1415,9 +1415,19 @@
       background-position: right center;
       background-size: 12px 12px;
     }
+    /* Pointer/touch (incl. Safari select tap): no focus chrome. */
+    .sort-select:focus,
     .sort-select:focus-visible {
-      outline: 2px solid var(--travis-green);
-      outline-offset: 2px;
+      outline: none;
+      box-shadow: none;
+    }
+    /* Keyboard on fine-pointer devices only: subtle rounded ring (never a sharp square). */
+    @media (hover: hover) and (pointer: fine) {
+      .sort-select:focus-visible {
+        outline: 2px solid var(--travis-green);
+        outline-offset: 2px;
+        border-radius: 8px;
+      }
     }
     @media (min-width: 860px) {
       .filter-row,

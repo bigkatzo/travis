@@ -9375,6 +9375,8 @@ document.getElementById("fltVotedOnlyBtn")?.addEventListener("click", () => {
 document.getElementById("fltSort").addEventListener("change", e => {
   state.fltSort = e.target.value;
   fitSortSelect(e.target);
+  // Safari keeps :focus-visible on <select> after picking; drop the ring.
+  e.target.blur();
   renderFlights();
 });
 document.querySelectorAll("#stayCatPills [data-scat]").forEach(btn => {
@@ -9438,6 +9440,8 @@ if (PLAN_TABS.includes(planParam)) state.planTab = planParam;
 document.getElementById("staySort").addEventListener("change", e => {
   state.staySort = e.target.value;
   fitSortSelect(e.target);
+  // Safari keeps :focus-visible on <select> after picking; drop the ring.
+  e.target.blur();
   renderStays();
 });
 document.querySelectorAll("#resTabPills .cat-pill").forEach(btn => {
@@ -9459,6 +9463,8 @@ document.getElementById("resNoVetoBtn")?.addEventListener("click", () => {
 document.getElementById("resSort")?.addEventListener("change", e => {
   state.resSort = e.target.value;
   fitSortSelect(e.target);
+  // Safari keeps :focus-visible on <select> after picking; drop the ring.
+  e.target.blur();
   renderResults();
 });
 document.getElementById("shareSummaryBtn").addEventListener("click", copyGroupSummary);
