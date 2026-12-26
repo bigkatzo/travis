@@ -581,8 +581,8 @@ export function EveryoneHappySection() {
   return (
     <section
       id="everyone-happy"
-      data-header-theme="light"
-      className={`relative overflow-hidden bg-white ${BAND_PAD}`}
+      data-header-theme="dark"
+      className={`relative overflow-hidden bg-[#19C76B] ${BAND_PAD}`}
     >
       <motion.div
         initial={reduce ? false : { opacity: 0, y: 16 }}
@@ -591,26 +591,35 @@ export function EveryoneHappySection() {
         transition={{ duration: 0.55, ease: EASE }}
         className="relative z-10 mx-auto max-w-3xl text-center"
       >
-        <div className="font-display text-[clamp(1.65rem,4.2vw,2.65rem)] font-bold leading-[1.35] tracking-tight text-[#0B1215]">
+        <div className="font-display text-[clamp(1.65rem,4.2vw,2.65rem)] font-bold leading-[1.35] tracking-tight text-[#FFFFFF]">
           {"Everyone talks to "}
-          <InlineChip rotate={-4} className="!mr-0 !gap-1.5">
+          <InlineChip
+            rotate={-4}
+            className="!mr-0 !gap-1.5 border-black/[0.08] bg-[#FFFFFF] shadow-[0_8px_22px_rgba(15,23,42,0.14)]"
+          >
             <Voyager size={22} expression="idle" pose="hover" color="#19C76B" animate={false} />
-            <span className="font-display text-sm font-bold tracking-tight text-[#0B1215] sm:text-[15px]">
+            <span className="font-display text-sm font-bold tracking-tight text-[#0F172A] sm:text-[15px]">
               Travis
             </span>
           </InlineChip>
           <ChipPunctuation>:</ChipPunctuation>
           {" dates, must-haves, "}
-          <InlineChip rotate={3} className="!mr-0 !py-1">
-            <span className="font-display text-[12px] font-bold tracking-tight text-[#0B1215] sm:text-[13px]">
+          <InlineChip
+            rotate={3}
+            className="!mr-0 !py-1 border-black/[0.08] bg-[#FFFFFF] shadow-[0_8px_22px_rgba(15,23,42,0.14)]"
+          >
+            <span className="font-display text-[12px] font-bold tracking-tight text-[#0F172A] sm:text-[13px]">
               Budget · $180/nt
             </span>
           </InlineChip>
           <ChipPunctuation>.</ChipPunctuation>
-          {" No herding cats. Travis balances the group. "}
-          <InlineChip rotate={-2.5} className="!mr-0 !gap-1 bg-[#E8F7EE] !border-[var(--travis-green)]/20">
-            <CheckIcon className="size-3.5 text-[var(--travis-green)]" />
-            <span className="font-display text-[12px] font-bold tracking-tight text-[var(--travis-green)] sm:text-[13px]">
+          {" No herding cats. Travis in control. "}
+          <InlineChip
+            rotate={-2.5}
+            className="!mr-0 !gap-1 border-black/[0.08] bg-[#FFFFFF] shadow-[0_8px_22px_rgba(15,23,42,0.14)]"
+          >
+            <CheckIcon className="size-3.5 text-[#0B8F4B]" />
+            <span className="font-display text-[12px] font-bold tracking-tight text-[#0B8F4B] sm:text-[13px]">
               7/7 happy · Booked
             </span>
           </InlineChip>
