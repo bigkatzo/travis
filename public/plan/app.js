@@ -4435,13 +4435,237 @@ async function refreshVotesQuietly() {
   } catch {}
 }
 
-/* ---------------- profile picker ---------------- */
+/* ---------------- profile picker / avatar handoff ---------------- */
 let pickerBusy = false;
+const PFP_EASE = [0.22, 1, 0.36, 1];
+const avatarDecodeCache = new Map();
+
+/** Eager + sync decode so modal avatars paint on frame 1 (no grey flash). */
+function avatarImgHtml(src) {
+  return `<img src="${esc(src)}" alt="" loading="eager" decoding="sync" fetchpriority="high">`;
+}
+
+function preloadAvatar(src) {
+  if (!src) return Promise.resolve();
+  if (avatarDecodeCache.has(src)) return avatarDecodeCache.get(src);
+  const p = new Promise(resolve => {
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => {
+      if (typeof img.decode === "function") {
+        img.decode().then(resolve, resolve);
+      } else resolve();
+    };
+    img.onerror = () => resolve();
+    img.src = src;
+  });
+  avatarDecodeCache.set(src, p);
+  return p;
+}
+
+function preloadAllProfileAvatars() {
+  return Promise.all(PROFILES.map(p => (p.avatar ? preloadAvatar(p.avatar) : Promise.resolve())));
+}
+
+/** Update selected class in place — never tear down `<img>` nodes on tap. */
+function markPickerSelection(id) {
+  document.querySelectorAll(".profile-tile[data-pick]").forEach(t => {
+    t.classList.toggle("current", t.dataset.pick === id);
+  });
+}
+
+/**
+ * Set header avatar without wiping to empty/grey. Reuses the existing `<img>`
+ * when `src` is unchanged so iOS never flashes a blank circle.
+ * @param {{ opacity?: string|number, settle?: boolean }} [opts]
+ */
+function updateProfileBtn(opts = {}) {
+  const p = getProfile(state.profileId);
+  const dot = document.getElementById("pDot");
+  const name = document.getElementById("pName");
+  if (!dot || !name) return;
+  dot.classList.remove("pfp-settle");
+  if (p) {
+    dot.style.background = p.color;
+    if (p.avatar) {
+      let img = dot.querySelector("img");
+      if (img && img.getAttribute("src") === p.avatar) {
+        img.loading = "eager";
+        img.decoding = "sync";
+      } else if (img) {
+        img.loading = "eager";
+        img.decoding = "sync";
+        img.fetchPriority = "high";
+        img.setAttribute("src", p.avatar);
+      } else {
+        dot.textContent = "";
+        dot.insertAdjacentHTML("beforeend", avatarImgHtml(p.avatar));
+      }
+      dot.classList.add("has-photo");
+    } else {
+      dot.textContent = p.initials;
+      dot.classList.remove("has-photo");
+    }
+    name.textContent = p.label.split(" ")[0];
+  } else {
+    dot.textContent = "?";
+    dot.style.background = "#717171";
+    dot.classList.remove("has-photo");
+    name.textContent = "Profile";
+  }
+  if (opts.opacity != null) dot.style.opacity = String(opts.opacity);
+  else dot.style.opacity = "";
+  if (opts.settle) {
+    // Retrigger CSS settle pulse
+    void dot.offsetWidth;
+    dot.classList.add("pfp-settle");
+    const clear = () => dot.classList.remove("pfp-settle");
+    dot.addEventListener("animationend", clear, { once: true });
+    setTimeout(clear, 500);
+  }
+}
+
+/**
+ * Swap header avatar to `profile` in place (reuse `<img>`, never wipe to empty).
+ * Keeps opacity at 1 so the slot never blanks during flight.
+ */
+function swapHeaderAvatarImage(p) {
+  if (!p) return;
+  const dot = document.getElementById("pDot");
+  if (!dot) return;
+  dot.classList.remove("pfp-settle");
+  dot.style.background = p.color;
+  dot.style.transition = "none";
+  dot.style.opacity = "1";
+  if (p.avatar) {
+    let img = dot.querySelector("img");
+    if (!img) {
+      // Only clear text when inserting a real image (initials → photo).
+      if (!dot.querySelector("img")) dot.textContent = "";
+      dot.insertAdjacentHTML("beforeend", avatarImgHtml(p.avatar));
+    } else if (img.getAttribute("src") !== p.avatar) {
+      img.loading = "eager";
+      img.decoding = "sync";
+      img.fetchPriority = "high";
+      img.setAttribute("src", p.avatar);
+    } else {
+      img.loading = "eager";
+      img.decoding = "sync";
+    }
+    dot.classList.add("has-photo");
+  } else {
+    dot.textContent = p.initials || "?";
+    dot.classList.remove("has-photo");
+  }
+}
+
+/**
+ * Fly a circular GPU-composited clone from the picker avatar to the header.
+ * Destination keeps a painted avatar for the whole flight; we swap to the new
+ * image under the flyer on the landing frame for a zero-gap handoff.
+ */
+function flyAvatarToHeader(sourceEl, profile, onDone) {
+  const dest = document.getElementById("pDot");
+  const name = document.getElementById("pName");
+  const landAndHandoff = () => {
+    // Swap destination to the new photo WHILE flyer still covers the slot.
+    swapHeaderAvatarImage(profile);
+    void dest?.offsetWidth;
+    if (dest) {
+      dest.classList.remove("pfp-settle");
+      void dest.offsetWidth;
+      dest.classList.add("pfp-settle");
+      const clear = () => dest.classList.remove("pfp-settle");
+      dest.addEventListener("animationend", clear, { once: true });
+      setTimeout(clear, 500);
+    }
+  };
+  if (!sourceEl || !dest || !profile?.avatar || reducedMotion || !M) {
+    if (name && profile) name.textContent = profile.label.split(" ")[0];
+    updateProfileBtn();
+    onDone?.();
+    return;
+  }
+
+  // Warm decode so the landing-frame src swap never paints grey.
+  preloadAvatar(profile.avatar);
+
+  // Set the name first so the header cluster settles at its final width
+  // before we measure the landing target (avoids mid-flight layout shift).
+  if (name) name.textContent = profile.label.split(" ")[0];
+
+  const srcRect = sourceEl.getBoundingClientRect();
+  const destRect = dest.getBoundingClientRect();
+  if (srcRect.width < 4 || destRect.width < 4) {
+    updateProfileBtn();
+    onDone?.();
+    return;
+  }
+
+  // Keep source painted — only soft-fade so no grey teardown flash.
+  const prevSrcOpacity = sourceEl.style.opacity;
+  sourceEl.style.opacity = "0.55";
+  sourceEl.style.transition = "opacity 0.28s ease";
+
+  const flyer = document.createElement("div");
+  flyer.className = "pfp-flyer";
+  flyer.setAttribute("aria-hidden", "true");
+  flyer.innerHTML = avatarImgHtml(profile.avatar);
+  const size = Math.max(srcRect.width, srcRect.height);
+  Object.assign(flyer.style, {
+    left: srcRect.left + (srcRect.width - size) / 2 + "px",
+    top: srcRect.top + (srcRect.height - size) / 2 + "px",
+    width: size + "px",
+    height: size + "px",
+    background: profile.color || "transparent",
+  });
+  document.body.appendChild(flyer);
+
+  const srcCx = srcRect.left + srcRect.width / 2;
+  const srcCy = srcRect.top + srcRect.height / 2;
+  const destCx = destRect.left + destRect.width / 2;
+  const destCy = destRect.top + destRect.height / 2;
+  const dx = destCx - srcCx;
+  const dy = destCy - srcCy;
+  const scale = destRect.width / size;
+
+  let done = false;
+  const cleanup = () => {
+    if (done) return;
+    done = true;
+    // 1) Swap destination under the still-visible flyer.
+    landAndHandoff();
+    // 2) Next frame: drop the flyer — destination already shows the new photo.
+    requestAnimationFrame(() => {
+      flyer.remove();
+      sourceEl.style.opacity = prevSrcOpacity || "";
+      sourceEl.style.transition = "";
+      if (dest) dest.style.transition = "";
+      onDone?.();
+    });
+  };
+
+  // Double-rAF so iOS commits the initial layer before transform starts.
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      flyer.style.transition = "transform 0.58s cubic-bezier(0.22, 1, 0.36, 1)";
+      flyer.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`;
+    });
+  });
+
+  flyer.addEventListener("transitionend", (e) => {
+    if (e.propertyName === "transform" || !e.propertyName) cleanup();
+  }, { once: true });
+  setTimeout(cleanup, 720);
+}
+
 function showPicker() {
   const ov = document.getElementById("pickerOverlay");
   ov.classList.remove("hidden");
   ov.style.opacity = "";
   ov.style.transform = "";
+  // Warm decode cache before (re)painting tiles so imgs never start grey.
+  preloadAllProfileAvatars();
   renderPicker();
   document.querySelectorAll(".profile-tile").forEach(t => {
     t.classList.toggle("current", t.dataset.pick === state.profileId);
@@ -4450,7 +4674,7 @@ function showPicker() {
   if (!M) return;
   anim(ov, { opacity: [0, 1] }, { duration: 0.22 });
   anim(".picker-voyager-wrap, .picker-eyebrow, .picker-brand, .picker-choose-row, .picker-choose", { opacity: [0, 1], y: [-10, 0] }, { duration: 0.38, ease: "easeOut" });
-  anim(".picker-glass", { opacity: [0, 1], y: [16, 0] }, { duration: 0.4, delay: 0.08, ease: [0.22, 1, 0.36, 1] });
+  anim(".picker-glass", { opacity: [0, 1], y: [16, 0] }, { duration: 0.4, delay: 0.08, ease: PFP_EASE });
   const tiles = document.querySelectorAll(".profile-tile");
   anim(tiles, { opacity: [0, 1], scale: [0.78, 1], y: [14, 0] }, { ...SPRING_SOFT, delay: M.stagger ? M.stagger(0.04, { startDelay: 0.12 }) : 0 });
   anim("#pickerSkip", { opacity: [0, 1] }, { duration: 0.3, delay: 0.32 });
@@ -4484,35 +4708,45 @@ function selectProfile(id, tile) {
   if (id) localStorage.setItem("travis_profile", id);
   else localStorage.removeItem("travis_profile");
   loadCurrency(id);
-  updateProfileBtn();
-  renderAll();
-  if (id) { fetchVotes(); markJoined(id); }
-  if (M && tile) {
+
+  // In-place selection only — never rebuild the grid (that flashes grey imgs).
+  markPickerSelection(id);
+
+  const p = getProfile(id);
+  const avatarEl = tile?.querySelector(".profile-avatar");
+  const canFly = Boolean(M && tile && p?.avatar && avatarEl);
+
+  const afterSelect = () => {
+    pickerBusy = false;
+    const skip = document.getElementById("pickerSkip");
+    if (skip) skip.style.opacity = "";
+    renderAll();
+    if (id) { fetchVotes(); markJoined(id); }
+  };
+
+  if (canFly) {
     pickerBusy = true;
     const tiles = [...document.querySelectorAll(".profile-tile")];
-    anim(tiles.filter(t => t !== tile), { opacity: 0.25, scale: 0.94 }, { duration: 0.25 });
+    anim(tiles.filter(t => t !== tile), { opacity: 0.22, scale: 0.94 }, { duration: 0.28, ease: PFP_EASE });
     anim("#pickerSkip", { opacity: 0 }, { duration: 0.2 });
-    const a = anim(tile.querySelector(".profile-avatar"), { scale: [1, 1.12, 1.06] }, { duration: 0.38, ease: "easeOut" });
-    const fin = () => { pickerBusy = false; hidePicker(); document.getElementById("pickerSkip").style.opacity = ""; };
-    if (a?.finished) a.finished.then(fin).catch(fin); else fin();
-  } else {
-    hidePicker();
-  }
-}
+    // Fade the overlay while the clone flies so the handoff feels continuous.
+    const ov = document.getElementById("pickerOverlay");
+    if (ov) anim(ov, { opacity: [1, 0] }, { duration: 0.5, delay: 0.08, ease: PFP_EASE });
 
-function updateProfileBtn() {
-  const p = getProfile(state.profileId);
-  const dot = document.getElementById("pDot");
-  const name = document.getElementById("pName");
-  if (p) {
-    dot.style.background = p.color;
-    if (p.avatar) { dot.innerHTML = `<img src="${esc(p.avatar)}" alt="">`; dot.classList.add("has-photo"); }
-    else { dot.textContent = p.initials; dot.classList.remove("has-photo"); }
-    name.textContent = p.label.split(" ")[0];
+    flyAvatarToHeader(avatarEl, p, () => {
+      // Flyer finish already revealed + settle-pulsed the header avatar.
+      const ovEl = document.getElementById("pickerOverlay");
+      if (ovEl) {
+        ovEl.classList.add("hidden");
+        ovEl.style.opacity = "";
+        ovEl.style.transform = "";
+      }
+      afterSelect();
+    });
   } else {
-    dot.textContent = "?";
-    dot.style.background = "#717171";
-    name.textContent = "Profile";
+    updateProfileBtn();
+    hidePicker();
+    afterSelect();
   }
 }
 
@@ -4701,7 +4935,8 @@ async function fetchVotes() {
       applyServerState(j);
       renderAll();
       const ov = document.getElementById("pickerOverlay");
-      if (ov && !ov.classList.contains("hidden")) { renderPicker(); }
+      // Never tear down picker imgs mid-selection / mid-flight (grey flash on iOS).
+      if (ov && !ov.classList.contains("hidden") && !pickerBusy) { renderPicker(); }
       renderSummaries();
     }
   } catch {
@@ -5812,10 +6047,55 @@ function tallyPill(t) {
 
 /* ---------------- rendering ---------------- */
 function renderPicker() {
+  // Skip destructive rebuild while a selection flight is in progress.
+  if (pickerBusy) {
+    markPickerSelection(state.profileId);
+    return;
+  }
   const grid = document.getElementById("profileGrid");
+  const existing = [...grid.querySelectorAll(".profile-tile[data-pick]")];
+  const sameRoster =
+    existing.length === PROFILES.length &&
+    existing.every((el, i) => el.dataset.pick === PROFILES[i]?.id);
+
+  if (sameRoster) {
+    // Update selection + labels in place; keep hot `<img>` nodes.
+    PROFILES.forEach((p, i) => {
+      const tile = existing[i];
+      if (!tile) return;
+      tile.classList.toggle("current", p.id === state.profileId);
+      const av = tile.querySelector(".profile-avatar");
+      const nameEl = tile.querySelector(".profile-name");
+      const tagEl = tile.querySelector(".profile-tag");
+      if (nameEl) nameEl.textContent = p.label;
+      if (tagEl) tagEl.textContent = p.tag;
+      if (av) {
+        av.style.background = p.color;
+        if (p.avatar) {
+          av.classList.add("has-photo");
+          let img = av.querySelector("img");
+          if (!img) {
+            av.textContent = "";
+            av.insertAdjacentHTML("beforeend", avatarImgHtml(p.avatar));
+          } else if (img.getAttribute("src") !== p.avatar) {
+            img.loading = "eager";
+            img.decoding = "sync";
+            img.setAttribute("src", p.avatar);
+          }
+        } else if (!av.classList.contains("add-avatar")) {
+          av.classList.remove("has-photo");
+          av.textContent = p.initials;
+        }
+      }
+    });
+    markPickerSelection(state.profileId);
+    renderSummaries();
+    return;
+  }
+
   grid.innerHTML = PROFILES.map(p => `
     <div class="profile-tile ${p.id === state.profileId ? "current" : ""}" data-pick="${esc(p.id)}" role="button" tabindex="0">
-      <div class="profile-avatar${p.avatar ? " has-photo" : ""}" style="background:${p.color}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : esc(p.initials)}</div>
+      <div class="profile-avatar${p.avatar ? " has-photo" : ""}" style="background:${p.color}">${p.avatar ? avatarImgHtml(p.avatar) : esc(p.initials)}</div>
       <div class="profile-name">${esc(p.label)}</div>
       <div class="profile-tag">${esc(p.tag)}</div>
     </div>
@@ -9297,6 +9577,7 @@ const tripSwitcher = createTripSwitcherController(TRIP || {
 
 /* ---------------- boot ---------------- */
 applyTripChrome();
+preloadAllProfileAvatars();
 renderPicker();
 renderDateStrip();
 loadCurrency(state.profileId);
@@ -10633,6 +10914,7 @@ function saveProfileAvatar(profileId, dataUrl) {
   }
   if (!saveRoster(r)) return false;
   applyRoster();
+  if (dataUrl) preloadAvatar(dataUrl);
   updateProfileBtn();
   return true;
 }
@@ -10673,13 +10955,17 @@ function bindSettingsProfilePhoto(p) {
     }, 600);
   });
 }
-function openSettings() {
+async function openSettings() {
   if (!state.profileId || !getProfile(state.profileId)) { showPicker(); return; }
   settingsOpen = true;
   travelerDraft = null;
   currencyEditOpen = false;
   currencyEditQuery = "";
   state.myContact = loadLocalMyContact(state.profileId);
+  const p = getProfile(state.profileId);
+  // Decode before first paint so large + preview avatars are crisp on frame 1.
+  if (p?.avatar) await preloadAvatar(p.avatar);
+  if (!settingsOpen) return;
   renderSettings();
   showSheet();
 }
@@ -10687,14 +10973,17 @@ function renderSettings() {
   if (!settingsOpen) return;
   const p = getProfile(state.profileId);
   if (!p) return;
+  if (p.avatar) preloadAvatar(p.avatar);
   const content = document.getElementById("sheetContent");
   openSheetStayId = null;
   const c = state.myContact || { email: "", whatsapp: "" };
+  const headAv = p.avatar ? avatarImgHtml(p.avatar) : esc(p.initials);
+  const pfpAv = p.avatar ? avatarImgHtml(p.avatar) : esc(p.initials);
   content.innerHTML = `
     ${SHEET_TOP}
     <div class="sheet-head">
       <div class="set-head">
-        <button type="button" class="set-av" data-open-choices="${esc(p.id)}" style="background:${p.color}" aria-label="${esc("View " + p.label + "'s choices")}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" />` : esc(p.initials)}</button>
+        <button type="button" class="set-av" data-open-choices="${esc(p.id)}" style="background:${p.color}" aria-label="${esc("View " + p.label + "'s choices")}">${headAv}</button>
         <div>
           <div class="set-title">${esc(p.label)}</div>
           <div class="set-sub">${esc(p.tag)} · ${groupSize()} people · ${roomCount()} rooms</div>
@@ -10711,7 +11000,7 @@ function renderSettings() {
     <div class="set-sec" id="setProfilePhotoSec">
       <h4>Profile photo</h4>
       <div class="set-pfp-row">
-        <button type="button" class="set-pfp-av" id="setPfpAvBtn" style="background:${p.color}" aria-label="Upload profile photo">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" />` : esc(p.initials)}</button>
+        <button type="button" class="set-pfp-av" id="setPfpAvBtn" style="background:${p.color}" aria-label="Upload profile photo">${pfpAv}</button>
         <div class="set-pfp-actions">
           <button type="button" class="set-pfp-link" id="setPfpUpload">Upload photo</button>
           <button type="button" class="set-pfp-link muted" id="setPfpCreate">Create avatar</button>
@@ -10758,7 +11047,7 @@ function renderSettings() {
       <div class="roster-list">
         ${PROFILES.map(x => `
           <div class="roster-row">
-            <button type="button" class="roster-av" data-open-choices="${esc(x.id)}" style="background:${x.color}" aria-label="${esc("View " + x.label + "'s choices")}">${x.avatar ? `<img src="${esc(x.avatar)}" alt="" />` : esc(x.initials)}</button>
+            <button type="button" class="roster-av" data-open-choices="${esc(x.id)}" style="background:${x.color}" aria-label="${esc("View " + x.label + "'s choices")}">${x.avatar ? avatarImgHtml(x.avatar) : esc(x.initials)}</button>
             <div class="roster-name">${esc(x.label)}<small>${esc(x.tag)}</small></div>
             <button type="button" class="roster-edit" data-roster-edit="${esc(x.id)}" aria-label="Edit ${esc(x.label)}">${PENCIL_SVG}</button>
           </div>`).join("")}
