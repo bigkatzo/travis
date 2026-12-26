@@ -1,25 +1,37 @@
 "use client";
 
 import { useEffect } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
+import { useDemoStore } from "@/lib/demo-store";
+import { MADRID_SHARE_CODE } from "@/lib/share-code";
+import {
+  canonicalizeMadridTripId,
+  MADRID_CANONICAL_TRIP_ID,
+  tripWorkspacePath,
+} from "@/lib/trip-project";
 
-/** Old /app/trips/<id> links redirect to the single trip screen `/plan?trip=<id>`. */
+/** Old `/app/trips/<id>` links redirect to the canonical workspace `/t/<code>`. */
 export function TripRedirectClient() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
-  const raw = params?.id || "rafa-maia-madrid-2027";
-  const id =
-    raw === "trip_demo_madrid" ||
-    raw === "madrid-2027" ||
-    raw === "mad-9k4x7p2q" ||
-    String(raw).toLowerCase() === "madr27"
-      ? "rafa-maia-madrid-2027"
-      : raw;
+  const { ready, getTrip } = useDemoStore();
+  const raw = params?.id || MADRID_CANONICAL_TRIP_ID;
+  const id = canonicalizeMadridTripId(raw);
 
   useEffect(() => {
-    router.replace(`/plan?trip=${encodeURIComponent(id)}`);
-  }, [id, router]);
+    if (!ready) return;
+    const trip = getTrip(id) || getTrip(raw);
+    if (trip?.shareCode) {
+      window.location.replace(tripWorkspacePath(trip));
+      return;
+    }
+    if (id === MADRID_CANONICAL_TRIP_ID) {
+      window.location.replace(`/t/${MADRID_SHARE_CODE}`);
+      return;
+    }
+    // Unknown id: legacy plan query still resolves/redirects when possible.
+    window.location.replace(`/plan?trip=${encodeURIComponent(id)}`);
+  }, [ready, id, raw, getTrip]);
 
   return <TravisBrandSplash className="min-h-dvh w-full" />;
 }

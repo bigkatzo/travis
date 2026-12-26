@@ -13,6 +13,7 @@ const nextConfig: NextConfig = {
     },
   },
   // beforeFiles so /plan wins over the public/plan directory trailing-slash hop.
+  // `/t/:code` is rewritten in middleware (bots still hit App Router for OG).
   async rewrites() {
     return {
       beforeFiles: [

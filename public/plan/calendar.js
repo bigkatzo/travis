@@ -1,12 +1,28 @@
 
 function calendarStorageKey() {
   try {
-    const q = new URLSearchParams(location.search).get("trip");
-    const raw = q || (typeof TRIP !== "undefined" && TRIP.id) || "rafa-maia-madrid-2027";
-    const aliases = new Set(["rafa-maia-madrid-2027", "trip_demo_madrid", "madrid-2027", "mad-9k4x7p2q", "madr27"]);
-    const tid = aliases.has(String(raw)) || aliases.has(String(raw).toLowerCase())
-      ? "rafa-maia-madrid-2027"
-      : raw;
+    const aliases = new Set([
+      "rafa-maia-madrid-2027",
+      "trip_demo_madrid",
+      "madrid-2027",
+      "mad-9k4x7p2q",
+      "madr27",
+    ]);
+    let raw =
+      (typeof window !== "undefined" && window.__TRAVIS_ACTIVE_TRIP_ID) ||
+      new URLSearchParams(location.search).get("trip") ||
+      (typeof TRIP !== "undefined" && TRIP.id) ||
+      "rafa-maia-madrid-2027";
+    try {
+      const pathCode = location.pathname.match(/^\/t\/([A-Za-z0-9_-]+)\/?$/i);
+      if (pathCode?.[1] && /mad-?9k4x7p2q|madr27/i.test(pathCode[1])) {
+        raw = "rafa-maia-madrid-2027";
+      }
+    } catch {}
+    const tid =
+      aliases.has(String(raw)) || aliases.has(String(raw).toLowerCase())
+        ? "rafa-maia-madrid-2027"
+        : raw;
     return "travis_trip_" + tid + "_calendar_v1";
   } catch {
     // Never recurse — a throw inside the try must not stack-overflow.

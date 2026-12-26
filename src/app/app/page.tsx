@@ -9,6 +9,7 @@ import { Voyager } from "@/components/voyager/Voyager";
 import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
 import { useDemoStore } from "@/lib/demo-store";
 import { resolveTripCover } from "@/lib/trip-covers";
+import { tripWorkspacePath } from "@/lib/trip-project";
 import type { Trip } from "@/lib/types";
 
 function formatTripRange(startDate?: string, endDate?: string) {
@@ -37,12 +38,8 @@ function TripCard({
     destination: trip.destination,
   });
   return (
-    <Link
-      href={`/plan?trip=${encodeURIComponent(
-        trip.id === "trip_demo_madrid" || trip.id === "madrid-2027"
-          ? "rafa-maia-madrid-2027"
-          : trip.id,
-      )}`}
+    <a
+      href={tripWorkspacePath(trip)}
       className="group flex flex-col overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)] transition hover:-translate-y-0.5 hover:bg-[color-mix(in_srgb,var(--muted)_22%,var(--card))] hover:shadow-[var(--shadow-float)]"
     >
       <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
@@ -92,7 +89,7 @@ function TripCard({
           </span>
         </div>
       </div>
-    </Link>
+    </a>
   );
 }
 

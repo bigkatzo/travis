@@ -2687,6 +2687,7 @@ function syncFilterControls() {
 
 /** ONE Madrid trip id everywhere. Aliases migrate here (fixes "2 Madrid projects"). */
 const MADRID_CANONICAL_TRIP_ID = "rafa-maia-madrid-2027";
+const MADRID_SHARE_CODE = "mad-9k4x7p2q";
 const MADRID_TRIP_ID_ALIASES = new Set([
   "rafa-maia-madrid-2027",
   "trip_demo_madrid",
@@ -2695,6 +2696,7 @@ const MADRID_TRIP_ID_ALIASES = new Set([
   "madr27",
   "MADR27",
 ]);
+const DEMO_V2_KEY = "travis_demo_v2";
 
 function canonicalizeMadridTripId(raw) {
   const id = String(raw || "").trim();
@@ -2707,13 +2709,158 @@ function canonicalizeMadridTripId(raw) {
   return id;
 }
 
+function shareCodeMatchKeyLocal(raw) {
+  return String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "")
+    .replace(/[oil]/g, (ch) => (ch === "o" ? "q" : "j"));
+}
+
+function canonicalizeShareCodeLocal(raw) {
+  const key = shareCodeMatchKeyLocal(raw);
+  if (!key) return "";
+  if (key === "madr27" || key === "mad9k4x7p2q") return MADRID_SHARE_CODE;
+  const dashed = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "");
+  const m = dashed.match(
+    /^([23456789abcdefghjkmnpqrstuvwxyz]{3})-([23456789abcdefghjkmnpqrstuvwxyz]{8})$/,
+  );
+  if (m) return `${m[1]}-${m[2]}`;
+  if (key.length === 11) return `${key.slice(0, 3)}-${key.slice(3)}`;
+  return key;
+}
+
+function readDemoTrips() {
+  try {
+    const raw = localStorage.getItem(DEMO_V2_KEY);
+    if (!raw) return [];
+    const demo = JSON.parse(raw);
+    return Array.isArray(demo?.trips) ? demo.trips : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Resolve a legacy `?trip=` value (internal id or share code) → canonical share code. */
+function resolveShareCodeFromTripParam(raw) {
+  const value = String(raw || "").trim();
+  if (!value) return MADRID_SHARE_CODE;
+  const asMadrid = canonicalizeMadridTripId(value);
+  if (asMadrid === MADRID_CANONICAL_TRIP_ID) return MADRID_SHARE_CODE;
+
+  const trips = readDemoTrips();
+  const byId = trips.find((t) => t && (t.id === value || t.id === asMadrid));
+  if (byId?.shareCode) return canonicalizeShareCodeLocal(byId.shareCode);
+
+  const needle = shareCodeMatchKeyLocal(value);
+  if (needle) {
+    const byCode = trips.find(
+      (t) => t?.shareCode && shareCodeMatchKeyLocal(t.shareCode) === needle,
+    );
+    if (byCode?.shareCode) return canonicalizeShareCodeLocal(byCode.shareCode);
+  }
+
+  const asCode = canonicalizeShareCodeLocal(value);
+  if (
+    asCode &&
+    /^[23456789abcdefghjkmnpqrstuvwxyz]{3}-[23456789abcdefghjkmnpqrstuvwxyz]{8}$/.test(asCode)
+  ) {
+    return asCode;
+  }
+  return null;
+}
+
+/**
+ * Legacy bookmarks: `/plan?trip=<idOrCode>` → `/t/<code>`.
+ * Bare `/plan` stays (Madrid demo). Skip `/plan/index.html` embeds.
+ */
+function redirectLegacyPlanQueryToSharePath() {
+  try {
+    const path = location.pathname.replace(/\/+$/, "") || "/";
+    if (path !== "/plan") return;
+    const params = new URLSearchParams(location.search);
+    const tripQ = params.get("trip");
+    if (!tripQ) return;
+    const code = resolveShareCodeFromTripParam(tripQ);
+    if (!code) return;
+    const next = new URL(`/t/${code}`, location.origin);
+    const tab = params.get("tab");
+    if (tab) next.searchParams.set("tab", tab);
+    next.hash = location.hash;
+    location.replace(next.pathname + next.search + next.hash);
+  } catch {}
+}
+redirectLegacyPlanQueryToSharePath();
+
+/** Active trip id from `/t/<code>` path or legacy `?trip=`. */
+function activeTripIdFromPath() {
+  try {
+    const m = location.pathname.match(/^\/t\/([A-Za-z0-9_-]+)\/?$/i);
+    if (!m?.[1]) return null;
+    const code = canonicalizeShareCodeLocal(m[1]);
+    if (!code) return null;
+    if (shareCodeMatchKeyLocal(code) === shareCodeMatchKeyLocal(MADRID_SHARE_CODE)) {
+      return MADRID_CANONICAL_TRIP_ID;
+    }
+    const trips = readDemoTrips();
+    const needle = shareCodeMatchKeyLocal(code);
+    const hit = trips.find(
+      (t) => t?.shareCode && shareCodeMatchKeyLocal(t.shareCode) === needle,
+    );
+    if (hit?.id) return hit.id;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function activeTripId() {
   try {
+    const fromPath = activeTripIdFromPath();
+    if (fromPath) return canonicalizeMadridTripId(fromPath);
     const q = new URLSearchParams(location.search).get("trip");
-    if (q) return canonicalizeMadridTripId(q);
+    if (q) {
+      const asMadrid = canonicalizeMadridTripId(q);
+      if (asMadrid === MADRID_CANONICAL_TRIP_ID) return MADRID_CANONICAL_TRIP_ID;
+      // Share code in ?trip= → resolve to internal id when possible.
+      const code = canonicalizeShareCodeLocal(q);
+      if (code && code !== q) {
+        const trips = readDemoTrips();
+        const needle = shareCodeMatchKeyLocal(code);
+        const hit = trips.find(
+          (t) => t?.shareCode && shareCodeMatchKeyLocal(t.shareCode) === needle,
+        );
+        if (hit?.id) return hit.id;
+      }
+      return asMadrid;
+    }
   } catch {}
   return canonicalizeMadridTripId((typeof TRIP !== "undefined" && TRIP.id) || MADRID_CANONICAL_TRIP_ID);
 }
+
+function activeShareCode() {
+  try {
+    const fromPath = location.pathname.match(/^\/t\/([A-Za-z0-9_-]+)\/?$/i);
+    if (fromPath?.[1]) {
+      const code = canonicalizeShareCodeLocal(fromPath[1]);
+      if (code) return code;
+    }
+  } catch {}
+  const id = activeTripId();
+  if (id === MADRID_CANONICAL_TRIP_ID) return MADRID_SHARE_CODE;
+  const trips = readDemoTrips();
+  const hit = trips.find((t) => t && t.id === id);
+  if (hit?.shareCode) return canonicalizeShareCodeLocal(hit.shareCode);
+  return MADRID_SHARE_CODE;
+}
+
+try {
+  window.__TRAVIS_TRIP_SHARE_CODE = activeShareCode();
+  window.__TRAVIS_ACTIVE_TRIP_ID = activeTripId();
+} catch {}
 function tripStorageKey(name) {
   return "travis_trip_" + activeTripId() + "_" + name;
 }
@@ -2738,13 +2885,8 @@ function migrateMadridTripLocalStorage() {
         localStorage.removeItem(key);
       }
     }
-    // Rewrite ?trip=alias in the address bar without reloading.
-    const url = new URL(location.href);
-    const tripQ = url.searchParams.get("trip");
-    if (tripQ && canonicalizeMadridTripId(tripQ) === canonical && tripQ !== canonical) {
-      url.searchParams.set("trip", canonical);
-      history.replaceState(null, "", url.pathname + url.search + url.hash);
-    }
+    // Legacy `/plan?trip=alias` rewrites are handled by redirectLegacyPlanQueryToSharePath.
+    // Embeds on `/plan/index.html?trip=` keep the query for the parent `/t/<code>` URL.
   } catch {}
 }
 migrateMadridTripLocalStorage();
@@ -5181,8 +5323,11 @@ function countMyActiveVotes() {
 }
 
 function signInNudgeHref() {
-  const trip = state.tripId || (typeof TRIP !== "undefined" && TRIP.id) || "";
-  const next = trip ? `/plan?trip=${encodeURIComponent(trip)}` : "/plan";
+  const code =
+    (typeof window !== "undefined" && window.__TRAVIS_TRIP_SHARE_CODE) ||
+    activeShareCode() ||
+    MADRID_SHARE_CODE;
+  const next = `/t/${encodeURIComponent(code)}`;
   return `/app/auth?next=${encodeURIComponent(next)}`;
 }
 
@@ -8944,11 +9089,37 @@ function playSplash() {
 /* ---------------- Share Trip ---------------- */
 const shareTrip = createShareTripController({
   getProfiles: () => PROFILES,
-  getTripMeta: () => ({
-    title: (TRIP && TRIP.name) || "Rafa & Maia · Madrid",
-    meta: ((TRIP && TRIP.dateLabel) || "May 2027") + " · " + ((TRIP && TRIP.location) || "Madrid"),
-    coverUrl: PHOTOS.granVia || PHOTOS.plazaMayor || PHOTOS.centro,
-  }),
+  getTripMeta: () => {
+    const id = state.tripId || activeTripId();
+    const trips = readDemoTrips();
+    const row = trips.find((t) => t && t.id === id);
+    const isMadrid = canonicalizeMadridTripId(id) === MADRID_CANONICAL_TRIP_ID;
+    const shareCode =
+      (row && row.shareCode) ||
+      window.__TRAVIS_TRIP_SHARE_CODE ||
+      (isMadrid ? MADRID_SHARE_CODE : activeShareCode());
+    if (row && !isMadrid) {
+      const dest = String(row.destination || "")
+        .split(",")[0]
+        .trim();
+      const dates =
+        row.startDate && row.endDate
+          ? `${row.startDate} – ${row.endDate}`
+          : "Dates TBD";
+      return {
+        title: row.name || dest || "Trip",
+        meta: `${dates}${dest ? ` · ${dest}` : ""}`,
+        coverUrl: row.coverImageUrl || PHOTOS.granVia || PHOTOS.plazaMayor || PHOTOS.centro,
+        shareCode,
+      };
+    }
+    return {
+      title: (TRIP && TRIP.name) || "Rafa & Maia · Madrid",
+      meta: ((TRIP && TRIP.dateLabel) || "May 2027") + " · " + ((TRIP && TRIP.location) || "Madrid"),
+      coverUrl: PHOTOS.granVia || PHOTOS.plazaMayor || PHOTOS.centro,
+      shareCode: shareCode || MADRID_SHARE_CODE,
+    };
+  },
   showToast,
   anim,
   M,

@@ -1,18 +1,73 @@
 /**
  * Trip Switcher — quiet Madrid ⌄ control + minimal sheet/popover.
- * Reads trips from travis_demo_v2; always seeds the active /plan Madrid trip.
+ * Reads trips from travis_demo_v2; navigates to canonical `/t/<shareCode>` workspaces.
  */
 import { openJoinCodeModal } from "/plan/join-code.js";
 
 const DEMO_V2_KEY = "travis_demo_v2";
 /** Single canonical Madrid plan id — aliases collapsed so the switcher never lists 2 Madrids. */
 const MADRID_CANONICAL_ID = "rafa-maia-madrid-2027";
+const MADRID_SHARE_CODE = "mad-9k4x7p2q";
 const ACTIVE_PLAN_IDS = new Set([
   MADRID_CANONICAL_ID,
   "trip_demo_madrid",
   "madrid-2027",
   "mad-9k4x7p2q",
 ]);
+
+function canonicalizeShareCodeLocal(raw) {
+  const key = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "");
+  if (!key) return "";
+  if (key === "madr27" || key === "mad9k4x7p2q") return MADRID_SHARE_CODE;
+  const dashed = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "");
+  const m = dashed.match(
+    /^([23456789abcdefghjkmnpqrstuvwxyz]{3})-([23456789abcdefghjkmnpqrstuvwxyz]{8})$/,
+  );
+  if (m) return `${m[1]}-${m[2]}`;
+  if (key.length === 11) return `${key.slice(0, 3)}-${key.slice(3)}`;
+  return key;
+}
+
+function workspaceHrefForTrip(t) {
+  if (!t) return `/t/${MADRID_SHARE_CODE}`;
+  if (ACTIVE_PLAN_IDS.has(t.id) || isMadridStoreTrip(t)) {
+    return `/t/${MADRID_SHARE_CODE}`;
+  }
+  const code = t.shareCode ? canonicalizeShareCodeLocal(t.shareCode) : "";
+  if (code) return `/t/${code}`;
+  return `/app/trips/${encodeURIComponent(t.id)}`;
+}
+
+function resolveActiveTripId() {
+  try {
+    if (typeof window !== "undefined" && window.__TRAVIS_ACTIVE_TRIP_ID) {
+      return String(window.__TRAVIS_ACTIVE_TRIP_ID);
+    }
+    const q = new URLSearchParams(location.search).get("trip");
+    if (q) {
+      if (ACTIVE_PLAN_IDS.has(q) || ACTIVE_PLAN_IDS.has(String(q).toLowerCase())) {
+        return MADRID_CANONICAL_ID;
+      }
+      return q;
+    }
+  } catch {}
+  return MADRID_CANONICAL_ID;
+}
+
+function navigateTop(href) {
+  try {
+    const target = window.top || window;
+    target.location.href = href;
+  } catch {
+    window.location.href = href;
+  }
+}
 
 function isMadridStoreTrip(t) {
   if (!t || !t.id) return false;
@@ -112,6 +167,10 @@ function readStoreTrips() {
 }
 
 function buildTripList(activeTrip) {
+  const activeId = resolveActiveTripId();
+  const madridActive =
+    activeId === MADRID_CANONICAL_ID || ACTIVE_PLAN_IDS.has(activeId);
+
   const madrid = {
     id: MADRID_CANONICAL_ID,
     shortName: activeTrip.location || activeTrip.city || "Madrid",
@@ -120,7 +179,8 @@ function buildTripList(activeTrip) {
     cover: madridCover(activeTrip),
     color: "#19C76B",
     plan: true,
-    active: true,
+    active: madridActive,
+    href: `/t/${MADRID_SHARE_CODE}`,
   };
 
   const seen = new Set([MADRID_CANONICAL_ID, ...ACTIVE_PLAN_IDS]);
@@ -139,8 +199,8 @@ function buildTripList(activeTrip) {
         : null,
       color: "#65B8F5",
       plan: false,
-      active: false,
-      href: `/app/trips/${encodeURIComponent(t.id)}`,
+      active: t.id === activeId,
+      href: workspaceHrefForTrip(t),
     });
   }
 
@@ -259,9 +319,9 @@ export function createTripSwitcherController(activeTrip) {
     panel.querySelectorAll("[data-trip-id]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const href = btn.getAttribute("data-trip-href");
-        const isPlan = btn.getAttribute("data-trip-plan") === "1";
-        if (href && !isPlan) {
-          window.location.href = href;
+        const isActive = btn.getAttribute("aria-current") === "true";
+        if (href && !isActive) {
+          navigateTop(href);
           return;
         }
         close();
