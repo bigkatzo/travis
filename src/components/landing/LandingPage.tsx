@@ -338,22 +338,23 @@ function BenefitSection({
               {item.title}
             </h2>
             {item.id === "meet-travis" ? (
-              <div className="mt-6 flex flex-wrap gap-2.5">
+              <div className="mt-7 flex flex-wrap gap-3 sm:gap-3.5">
                 {(
                   [
-                    { label: "Plan", href: "#explore" },
-                    { label: "Book", href: "#lock-in" },
-                    { label: "Organize", href: "#organize" },
-                    { label: "Settle", href: "#tabs" },
+                    // Colors from LandingBotGathering + brand Travis green (#19C76B).
+                    { label: "Plan", bg: "#19C76B", fg: "#042419" },
+                    { label: "Book", bg: "#F5B731", fg: "#0B1215" },
+                    { label: "Organize", bg: "#3B9EFF", fg: "#0B1215" },
+                    { label: "Settle", bg: "#FF6B57", fg: "#FFFFFF" },
                   ] as const
                 ).map((pill) => (
-                  <Link
+                  <span
                     key={pill.label}
-                    href={pill.href}
-                    className="rounded-full border border-white/25 bg-white/12 px-4 py-1.5 text-sm font-semibold tracking-tight text-white backdrop-blur-sm transition hover:bg-white/20"
+                    className="rounded-full px-5 py-2.5 font-display text-[15px] font-bold tracking-tight shadow-[0_6px_18px_rgba(11,18,21,0.16)] sm:px-6 sm:py-2.5 sm:text-base"
+                    style={{ backgroundColor: pill.bg, color: pill.fg }}
                   >
                     {pill.label}
-                  </Link>
+                  </span>
                 ))}
               </div>
             ) : null}
