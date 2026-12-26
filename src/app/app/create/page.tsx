@@ -1,443 +1,520 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
+import { motion, useReducedMotion } from "framer-motion";
+import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { Voyager } from "@/components/voyager/Voyager";
-import { GlassButton, GlassCard } from "@/components/liquid-glass";
+import {
+  TravisChatBubble,
+  TravisChatHero,
+  TravisChatThread,
+  type TravisChatThreadMessage,
+  type TravisChatWidgetAnswer,
+} from "@/components/travis-chat";
+import { TripBlueprintCard } from "@/components/create-trip/TripBlueprintCard";
 import { useDemoStore } from "@/lib/demo-store";
-import type { IntakeQuestion, VoyagerExpression } from "@/lib/types";
-import type { ExtractedTrip } from "@/lib/intake";
+import {
+  createEmptyIntakeContext,
+  formatWhenFlexibility,
+  mergeIntakeContext,
+  patchFromWidgetAnswer,
+} from "@/lib/trips/intake-engine";
+import type {
+  IntakeMemorySnapshot,
+  IntakeTurnResponse,
+  IntakeWidgetPayload,
+  TripIntakeContext,
+} from "@/lib/trips/intake-types";
+import type { TripAgentMemory } from "@/lib/types";
+import {
+  coverForDestination,
+  pickGeneratedCover,
+} from "@/lib/trip-covers";
 
-type Step =
-  | "intake"
-  | "quiz"
-  | "travelers"
-  | "building"
-  | "success";
-
-type TravelerDraft = {
-  displayName: string;
-  loreDescription: string;
-  role: string;
-};
+type Step = "compose" | "chat" | "blueprint" | "building";
 
 const SAMPLE =
-  "Family trip to Madrid for Rafa and Maia's wedding at Castillo de Viñuelas, late May 2027. Seven of us: Arik, Batya, Adina, Eitan & Gabi, Noy & Sebas. Need flights TLV–MAD, stays near Chamberí / Malasaña, a Toledo day trip, and group dinners. Mix of couples and shared rooms.";
+  "Family trip to Madrid for Rafa and Maia's wedding at Castillo de Viñuelas, late May 2027. 7 of us: Arik, Batya, Adina, Eitan & Gabi, Noy & Sebas. Need flights TLV-MAD, stays near Chamberí / Malasaña, a Toledo day trip, and group dinners. Mix of couples and shared rooms.";
+
+const STARTERS = [
+  { label: "Madrid wedding · 7", prompt: SAMPLE },
+  {
+    label: "We want to ski",
+    prompt: "We want to ski with 6 friends",
+  },
+  {
+    label: "Eurotrip",
+    prompt: "Eurotrip for 4 friends, 2 weeks",
+  },
+] as const;
+
+const STAY_LABELS: Record<string, string> = {
+  boutique_hotel: "Boutique hotel",
+  airbnb_villa: "Airbnb / Villa",
+  resort: "Resort",
+  hostel: "Hostel",
+  mix: "Mix",
+};
+
+async function callIntakeApi(body: {
+  messages: TravisChatThreadMessage[];
+  context: TripIntakeContext;
+  tripId: string;
+  memories: IntakeMemorySnapshot[];
+  skipToPlan?: boolean;
+}): Promise<IntakeTurnResponse> {
+  const res = await fetch("/api/trips/intake", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error("Intake request failed");
+  return (await res.json()) as IntakeTurnResponse;
+}
+
+function mergeMemorySnapshots(
+  prior: IntakeMemorySnapshot[],
+  writes: IntakeMemorySnapshot[] | undefined,
+): IntakeMemorySnapshot[] {
+  if (!writes?.length) return prior;
+  const byId = new Map(prior.map((m) => [m.id, m]));
+  for (const w of writes) {
+    // Supersede prior same-field actives locally.
+    const field = w.metadata?.intake_field;
+    if (typeof field === "string") {
+      for (const [id, row] of byId) {
+        if (
+          !row.superseded_by &&
+          row.metadata?.intake_field === field &&
+          id !== w.id
+        ) {
+          byId.set(id, { ...row, superseded_by: w.id });
+        }
+      }
+    }
+    byId.set(w.id, w);
+  }
+  return [...byId.values()];
+}
+
+function summarizeWidgetAnswer(
+  widget: IntakeWidgetPayload,
+  answer: TravisChatWidgetAnswer,
+): string {
+  if (widget.kind === "date_flexibility") {
+    const bits: string[] = [];
+    if (typeof answer.durationDays === "number") {
+      bits.push(`${answer.durationDays} days`);
+    }
+    if (answer.dateFlexibility === "strict") bits.push("exact dates");
+    else if (answer.dateFlexibility === "flexible_1_2") bits.push("+/- 1-2 days");
+    else if (answer.dateFlexibility === "open") bits.push("flexible");
+    if (typeof answer.dateLabel === "string" && answer.dateLabel.trim()) {
+      bits.push(answer.dateLabel.trim());
+    }
+    return bits.join(" · ") || "Dates set";
+  }
+  if (widget.kind === "group_size") {
+    const count =
+      typeof answer.travelerCount === "number" ? answer.travelerCount : "?";
+    const makeup =
+      typeof answer.groupMakeup === "string"
+        ? ` · ${String(answer.groupMakeup)}`
+        : "";
+    return `${count} people${makeup}`;
+  }
+  if (widget.kind === "stay_style") {
+    const bits: string[] = [];
+    if (typeof answer.stayStyle === "string") {
+      bits.push(STAY_LABELS[answer.stayStyle] || String(answer.stayStyle));
+    }
+    if (typeof answer.budgetFeel === "string") {
+      bits.push(
+        String(answer.budgetFeel).charAt(0).toUpperCase() +
+          String(answer.budgetFeel).slice(1),
+      );
+    }
+    return bits.join(" · ") || "Stay set";
+  }
+  if (
+    widget.kind === "multi_select_chips" ||
+    widget.kind === "single_select_chips"
+  ) {
+    const selected = Array.isArray(answer.selected)
+      ? (answer.selected as string[])
+      : [];
+    if (widget.field === "destinations") {
+      return selected.join(" · ") || "Destinations set";
+    }
+    return selected.join(", ") || "Got it";
+  }
+  return "Got it";
+}
 
 export default function CreateTripPage() {
   const router = useRouter();
+  const reduceMotion = useReducedMotion();
   const {
+    ready,
     currentUser,
     createTripFromIntake,
-    saveQuizAnswers,
     setTravelers,
+    setTripCover,
+    updateTripDetails,
+    saveTripMemories,
     finalizeTrip,
     setInvitePin,
   } = useDemoStore();
 
-  const [step, setStep] = useState<Step>("intake");
+  // Skip the redundant Sign in gate; go straight to the real auth screen.
+  useEffect(() => {
+    if (!ready || currentUser) return;
+    router.replace("/app/auth?next=/app/create");
+  }, [ready, currentUser, router]);
+
+  const reactId = useId().replace(/:/g, "");
+  const [draftTripId] = useState(() => `draft_intake_${reactId || "x"}`);
+  const [step, setStep] = useState<Step>("compose");
   const [raw, setRaw] = useState("");
-  const [tripId, setTripId] = useState<string | null>(null);
-  const [extracted, setExtracted] = useState<ExtractedTrip | null>(null);
-  const [questions, setQuestions] = useState<IntakeQuestion[]>([]);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [freeText, setFreeText] = useState<Record<string, string>>({});
-  const [travelers, setTravelerDrafts] = useState<TravelerDraft[]>([
-    { displayName: currentUser?.displayName || "", loreDescription: "Trip captain", role: "Leader" },
-  ]);
+  const [composer, setComposer] = useState("");
+  const [messages, setMessages] = useState<TravisChatThreadMessage[]>([]);
+  const [context, setContext] = useState<TripIntakeContext>(
+    createEmptyIntakeContext,
+  );
+  const [memories, setMemories] = useState<IntakeMemorySnapshot[]>([]);
+  const [activeWidget, setActiveWidget] = useState<IntakeWidgetPayload | null>(
+    null,
+  );
+  const [drafting, setDrafting] = useState(false);
+  const [openingPrompt, setOpeningPrompt] = useState("");
+
+  const [tripName, setTripName] = useState("");
+  const [whenLabel, setWhenLabel] = useState("");
+  const [peopleCount, setPeopleCount] = useState(2);
   const [pin, setPin] = useState("");
-  const [inviteToken, setInviteToken] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [expression, setExpression] = useState<VoyagerExpression>("idle");
+  const [coverUrl, setCoverUrl] = useState("");
+  const [coverGenerating, setCoverGenerating] = useState(false);
+  const [coverUserPicked, setCoverUserPicked] = useState(false);
 
-  const inviteUrl = useMemo(() => {
-    if (!inviteToken || typeof window === "undefined") return "";
-    return `${window.location.origin}/invite/${inviteToken}`;
-  }, [inviteToken]);
+  const fade = reduceMotion
+    ? undefined
+    : { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 } };
 
-  if (!currentUser) {
-    return (
-      <div className="app-signin-shell grid min-h-dvh place-items-center px-5 py-10">
-        <div className="w-full max-w-[380px] text-center">
-          <Voyager size={64} expression="waiting" className="mx-auto" />
-          <h1 className="mt-4 font-display text-2xl font-bold tracking-tight">
-            Sign in to start a trip
-          </h1>
-          <p className="mt-2 text-[15px] text-[var(--muted-foreground)]">
-            Plan trips together in one place.
-          </p>
-          <button
-            type="button"
-            className="mt-6 flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
-            onClick={() => router.push("/app/auth?next=/app/create")}
-          >
-            Sign in
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const showBlueprint = useCallback((ctx: TripIntakeContext) => {
+    setContext(ctx);
+    setTripName(ctx.name || ctx.destination?.split(",")[0] || "Trip");
+    setWhenLabel(formatWhenFlexibility(ctx));
+    setPeopleCount(ctx.travelerCount || 2);
+    setCoverUserPicked(false);
+    setActiveWidget(null);
+    setStep("blueprint");
+  }, []);
 
-  async function onIntakeNext() {
-    setExpression("thinking");
-    const { trip, extracted: ex, questions: qs } = createTripFromIntake(raw);
-    setTripId(trip.id);
-    setExtracted(ex);
-    setQuestions(qs);
-    const count = Math.max(ex.groupSize, 2);
-    setTravelerDrafts((prev) => {
-      const next = [...prev];
-      if (next[0] && !next[0].displayName.trim() && currentUser?.displayName) {
-        next[0] = {
-          ...next[0],
-          displayName: currentUser.displayName,
-          loreDescription: next[0].loreDescription || "Trip captain",
-          role: next[0].role || "Leader",
-        };
-      }
-      while (next.length < Math.min(count, 12)) {
-        next.push({
-          displayName: "",
-          loreDescription: "",
-          role: "",
-        });
-      }
-      return next.slice(0, count);
-    });
-    setStep(qs.length ? "quiz" : "travelers");
-    setExpression("found");
-  }
+  useEffect(() => {
+    if (step !== "blueprint" || coverUserPicked) return;
+    let cancelled = false;
+    setCoverGenerating(true);
+    setCoverUrl("");
+    const seed = `${context.destination || ""}:${context.occasion || ""}:${peopleCount}`;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setCoverUrl(
+        pickGeneratedCover(seed) || coverForDestination(context.destination),
+      );
+      setCoverGenerating(false);
+    }, 520);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
 
-  function onQuizNext() {
-    if (!tripId) return;
-    const merged: Record<string, string> = {};
-    for (const q of questions) {
-      merged[q.id] = freeText[q.id]?.trim() || answers[q.id] || "";
-    }
-    saveQuizAnswers(tripId, merged);
-    setStep("travelers");
-  }
+  async function runTurn(
+    nextMessages: TravisChatThreadMessage[],
+    nextContext: TripIntakeContext,
+    opts?: { skipToPlan?: boolean },
+  ) {
+    setDrafting(true);
+    setActiveWidget(null);
+    try {
+      const turn = await callIntakeApi({
+        messages: nextMessages,
+        context: nextContext,
+        tripId: draftTripId,
+        memories,
+        skipToPlan: opts?.skipToPlan,
+      });
+      const merged =
+        turn.context ||
+        mergeIntakeContext(nextContext, turn.extractedPatch);
+      setContext(merged);
+      setMemories((prev) => mergeMemorySnapshots(prev, turn.memoryWrites));
 
-  function onTravelersNext() {
-    if (!tripId) return;
-    const seats = [...travelers];
-    // Always keep a named leader seat.
-    if (!seats[0]?.displayName.trim() && currentUser?.displayName) {
-      seats[0] = {
-        ...(seats[0] || { loreDescription: "", role: "Leader" }),
-        displayName: currentUser.displayName,
-        role: seats[0]?.role || "Leader",
-        loreDescription: seats[0]?.loreDescription || "Trip captain",
+      const assistantMsg: TravisChatThreadMessage = {
+        role: "assistant",
+        content: turn.assistantMessage,
+        id: `a_${Date.now()}`,
       };
+      setMessages([...nextMessages, assistantMsg]);
+
+      if (turn.readyForCard || opts?.skipToPlan) {
+        showBlueprint(merged);
+      } else {
+        setActiveWidget(turn.widget);
+        setStep("chat");
+      }
+    } catch {
+      setMessages([
+        ...nextMessages,
+        {
+          role: "assistant",
+          content: "Something went sideways. Try that again?",
+          id: `a_err_${Date.now()}`,
+        },
+      ]);
+      setStep("chat");
+    } finally {
+      setDrafting(false);
     }
-    if (!seats.some((t) => t.displayName.trim())) return;
-    // Pad to group size so invite picker shows every open seat (P2…Pn).
-    const target = Math.max(extracted?.groupSize || seats.length, seats.length, 2);
-    while (seats.length < Math.min(target, 12)) {
-      seats.push({ displayName: "", loreDescription: "", role: "" });
-    }
-    setTravelers(
-      tripId,
-      seats.map((t, i) => ({
-        displayName: t.displayName.trim() || (i === 0 ? currentUser?.displayName || `P${i + 1}` : `P${i + 1}`),
-        loreDescription: t.loreDescription.trim() || undefined,
-        role: t.role.trim() || (i === 0 ? "Leader" : undefined),
-      })),
-    );
-    setStep("building");
-    setExpression("thinking");
-    setTimeout(() => {
-      setExpression("found");
-      const { token } = finalizeTrip(tripId, pin ? { pin } : undefined);
-      if (pin) void setInvitePin(tripId, pin);
-      setInviteToken(token);
-      setStep("success");
-      setExpression("celebrating");
-    }, 1800);
   }
+
+  async function onComposeSend() {
+    const text = raw.trim();
+    if (text.length < 8) return;
+    setOpeningPrompt(text);
+    const userMsg: TravisChatThreadMessage = {
+      role: "user",
+      content: text,
+      id: `u_${Date.now()}`,
+    };
+    const nextMessages = [userMsg];
+    setMessages(nextMessages);
+    setRaw("");
+    setComposer("");
+    setStep("chat");
+    await runTurn(nextMessages, createEmptyIntakeContext());
+  }
+
+  async function onChatSend() {
+    const text = composer.trim();
+    if (!text || drafting) return;
+    const userMsg: TravisChatThreadMessage = {
+      role: "user",
+      content: text,
+      id: `u_${Date.now()}`,
+    };
+    const nextMessages = [...messages, userMsg];
+    setMessages(nextMessages);
+    setComposer("");
+    await runTurn(nextMessages, context);
+  }
+
+  async function onWidgetSubmit(answer: TravisChatWidgetAnswer) {
+    if (!activeWidget || drafting) return;
+    const patch = patchFromWidgetAnswer(activeWidget, answer);
+    const summary = summarizeWidgetAnswer(activeWidget, answer);
+    const userMsg: TravisChatThreadMessage = {
+      role: "user",
+      content: summary,
+      id: `u_${Date.now()}`,
+    };
+    const nextMessages = [...messages, userMsg];
+    const nextContext = mergeIntakeContext(context, patch);
+    setMessages(nextMessages);
+    setContext(nextContext);
+    setActiveWidget(null);
+    await runTurn(nextMessages, nextContext);
+  }
+
+  async function onSkipToPlan() {
+    if (!context.destination || drafting) return;
+    await runTurn(messages, context, { skipToPlan: true });
+  }
+
+  function onUploadCover(file: File | null) {
+    if (!file || !file.type.startsWith("image/")) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setCoverUserPicked(true);
+        setCoverGenerating(false);
+        setCoverUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function onCreateTrip() {
+    if (!currentUser) return;
+    const prompt = openingPrompt || tripName;
+    const intakePayload = {
+      ...context,
+      name: tripName.trim() || context.name,
+      travelerCount: peopleCount,
+      dateRange: {
+        ...(context.dateRange || {}),
+        label: whenLabel || context.dateRange?.label,
+      },
+    };
+
+    const { trip } = createTripFromIntake(prompt, intakePayload);
+    updateTripDetails(trip.id, {
+      name: tripName.trim() || trip.name,
+      destination: context.destination || trip.destination,
+      groupSize: peopleCount,
+    });
+
+    // Remap draft intake memories onto the real trip for Travis chat.
+    const remapped: TripAgentMemory[] = memories.map((m) => ({
+      ...m,
+      trip_id: trip.id,
+      metadata: {
+        ...m.metadata,
+        draft_trip_id: draftTripId,
+        hydra_namespace: `trip_${trip.id}`,
+      },
+    }));
+    saveTripMemories(trip.id, remapped, intakePayload);
+
+    const seats = Array.from({ length: peopleCount }, (_, i) => ({
+      displayName: i === 0 ? currentUser.displayName || "You" : "",
+      role: i === 0 ? "Captain" : undefined,
+    }));
+    setTravelers(trip.id, seats);
+
+    const finalCover = coverUrl || coverForDestination(context.destination);
+    setTripCover(trip.id, finalCover);
+
+    setStep("building");
+    window.setTimeout(() => {
+      finalizeTrip(trip.id, pin ? { pin } : undefined);
+      if (pin) void setInvitePin(trip.id, pin);
+      router.push(`/plan?trip=${encodeURIComponent(trip.id)}`);
+    }, 900);
+  }
+
+  if (!ready || !currentUser) {
+    return <TravisBrandSplash className="min-h-dvh w-full" />;
+  }
+
+  const lastAssistant = [...messages]
+    .reverse()
+    .find((m) => m.role === "assistant");
 
   return (
-    <div className="app-signin-shell min-h-dvh px-4 pb-16 pt-6 sm:px-6 lg:px-8">
-      <div className="mx-auto w-full max-w-[560px] lg:pt-10">
-      <button
-        type="button"
-        className="mb-4 text-sm font-semibold text-[var(--muted-foreground)]"
-        onClick={() => router.push("/app")}
-      >
-        ← Back
-      </button>
-
-      <div className="mb-6 flex items-center gap-3 lg:mb-8">
-        <Voyager size={56} expression={expression} pose={step === "building" ? "cruise" : "hover"} />
-        <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-[var(--travis-green)]">
-            {step === "intake" && "Tell Travis"}
-            {step === "quiz" && "A few more things"}
-            {step === "travelers" && "Who's coming?"}
-            {step === "building" && "Putting it together"}
-            {step === "success" && "You're live"}
-          </p>
-          <h1 className="font-display text-2xl font-bold lg:text-3xl">
-            {step === "success" ? extracted?.name || "Your trip" : "Start a trip"}
-          </h1>
-        </div>
-      </div>
-
-      {step === "intake" && (
-        <GlassCard className="space-y-4 p-5" surface="frosted">
-          <p className="text-sm text-[var(--muted-foreground)]">
-            Tell me about the trip — where you&apos;re going, who&apos;s coming, what&apos;s the
-            occasion…
-          </p>
-          <textarea
-            className="min-h-[160px] w-full rounded-2xl border border-[var(--border)] bg-[var(--card)]/90 p-4 text-[15px] outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-            value={raw}
-            onChange={(e) => setRaw(e.target.value)}
-            placeholder={SAMPLE}
-          />
-          <button
-            type="button"
-            className="text-xs font-semibold text-[var(--sky)] underline"
-            onClick={() => setRaw(SAMPLE)}
-          >
-            Use sample (Madrid wedding)
-          </button>
-          <GlassButton
-            size="lg"
-            material="tinted"
-            className="w-full bg-[var(--travis-green)] font-bold text-white"
-            disabled={raw.trim().length < 12}
-            onClick={() => void onIntakeNext()}
-          >
-            Continue
-          </GlassButton>
-        </GlassCard>
-      )}
-
-      {step === "quiz" && (
-        <div className="space-y-4">
-          {extracted && (
-            <GlassCard className="p-4" surface="frosted">
-              <p className="text-sm font-semibold text-[var(--travis-green)]">Travis heard</p>
-              <p className="font-display text-lg font-bold">{extracted.name}</p>
-              <p className="text-sm text-[var(--muted-foreground)]">
-                {extracted.destination} · {extracted.groupSize} travelers · {extracted.vibe}
-              </p>
-            </GlassCard>
-          )}
-          {questions.map((q) => (
-            <GlassCard key={q.id} className="space-y-3 p-5" surface="frosted">
-              <p className="font-semibold">{q.question}</p>
-              <div className="flex flex-wrap gap-2">
-                {q.options.map((opt) => (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() =>
-                      setAnswers((a) => ({ ...a, [q.id]: opt }))
-                    }
-                    className={`rounded-full px-3 py-1.5 text-sm font-semibold transition ${
-                      answers[q.id] === opt
-                        ? "bg-[var(--travis-green)] text-white"
-                        : "bg-[var(--card)]/80 text-[var(--deep-forest)]"
-                    }`}
-                  >
-                    {opt}
-                  </button>
-                ))}
-              </div>
-              {q.allowFreeText && (
-                <input
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-                  placeholder="Something else…"
-                  value={freeText[q.id] || ""}
-                  onChange={(e) =>
-                    setFreeText((f) => ({ ...f, [q.id]: e.target.value }))
-                  }
-                />
-              )}
-            </GlassCard>
-          ))}
-          <GlassButton
-            size="lg"
-            material="tinted"
-            className="w-full bg-[var(--travis-green)] font-bold text-white"
-            onClick={onQuizNext}
-          >
-            Continue
-          </GlassButton>
-        </div>
-      )}
-
-      {step === "travelers" && (
-        <div className="space-y-4">
-          {travelers.map((t, i) => (
-            <GlassCard key={i} className="space-y-3 p-5" surface="frosted">
-              <p className="text-xs font-bold uppercase tracking-wide text-[var(--muted-foreground)]">
-                P{i + 1}
-                {i === 0 ? " · You" : ""}
-              </p>
-              <input
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2.5 font-semibold outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-                placeholder="Name"
-                value={t.displayName}
-                onChange={(e) => {
-                  const next = [...travelers];
-                  next[i] = { ...t, displayName: e.target.value };
-                  setTravelerDrafts(next);
-                }}
-              />
-              <input
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-                placeholder="Role (finance guy, party guy…)"
-                value={t.role}
-                onChange={(e) => {
-                  const next = [...travelers];
-                  next[i] = { ...t, role: e.target.value };
-                  setTravelerDrafts(next);
-                }}
-              />
-              <textarea
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-                placeholder="Lore — who are they on this trip?"
-                rows={2}
-                value={t.loreDescription}
-                onChange={(e) => {
-                  const next = [...travelers];
-                  next[i] = { ...t, loreDescription: e.target.value };
-                  setTravelerDrafts(next);
-                }}
-              />
-            </GlassCard>
-          ))}
-          <button
-            type="button"
-            className="text-sm font-semibold text-[var(--sky)]"
-            onClick={() =>
-              setTravelerDrafts((t) => [
-                ...t,
-                { displayName: "", loreDescription: "", role: "" },
-              ])
+    <div className="app-signin-shell flex min-h-dvh flex-col px-4 pb-6 pt-5 sm:px-6">
+      <div className="mx-auto flex w-full max-w-[440px] flex-1 flex-col lg:max-w-[480px] lg:pt-8">
+        <button
+          type="button"
+          className="mb-4 self-start text-[15px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
+          onClick={() => {
+            if (step === "blueprint") {
+              setStep("chat");
+              return;
             }
-          >
-            + Add traveler
-          </button>
+            if (step === "chat") {
+              setStep("compose");
+              setMessages([]);
+              setContext(createEmptyIntakeContext());
+              setMemories([]);
+              setActiveWidget(null);
+              return;
+            }
+            router.push("/app");
+          }}
+        >
+          ← Back
+        </button>
 
-          <GlassCard className="space-y-2 p-5" surface="frosted">
-            <p className="font-semibold">Optional invite PIN</p>
-            <p className="text-xs text-[var(--muted-foreground)]">
-              Friends must enter this PIN to join. Only you see the invite link.
-            </p>
-            <input
-              className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2.5 tracking-[0.3em] outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-              placeholder="····"
-              inputMode="numeric"
-              maxLength={8}
-              value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+        {step === "compose" && (
+          <motion.div
+            className="flex flex-1 flex-col"
+            {...(fade || {})}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <TravisChatHero
+              value={raw}
+              onChange={setRaw}
+              onSend={() => void onComposeSend()}
+              starters={STARTERS}
             />
-          </GlassCard>
+          </motion.div>
+        )}
 
-          <GlassButton
-            size="lg"
-            material="tinted"
-            className="w-full bg-[var(--travis-green)] font-bold text-white"
-            disabled={!travelers.some((t) => t.displayName.trim())}
-            onClick={onTravelersNext}
+        {step === "chat" && (
+          <motion.div
+            className="flex min-h-0 flex-1 flex-col"
+            {...(fade || {})}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
           >
-            GOT IT! Putting your trip together. Let&apos;s go
-          </GlassButton>
-        </div>
-      )}
-
-      {step === "building" && (
-        <div className="flex min-h-[40vh] flex-col items-center justify-center text-center">
-          <Voyager size={100} expression="thinking" pose="cruise" />
-          <p className="mt-6 font-display text-xl font-bold">
-            GOT IT! Putting your trip together.
-          </p>
-          <p className="mt-2 text-[var(--muted-foreground)]">Let&apos;s go.</p>
-        </div>
-      )}
-
-      {step === "success" && tripId && (
-        <div className="space-y-4">
-          <GlassCard className="overflow-hidden p-0" surface="frosted">
-            <div
-              className="flex flex-col items-center px-5 py-10 text-center text-white"
-              style={{
-                background:
-                  "linear-gradient(145deg, #073B30 0%, #19C76B 70%, #FFDA55 140%)",
-              }}
-            >
-              <Voyager size={88} expression="celebrating" pose="lift-off" color="#FFDA55" />
-              <h2 className="mt-4 font-display text-2xl font-bold">
-                {extracted?.name}
-              </h2>
-              <p className="mt-1 text-white/85">{extracted?.destination}</p>
-            </div>
-            <div className="space-y-3 p-5">
-              <p className="text-sm font-semibold">Invite link (owner only)</p>
-              <div className="flex gap-2">
-                <input
-                  readOnly
-                  className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-xs"
-                  value={inviteUrl}
-                />
-                <GlassButton
-                  size="sm"
-                  onClick={async () => {
-                    await navigator.clipboard.writeText(inviteUrl);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1500);
-                  }}
-                >
-                  {copied ? "Copied" : "Copy"}
-                </GlassButton>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <GlassButton
-                  asChild
-                  size="sm"
-                  surface="frosted"
-                >
-                  <a
-                    href={`https://wa.me/?text=${encodeURIComponent(`You're invited to ${extracted?.name} — ${inviteUrl}`)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
+            <TravisChatThread
+              messages={messages}
+              activeWidget={activeWidget}
+              initialTravelerCount={context.travelerCount}
+              drafting={drafting}
+              composerValue={composer}
+              onComposerChange={setComposer}
+              onSendMessage={() => void onChatSend()}
+              onWidgetSubmit={(a) => void onWidgetSubmit(a)}
+              composerPlaceholder="Or type a reply..."
+              footer={
+                context.destination ? (
+                  <button
+                    type="button"
+                    className="w-full text-center text-[13px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
+                    onClick={() => void onSkipToPlan()}
+                    disabled={drafting}
                   >
-                    Share WhatsApp
-                  </a>
-                </GlassButton>
-                <GlassButton
-                  asChild
-                  size="sm"
-                  surface="frosted"
-                >
-                  <a
-                    href={`mailto:?subject=${encodeURIComponent(`You're invited to ${extracted?.name}`)}&body=${encodeURIComponent(inviteUrl)}`}
-                  >
-                    Share email
-                  </a>
-                </GlassButton>
-              </div>
-              {pin && (
-                <p className="text-xs text-[var(--muted-foreground)]">
-                  PIN enabled — friends will need it to join.
-                </p>
-              )}
-              <GlassButton
-                size="lg"
-                material="tinted"
-                className="w-full bg-[var(--travis-green)] font-bold text-white"
-                onClick={() => router.push(`/app/trips/${tripId}`)}
-              >
-                Open trip
-              </GlassButton>
-            </div>
-          </GlassCard>
-        </div>
-      )}
+                    Skip to plan
+                  </button>
+                ) : null
+              }
+            />
+          </motion.div>
+        )}
+
+        {step === "blueprint" && (
+          <motion.div
+            className="space-y-5"
+            {...(fade || {})}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+          >
+            {lastAssistant ? (
+              <TravisChatBubble
+                role="assistant"
+                content={lastAssistant.content}
+                expression="celebrating"
+              />
+            ) : null}
+            <TripBlueprintCard
+              context={context}
+              coverUrl={coverUrl}
+              coverGenerating={coverGenerating}
+              tripName={tripName}
+              whenLabel={whenLabel}
+              peopleCount={peopleCount}
+              pin={pin}
+              onTripNameChange={setTripName}
+              onWhenLabelChange={setWhenLabel}
+              onPeopleCountChange={setPeopleCount}
+              onPinChange={setPin}
+              onUploadCover={onUploadCover}
+              onCreate={onCreateTrip}
+              createDisabled={coverGenerating}
+            />
+          </motion.div>
+        )}
+
+        {step === "building" && (
+          <div className="flex min-h-[50vh] flex-col items-center justify-center text-center">
+            <Voyager size={96} expression="thinking" pose="cruise" />
+            <p className="mt-5 font-display text-xl font-bold tracking-tight">
+              Putting it together
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

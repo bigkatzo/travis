@@ -45,6 +45,8 @@ export interface TripMember {
   isLeader: boolean;
   joinedAt?: string | null;
   color: string;
+  /** Seat weight for equal-per-person splits (couples = 2). */
+  partySize?: number;
 }
 
 export interface Invite {
@@ -59,7 +61,14 @@ export interface Invite {
 }
 
 export interface Trip {
+  /** Stable primary key for the universal Trip/Project entity. */
   id: string;
+  /**
+   * Mass-ready crypto-hash invite code (case-insensitive).
+   * Format: `<3-letter-prefix>-<8-char-hash>` (e.g. `mad-9k4x7p2q`).
+   * Canonical share URL: `/t/<shareCode>`. Same code joins chat, /app, and /plan.
+   */
+  shareCode: string;
   ownerId: string;
   name: string;
   destination: string;
@@ -219,6 +228,22 @@ export interface IntakeQuestion {
   answer?: string;
 }
 
+/** Local mirror of MemoryProvider / agent_memories (HydraDB-ready). */
+export interface TripAgentMemory {
+  id: string;
+  scope: "trip" | "user";
+  trip_id: string | null;
+  user_id: string | null;
+  kind: string;
+  content: string;
+  source_channel: string;
+  confidence: number;
+  superseded_by: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface DemoStore {
   version: number;
   mode: "demo";
@@ -236,5 +261,7 @@ export interface DemoStore {
   settlements: Settlement[];
   missions: Mission[];
   activity: ActivityEvent[];
+  /** Trip Intelligence memory mirror (agent_memories). */
+  agentMemories: TripAgentMemory[];
   splashSeenAt?: string;
 }

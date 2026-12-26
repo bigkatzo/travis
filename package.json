@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "verify:plan-layout": "node scripts/verify-plan-layout.mjs"
+    "verify:plan-layout": "node scripts/verify-plan-layout.mjs",
+    "verify:tab-math": "node scripts/verify-tab-math.mjs",
+    "verify:tab-expense-split": "node scripts/verify-tab-expense-split.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

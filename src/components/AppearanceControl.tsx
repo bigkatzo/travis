@@ -27,9 +27,6 @@ export function AppearanceControl({ className = "" }: { className?: string }) {
   return (
     <div className={className}>
       <p className="text-sm font-bold text-[var(--foreground)]">Appearance</p>
-      <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-        Matches your device by default. Choose Light or Dark to lock it in.
-      </p>
       <div
         className="mt-3 grid grid-cols-3 gap-1 rounded-[14px] border border-[var(--border)] bg-[var(--muted)] p-1"
         role="group"
@@ -44,7 +41,7 @@ export function AppearanceControl({ className = "" }: { className?: string }) {
               aria-pressed={active}
               className={`rounded-[11px] px-2 py-2 text-[13px] font-bold transition ${
                 active
-                  ? "bg-[var(--card)] text-[var(--foreground)] shadow-sm"
+                  ? "bg-[var(--card)] text-[var(--foreground)] shadow-sm dark:bg-[#3E4558] dark:text-[#F3F5FA] dark:shadow-[0_1px_3px_rgba(0,0,0,0.35)]"
                   : "bg-transparent text-[var(--muted-foreground)]"
               }`}
               onClick={() => {

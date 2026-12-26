@@ -82,7 +82,8 @@ export function MockGroupChat({ className }: { className?: string }) {
   ];
 
   return (
-    <div className={cn("relative", className)}>
+    /* pb clears the absolute Travis-plan card (-bottom-6) + soft shadow + mobile breathing room before the headline */
+    <div className={cn("relative pb-40 sm:pb-28 lg:pb-16", className)}>
       <PhoneChrome>
         <div className="mb-3 flex items-center gap-2 rounded-2xl bg-white/80 px-3 py-2 shadow-sm">
           <span className="grid h-8 w-8 place-items-center rounded-full bg-[#ebe9e0]">

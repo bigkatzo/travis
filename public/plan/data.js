@@ -6,6 +6,8 @@
  * Currency defaults use city/country/currency; invite + splash are per-trip UI. */
 export const TRIP = {
   id: "rafa-maia-madrid-2027",
+  /** Canonical crypto-hash join code (same as /app trip shareCode). Legacy MADR27 still resolves. */
+  shareCode: "mad-9k4x7p2q",
   name: "Rafa & Maia · Madrid",
   location: "Madrid",
   dateLabel: "May 2027",
@@ -50,15 +52,51 @@ export const DATE_WINDOWS = [
 ];
 
 export const PHOTOS = {
-  centro: "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/14/Madrid_-_Sky_Bar_360%C2%BA_%28Hotel_Riu_Plaza_Espa%C3%B1a%29%2C_vistas_19.jpg/960px-Madrid_-_Sky_Bar_360%C2%BA_%28Hotel_Riu_Plaza_Espa%C3%B1a%29%2C_vistas_19.jpg",
-  plazaMayor: "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d2/Madrid_Plaza_Mayor_%2848733706273%29.jpg/960px-Madrid_Plaza_Mayor_%2848733706273%29.jpg",
-  alcala: "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/14/Calle_de_Alcal%C3%A1_%28Madrid%29_02.jpg/960px-Calle_de_Alcal%C3%A1_%28Madrid%29_02.jpg",
-  lasVentas: "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b7/Plaza_de_Toros_de_Las_Ventas_%28Madrid%29_05.jpg/960px-Plaza_de_Toros_de_Las_Ventas_%28Madrid%29_05.jpg",
-  malasana: "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/49/Tejiendo_Malasa%C3%B1a_2014_%2814223976313%29.jpg/960px-Tejiendo_Malasa%C3%B1a_2014_%2814223976313%29.jpg",
-  granVia: "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/92/Gran_V%C3%ADa_%28Madrid%29_1.jpg/960px-Gran_V%C3%ADa_%28Madrid%29_1.jpg",
-  sol: "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fb/2026-09-03_-_Puerta_del_Sol_in_Madrid_Spain.jpg/960px-2026-09-03_-_Puerta_del_Sol_in_Madrid_Spain.jpg",
-  palacio: "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9b/Palacio_Real_de_Madrid_Julio_2016_%28cropped%29.jpg/960px-Palacio_Real_de_Madrid_Julio_2016_%28cropped%29.jpg",
-  retiro: "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2b/MADRID_051116_MXALX_041.jpg/960px-MADRID_051116_MXALX_041.jpg"
+  centro: "/plan/activities/Madrid_-_Sky_Bar_360_Hotel_Riu_Plaza_Esp.jpg",
+  plazaMayor: "/plan/activities/Madrid_Plaza_Mayor_48733706273.jpg",
+  alcala: "/plan/activities/Calle_de_Alcal_Madrid_02.jpg",
+  lasVentas: "/plan/activities/Plaza_de_Toros_de_Las_Ventas_Madrid_05.jpg",
+  malasana: "/plan/activities/Tejiendo_Malasaa_2014_14223976313.jpg",
+  granVia: "/plan/activities/Gran_Va_Madrid_1.jpg",
+  sol: "/plan/activities/2026-09-03_-_Puerta_del_Sol_in_Madrid_Sp.jpg",
+  palacio: "/plan/activities/Palacio_Real_de_Madrid_Julio_2016_croppe.jpg",
+  retiro: "/plan/activities/MADRID_051116_MXALX_041.jpg",
+  museum: "/plan/activities/1578662996442-48f60103fc.jpg",
+  park: "/plan/activities/1441974231531-c6227db76b.jpg",
+  sunset: "/plan/activities/1506905925346-21bda4d32d.jpg",
+  travel: "/plan/activities/1476514525535-07fb3b4ae5.jpg",
+  palaceTour: "/plan/activities/1564507592333-c60657eea5.jpg",
+  cultureShow: "/plan/activities/1516483638261-f4dbaf0369.jpg",
+  walkCity: "/plan/activities/1523906834658-6e24ef2386.jpg",
+  shopping: "/plan/activities/1441986300917-64674bd600.jpg",
+  shoppingStreet: "/plan/activities/1483985988355-763728e193.jpg",
+  japanTown: "/plan/activities/1493976040374-85c8e12f0c.jpg",
+  madridStreet: "/plan/activities/1539037116277-4db20889f2.jpg",
+  restaurant: "/plan/activities/1517248135467-4c7edcad34.jpg",
+  dining: "/plan/activities/1555396273-367ea4eb4db5.jpg",
+  plated: "/plan/activities/1414235077428-338989a2e8.jpg",
+  pizza: "/plan/activities/1565299624946-b28f40a0ae.jpg",
+  steak: "/plan/activities/1544025162-d76694265947.jpg",
+  steakPlate: "/plan/activities/1600891964599-f61ba0e240.jpg",
+  seafood: "/plan/activities/1559847844-5315695dadae.jpg",
+  sushi: "/plan/activities/1579871494447-9811cf80d6.jpg",
+  sushi2: "/plan/activities/1579584425555-c3ce17fd43.jpg",
+  ramen: "/plan/activities/1553621042-f6e147245754.jpg",
+  asian: "/plan/activities/1611143669185-af224c5e32.jpg",
+  salad: "/plan/activities/1540189549336-e6e99c3679.jpg",
+  dessert: "/plan/activities/1551024506-0bccd828d307.jpg",
+  waffle: "/plan/activities/1565958011703-44f9829ba1.jpg",
+  avocado: "/plan/activities/1484723091739-30a097e8f9.jpg",
+  pasta: "/plan/activities/1473093295043-cdd812d0e6.jpg",
+  burger: "/plan/activities/1565299507177-b0ac667638.jpg",
+  coffee: "/plan/activities/1495474472287-4d71bcdd20.jpg",
+  coffeeCup: "/plan/activities/1509042239860-f550ce710b.jpg",
+  cocktail: "/plan/activities/1514933651103-005eec06c0.jpg",
+  drinks: "/plan/activities/1470337458703-46ad1756a1.jpg",
+  wine: "/plan/activities/1510812431401-41d2bd2722.jpg",
+  wine2: "/plan/activities/1551218808-94e220e084d2.jpg",
+  cocktailColor: "/plan/activities/1551024709-8f23befc6f87.jpg",
+  boutique: "/plan/activities/1555529902-5261145633bf.jpg",
 };
 
 // TLV <-> MAD flight options, May–June 2027 (includes shorter 4- and 5-night windows)
@@ -2810,151 +2848,151 @@ export const ATTRACTIONS = [
   { "id": "att-olavide", "name": "Plaza de Olavide", "lat": 40.43277, "lng": -3.70103, "couple": true }
 ];
 
-/** Voteable Explore → Activities catalog (non-food experiences). */
+/** Voteable Explore → Activities catalog (experiences; Food is a sibling subsection under Activities). */
 export const EXPLORE_ACTIVITIES = [
-  { id: "xp-toledo", name: "Day trip to Toledo", area: "Toledo", tag: "Day trip", note: "Wedding group outing · Thu 27 May", couple: true },
-  { id: "xp-prado", name: "Museo del Prado", area: "Retiro", tag: "Museum", note: "Spain's landmark art museum — go early", couple: false, lat: 40.41379, lng: -3.69204 },
-  { id: "xp-thyssen", name: "Thyssen-Bornemisza", area: "Paseo del Prado", tag: "Museum", note: "Pair with Prado for a full art morning", couple: true },
-  { id: "xp-retiro", name: "El Retiro Park", area: "Retiro", tag: "Park", note: "Puerta de Alcalá to Palacio de Cristal", couple: true, lat: 40.41495, lng: -3.68328 },
-  { id: "xp-debod", name: "Sunset at Temple of Debod", area: "Parque del Oeste", tag: "Sunset", note: "Hosts' favourite sunset ritual", couple: true, lat: 40.42407, lng: -3.71761 },
-  { id: "xp-palace", name: "Royal Palace", area: "Ópera", tag: "Landmark", note: "Grand interiors + Plaza de Oriente", couple: false, lat: 40.41674, lng: -3.71362 },
-  { id: "xp-flamenco", name: "Flamenco night", area: "Lavapiés / Letras", tag: "Culture", note: "Tablao show with drinks — book ahead for May", couple: false },
-  { id: "xp-rooftop", name: "Rooftop views", area: "Centro / Chueca", tag: "Views", note: "Golden-hour drinks above the city", couple: false },
-  { id: "xp-olavide", name: "Plaza de Olavide stroll", area: "Chamberí", tag: "Neighborhood", note: "Slow coffee, then car-free Fuencarral Saturdays", couple: true, lat: 40.43277, lng: -3.70103 },
-  { id: "xp-vintage", name: "Vintage Letras → Chueca", area: "Letras / Chueca", tag: "Walk", note: "Santa Ana, Chueca, Salesas plazas", couple: true },
-  { id: "xp-shopping", name: "Serrano & Colón shopping", area: "Salamanca", tag: "Shopping", note: "Colón, Serrano, El Corte Inglés", couple: true },
-  { id: "xp-tourist", name: "Classic tourist loop", area: "Centro", tag: "Walk", note: "Plaza Mayor, San Miguel, Sol, Gran Vía", couple: true }
+  { id: "xp-toledo", name: "Day trip to Toledo", area: "Toledo", tag: "Day trip", section: "outdoors", photo: PHOTOS.travel, note: "Wedding group outing · Thu 27 May", couple: true },
+  { id: "xp-prado", name: "Museo del Prado", area: "Retiro", tag: "Museum", section: "culture", photo: PHOTOS.museum, note: "Spain's landmark art museum — go early", couple: false, lat: 40.41379, lng: -3.69204 },
+  { id: "xp-thyssen", name: "Thyssen-Bornemisza", area: "Paseo del Prado", tag: "Museum", section: "culture", photo: PHOTOS.museum, note: "Pair with Prado for a full art morning", couple: true },
+  { id: "xp-retiro", name: "El Retiro Park", area: "Retiro", tag: "Park", section: "outdoors", photo: PHOTOS.park, note: "Puerta de Alcalá to Palacio de Cristal", couple: true, lat: 40.41495, lng: -3.68328 },
+  { id: "xp-debod", name: "Sunset at Temple of Debod", area: "Parque del Oeste", tag: "Sunset", section: "outdoors", photo: PHOTOS.sunset, note: "Sunset ritual above the city", couple: true, lat: 40.42407, lng: -3.71761 },
+  { id: "xp-palace", name: "Royal Palace", area: "Ópera", tag: "Landmark", section: "culture", photo: PHOTOS.palacio, note: "Grand interiors + Plaza de Oriente", couple: false, lat: 40.41674, lng: -3.71362 },
+  { id: "xp-flamenco", name: "Flamenco night", area: "Lavapiés / Letras", tag: "Culture", section: "culture", photo: PHOTOS.cultureShow, note: "Tablao show with drinks — book ahead for May", couple: false },
+  { id: "xp-rooftop", name: "Rooftop views", area: "Centro / Chueca", tag: "Views", section: "entertainment", photo: PHOTOS.centro, note: "Golden-hour drinks above the city", couple: false },
+  { id: "xp-olavide", name: "Plaza de Olavide stroll", area: "Chamberí", tag: "Neighborhood", section: "entertainment", photo: PHOTOS.malasana, note: "Slow coffee, then car-free Fuencarral Saturdays", couple: true, lat: 40.43277, lng: -3.70103 },
+  { id: "xp-vintage", name: "Vintage Letras → Chueca", area: "Letras / Chueca", tag: "Walk", section: "entertainment", photo: PHOTOS.walkCity, note: "Santa Ana, Chueca, Salesas plazas", couple: true },
+  { id: "xp-shopping", name: "Serrano & Colón shopping", area: "Salamanca", tag: "Shopping", section: "business", photo: PHOTOS.shoppingStreet, note: "Colón, Serrano, El Corte Inglés", couple: true },
+  { id: "xp-tourist", name: "Classic tourist loop", area: "Centro", tag: "Walk", section: "entertainment", photo: PHOTOS.madridStreet, note: "Plaza Mayor, San Miguel, Sol, Gran Vía", couple: true }
 ];
 
-// Curated recommendations. couple: true = from Maia & Rafael's wedding site (The MaiaLin Guide / What to Do)
+// Curated recommendations. couple: true = guide-sourced picks (legacy field; UI shows From guide badges)
 export const RECOMMENDATIONS = [
-  { "id": "rec-mr-el-senor-martin", "name": "El Señor Martín", "kind": "eat", "area": "Salesas", "tag": "Seafood", "note": "Seafood, cooked simply.", "order": "Order a whole fish (the red snapper, if they have it).", "couple": true, "linStars": 3, "num": 1, "lat": 40.42609, "lng": -3.69388, "maps": "https://www.google.com/maps/search/?api=1&query=40.42609,-3.69388", "curators": [
+  { "id": "rec-mr-el-senor-martin", "name": "El Señor Martín", "kind": "eat", "area": "Salesas", "tag": "Seafood", "photo": PHOTOS.seafood, "note": "Seafood, cooked simply.", "order": "Order a whole fish (the red snapper, if they have it).", "couple": true, "linStars": 3, "num": 1, "lat": 40.42609, "lng": -3.69388, "maps": "https://www.google.com/maps/search/?api=1&query=40.42609,-3.69388", "curators": [
       { "name": "Maia & Rafa", "label": "3 Lin Stars", "url": "" }
     ] },
-  { "id": "rec-mr-em-sherif", "name": "Em Sherif", "kind": "eat", "area": "Retiro", "tag": "Lebanese", "note": "Lebanese, by the Puerta de Alcalá.", "order": "It is not Dona Bertha’s muhammara, but it is quite a good one. The hummus snoubar makes us feel at home.", "couple": true, "linStars": 3, "num": 2, "lat": 40.41932, "lng": -3.69079, "maps": "https://www.google.com/maps/search/?api=1&query=40.41932,-3.69079", "curators": [
+  { "id": "rec-mr-em-sherif", "name": "Em Sherif", "kind": "eat", "area": "Retiro", "tag": "Lebanese", "photo": PHOTOS.dining, "note": "Lebanese, by the Puerta de Alcalá.", "order": "It is not Dona Bertha’s muhammara, but it is quite a good one. The hummus snoubar makes us feel at home.", "couple": true, "linStars": 3, "num": 2, "lat": 40.41932, "lng": -3.69079, "maps": "https://www.google.com/maps/search/?api=1&query=40.41932,-3.69079", "curators": [
       { "name": "Maia & Rafa", "label": "3 Lin Stars", "url": "" }
     ] },
-  { "id": "rec-mr-charrua", "name": "Charrúa", "kind": "eat", "area": "Salesas", "tag": "Uruguayan grill", "note": "Uruguayan, and all about the grill.", "order": "Steak, steak, and steak.", "couple": true, "linStars": 3, "num": 3, "lat": 40.4223406, "lng": -3.6939855, "maps": "https://www.google.com/maps/place/Charr%C3%BAa+Madrid/@40.4223447,-3.6965658,17z/data=!3m1!4b1!4m6!3m5!1s0xd4228856a6c9637:0x8673b16903da6e51!8m2!3d40.4223406!4d-3.6939855!16s%2Fg%2F11ggrrs7v0?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-charrua", "name": "Charrúa", "kind": "eat", "area": "Salesas", "tag": "Uruguayan grill", "photo": PHOTOS.steak, "note": "Uruguayan, and all about the grill.", "order": "Steak, steak, and steak.", "couple": true, "linStars": 3, "num": 3, "lat": 40.4223406, "lng": -3.6939855, "maps": "https://www.google.com/maps/place/Charr%C3%BAa+Madrid/@40.4223447,-3.6965658,17z/data=!3m1!4b1!4m6!3m5!1s0xd4228856a6c9637:0x8673b16903da6e51!8m2!3d40.4223406!4d-3.6939855!16s%2Fg%2F11ggrrs7v0?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "3 Lin Stars", "url": "" }
     ] },
-  { "id": "rec-mr-hotaru", "name": "Hotaru", "kind": "eat", "area": "Salamanca", "tag": "Japanese", "note": "Japanese with a Mexican accent.", "order": "The Ichikani roll (ask for fish instead of shrimp), the crispy taquitos, and a carajillo to finish.", "couple": true, "linStars": 2, "num": 4, "lat": 40.4214935, "lng": -3.6835986, "maps": "https://www.google.com/maps/place/Hotaru+Madrid/@40.4214976,-3.6861789,17z/data=!3m1!4b1!4m6!3m5!1s0xd4229ae3870ee55:0x1a4526ee3cceb74e!8m2!3d40.4214935!4d-3.6835986!16s%2Fg%2F11sbgqj8fw?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-hotaru", "name": "Hotaru", "kind": "eat", "area": "Salamanca", "tag": "Japanese", "photo": PHOTOS.sushi, "note": "Japanese with a Mexican accent.", "order": "The Ichikani roll (ask for fish instead of shrimp), the crispy taquitos, and a carajillo to finish.", "couple": true, "linStars": 2, "num": 4, "lat": 40.4214935, "lng": -3.6835986, "maps": "https://www.google.com/maps/place/Hotaru+Madrid/@40.4214976,-3.6861789,17z/data=!3m1!4b1!4m6!3m5!1s0xd4229ae3870ee55:0x1a4526ee3cceb74e!8m2!3d40.4214935!4d-3.6835986!16s%2Fg%2F11sbgqj8fw?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "2 Lin Stars", "url": "" }
     ] },
-  { "id": "rec-mr-juana-la-loca", "name": "Juana La Loca", "kind": "eat", "area": "Salamanca", "tag": "Tapas", "note": "Spanish fusion.", "order": "Order one of each of the day’s tapas, with a few cañas.", "couple": true, "linStars": 2, "num": 5, "lat": 40.4217767, "lng": -3.6903157, "maps": "https://www.google.com/maps/place/Juana+La+Loca/@40.4217808,-3.692896,17z/data=!3m1!4b1!4m6!3m5!1s0xd4227d7c81df91d:0xb5b5dce8394aa14d!8m2!3d40.4217767!4d-3.6903157!16s%2Fg%2F1tvtcn9p?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-juana-la-loca", "name": "Juana La Loca", "kind": "eat", "area": "Salamanca", "tag": "Tapas", "photo": PHOTOS.plated, "note": "Spanish fusion.", "order": "Order one of each of the day’s tapas, with a few cañas.", "couple": true, "linStars": 2, "num": 5, "lat": 40.4217767, "lng": -3.6903157, "maps": "https://www.google.com/maps/place/Juana+La+Loca/@40.4217808,-3.692896,17z/data=!3m1!4b1!4m6!3m5!1s0xd4227d7c81df91d:0xb5b5dce8394aa14d!8m2!3d40.4217767!4d-3.6903157!16s%2Fg%2F1tvtcn9p?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "2 Lin Stars", "url": "" }
     ] },
-  { "id": "rec-mr-bosco-de-lobos", "name": "Bosco de Lobos", "kind": "eat", "area": "Chueca", "tag": "Italian", "note": "Italian, in a hidden garden in the middle of the city.", "order": "Patatas bravas, the goat’s cheese and sage ravioloni, and the spaghetti with spinach, ricotta, lemon and pine nuts.", "couple": true, "linStars": 2, "num": 6, "lat": 40.4240733, "lng": -3.6988505, "maps": "http://google.com/maps/place/Bosco+de+Lobos+-+Madrid,+COAM,+Calle+de+Hortaleza,+Madrid,+Spain/@40.4217808,-3.692896,17z/data=!4m5!3m4!1s0xd422888b0abbb3f:0xf3a337adda9e8356!8m2!3d40.4240733!4d-3.6988505?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-bosco-de-lobos", "name": "Bosco de Lobos", "kind": "eat", "area": "Chueca", "tag": "Italian", "photo": PHOTOS.pasta, "note": "Italian, in a hidden garden in the middle of the city.", "order": "Patatas bravas, the goat’s cheese and sage ravioloni, and the spaghetti with spinach, ricotta, lemon and pine nuts.", "couple": true, "linStars": 2, "num": 6, "lat": 40.4240733, "lng": -3.6988505, "maps": "http://google.com/maps/place/Bosco+de+Lobos+-+Madrid,+COAM,+Calle+de+Hortaleza,+Madrid,+Spain/@40.4217808,-3.692896,17z/data=!4m5!3m4!1s0xd422888b0abbb3f:0xf3a337adda9e8356!8m2!3d40.4240733!4d-3.6988505?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "2 Lin Stars", "url": "" }
     ] },
-  { "id": "rec-mr-mo-de-movimiento", "name": "Mo de Movimiento", "kind": "eat", "area": "Chamberí", "tag": "Wood-fired", "note": "Wood-fired cooking from named local producers, in an old theatre.", "order": "We like the spinach tortelli and the pizzas.", "couple": true, "linStars": 2, "num": 7, "lat": 40.4403454, "lng": -3.694989, "maps": "http://google.com/maps/place/Mo+de+Movimiento,+Calle+de+Espronceda,+Madrid,+Spain/@40.4240774,-3.7014308,17z/data=!4m5!3m4!1s0xd422919d15d9323:0x2feaa5545f3b915b!8m2!3d40.4403454!4d-3.694989?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-mo-de-movimiento", "name": "Mo de Movimiento", "kind": "eat", "area": "Chamberí", "tag": "Wood-fired", "photo": PHOTOS.pizza, "note": "Wood-fired cooking from named local producers, in an old theatre.", "order": "We like the spinach tortelli and the pizzas.", "couple": true, "linStars": 2, "num": 7, "lat": 40.4403454, "lng": -3.694989, "maps": "http://google.com/maps/place/Mo+de+Movimiento,+Calle+de+Espronceda,+Madrid,+Spain/@40.4240774,-3.7014308,17z/data=!4m5!3m4!1s0xd422919d15d9323:0x2feaa5545f3b915b!8m2!3d40.4403454!4d-3.694989?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "2 Lin Stars", "url": "" }
     ] },
-  { "id": "rec-mr-sala-de-despiece", "name": "Sala de Despiece", "kind": "eat", "area": "Chamberí", "tag": "Creative Spanish", "note": "Creative Spanish dining with a modern twist.", "order": "The menu follows the season and has never disappointed us.", "couple": true, "linStars": 2, "num": 8, "lat": 40.4399301, "lng": -3.697484, "maps": "https://www.google.com/maps/place/SALA+DE+DESPIECE+1+(SDD1)/@40.4399342,-3.7000643,17z/data=!3m1!4b1!4m6!3m5!1s0xd4228f424eac6e5:0xf701c7bd82329aca!8m2!3d40.4399301!4d-3.697484!16s%2Fg%2F1pp2x96zs?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-sala-de-despiece", "name": "Sala de Despiece", "kind": "eat", "area": "Chamberí", "tag": "Creative Spanish", "photo": PHOTOS.steakPlate, "note": "Creative Spanish dining with a modern twist.", "order": "The menu follows the season and has never disappointed us.", "couple": true, "linStars": 2, "num": 8, "lat": 40.4399301, "lng": -3.697484, "maps": "https://www.google.com/maps/place/SALA+DE+DESPIECE+1+(SDD1)/@40.4399342,-3.7000643,17z/data=!3m1!4b1!4m6!3m5!1s0xd4228f424eac6e5:0xf701c7bd82329aca!8m2!3d40.4399301!4d-3.697484!16s%2Fg%2F1pp2x96zs?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "2 Lin Stars", "url": "" }
     ] },
-  { "id": "rec-mr-bar-tomate", "name": "Bar Tomate", "kind": "eat", "area": "Almagro", "tag": "Mediterranean", "note": "Mediterranean dishes in a relaxed dining room.", "order": "The pizzas (especially the black pumpkin one) and the truffle rigatoni.", "couple": true, "linStars": 1, "num": 9, "lat": 40.4279549, "lng": -3.6905347, "maps": "http://google.com/maps/place/Restaurante+Bar+Tomate,+Calle+de+Fernando+el+Santo,+Madrid,+Spain/@40.4264482,-3.6913447,17z/data=!4m5!3m4!1s0xd42289184bb59b7:0xc871bf5e1b419ffe!8m2!3d40.4279549!4d-3.6905347?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-bar-tomate", "name": "Bar Tomate", "kind": "eat", "area": "Almagro", "tag": "Mediterranean", "photo": PHOTOS.salad, "note": "Mediterranean dishes in a relaxed dining room.", "order": "The pizzas (especially the black pumpkin one) and the truffle rigatoni.", "couple": true, "linStars": 1, "num": 9, "lat": 40.4279549, "lng": -3.6905347, "maps": "http://google.com/maps/place/Restaurante+Bar+Tomate,+Calle+de+Fernando+el+Santo,+Madrid,+Spain/@40.4264482,-3.6913447,17z/data=!4m5!3m4!1s0xd42289184bb59b7:0xc871bf5e1b419ffe!8m2!3d40.4279549!4d-3.6905347?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "1 Lin Star", "url": "" }
     ] },
-  { "id": "rec-mr-la-maruca", "name": "La Maruca", "kind": "eat", "area": "Salamanca", "tag": "Northern Spanish", "note": "Northern Spanish, from Santander.", "order": "Artichokes, anchovies, gazpacho, and don’t forget the tarta de queso de Cañadío (1981).", "couple": true, "linStars": 1, "num": 10, "lat": 40.4275228, "lng": -3.6837319, "maps": "https://www.google.com/maps/place/La+Maruca+Vel%C3%A1zquez+%7C+Grupo+Ca%C3%B1ad%C3%ADo/@40.4275269,-3.6863122,17z/data=!3m2!4b1!5s0xd4228961459481b:0xa832b512e269e1ce!4m6!3m5!1s0xd41f3110944fb1f:0x347d956ace30a5c4!8m2!3d40.4275228!4d-3.6837319!16s%2Fg%2F1pzttm1r7?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-la-maruca", "name": "La Maruca", "kind": "eat", "area": "Salamanca", "tag": "Northern Spanish", "photo": PHOTOS.plated, "note": "Northern Spanish, from Santander.", "order": "Artichokes, anchovies, gazpacho, and don’t forget the tarta de queso de Cañadío (1981).", "couple": true, "linStars": 1, "num": 10, "lat": 40.4275228, "lng": -3.6837319, "maps": "https://www.google.com/maps/place/La+Maruca+Vel%C3%A1zquez+%7C+Grupo+Ca%C3%B1ad%C3%ADo/@40.4275269,-3.6863122,17z/data=!3m2!4b1!5s0xd4228961459481b:0xa832b512e269e1ce!4m6!3m5!1s0xd41f3110944fb1f:0x347d956ace30a5c4!8m2!3d40.4275228!4d-3.6837319!16s%2Fg%2F1pzttm1r7?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "1 Lin Star", "url": "" }
     ] },
-  { "id": "rec-mr-casa-labra", "name": "Casa Labra", "kind": "eat", "area": "Sol", "tag": "Vermouth & croquetas", "note": "Standing room and a cup of vermouth, since 1860.", "order": "The same croquetas they have always made.", "couple": true, "linStars": 1, "num": 11, "lat": 40.4171724, "lng": -3.704593, "maps": "https://www.google.com/maps/place/Casa+Labra/@40.4171765,-3.7071733,17z/data=!3m1!4b1!4m6!3m5!1s0xd42287e6e5aa3dd:0xefd5b3b55cbe9551!8m2!3d40.4171724!4d-3.704593!16s%2Fg%2F122sgmy5?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-casa-labra", "name": "Casa Labra", "kind": "eat", "area": "Sol", "tag": "Vermouth & croquetas", "photo": PHOTOS.burger, "note": "Standing room and a cup of vermouth, since 1860.", "order": "The same croquetas they have always made.", "couple": true, "linStars": 1, "num": 11, "lat": 40.4171724, "lng": -3.704593, "maps": "https://www.google.com/maps/place/Casa+Labra/@40.4171765,-3.7071733,17z/data=!3m1!4b1!4m6!3m5!1s0xd42287e6e5aa3dd:0xefd5b3b55cbe9551!8m2!3d40.4171724!4d-3.704593!16s%2Fg%2F122sgmy5?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "1 Lin Star", "url": "" }
     ] },
-  { "id": "rec-mr-casa-dani", "name": "Casa Dani", "kind": "eat", "area": "Salamanca", "tag": "Tortilla", "note": "A Madrid institution for tortilla.", "order": "The tortilla de patatas. There is no other option.", "couple": true, "linStars": 0, "num": 12, "lat": 40.4270238, "lng": -3.6856626, "maps": "https://www.google.com/maps/place/Casa+Dani/@40.4270279,-3.6882429,17z/data=!3m1!4b1!4m6!3m5!1s0xd4228968e77f10b:0xd3392c5a957fa47e!8m2!3d40.4270238!4d-3.6856626!16s%2Fg%2F1tj7gc1t?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-casa-dani", "name": "Casa Dani", "kind": "eat", "area": "Salamanca", "tag": "Tortilla", "photo": PHOTOS.avocado, "note": "A Madrid institution for tortilla.", "order": "The tortilla de patatas. There is no other option.", "couple": true, "linStars": 0, "num": 12, "lat": 40.4270238, "lng": -3.6856626, "maps": "https://www.google.com/maps/place/Casa+Dani/@40.4270279,-3.6882429,17z/data=!3m1!4b1!4m6!3m5!1s0xd4228968e77f10b:0xd3392c5a957fa47e!8m2!3d40.4270238!4d-3.6856626!16s%2Fg%2F1tj7gc1t?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "MaiaLin Guide", "url": "" },
       { "name": "Eater", "label": "Eater 38", "url": "https://www.eater.com/maps/best-madrid-restaurants-38" }
     ] },
-  { "id": "rec-mr-barganzo", "name": "Barganzo", "kind": "eat", "area": "Chueca", "tag": "Israeli · Kosher", "note": "The hummus is just as if we were in Tel Aviv.", "order": "", "couple": true, "linStars": 3, "num": 13, "lat": 40.42111, "lng": -3.69682, "maps": "https://www.google.com/maps/search/?api=1&query=40.42111,-3.69682", "curators": [
+  { "id": "rec-mr-barganzo", "name": "Barganzo", "kind": "eat", "area": "Chueca", "tag": "Israeli · Kosher", "photo": PHOTOS.dining, "note": "The hummus is just as if we were in Tel Aviv.", "order": "", "couple": true, "linStars": 3, "num": 13, "lat": 40.42111, "lng": -3.69682, "maps": "https://www.google.com/maps/search/?api=1&query=40.42111,-3.69682", "curators": [
       { "name": "Maia & Rafa", "label": "3 Lin Stars", "url": "" }
     ] },
-  { "id": "rec-mr-fuego-steakhouse", "name": "Fuego Steakhouse", "kind": "eat", "area": "Chueca", "tag": "Steakhouse · Kosher", "note": "Any meat lover will enjoy it.", "order": "", "couple": true, "linStars": 0, "num": 14, "lat": 40.42527, "lng": -3.69897, "maps": "https://www.google.com/maps/search/?api=1&query=40.42527,-3.69897", "curators": [
+  { "id": "rec-mr-fuego-steakhouse", "name": "Fuego Steakhouse", "kind": "eat", "area": "Chueca", "tag": "Steakhouse · Kosher", "photo": PHOTOS.steak, "note": "Any meat lover will enjoy it.", "order": "", "couple": true, "linStars": 0, "num": 14, "lat": 40.42527, "lng": -3.69897, "maps": "https://www.google.com/maps/search/?api=1&query=40.42527,-3.69897", "curators": [
       { "name": "Maia & Rafa", "label": "MaiaLin Guide", "url": "" }
     ] },
-  { "id": "rec-mr-jack-s-library", "name": "Jack’s Library", "kind": "drink", "area": "Salesas", "tag": "Speakeasy", "note": "Speakeasy vibe with cool drinks.", "order": "", "couple": true, "linStars": 3, "num": 15, "lat": 40.423534, "lng": -3.69502, "maps": "http://google.com/maps/place/Jack’s+Library,+Calle+de+Santo+Tomé,+Madrid,+Spain/@40.4275269,-3.6863122,17z/data=!3m1!5s0xd4228961459481b:0xa832b512e269e1ce!4m5!3m4!1s0xd42296154bb3399:0x438290bf494c7383!8m2!3d40.423534!4d-3.69502?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-jack-s-library", "name": "Jack’s Library", "kind": "drink", "area": "Salesas", "tag": "Speakeasy", "photo": PHOTOS.cocktail, "note": "Speakeasy vibe with cool drinks.", "order": "", "couple": true, "linStars": 3, "num": 15, "lat": 40.423534, "lng": -3.69502, "maps": "http://google.com/maps/place/Jack’s+Library,+Calle+de+Santo+Tomé,+Madrid,+Spain/@40.4275269,-3.6863122,17z/data=!3m1!5s0xd4228961459481b:0xa832b512e269e1ce!4m5!3m4!1s0xd42296154bb3399:0x438290bf494c7383!8m2!3d40.423534!4d-3.69502?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "3 Lin Stars", "url": "" }
     ] },
-  { "id": "rec-mr-ficus-bar", "name": "Ficus Bar", "kind": "drink", "area": "Salesas", "tag": "Cocktails", "note": "Elegant cocktails and beautiful seating.", "order": "", "couple": true, "linStars": 2, "num": 16, "lat": 40.4236519, "lng": -3.694985, "maps": "https://www.google.com/maps/place/Ficus+Bar/@40.4235381,-3.6976003,16z/data=!3m1!5s0xd42288f842dfb33:0x1f58700e752fd564!4m6!3m5!1s0xd42288f83f6aaf5:0xe9625401eebba7fa!8m2!3d40.4236519!4d-3.694985!16s%2Fg%2F11b7hmcsmb?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-ficus-bar", "name": "Ficus Bar", "kind": "drink", "area": "Salesas", "tag": "Cocktails", "photo": PHOTOS.cocktailColor, "note": "Elegant cocktails and beautiful seating.", "order": "", "couple": true, "linStars": 2, "num": 16, "lat": 40.4236519, "lng": -3.694985, "maps": "https://www.google.com/maps/place/Ficus+Bar/@40.4235381,-3.6976003,16z/data=!3m1!5s0xd42288f842dfb33:0x1f58700e752fd564!4m6!3m5!1s0xd42288f83f6aaf5:0xe9625401eebba7fa!8m2!3d40.4236519!4d-3.694985!16s%2Fg%2F11b7hmcsmb?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "2 Lin Stars", "url": "" }
     ] },
-  { "id": "rec-mr-toni2", "name": "Toni2", "kind": "drink", "area": "Salesas", "tag": "Piano bar", "note": "Toni2 is Madrid's legendary piano bar. Live music, sing-alongs, and a lively atmosphere since 1979. The perfect spot to keep the celebration going.", "order": "", "couple": true, "linStars": 2, "num": 17, "lat": 40.42244, "lng": -3.69478, "maps": "https://www.google.com/maps/search/?api=1&query=40.42244,-3.69478", "curators": [
+  { "id": "rec-mr-toni2", "name": "Toni2", "kind": "drink", "area": "Salesas", "tag": "Piano bar", "photo": PHOTOS.drinks, "note": "Toni2 is Madrid's legendary piano bar. Live music, sing-alongs, and a lively atmosphere since 1979. The perfect spot to keep the celebration going.", "order": "", "couple": true, "linStars": 2, "num": 17, "lat": 40.42244, "lng": -3.69478, "maps": "https://www.google.com/maps/search/?api=1&query=40.42244,-3.69478", "curators": [
       { "name": "Maia & Rafa", "label": "2 Lin Stars", "url": "" }
     ] },
-  { "id": "rec-mr-gabo-s", "name": "Gabo’s", "kind": "drink", "area": "Salesas", "tag": "Supper club", "note": "A New York supper club in a candlelit basement. Food and cocktails until 2am.", "order": "", "couple": true, "linStars": 1, "num": 18, "lat": 40.4220006, "lng": -3.6943516, "maps": "http://google.com/maps/place/Gabo's,+Calle+de+Prim,+Madrid,+Spain/@40.423656,-3.6975653,17z/data=!3m1!5s0xd42288f842dfb33:0x1f58700e752fd564!4m5!3m4!1s0xd42295c4ab34827:0x492ee7b4b54345d0!8m2!3d40.4220006!4d-3.6943516?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-gabo-s", "name": "Gabo’s", "kind": "drink", "area": "Salesas", "tag": "Supper club", "photo": PHOTOS.restaurant, "note": "A New York supper club in a candlelit basement. Food and cocktails until 2am.", "order": "", "couple": true, "linStars": 1, "num": 18, "lat": 40.4220006, "lng": -3.6943516, "maps": "http://google.com/maps/place/Gabo's,+Calle+de+Prim,+Madrid,+Spain/@40.423656,-3.6975653,17z/data=!3m1!5s0xd42288f842dfb33:0x1f58700e752fd564!4m5!3m4!1s0xd42295c4ab34827:0x492ee7b4b54345d0!8m2!3d40.4220006!4d-3.6943516?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "1 Lin Star", "url": "" }
     ] },
-  { "id": "rec-mr-gota", "name": "Gota", "kind": "drink", "area": "Salesas", "tag": "Natural wine", "note": "A trendy, modern wine bar in the city center known for its natural wines.", "order": "", "couple": true, "linStars": 1, "num": 19, "lat": 40.42196, "lng": -3.69437, "maps": "https://www.google.com/maps/search/?api=1&query=40.42196,-3.69437", "curators": [
+  { "id": "rec-mr-gota", "name": "Gota", "kind": "drink", "area": "Salesas", "tag": "Natural wine", "photo": PHOTOS.wine, "note": "A trendy, modern wine bar in the city center known for its natural wines.", "order": "", "couple": true, "linStars": 1, "num": 19, "lat": 40.42196, "lng": -3.69437, "maps": "https://www.google.com/maps/search/?api=1&query=40.42196,-3.69437", "curators": [
       { "name": "Maia & Rafa", "label": "1 Lin Star", "url": "" }
     ] },
-  { "id": "rec-mr-gaston-wine-bar", "name": "Gaston Wine Bar", "kind": "drink", "area": "Salamanca", "tag": "Wine bar", "note": "Natural wines and small plates.", "order": "", "couple": true, "linStars": 0, "num": 20, "lat": 40.4220598, "lng": -3.6859164, "maps": "https://www.google.com/maps/place/Gaston+Wine+Bar+Madrid/@40.4220639,-3.6884967,17z/data=!3m1!4b1!4m6!3m5!1s0xd42290052ca6389:0xa47f188ea8526905!8m2!3d40.4220598!4d-3.6859164!16s%2Fg%2F11w4g8bv1p?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-gaston-wine-bar", "name": "Gaston Wine Bar", "kind": "drink", "area": "Salamanca", "tag": "Wine bar", "photo": PHOTOS.wine2, "note": "Natural wines and small plates.", "order": "", "couple": true, "linStars": 0, "num": 20, "lat": 40.4220598, "lng": -3.6859164, "maps": "https://www.google.com/maps/place/Gaston+Wine+Bar+Madrid/@40.4220639,-3.6884967,17z/data=!3m1!4b1!4m6!3m5!1s0xd42290052ca6389:0xa47f188ea8526905!8m2!3d40.4220598!4d-3.6859164!16s%2Fg%2F11w4g8bv1p?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "MaiaLin Guide", "url": "" }
     ] },
-  { "id": "rec-mr-toma-cafe", "name": "Toma Café", "kind": "coffee", "area": "Chamberí", "tag": "Specialty coffee", "note": "One of the city's original specialty coffee shops.", "order": "", "couple": true, "linStars": 2, "num": 21, "lat": 40.4331821, "lng": -3.7000771, "maps": "http://google.com/maps/place/Toma+Café+Olavide/@40.439883,-3.70045,17z/data=!3m1!5s0xd42288b2b98c393:0x9f52f6b5c3c6ebbc!4m6!3m5!1s0xd42288b2bead949:0x8f5d398649b2e2f1!8m2!3d40.4331821!4d-3.7000771!16s%2Fg%2F11g6p4xg22?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-toma-cafe", "name": "Toma Café", "kind": "coffee", "area": "Chamberí", "tag": "Specialty coffee", "photo": PHOTOS.coffee, "note": "One of the city's original specialty coffee shops.", "order": "", "couple": true, "linStars": 2, "num": 21, "lat": 40.4331821, "lng": -3.7000771, "maps": "http://google.com/maps/place/Toma+Café+Olavide/@40.439883,-3.70045,17z/data=!3m1!5s0xd42288b2b98c393:0x9f52f6b5c3c6ebbc!4m6!3m5!1s0xd42288b2bead949:0x8f5d398649b2e2f1!8m2!3d40.4331821!4d-3.7000771!16s%2Fg%2F11g6p4xg22?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "2 Lin Stars", "url": "" }
     ] },
-  { "id": "rec-mr-nuna-coffee-shop", "name": "Nuna Coffee Shop", "kind": "coffee", "area": "Almagro", "tag": "Specialty coffee", "note": "Our favorite coffee shop in Madrid :)", "order": "", "couple": true, "linStars": 1, "num": 22, "lat": 40.4359387, "lng": -3.6963175, "maps": "https://www.google.com/maps/place/Nuna+Coffee+Shop/@40.4359428,-3.6988978,17z/data=!3m1!4b1!4m6!3m5!1s0xd4229f549aa81ad:0x131a755e98447985!8m2!3d40.4359387!4d-3.6963175!16s%2Fg%2F11wjqy6cxq?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-nuna-coffee-shop", "name": "Nuna Coffee Shop", "kind": "coffee", "area": "Almagro", "tag": "Specialty coffee", "photo": PHOTOS.coffeeCup, "note": "Our favorite coffee shop in Madrid :)", "order": "", "couple": true, "linStars": 1, "num": 22, "lat": 40.4359387, "lng": -3.6963175, "maps": "https://www.google.com/maps/place/Nuna+Coffee+Shop/@40.4359428,-3.6988978,17z/data=!3m1!4b1!4m6!3m5!1s0xd4229f549aa81ad:0x131a755e98447985!8m2!3d40.4359387!4d-3.6963175!16s%2Fg%2F11wjqy6cxq?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "1 Lin Star", "url": "" }
     ] },
-  { "id": "rec-mr-en-bruto", "name": "En Bruto", "kind": "coffee", "area": "Salesas", "tag": "Coffee & brunch", "note": "Specialty coffee and brunch, in Chueca.", "order": "", "couple": true, "linStars": 1, "num": 23, "lat": 40.423743, "lng": -3.6959626, "maps": "http://google.com/maps/place/EN+BRUTO+I+Café+de+Especialidad+%26+Brunch,+Calle+de+San+Lucas,+Madrid,+Spain/@40.4359428,-3.6988978,17z/data=!4m5!3m4!1s0xd4229780620fe3d:0xc83658812bbb258f!8m2!3d40.423743!4d-3.6959626?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-en-bruto", "name": "En Bruto", "kind": "coffee", "area": "Salesas", "tag": "Coffee & brunch", "photo": PHOTOS.coffee, "note": "Specialty coffee and brunch, in Chueca.", "order": "", "couple": true, "linStars": 1, "num": 23, "lat": 40.423743, "lng": -3.6959626, "maps": "http://google.com/maps/place/EN+BRUTO+I+Café+de+Especialidad+%26+Brunch,+Calle+de+San+Lucas,+Madrid,+Spain/@40.4359428,-3.6988978,17z/data=!4m5!3m4!1s0xd4229780620fe3d:0xc83658812bbb258f!8m2!3d40.423743!4d-3.6959626?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "1 Lin Star", "url": "" }
     ] },
-  { "id": "rec-mr-clima-cafecito", "name": "Clima Cafecito", "kind": "coffee", "area": "Chamberí", "tag": "Coffee & brunch", "note": "A small coffee shop and brunch for a relaxed morning.", "order": "", "couple": true, "linStars": 0, "num": 24, "lat": 40.4398789, "lng": -3.6978697, "maps": "https://www.google.com/maps/place/Clima+Cafecito/@40.439883,-3.70045,17z/data=!3m1!4b1!4m6!3m5!1s0xd4229f3c3e55077:0xe1d4786031266c70!8m2!3d40.4398789!4d-3.6978697!16s%2Fg%2F11r2rqrj12?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-clima-cafecito", "name": "Clima Cafecito", "kind": "coffee", "area": "Chamberí", "tag": "Coffee & brunch", "photo": PHOTOS.waffle, "note": "A small coffee shop and brunch for a relaxed morning.", "order": "", "couple": true, "linStars": 0, "num": 24, "lat": 40.4398789, "lng": -3.6978697, "maps": "https://www.google.com/maps/place/Clima+Cafecito/@40.439883,-3.70045,17z/data=!3m1!4b1!4m6!3m5!1s0xd4229f3c3e55077:0xe1d4786031266c70!8m2!3d40.4398789!4d-3.6978697!16s%2Fg%2F11r2rqrj12?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "MaiaLin Guide", "url": "" }
     ] },
-  { "id": "rec-mr-alma-nomad-bakery", "name": "Alma Nomad Bakery", "kind": "coffee", "area": "Chamberí", "tag": "Bakery", "note": "Fresh homemade bakery and pastries.", "order": "", "couple": true, "linStars": 0, "num": 25, "lat": 40.4330935, "lng": -3.6993644, "maps": "https://www.google.com/maps/place/Alma+Nomad+Bakery/@40.4330976,-3.7019447,17z/data=!3m1!4b1!4m6!3m5!1s0xd42299e31bb86f9:0x5e05a174e0c98f53!8m2!3d40.4330935!4d-3.6993644!16s%2Fg%2F11qzctrvnv?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-alma-nomad-bakery", "name": "Alma Nomad Bakery", "kind": "coffee", "area": "Chamberí", "tag": "Bakery", "photo": PHOTOS.dessert, "note": "Fresh homemade bakery and pastries.", "order": "", "couple": true, "linStars": 0, "num": 25, "lat": 40.4330935, "lng": -3.6993644, "maps": "https://www.google.com/maps/place/Alma+Nomad+Bakery/@40.4330976,-3.7019447,17z/data=!3m1!4b1!4m6!3m5!1s0xd42299e31bb86f9:0x5e05a174e0c98f53!8m2!3d40.4330935!4d-3.6993644!16s%2Fg%2F11qzctrvnv?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "MaiaLin Guide", "url": "" },
       { "name": "Eater", "label": "Eater 38", "url": "https://www.eater.com/maps/best-madrid-restaurants-38" }
     ] },
-  { "id": "rec-mr-federal-cafe", "name": "Federal Café", "kind": "coffee", "area": "Salamanca", "tag": "All-day brunch", "note": "All-day brunch.", "order": "", "couple": true, "linStars": 0, "num": 26, "lat": 40.4364588, "lng": -3.6862049, "maps": "http://google.com/maps/place/Federal+Café/@40.4330976,-3.7019447,17z/data=!4m6!3m5!1s0xd422900699bf8d7:0xfe812eff08a6609!8m2!3d40.4364588!4d-3.6862049!16s%2Fg%2F11wvdkh2w4?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
+  { "id": "rec-mr-federal-cafe", "name": "Federal Café", "kind": "coffee", "area": "Salamanca", "tag": "All-day brunch", "photo": PHOTOS.avocado, "note": "All-day brunch.", "order": "", "couple": true, "linStars": 0, "num": 26, "lat": 40.4364588, "lng": -3.6862049, "maps": "http://google.com/maps/place/Federal+Café/@40.4330976,-3.7019447,17z/data=!4m6!3m5!1s0xd422900699bf8d7:0xfe812eff08a6609!8m2!3d40.4364588!4d-3.6862049!16s%2Fg%2F11wvdkh2w4?entry=ttu&g_ep=EgoyMDI2MDkwOS4wIKXMDSoASAFQAw%3D%3D", "curators": [
       { "name": "Maia & Rafa", "label": "MaiaLin Guide", "url": "" }
     ] },
-  { "id": "rec-bacira", "name": "Bacira", "kind": "eat", "area": "Chamberí · Trafalgar", "tag": "Fusion", "note": "Mediterranean, Japanese and Nikkei sharing plates", "lat": 40.43378, "lng": -3.69899, "curators": [
+  { "id": "rec-bacira", "name": "Bacira", "kind": "eat", "area": "Chamberí · Trafalgar", "tag": "Fusion", "photo": PHOTOS.restaurant, "note": "Mediterranean, Japanese and Nikkei sharing plates", "lat": 40.43378, "lng": -3.69899, "curators": [
       { "name": "Michelin Guide", "label": "Bib Gourmand", "url": "https://guide.michelin.com/us/en/comunidad-de-madrid/madrid/restaurants/bib-gourmand" }
     ], "couple": false },
-  { "id": "rec-agarimo", "name": "Agarimo", "kind": "eat", "area": "Chamberí · Ponzano", "tag": "Galician", "note": "Atlantic tavern near Ponzano", "lat": 40.43938, "lng": -3.69461, "curators": [
+  { "id": "rec-agarimo", "name": "Agarimo", "kind": "eat", "area": "Chamberí · Ponzano", "tag": "Galician", "photo": PHOTOS.restaurant, "note": "Atlantic tavern near Ponzano", "lat": 40.43938, "lng": -3.69461, "curators": [
       { "name": "Michelin Guide", "label": "Bib Gourmand", "url": "https://guide.michelin.com/us/en/comunidad-de-madrid/madrid/restaurants/bib-gourmand" }
     ], "couple": false },
-  { "id": "rec-gabino", "name": "Las Tortillas de Gabino", "kind": "eat", "area": "Chamberí", "tag": "Tortillas", "note": "Updated traditional cooking, famous tortillas", "lat": 40.43388, "lng": -3.69401, "curators": [
+  { "id": "rec-gabino", "name": "Las Tortillas de Gabino", "kind": "eat", "area": "Chamberí", "tag": "Tortillas", "photo": PHOTOS.plated, "note": "Updated traditional cooking, famous tortillas", "lat": 40.43388, "lng": -3.69401, "curators": [
       { "name": "Michelin Guide", "label": "Bib Gourmand", "url": "https://guide.michelin.com/us/en/comunidad-de-madrid/madrid/restaurants/bib-gourmand" }
     ], "couple": false },
-  { "id": "rec-gianna", "name": "Gianna Ristorante", "kind": "eat", "area": "Chamberí · Trafalgar", "tag": "Italian", "note": "Neapolitan bistro by a DiverXO alum", "lat": 40.42926, "lng": -3.70067, "curators": [
+  { "id": "rec-gianna", "name": "Gianna Ristorante", "kind": "eat", "area": "Chamberí · Trafalgar", "tag": "Italian", "photo": PHOTOS.pasta, "note": "Neapolitan bistro by a DiverXO alum", "lat": 40.42926, "lng": -3.70067, "curators": [
       { "name": "Michelin Guide", "label": "Bib Gourmand", "url": "https://guide.michelin.com/us/en/comunidad-de-madrid/madrid/restaurants/bib-gourmand" }
     ], "couple": false },
-  { "id": "rec-nacha", "name": "Nacha", "kind": "eat", "area": "Conde Duque", "tag": "Argentine & Mediterranean", "note": "Bistro opposite the Conde Duque centre", "lat": 40.42801, "lng": -3.70999, "curators": [
+  { "id": "rec-nacha", "name": "Nacha", "kind": "eat", "area": "Conde Duque", "tag": "Argentine & Mediterranean", "photo": PHOTOS.plated, "note": "Bistro opposite the Conde Duque centre", "lat": 40.42801, "lng": -3.70999, "curators": [
       { "name": "Michelin Guide", "label": "Bib Gourmand", "url": "https://guide.michelin.com/us/en/comunidad-de-madrid/madrid/restaurants/bib-gourmand" }
     ], "couple": false },
-  { "id": "rec-gala", "name": "Gala", "kind": "eat", "area": "Chamberí", "tag": "Farm to table", "note": "Chamberí classic since 1989", "lat": 40.44055, "lng": -3.6959, "curators": [
+  { "id": "rec-gala", "name": "Gala", "kind": "eat", "area": "Chamberí", "tag": "Farm to table", "photo": PHOTOS.restaurant, "note": "Chamberí classic since 1989", "lat": 40.44055, "lng": -3.6959, "curators": [
       { "name": "Michelin Guide", "label": "Bib Gourmand", "url": "https://guide.michelin.com/us/en/comunidad-de-madrid/madrid/restaurants/bib-gourmand" }
     ], "couple": false },
-  { "id": "rec-sisapo", "name": "Sisapo", "kind": "eat", "area": "Chamberí", "tag": "Fusion", "note": "Intimate contemporary cooking", "lat": 40.4368, "lng": -3.6877, "curators": [
+  { "id": "rec-sisapo", "name": "Sisapo", "kind": "eat", "area": "Chamberí", "tag": "Fusion", "photo": PHOTOS.restaurant, "note": "Intimate contemporary cooking", "lat": 40.4368, "lng": -3.6877, "curators": [
       { "name": "Michelin Guide", "label": "Bib Gourmand", "url": "https://guide.michelin.com/us/en/comunidad-de-madrid/madrid/restaurants/bib-gourmand" }
     ], "couple": false },
-  { "id": "rec-lakasa", "name": "Lakasa", "kind": "eat", "area": "Chamberí", "tag": "Market-fresh", "note": "Market-fresh cooking", "lat": null, "lng": null, "curators": [
+  { "id": "rec-lakasa", "name": "Lakasa", "kind": "eat", "area": "Chamberí", "tag": "Market-fresh", "photo": PHOTOS.restaurant, "note": "Market-fresh cooking", "lat": null, "lng": null, "curators": [
       { "name": "Guía Macarfi", "label": "8.9 food score", "url": "https://macarfi.com/en/mad/restaurants" }
     ], "couple": false },
-  { "id": "rec-bar-trafalgar", "name": "Bar Trafalgar", "kind": "drink", "area": "Chamberí · Trafalgar", "tag": "Tavern", "note": "Modern bar with a classic tavern soul", "lat": 40.43108, "lng": -3.70107, "curators": [
+  { "id": "rec-bar-trafalgar", "name": "Bar Trafalgar", "kind": "drink", "area": "Chamberí · Trafalgar", "tag": "Tavern", "photo": PHOTOS.drinks, "note": "Modern bar with a classic tavern soul", "lat": 40.43108, "lng": -3.70107, "curators": [
       { "name": "Eater", "label": "Eater 38", "url": "https://www.eater.com/maps/best-madrid-restaurants-38" }
     ], "couple": false },
-  { "id": "rec-formaje", "name": "Formaje", "kind": "coffee", "area": "Chamberí", "tag": "Cheese shop", "note": "Artisan cheese shop on Plaza de Chamberí", "lat": 40.4328, "lng": -3.69736, "curators": [
+  { "id": "rec-formaje", "name": "Formaje", "kind": "coffee", "area": "Chamberí", "tag": "Cheese shop", "photo": PHOTOS.coffeeCup, "note": "Artisan cheese shop on Plaza de Chamberí", "lat": 40.4328, "lng": -3.69736, "curators": [
       { "name": "Eater", "label": "Eater 38", "url": "https://www.eater.com/maps/best-madrid-restaurants-38" }
     ], "couple": false },
-  { "id": "rec-tripea", "name": "Tripea", "kind": "eat", "area": "Chamberí · Vallehermoso", "tag": "Market stall", "note": "Open kitchen stall in Mercado de Vallehermoso", "lat": 40.43414, "lng": -3.70873, "curators": [
+  { "id": "rec-tripea", "name": "Tripea", "kind": "eat", "area": "Chamberí · Vallehermoso", "tag": "Market stall", "photo": PHOTOS.restaurant, "note": "Open kitchen stall in Mercado de Vallehermoso", "lat": 40.43414, "lng": -3.70873, "curators": [
       { "name": "Eater", "label": "Eater 38", "url": "https://www.eater.com/maps/best-madrid-restaurants-38" }
     ], "couple": false },
-  { "id": "rec-hermanos-vinagre", "name": "Hermanos Vinagre", "kind": "drink", "area": "Chamberí · Trafalgar", "tag": "Vermouth", "note": "Aperitivo and vermouth bar", "lat": 40.43117, "lng": -3.70186, "curators": [
+  { "id": "rec-hermanos-vinagre", "name": "Hermanos Vinagre", "kind": "drink", "area": "Chamberí · Trafalgar", "tag": "Vermouth", "photo": PHOTOS.plated, "note": "Aperitivo and vermouth bar", "lat": 40.43117, "lng": -3.70186, "curators": [
       { "name": "Eater", "label": "Eater 38", "url": "https://www.eater.com/maps/best-madrid-restaurants-38" }
     ], "couple": false },
-  { "id": "rec-angelita", "name": "Angelita", "kind": "drink", "area": "Chueca · Justicia", "tag": "Natural wine & cocktails", "note": "Wine bar upstairs, cocktail lab downstairs", "lat": 40.42035, "lng": -3.70037, "curators": [
+  { "id": "rec-angelita", "name": "Angelita", "kind": "drink", "area": "Chueca · Justicia", "tag": "Natural wine & cocktails", "photo": PHOTOS.wine, "note": "Wine bar upstairs, cocktail lab downstairs", "lat": 40.42035, "lng": -3.70037, "curators": [
       { "name": "Eater", "label": "Eater 38", "url": "https://www.eater.com/maps/best-madrid-restaurants-38" }
     ], "couple": false },
-  { "id": "rec-del-diego", "name": "Del Diego", "kind": "drink", "area": "Chueca", "tag": "Cocktails", "note": "Art deco cocktail classic", "lat": 40.42002, "lng": -3.69923, "curators": [
+  { "id": "rec-del-diego", "name": "Del Diego", "kind": "drink", "area": "Chueca", "tag": "Cocktails", "photo": PHOTOS.cocktail, "note": "Art deco cocktail classic", "lat": 40.42002, "lng": -3.69923, "curators": [
       { "name": "Eater", "label": "Eater 38", "url": "https://www.eater.com/maps/best-madrid-restaurants-38" }
     ], "couple": false },
-  { "id": "rec-salmon-guru", "name": "Salmon Guru", "kind": "drink", "area": "Las Letras", "tag": "Cocktails", "note": "Diego Cabrera's cocktail bar", "lat": 40.4149, "lng": -3.69953, "curators": [
+  { "id": "rec-salmon-guru", "name": "Salmon Guru", "kind": "drink", "area": "Las Letras", "tag": "Cocktails", "photo": PHOTOS.cocktail, "note": "Diego Cabrera's cocktail bar", "lat": 40.4149, "lng": -3.69953, "curators": [
       { "name": "The World's 50 Best Bars", "label": "No. 37 in 2025", "url": "https://vinepair.com/booze-news/worlds-50-best-bars-2025-winners/" },
       { "name": "Eater", "label": "Eater 38", "url": "https://www.eater.com/maps/best-madrid-restaurants-38" }
     ], "couple": false },
-  { "id": "rec-tresde", "name": "Trèsde", "kind": "eat", "area": "La Latina", "tag": "Contemporary", "note": "French bistro-style market cooking", "lat": null, "lng": null, "curators": [
+  { "id": "rec-tresde", "name": "Trèsde", "kind": "eat", "area": "La Latina", "tag": "Contemporary", "photo": PHOTOS.restaurant, "note": "French bistro-style market cooking", "lat": null, "lng": null, "curators": [
       { "name": "Michelin Guide", "label": "Bib Gourmand", "url": "https://guide.michelin.com/us/en/comunidad-de-madrid/madrid/restaurants/bib-gourmand" }
     ], "couple": false }
 ];

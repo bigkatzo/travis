@@ -10,13 +10,15 @@ let restoring = false;
 let touchGuardAttached = false;
 
 const SCROLLABLE_INSIDE =
-  ".sheet, .choices-sheet, .curr-replace-sheet, .share-sheet, .travis-msgs, .travis-chips, .noti-panel, .picker-overlay, [data-scroll-lock-scroll]";
+  ".sheet, .choices-sheet, .curr-replace-sheet, .share-sheet, .trip-sw-panel, .travis-msgs, .travis-chips, .noti-panel, .picker-overlay, [data-scroll-lock-scroll]";
 
 export const OVERLAY_OPEN_SELECTOR = [
   "#splash:not(.hidden)",
   "#pickerOverlay:not(.hidden)",
   "#sheetBackdrop:not(.hidden)",
   "#shareBackdrop:not(.hidden)",
+  "#tripSwBackdrop:not(.hidden)",
+  "#joinCodeBackdrop:not(.hidden)",
   "#currReplaceBackdrop:not(.hidden)",
   "#travisSheet:not(.hidden)",
   "#notiPanel:not(.hidden)",

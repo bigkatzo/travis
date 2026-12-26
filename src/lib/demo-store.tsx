@@ -33,8 +33,24 @@ import {
   COLORS,
 } from "./demo-data";
 import { extractTripFromText, buildFollowUpQuestions } from "./intake";
-import { equalSplits } from "./finance";
+import { weightedSplits } from "./finance";
 import { hashPin } from "./pin";
+import {
+  isGuideImportIntent,
+  detectGuideTarget,
+  scanGuideInput,
+  spotsToTripOptions,
+} from "./guide-import";
+import { generateShareCode } from "./share-code";
+import {
+  buildTripProject,
+  existingShareCodes,
+  findTripByShareCode,
+  isMadridShareCode,
+  MADRID_DEMO,
+  type TripProject,
+} from "./trip-project";
+import { coverForDestination, isPlaceholderCover, MADRID_WEDDING_COVER } from "./trip-covers";
 
 /** Bumped so browsers with the old Cali seed pick up the Madrid wedding demo. */
 const STORAGE_KEY = "travis_demo_v2";
@@ -48,12 +64,23 @@ type StoreApi = {
   signOut: () => void;
   myTrips: () => Trip[];
   getTrip: (id: string) => Trip | undefined;
+  getTripByShareCode: (code: string) => Trip | undefined;
+  getTripProject: (tripId: string) => TripProject | null;
   getMembers: (tripId: string) => TripMember[];
   getOptions: (tripId: string, type?: TripOption["type"]) => TripOption[];
   getVotes: (tripId: string) => Vote[];
   getInvite: (tripId: string) => ReturnType<typeof inviteForTrip>;
   getInviteByToken: (token: string) => { invite: NonNullable<ReturnType<typeof inviteForTrip>>; trip: Trip } | null;
-  createTripFromIntake: (raw: string) => {
+  /** Join via short share code (creates/activates invite under the hood). */
+  joinTripByShareCode: (
+    code: string,
+    memberId: string | "new",
+    displayName?: string,
+  ) => TripMember;
+  createTripFromIntake: (
+    raw: string,
+    intakeContext?: Record<string, unknown>,
+  ) => {
     trip: Trip;
     extracted: ReturnType<typeof extractTripFromText>;
     questions: IntakeQuestion[];
@@ -68,6 +95,19 @@ type StoreApi = {
       photoUrl?: string;
     }>,
   ) => void;
+  setTripCover: (tripId: string, coverImageUrl: string) => void;
+  updateTripDetails: (
+    tripId: string,
+    patch: { name?: string; destination?: string; groupSize?: number },
+  ) => void;
+  /** Persist / merge Trip Intelligence memories for a trip. */
+  saveTripMemories: (
+    tripId: string,
+    memories: import("@/lib/types").TripAgentMemory[],
+    intakeContext?: Record<string, unknown>,
+  ) => void;
+  getTripMemories: (tripId: string) => import("@/lib/types").TripAgentMemory[];
+  updateProfileAvatar: (avatarUrl: string | null) => void;
   finalizeTrip: (tripId: string, opts?: { pin?: string }) => { token: string };
   rotateInvite: (tripId: string) => string;
   setInvitePin: (tripId: string, pin: string | null) => Promise<void>;
@@ -99,6 +139,8 @@ type StoreApi = {
   getMissions: (tripId: string, memberId?: string) => DemoStore["missions"];
   markSplashSeen: () => void;
   ensureSeedTrip: () => void;
+  /** Re-read demo store from localStorage (pull-to-refresh). */
+  reloadFromStorage: () => void;
 };
 
 function inviteForTrip(store: DemoStore, tripId: string) {
@@ -193,6 +235,14 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         return store.trips.find((t) => t.id === id);
       },
 
+      getTripByShareCode(code) {
+        return findTripByShareCode(store.trips, code);
+      },
+
+      getTripProject(tripId) {
+        return buildTripProject(store, tripId);
+      },
+
       getMembers(tripId) {
         return store.members.filter((m) => m.tripId === tripId);
       },
@@ -219,27 +269,59 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         return { invite, trip };
       },
 
-      createTripFromIntake(raw) {
+      createTripFromIntake(raw, intakeContext) {
         if (!store.currentUserId) throw new Error("Sign in first");
         const extracted = extractTripFromText(raw);
         const questions = buildFollowUpQuestions(extracted, raw);
+        const ctx = intakeContext || {};
+        const destination =
+          (typeof ctx.destination === "string" && ctx.destination) ||
+          extracted.destination;
+        const name =
+          (typeof ctx.name === "string" && ctx.name) || extracted.name;
+        const groupSize =
+          (typeof ctx.travelerCount === "number" && ctx.travelerCount) ||
+          extracted.groupSize;
+        const occasion =
+          (typeof ctx.occasion === "string" && ctx.occasion) ||
+          extracted.occasion;
+        const budgetLevel =
+          (typeof ctx.budgetFeel === "string" && ctx.budgetFeel) ||
+          extracted.budgetLevel;
+        const vibe =
+          (Array.isArray(ctx.interests) && ctx.interests.length
+            ? (ctx.interests as string[]).slice(0, 4).join(", ")
+            : undefined) || extracted.vibe;
+        const dateFlexibility =
+          typeof ctx.dateFlexibility === "string"
+            ? ctx.dateFlexibility
+            : extracted.flags?.[0];
+        const shareCode = generateShareCode({
+          label: destination || name,
+          existing: existingShareCodes(store.trips),
+        });
         const trip: Trip = {
           id: `trip_${nanoid(8)}`,
+          shareCode,
           ownerId: store.currentUserId,
-          name: extracted.name,
-          destination: extracted.destination,
-          occasion: extracted.occasion,
+          name,
+          destination,
+          occasion,
           honoree: extracted.honoree,
-          groupSize: extracted.groupSize,
-          budgetLevel: extracted.budgetLevel,
-          vibe: extracted.vibe,
+          groupSize,
+          budgetLevel,
+          vibe,
+          dateFlexibility,
           currency: "USD",
           status: "draft",
           intakeRawText: raw,
-          extractedJson: extracted as unknown as Record<string, unknown>,
+          extractedJson: {
+            ...(extracted as unknown as Record<string, unknown>),
+            intakeContext: ctx,
+          },
           invitePinEnabled: false,
           invitePinHash: null,
-          coverImageUrl: "/brand/social/og-image.svg",
+          coverImageUrl: coverForDestination(destination),
           createdAt: new Date().toISOString(),
         };
         update((prev) => ({
@@ -274,6 +356,115 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
                   },
                 }
               : t,
+          ),
+        }));
+      },
+
+      setTripCover(tripId, coverImageUrl) {
+        update((prev) => ({
+          ...prev,
+          trips: prev.trips.map((t) =>
+            t.id === tripId ? { ...t, coverImageUrl } : t,
+          ),
+        }));
+      },
+
+      updateTripDetails(tripId, patch) {
+        update((prev) => ({
+          ...prev,
+          trips: prev.trips.map((t) =>
+            t.id === tripId
+              ? {
+                  ...t,
+                  ...(patch.name !== undefined ? { name: patch.name } : {}),
+                  ...(patch.destination !== undefined
+                    ? { destination: patch.destination }
+                    : {}),
+                  ...(patch.groupSize !== undefined
+                    ? { groupSize: patch.groupSize }
+                    : {}),
+                }
+              : t,
+          ),
+        }));
+      },
+
+      getTripMemories(tripId) {
+        return (store.agentMemories || []).filter(
+          (m) => m.trip_id === tripId && !m.superseded_by,
+        );
+      },
+
+      saveTripMemories(tripId, memories, intakeContext) {
+        update((prev) => {
+          const incomingIds = new Set(memories.map((m) => m.id));
+          const kept = (prev.agentMemories || []).filter(
+            (m) => m.trip_id !== tripId || !incomingIds.has(m.id),
+          );
+          // Mark prior same-field actives superseded when replacement arrives.
+          const nextMemories = [...kept];
+          for (const mem of memories) {
+            const field = mem.metadata?.intake_field;
+            if (typeof field === "string") {
+              for (let i = 0; i < nextMemories.length; i++) {
+                const row = nextMemories[i];
+                if (
+                  row.trip_id === tripId &&
+                  !row.superseded_by &&
+                  row.metadata?.intake_field === field &&
+                  row.id !== mem.id
+                ) {
+                  nextMemories[i] = { ...row, superseded_by: mem.id };
+                }
+              }
+            }
+            nextMemories.push(mem);
+          }
+
+          return {
+            ...prev,
+            agentMemories: nextMemories,
+            trips: prev.trips.map((t) =>
+              t.id === tripId
+                ? {
+                    ...t,
+                    extractedJson: {
+                      ...(t.extractedJson || {}),
+                      ...(intakeContext
+                        ? { intakeContext }
+                        : {}),
+                      memory: {
+                        version: 1,
+                        intakeContext:
+                          intakeContext ||
+                          (t.extractedJson as { intakeContext?: unknown })
+                            ?.intakeContext,
+                        memories: nextMemories.filter(
+                          (m) => m.trip_id === tripId && !m.superseded_by,
+                        ),
+                        updatedAt: new Date().toISOString(),
+                      },
+                    },
+                  }
+                : t,
+            ),
+          };
+        });
+      },
+
+      updateProfileAvatar(avatarUrl) {
+        if (!store.currentUserId) return;
+        update((prev) => ({
+          ...prev,
+          profiles: prev.profiles.map((p) =>
+            p.id === prev.currentUserId
+              ? { ...p, avatarUrl: avatarUrl || undefined }
+              : p,
+          ),
+          members: prev.members.map((m) =>
+            m.userId === prev.currentUserId
+              ? { ...m, photoUrl: avatarUrl || undefined }
+              : m,
           ),
         }));
       },
@@ -424,6 +615,7 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
             isLeader: false,
             joinedAt: new Date().toISOString(),
             color: COLORS[idx % COLORS.length],
+            partySize: 1,
           };
           update((prev) => ({
             ...prev,
@@ -454,6 +646,196 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         return joined;
       },
 
+      joinTripByShareCode(code, memberId, displayName) {
+        const trip = findTripByShareCode(store.trips, code);
+        if (!trip && isMadridShareCode(code)) {
+          // Seed + join in one write so signed-out / first-visit Madrid joins work.
+          const SEED_OWNER_ID = "user_demo_seed";
+          const owner =
+            store.profiles.find((p) => p.id === store.currentUserId) ||
+            store.profiles.find((p) => p.id === SEED_OWNER_ID) ||
+            ({
+              id: SEED_OWNER_ID,
+              displayName: "Arik",
+              homeCurrency: "USD",
+              createdAt: new Date().toISOString(),
+            } satisfies Profile);
+
+          let joined: TripMember | null = null;
+          update((prev) => {
+            let next = prev;
+            if (!prev.trips.some((t) => t.id === MADRID_DEMO.id || t.id === "trip_demo_madrid")) {
+              const profiles = prev.profiles.some((p) => p.id === owner.id)
+                ? prev.profiles
+                : [...prev.profiles, owner];
+              const seed = seedDemoTrip(owner);
+              next = {
+                ...prev,
+                profiles,
+                trips: [...prev.trips, ...(seed.trips || [])],
+                members: [...prev.members, ...(seed.members || [])],
+                invites: [...prev.invites, ...(seed.invites || [])],
+                options: [...prev.options, ...(seed.options || [])],
+                votes: [...prev.votes, ...(seed.votes || [])],
+                notes: [...prev.notes, ...(seed.notes || [])],
+                expenses: [...prev.expenses, ...(seed.expenses || [])],
+                missions: [...prev.missions, ...(seed.missions || [])],
+                assistantMessages: [
+                  ...prev.assistantMessages,
+                  ...(seed.assistantMessages || []),
+                ],
+                activity: [...prev.activity, ...(seed.activity || [])],
+              };
+            }
+
+            const seededTrip = findTripByShareCode(next.trips, code);
+            if (!seededTrip) return sanitizeStore(next);
+
+            const existingInvite = inviteForTrip(next, seededTrip.id);
+            const token = existingInvite?.token || nanoid(12);
+            const tripId = seededTrip.id;
+            const label =
+              displayName ||
+              currentUser?.displayName ||
+              "Traveler";
+
+            // If the signed-in user became captain via seed, treat as already joined.
+            const already = next.members.find(
+              (m) => m.tripId === tripId && m.userId && m.userId === next.currentUserId,
+            );
+            if (already && next.currentUserId) {
+              joined = already;
+              return sanitizeStore(next);
+            }
+
+            let invites = next.invites;
+            if (!existingInvite) {
+              invites = [
+                ...next.invites.map((i) =>
+                  i.tripId === tripId ? { ...i, active: false } : i,
+                ),
+                {
+                  id: `inv_${nanoid(8)}`,
+                  tripId,
+                  token,
+                  createdBy: next.currentUserId || seededTrip.ownerId,
+                  uses: 1,
+                  active: true,
+                },
+              ];
+            } else {
+              invites = next.invites.map((i) =>
+                i.id === existingInvite.id ? { ...i, uses: i.uses + 1 } : i,
+              );
+            }
+
+            if (memberId === "new") {
+              const idx = next.members.filter((m) => m.tripId === tripId).length;
+              joined = {
+                id: `mem_${nanoid(8)}`,
+                tripId,
+                userId: next.currentUserId,
+                slotLabel: `P${idx + 1}`,
+                displayName: label,
+                isLeader: false,
+                joinedAt: new Date().toISOString(),
+                color: COLORS[idx % COLORS.length],
+                partySize: 1,
+              };
+              return sanitizeStore({
+                ...next,
+                members: [...next.members, joined],
+                invites,
+              });
+            }
+
+            const seat = next.members.find((m) => m.id === memberId);
+            if (!seat) return sanitizeStore(next);
+            joined = {
+              ...seat,
+              userId: next.currentUserId,
+              joinedAt: new Date().toISOString(),
+              displayName: displayName || seat.displayName,
+            };
+            return sanitizeStore({
+              ...next,
+              members: next.members.map((m) => (m.id === memberId ? joined! : m)),
+              invites,
+            });
+          });
+
+          if (!joined) throw new Error("Could not join Madrid trip");
+          return joined;
+        }
+        if (!trip) {
+          throw new Error("Trip code not found on this device");
+        }
+
+        const existingInvite = inviteForTrip(store, trip.id);
+        const token = existingInvite?.token || nanoid(12);
+        const tripId = trip.id;
+        let joined: TripMember;
+
+        if (memberId === "new") {
+          const idx = store.members.filter((m) => m.tripId === tripId).length;
+          joined = {
+            id: `mem_${nanoid(8)}`,
+            tripId,
+            userId: store.currentUserId,
+            slotLabel: `P${idx + 1}`,
+            displayName: displayName || currentUser?.displayName || "Traveler",
+            isLeader: false,
+            joinedAt: new Date().toISOString(),
+            color: COLORS[idx % COLORS.length],
+            partySize: 1,
+          };
+        } else {
+          joined = store.members.find((m) => m.id === memberId)!;
+          if (!joined) throw new Error("Seat not found");
+        }
+
+        update((prev) => {
+          let invites = prev.invites;
+          if (!existingInvite) {
+            invites = [
+              ...prev.invites.map((i) =>
+                i.tripId === tripId ? { ...i, active: false } : i,
+              ),
+              {
+                id: `inv_${nanoid(8)}`,
+                tripId,
+                token,
+                createdBy: prev.currentUserId || trip.ownerId,
+                uses: 1,
+                active: true,
+              },
+            ];
+          } else {
+            invites = prev.invites.map((i) =>
+              i.id === existingInvite.id ? { ...i, uses: i.uses + 1 } : i,
+            );
+          }
+
+          const members =
+            memberId === "new"
+              ? [...prev.members, joined]
+              : prev.members.map((m) =>
+                  m.id === memberId
+                    ? {
+                        ...m,
+                        userId: prev.currentUserId,
+                        joinedAt: new Date().toISOString(),
+                        displayName: displayName || m.displayName,
+                      }
+                    : m,
+                );
+
+          return { ...prev, members, invites };
+        });
+
+        return joined;
+      },
+
       castVote(tripId, targetId, memberId, value) {
         update((prev) => {
           const existing = prev.votes.find(
@@ -480,7 +862,17 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
 
       addExpense(tripId, input) {
         const amountMinor = Math.round(input.amount * 100);
-        const splits = equalSplits(input.splitMemberIds, amountMinor);
+        const tripMembers = store.members.filter((m) => m.tripId === tripId);
+        const splits = weightedSplits(
+          input.splitMemberIds.map((memberId) => ({
+            memberId,
+            weight: Math.max(
+              1,
+              tripMembers.find((m) => m.id === memberId)?.partySize ?? 1,
+            ),
+          })),
+          amountMinor,
+        );
         const expense: Expense = {
           id: `exp_${nanoid(8)}`,
           tripId,
@@ -544,7 +936,7 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         };
         const tripOptions = store.options.filter((o) => o.tripId === tripId);
         const tripVotes = store.votes.filter((v) => v.tripId === tripId);
-        const reply = craftAssistantReply(content, tripOptions, tripVotes);
+        const reply = craftAssistantReply(content, tripOptions, tripVotes, tripId);
         const assistantMsg: AssistantMessage = {
           id: `am_${nanoid(8)}`,
           tripId,
@@ -568,8 +960,12 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
               },
             ];
           }
+          const nextOptions = reply.newOptions?.length
+            ? [...prev.options, ...reply.newOptions]
+            : prev.options;
           return {
             ...prev,
+            options: nextOptions,
             assistantMessages: [...prev.assistantMessages, userMsg, assistantMsg],
             preferences,
           };
@@ -589,23 +985,60 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         }));
       },
 
+      reloadFromStorage() {
+        setStore(loadStore());
+      },
+
       ensureSeedTrip() {
-        if (!store.currentUserId) return;
-        const owner = store.profiles.find((p) => p.id === store.currentUserId);
-        if (!owner) return;
+        // Signed-in users seed as captain. Signed-out guests get a stable seed
+        // owner so /t join can still offer Madrid seats without a mandatory auth gate.
+        const SEED_OWNER_ID = "user_demo_seed";
+        let owner = store.profiles.find((p) => p.id === store.currentUserId);
+        if (!owner) {
+          owner =
+            store.profiles.find((p) => p.id === SEED_OWNER_ID) ||
+            ({
+              id: SEED_OWNER_ID,
+              displayName: "Arik",
+              homeCurrency: "USD",
+              createdAt: new Date().toISOString(),
+            } satisfies Profile);
+        }
         // Already seeded — do not call update. Returning a new object from
         // sanitizeStore(prev) would re-render forever: this method lives in a
         // store-dependent memo, and AppHome's useEffect depends on it, which
         // starves Next.js soft navigation (Link / router.push never commit).
-        if (store.trips.some((t) => t.id === "trip_demo_madrid")) return;
+        const madrid = store.trips.find(
+          (t) => t.id === MADRID_DEMO.id || t.id === "trip_demo_madrid" || t.id === MADRID_DEMO.planTripId,
+        );
+        if (madrid) {
+          // Patch legacy placeholder covers without re-seeding; force canonical id.
+          if (isPlaceholderCover(madrid.coverImageUrl) || madrid.id !== MADRID_DEMO.id) {
+            update((prev) =>
+              sanitizeStore({
+                ...prev,
+                trips: prev.trips.map((t) =>
+                  t.id === madrid.id
+                    ? { ...t, id: MADRID_DEMO.id, coverImageUrl: isPlaceholderCover(t.coverImageUrl) ? MADRID_WEDDING_COVER : t.coverImageUrl }
+                    : t,
+                ),
+              }),
+            );
+          }
+          return;
+        }
         // Functional update so Strict Mode double-invoke cannot double-seed.
         update((prev) => {
-          if (prev.trips.some((t) => t.id === "trip_demo_madrid")) {
-            return prev;
+          if (prev.trips.some((t) => t.id === MADRID_DEMO.id || t.id === "trip_demo_madrid")) {
+            return sanitizeStore(prev);
           }
-          const seed = seedDemoTrip(owner);
+          const profiles = prev.profiles.some((p) => p.id === owner!.id)
+            ? prev.profiles
+            : [...prev.profiles, owner!];
+          const seed = seedDemoTrip(owner!);
           return sanitizeStore({
             ...prev,
+            profiles,
             trips: [...prev.trips, ...(seed.trips || [])],
             members: [...prev.members, ...(seed.members || [])],
             invites: [...prev.invites, ...(seed.invites || [])],
@@ -667,9 +1100,11 @@ function craftAssistantReply(
   content: string,
   options: TripOption[] = [],
   votes: Vote[] = [],
+  tripId = "",
 ): {
   text: string;
   previews?: AssistantPreview[];
+  newOptions?: TripOption[];
   preference?: {
     kind: "must" | "preference" | "dealbreaker";
     category: string;
@@ -679,6 +1114,29 @@ function craftAssistantReply(
   };
 } {
   const lower = content.toLowerCase();
+  if (isGuideImportIntent(content)) {
+    const target = detectGuideTarget(content);
+    const scan = scanGuideInput(content, { target });
+    if (scan.needsInput) {
+      return {
+        text: "Paste an Instagram, TikTok, blog, or Maps list URL and I'll scan spots into Activities or Stays. Try “add these to the list https://www.instagram.com/madridfoodies/”.",
+      };
+    }
+    const created = spotsToTripOptions(tripId, scan.spots, scan.target);
+    const where = scan.target === "stays" ? "Stays" : "Activities";
+    return {
+      text: `Added ${created.length} picks to ${where} · ${scan.badge}. They're live in Discover with a From guides source badge.`,
+      newOptions: created,
+      previews: created.map((o) => ({
+        optionId: o.id,
+        kind: o.type,
+        title: o.title,
+        subtitle: o.subtitle,
+        tag: scan.badge,
+        imageUrl: o.imageUrl,
+      })),
+    };
+  }
   if (/saturday|no travel|can't fly|cannot fly/.test(lower)) {
     return {
       text: "Got it. I'll mark that as a hard no for you. Want me to tell the group anonymously (\"1 traveler can't travel that day\"), or keep it private?",

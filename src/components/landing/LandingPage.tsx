@@ -300,7 +300,11 @@ function BenefitSection({
         />
       )}
 
-      <div className="relative z-10 mx-auto grid w-full max-w-6xl items-center gap-8 sm:gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:py-2">
+      <div
+        className={`relative z-10 mx-auto grid w-full max-w-6xl items-center sm:gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:py-2 ${
+          item.id === "happen" ? "gap-16 sm:gap-14" : "gap-8"
+        }`}
+      >
         <motion.div
           style={{ y: visualY }}
           className={`relative sm:scale-[1.02] ${flip ? "lg:order-2" : ""}`}
@@ -308,7 +312,12 @@ function BenefitSection({
           <Mock />
         </motion.div>
 
-        <motion.div style={{ y: textY }} className={flip ? "lg:order-1" : undefined}>
+        <motion.div
+          style={{ y: textY }}
+          className={`${flip ? "lg:order-1" : ""} ${
+            item.id === "happen" ? "max-lg:mt-4" : ""
+          }`}
+        >
           <Reveal>
             {item.step ? (
               <p

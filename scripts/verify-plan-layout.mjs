@@ -155,8 +155,15 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
   const steps = [
     { label: "explore-flights", run: async () => {} },
     { label: "explore-stays", run: async () => clickExplore(page, "stays") },
-    { label: "explore-food", run: async () => clickExplore(page, "food") },
     { label: "explore-activities", run: async () => clickExplore(page, "activities") },
+    {
+      label: "explore-activities-food",
+      run: async () => {
+        await clickExplore(page, "activities");
+        await page.locator('#actSectionPills [data-actsec="food"]').click({ force: true });
+        await page.waitForTimeout(120);
+      },
+    },
     { label: "plan", run: async () => clickNav(page, "plan") },
     { label: "votes", run: async () => clickNav(page, "results") },
     { label: "tab", run: async () => clickNav(page, "tab") },

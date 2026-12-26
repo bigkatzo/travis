@@ -1,13 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AppSplash, TravisBrandSplash } from "@/components/app/AppSplash";
 import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app/DeskRail";
+import { JoinWithCode } from "@/components/app/JoinWithCode";
 import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton } from "@/components/liquid-glass";
+import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
 import { useDemoStore } from "@/lib/demo-store";
+import { resolveTripCover } from "@/lib/trip-covers";
 import type { Trip } from "@/lib/types";
 
 const APP_RAIL_ITEMS: DeskRailItem[] = [
@@ -23,13 +26,6 @@ const APP_RAIL_LINKS: DeskRailLink[] = [
   { id: "help", label: "Help", href: "/plan/index.html", icon: "help" },
   { id: "terms", label: "Terms", href: "/terms", icon: "terms", external: true },
   { id: "privacy", label: "Privacy", href: "/privacy", icon: "privacy", external: true },
-];
-
-const INSPIRATION = [
-  { city: "Madrid", vibe: "Wedding weekend", tone: "linear-gradient(145deg, #19C76B 0%, #073B30 100%)" },
-  { city: "Lisbon", vibe: "Sun & seafood", tone: "linear-gradient(145deg, #65B8F5 0%, #1a3a5c 100%)" },
-  { city: "Tokyo", vibe: "Neon nights", tone: "linear-gradient(145deg, #A58BF6 0%, #2a1a4a 100%)" },
-  { city: "Reykjavík", vibe: "Aurora escape", tone: "linear-gradient(145deg, #FF9B62 0%, #3a2210 100%)" },
 ];
 
 function formatTripRange(startDate?: string, endDate?: string) {
@@ -53,33 +49,31 @@ function TripCard({
   trip: Trip;
   members: Array<{ id: string; displayName: string; color: string; photoUrl?: string }>;
 }) {
+  const coverSrc = resolveTripCover({
+    coverImageUrl: trip.coverImageUrl,
+    destination: trip.destination,
+  });
   return (
-    <article className="group flex flex-col overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)] transition hover:-translate-y-0.5 hover:shadow-[var(--shadow-float)]">
-      <a href="/plan/index.html" className="block">
-        <div
-          className="relative aspect-[16/10] overflow-hidden"
-          style={{
-            background: "linear-gradient(145deg, #19C76B 0%, #0a4a38 45%, #073B30 100%)",
-          }}
-        >
-          {trip.coverImageUrl && !trip.coverImageUrl.includes("og-image") ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={trip.coverImageUrl}
-              alt=""
-              className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
-            />
-          ) : (
-            <div className="grid h-full place-items-center">
-              <Voyager size={72} expression="idle" color="#FFDA55" />
-            </div>
-          )}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/50 to-transparent" />
-          <p className="absolute bottom-3 left-4 right-4 truncate font-display text-lg font-bold text-white drop-shadow">
-            {trip.destination.split(",")[0]}
-          </p>
-        </div>
-      </a>
+    <Link
+      href={`/plan?trip=${encodeURIComponent(
+        trip.id === "trip_demo_madrid" || trip.id === "madrid-2027"
+          ? "rafa-maia-madrid-2027"
+          : trip.id,
+      )}`}
+      className="group flex flex-col overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)] transition hover:-translate-y-0.5 hover:bg-[color-mix(in_srgb,var(--muted)_22%,var(--card))] hover:shadow-[var(--shadow-float)]"
+    >
+      <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={coverSrc}
+          alt=""
+          className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+        />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/65 via-black/25 to-transparent" />
+        <p className="absolute bottom-3 left-4 right-4 truncate font-display text-lg font-bold text-white drop-shadow">
+          {trip.destination.split(",")[0]}
+        </p>
+      </div>
       <div className="flex flex-1 flex-col gap-3 p-4 sm:p-5">
         <div className="min-w-0">
           <h3 className="truncate font-display text-lg font-bold tracking-tight">{trip.name}</h3>
@@ -110,28 +104,75 @@ function TripCard({
               </span>
             )}
           </div>
-          <Link
-            href={`/app/trips/${trip.id}`}
-            className="text-xs font-bold text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
-          >
-            Open trip
-          </Link>
+          <span className="text-lg font-light text-[var(--muted-foreground)]" aria-hidden>
+            ›
+          </span>
         </div>
       </div>
-    </article>
+    </Link>
   );
 }
 
-export default function AppHomePage() {
+function TripCardSkeleton() {
+  return (
+    <div
+      className="flex flex-col overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)]"
+      aria-hidden
+    >
+      <div className="aspect-[16/10] animate-pulse bg-[var(--muted)]" />
+      <div className="flex flex-1 flex-col gap-3 p-4 sm:p-5">
+        <div className="space-y-2">
+          <div className="h-5 w-2/3 animate-pulse rounded bg-[var(--muted)]" />
+          <div className="h-3.5 w-1/3 animate-pulse rounded bg-[var(--muted)]" />
+        </div>
+        <div className="mt-auto flex items-center justify-between">
+          <div className="flex -space-x-2">
+            {[0, 1, 2].map((i) => (
+              <span
+                key={i}
+                className="h-8 w-8 animate-pulse rounded-full border-2 border-[var(--card)] bg-[var(--muted)]"
+              />
+            ))}
+          </div>
+          <span className="h-4 w-3 animate-pulse rounded bg-[var(--muted)]" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AppHomePage() {
   const router = useRouter();
-  const { ready, currentUser, myTrips, markSplashSeen, store, ensureSeedTrip, getMembers } =
-    useDemoStore();
+  const searchParams = useSearchParams();
+  const {
+    ready,
+    currentUser,
+    myTrips,
+    markSplashSeen,
+    store,
+    ensureSeedTrip,
+    getMembers,
+    reloadFromStorage,
+  } = useDemoStore();
   const [splashDone, setSplashDone] = useState(false);
+  const [joinOpen, setJoinOpen] = useState(false);
 
   const onSplashDone = useCallback(() => {
     markSplashSeen();
     setSplashDone(true);
   }, [markSplashSeen]);
+
+  const onPullRefresh = useCallback(async () => {
+    reloadFromStorage();
+    // Brief pause so the spinner reads as intentional, not a flash.
+    await new Promise((r) => setTimeout(r, 420));
+  }, [reloadFromStorage]);
+
+  usePullToRefresh({
+    onRefresh: onPullRefresh,
+    disabled: !ready || !splashDone || !currentUser || joinOpen,
+    topInset: 16,
+  });
 
   useEffect(() => {
     if (!ready) return;
@@ -147,8 +188,39 @@ export default function AppHomePage() {
     if (currentUser) ensureSeedTrip();
   }, [currentUser, ensureSeedTrip]);
 
+  useEffect(() => {
+    if (!ready || !splashDone || !currentUser) return;
+    if (searchParams.get("new") === "1") {
+      router.replace("/app/create");
+      return;
+    }
+    if (searchParams.get("join") === "1") {
+      setJoinOpen(true);
+      router.replace("/app", { scroll: false });
+    }
+  }, [ready, splashDone, currentUser, searchParams, router]);
+
+  // Skip the redundant Travis / Sign in / Back gate; go straight to auth.
+  useEffect(() => {
+    if (!ready || !splashDone || currentUser) return;
+    const qs = searchParams.toString();
+    const nextPath = qs ? `/app?${qs}` : "/app";
+    router.replace(`/app/auth?next=${encodeURIComponent(nextPath)}`);
+  }, [ready, splashDone, currentUser, searchParams, router]);
+
   if (!ready) {
-    return <TravisBrandSplash className="min-h-dvh w-full" />;
+    return (
+      <div className="travis-shell desk-rail-shell pb-24 pt-6 lg:pb-12 lg:pt-8">
+        <div className="app-desktop-frame px-4 sm:px-6 lg:px-8 xl:px-10">
+          <h1 className="mb-4 font-display text-xl font-bold lg:mb-8 lg:text-3xl">Trips</h1>
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
+            <TripCardSkeleton />
+            <TripCardSkeleton />
+            <TripCardSkeleton />
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (!splashDone) {
@@ -156,44 +228,7 @@ export default function AppHomePage() {
   }
 
   if (!currentUser) {
-    return (
-      <div className="app-signin-shell relative flex min-h-dvh flex-col items-center justify-center overflow-hidden px-5 py-10">
-        <div className="landing-noise pointer-events-none absolute inset-0 opacity-35" aria-hidden />
-        <div
-          className="pointer-events-none absolute -right-16 top-16 h-56 w-56 rounded-full opacity-40 blur-3xl"
-          style={{ background: "rgba(25,199,107,0.35)" }}
-          aria-hidden
-        />
-        <div
-          className="pointer-events-none absolute -left-12 bottom-24 h-48 w-48 rounded-full opacity-35 blur-3xl"
-          style={{ background: "rgba(101,184,245,0.3)" }}
-          aria-hidden
-        />
-        <div className="app-signin-card relative z-10 w-full max-w-[380px] overflow-hidden rounded-[2rem] border border-[var(--glass-border)] bg-[var(--glass)] p-8 shadow-[var(--shadow-float)] backdrop-blur-xl">
-          <div className="flex flex-col items-center">
-            <Voyager size={88} expression="idle" pose="hover" />
-            <h1 className="mt-4 font-display text-3xl font-bold tracking-tight text-[var(--foreground)]">
-              Start trip
-            </h1>
-            <p className="mt-2 max-w-xs text-center text-[15px] leading-relaxed text-[var(--muted-foreground)]">
-              Invite friends, or open a trip you&apos;ve been invited to.
-            </p>
-            <div className="mt-8 flex w-full flex-col gap-3">
-              <button
-                type="button"
-                className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
-                onClick={() => router.push("/app/auth")}
-              >
-                Sign in
-              </button>
-              <GlassButton asChild size="lg" surface="frosted" className="w-full rounded-2xl">
-                <Link href="/">Back to Travis</Link>
-              </GlassButton>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+    return <TravisBrandSplash className="min-h-dvh w-full" />;
   }
 
   const trips = myTrips();
@@ -202,38 +237,34 @@ export default function AppHomePage() {
     <div className="travis-shell desk-rail-shell pb-24 pt-6 lg:pb-12 lg:pt-8">
       <DeskRail items={APP_RAIL_ITEMS} activeId="trips" links={APP_RAIL_LINKS} />
       <div className="app-desktop-frame px-4 sm:px-6 lg:px-8 xl:px-10">
-        {/* Mobile header */}
-        <header className="mb-6 flex items-center justify-between lg:hidden">
-          <div className="flex items-center gap-2">
+        <JoinWithCode
+          hideTrigger
+          open={joinOpen}
+          onOpenChange={setJoinOpen}
+        />
+        <header className="mb-6 flex items-center justify-between gap-2 lg:hidden">
+          <div className="flex min-w-0 items-center gap-2">
             <Voyager size={40} expression="idle" />
-            <div>
-              <p className="font-display text-lg font-bold leading-tight text-[var(--travis-green)]">
-                Travis
-              </p>
-              <p className="text-xs text-[var(--muted-foreground)]">
-                Hey, {currentUser.displayName}
-              </p>
-            </div>
+            <p className="font-display text-lg font-bold leading-tight text-[var(--travis-green)]">
+              Travis
+            </p>
           </div>
-          <GlassButton size="sm" surface="frosted" onClick={() => router.push("/app/auth")}>
-            Account
-          </GlassButton>
+          <div className="flex shrink-0 items-center gap-2">
+            {/* Empty state already has Join with code under New trip — avoid a duplicate. */}
+            {trips.length > 0 ? <JoinWithCode compact /> : null}
+            <GlassButton size="sm" surface="frosted" onClick={() => router.push("/app/auth")}>
+              Settings
+            </GlassButton>
+          </div>
         </header>
 
-        {/* Desktop header — full content width */}
         <header className="mb-8 hidden items-end justify-between gap-6 lg:flex">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-[var(--muted-foreground)]">
-              Hey, {currentUser.displayName}
-            </p>
-            <h1 className="mt-1 font-display text-3xl font-bold tracking-tight xl:text-4xl">
-              Your trips
-            </h1>
-          </div>
+          <h1 className="font-display text-3xl font-bold tracking-tight xl:text-4xl">Trips</h1>
           <div className="flex shrink-0 items-center gap-3">
+            {trips.length > 0 ? <JoinWithCode /> : null}
             <button
               type="button"
-              className="inline-flex h-11 items-center justify-center rounded-full bg-[#19C76B] px-5 text-sm font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.25)] transition hover:brightness-105 active:scale-[0.985]"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-5 py-2.5 text-sm font-bold leading-none text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.25)] transition hover:brightness-105 active:scale-[0.985]"
               onClick={() => router.push("/app/create")}
             >
               + New trip
@@ -243,57 +274,33 @@ export default function AppHomePage() {
               className="inline-flex h-11 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--card)] px-5 text-sm font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))]"
               onClick={() => router.push("/app/auth")}
             >
-              Account
+              Settings
             </button>
           </div>
         </header>
 
         {trips.length === 0 ? (
-          <section className="mx-auto flex max-w-4xl flex-col items-center py-6 text-center lg:py-16">
+          <section className="mx-auto flex max-w-md flex-col items-center py-10 text-center lg:py-20">
             <Voyager size={96} expression="waiting" pose="hover" />
-            <h2 className="mt-5 font-display text-2xl font-bold tracking-tight lg:text-3xl">
-              No trips yet
-            </h2>
-            <p className="mt-2 max-w-md text-[15px] leading-relaxed text-[var(--muted-foreground)]">
-              Start something together — or open the Madrid demo and see how Travis plans.
-            </p>
-            <div className="mt-8 flex w-full max-w-md flex-col gap-3 sm:flex-row sm:justify-center">
+            <h2 className="mt-5 font-display text-2xl font-bold tracking-tight">No trips yet</h2>
+            {/*
+              Avoid flex-1 in a column: it sets flex-basis:0% and can collapse h-12
+              into a flat strip on iOS. Use w-full + min-h-12 + py for a solid 48px pill.
+            */}
+            <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
               <button
                 type="button"
-                className="inline-flex h-12 flex-1 items-center justify-center rounded-2xl bg-[#19C76B] px-5 text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105"
+                className="inline-flex min-h-12 w-full shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-6 py-3.5 text-[15px] font-bold leading-none text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
                 onClick={() => router.push("/app/create")}
               >
-                Start a new trip
+                New trip
               </button>
-              <a
-                href="/plan/index.html"
-                className="inline-flex h-12 flex-1 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] px-5 text-[15px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))]"
-              >
-                Open Madrid demo
-              </a>
-            </div>
-            <div className="mt-12 grid w-full grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-              {INSPIRATION.map((spot) => (
-                <button
-                  key={spot.city}
-                  type="button"
-                  onClick={() => router.push("/app/create")}
-                  className="group overflow-hidden rounded-2xl text-left transition hover:-translate-y-0.5"
-                >
-                  <div
-                    className="aspect-[4/5] rounded-2xl p-4"
-                    style={{ background: spot.tone }}
-                  >
-                    <p className="font-display text-lg font-bold text-white">{spot.city}</p>
-                    <p className="mt-1 text-xs font-medium text-white/75">{spot.vibe}</p>
-                  </div>
-                </button>
-              ))}
+              <JoinWithCode className="w-full [&_button]:h-12 [&_button]:min-h-12 [&_button]:w-full [&_button]:rounded-full [&_button]:px-6 [&_button]:py-3.5 [&_button]:text-[15px] [&_button]:leading-none" />
             </div>
           </section>
         ) : (
           <>
-            <h2 className="mb-4 font-display text-xl font-bold lg:hidden">Your trips</h2>
+            <h2 className="mb-4 font-display text-xl font-bold lg:hidden">Trips</h2>
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
               {trips.map((t) => (
                 <TripCard key={t.id} trip={t} members={getMembers(t.id)} />
@@ -306,7 +313,7 @@ export default function AppHomePage() {
                 className="w-full max-w-sm font-bold"
                 material="tinted"
               >
-                <Link href="/app/create" className="bg-[var(--travis-green)] text-white">
+                <Link href="/app/create" className="bg-[var(--travis-green)] text-[#071A12]">
                   + New trip
                 </Link>
               </GlassButton>
@@ -315,5 +322,13 @@ export default function AppHomePage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function AppHomePageSuspense() {
+  return (
+    <Suspense fallback={<TravisBrandSplash className="min-h-dvh w-full" />}>
+      <AppHomePage />
+    </Suspense>
   );
 }

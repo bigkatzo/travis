@@ -1,0 +1,131 @@
+# Travis Technical & Infrastructure Masterplan
+
+Enterprise-grade architecture blueprint for **Path A** (backend, travel supply engines, interchangeable LLM harness, comms, and headless fintech rails) and **Path B** (native iOS and Android), built to scale cleanly to 100k+ concurrent group trips.
+
+- Live Interactive Canvas Page: https://cursor.com/canvas/store-b91b1ff7-ac67-42ab-9f45-97006ddcde75/529aa346-ee5b-4cac-a359-828c741bae9f
+- Companion Product Guide: `docs/PRODUCT_BIBLE.md`
+
+---
+
+## 1. Executive Architecture & Locked Principles
+
+- **Scale target:** 100k+ concurrent trips (`trip_id`-partitioned Postgres from day 1).
+- **AI COGS target:** <$3.50/trip ($2.10 modeled per 5-day group trip with 3-tier routing + prompt caching).
+- **PCI posture:** 0 raw PANs touched (PCI-DSS SAQ-A via Stripe tokens & certified proxy vault).
+- **Financial math invariant:** 100% cent-exact integer minor units across every ledger path (`sum(balances) === 0`).
+- **Identity model:** Creator must authenticate (`owner_user_id`). Invited friends join `/t/<hash>` with zero login wall via signed guest session, then atomically claim their `trip_member` row on sign-in to unlock My Trips and Travis Wallet.
+- **Locked fintech guardrails:** 70%-80% Stripe + Bridge. No Stripe Treasury or Connect for consumer P2P pots, never absorb 3% card on-ramp fees, keep KYC out of the viral loop, and skip idle pot yield early (GENIUS Act / MiCA / tax risk).
+- **Messaging rollout order:** 1) Telegram Bot API 10.5 + Mini Apps ($0, instant Rick/Rose feel). 2) iMessage/RCS via Linq or Sendblue (US viral wedge). 3) WhatsApp Official Cloud Groups API (<=8 friends, LatAm/Israel/Europe). 4) Discord later.
+
+---
+
+## 2. Travel Supply Engines: Day 1 vs. Best-in-Class Enterprise
+
+Apply for enterprise contracts (Expedia Rapid, Booking.com, Amadeus, Cover Genius) immediately while launching Day 1 on fast-onboarding APIs behind a unified supplier adapter interface.
+
+| Vertical | Fast-Start (Day 1) | Best-in-Class Enterprise | Economics | MoR & Accreditation | Lead Time |
+| --- | --- | --- | --- | --- | --- |
+| **Airfares (NDC + GDS + LCC)** | Duffel Managed Content (300+ airlines, bags, seats, zero upfront fee) | Amadeus Enterprise APIs (NDC + GDS) + Mystifly / PKFARE for net fares; SerpApi / DataForSEO for discovery | Duffel: flat order fee + % managed; Enterprise: $0 GDS surcharge via NDC, $12-$28 saved vs legacy EDIFACT | Day 1: Duffel IATA/ARC MoR. Scale: Own IATA/ARC or host TMC | Duffel: instant. Amadeus Enterprise: 4-8 wks |
+| **Hotels (Global)** | LiteAPI / Nuitee (fast sandbox, instant developer onboarding, no supplier contracts) | Expedia Rapid API (EPS) + Booking.com Demand API + Hotelbeds / HBX Group (wholesale net rates) | 8%-15% retail commission (EPS/Booking) or 12%-22% markup on HBX net rates | Partner MoR on LiteAPI / EPS; custom merchant setup on HBX net rates | LiteAPI: 1-3 days. EPS / Booking: 4-8 wks. HBX: 6-12 wks |
+| **Group Villas & Vacation Rentals** | Airbnb / VRBO pasted-link parser (Apify + Firecrawl) with deep-link attribution into Votes and Tab | Expedia Rapid (Vrbo inventory, flat 12% fee model), Holidu, Plum Guide, AvantStay, Guesty / Hostaway PMS partners | 6%-12% commission on Vrbo / villa partners; 0% direct on Airbnb (drives Group Pass + Tab) | Vrbo MoR via Expedia Rapid; direct partner agreements for luxury villas | Parser: 1 wk. EPS Vrbo certification: 4-8 wks |
+| **Tours, Activities & Tickets** | Viator Partner API + GetYourGuide Partner API (8% baseline affiliate, instant web/API flow) | Direct Viator / GetYourGuide B2B tiers, Klook (APAC), Tiqets (museums), Ticketmaster Partner + Fever (live events) | 8% standard affiliate; 12%-20% negotiated B2B volume tiers | Supplier MoR (zero tour-operator liability for Travis) | Affiliate: 1 wk. Full booking API: 2-4 wks |
+| **Group Dining & Maps** | Google Places API (New) + Mapbox GL for discovery and interactive Plan/Stay maps; deep-links to Resy / OpenTable | TheFork B2B API (Europe / Madrid coverage), OpenTable Partner API, SevenRooms (VIP hospitality) | $1-$3 per seated cover (affiliate/partner) or zero-fee retention utility | Partner API approval; no financial MoR needed | Places/Mapbox: instant. TheFork/OpenTable: 4-8 wks |
+| **Embedded Travel Insurance** | Battleface or Faye referral/API widget (cancel-for-any-reason + medical) | Cover Genius (XCover API: 60+ countries, all 50 US states) + Allianz Partners | 15%-35% take rate (Allianz ~12% or $10-$35 CPA; XCover highest margin) | Insurer acts as licensed producer/MoR via embedded API | 3-6 wks compliance & underwriting review |
+| **Travel eSIMs** | Airalo Partners API (B2B net pricing + SDK) or Impact affiliate (10%) | Airalo Partners wholesale + Holafly / Saily / Roamless multi-region fallback | 10%-18% net margin on instant 1-tap group data packs | Reseller API account; supplier handles telecom support | 1-2 wks |
+| **Airport Transfers, Cars & Lounges** | Mozio API (180+ countries, 3,500+ airports) + Welcome Pickups | CarTrawler (global car rental), Blacklane (1-hr free cancel VIP vans), DragonPass (airport lounges) | 8%-15% commission on group vans, rentals, and lounge passes | Supplier MoR; simple B2B partner contract | 2-6 wks |
+
+### Closing the Group Villa & Airbnb Gap
+1. **Lane 1 (Universal Link Ingestion):** Airbnb has no public consumer booking API. When any friend pastes an Airbnb/VRBO/Booking link in chat or shares via iOS Share Sheet, Apify (`tri_angle/airbnb-scraper`) + Firecrawl extract photos, nightly rate, cleaning fees, beds, and neighborhood into a votable Stay card. Booking clicks deep-link out; forwarded confirmation emails auto-populate Plan and Tab.
+2. **Lane 2 (Native Bookable Group Villas):** Expedia Rapid API unlocks Vrbo vacation homes under one commercial contract (flat 12% rental fee model, Vrbo MoR). Layer Plum Guide, Holidu, AvantStay, and Guesty / Hostaway PMS partners for curated large-group villas capturing 8%-12% commission.
+3. **Group Flight Reality (NDC vs. GDS):** Airlines restrict single PNR bookings to 9 passengers max. Start on Duffel Managed Content (uses Duffel's 5 global IATA numbers, zero upfront fees) and split >9-person groups into linked PNRs. Pitch Amadeus Enterprise early for deeper global NDC and net-fare consolidators (Mystifly / PKFARE).
+
+---
+
+## 3. Path A: Core Backend, Auth, Identity & Multi-Channel Linking
+
+Every API route under `/api/*` must accept both HTTP-only session cookies (web) and short-lived Bearer JWTs (Expo mobile + Telegram Mini App) from day one.
+
+### Core Data, Realtime, Queues & Observability
+| Layer | Recommended Stack | Enterprise Alternative | Why This Wins |
+| --- | --- | --- | --- |
+| **Primary DB** | Supabase Postgres (Pro/Team + Read Replicas) | Neon Serverless Postgres | `trip_id`-first composite indexes, Postgres RLS, `pgvector` for memory, and native Realtime channels for live Votes and Tab updates. |
+| **Cache & Locks** | Upstash Redis (Global) | AWS ElastiCache | Sub-10ms FX rate caching, API rate limiting, and distributed idempotency locks on payment webhooks. |
+| **Durable Jobs** | Trigger.dev or Inngest | Temporal Cloud | Crash-safe retries for booking confirmations, inbound email parsing, scraping jobs, and scheduled trip reminders. |
+| **Observability** | Sentry + PostHog + Langfuse | Datadog + Helicone | Full error traces, conversion funnels, and per-trip LLM token/dollar spend caps. |
+
+### Auth, Guest-Claim & Embedded Wallets
+| Provider | Passkeys & OTP | Pricing (Dec 2026) | Verdict for Travis |
+| --- | --- | --- | --- |
+| **Better Auth (Recommended Core)** | Native Passkeys, Phone/WhatsApp OTP, Apple/Google OAuth | $0 open-source (MIT), runs on your Postgres | Zero MAU tax at 100k+ trips, total control over atomic guest-to-member claiming and multi-channel linking. |
+| **Clerk** | Passkeys (Pro+), polished UI, M2M tokens | Free to 10k MAU; $25/mo + $0.02/MAU | Fastest managed UI if you want zero auth boilerplate, but MAU fees compound across casual viral guests. |
+| **Supabase Auth** | No native Passkeys (requires 3rd-party) | Included in Supabase tiers | Convenient for prototypes, weaker for Passkeys and complex multi-channel identity graphs. |
+| **Stytch** | Strong Passkeys, B2C fraud & OAuth 2.1 | Usage-based enterprise pricing | Strong fintech security option if you want managed device fingerprinting. |
+| **Privy (Wallet Layer Only)** | Passkeys + embedded Solana/EVM wallets | Free <500 MAU; $299/mo (to 2.5k), $499/mo (to 10k) | Do NOT use as core login wall. Attach Privy strictly when a user activates Travis Wallet / Bridge rails. |
+
+### Multi-Channel Identity Resolution
+Store a single canonical `user_id` (nullable until claimed) mapped to an `identity_links` table (`channel`, `external_id`, `verified_at`):
+1. **Zero-Friction Guest Entry (`/t/<hash>`):** Signed HttpOnly guest token creates a `trip_member` row (`user_id = null`).
+2. **Atomic Claim on Sign-In:** One Postgres transaction binds `user_id` to all matching `trip_member` rows across trips and migrates ledger history.
+3. **Chat Handle Binding:** WhatsApp and iMessage match on verified E.164 phone number; Telegram binds via 1-tap signed deep-link (`t.me/travisbot?start=<nonce>`) or Mini App `initData`.
+
+---
+
+## 4. Path A: LLM Routing Stack, Agent Harness & Ingestion
+
+Route every call by task complexity through **Vercel AI SDK + Vercel AI Gateway** (0% token markup vs OpenRouter's 5.5%-8%) with prompt caching and strict JSON schemas, holding AI COGS around **$2.10 per 5-day group trip** (<$3.50 hard cap).
+
+| Tier & Share | 2026 Production Models | Input / Output (per 1M) | Cached Input | Travis Workloads |
+| --- | --- | --- | --- | --- |
+| **Tier 1: Fast & Cheap (75%)** | Claude Haiku 4.5-5.5 / Gemini Flash / DeepSeek V4 | $0.15-$1.00 / $0.60-$5.00 | $0.04-$0.10 | Chat intent triage, receipt OCR, email confirmation parsing, social link card extraction, quick Tab splits. |
+| **Tier 2: Balanced Tool-Calling (20%)** | Claude Sonnet 4.5-5.6 / GPT-5-mini / Grok fast | $2.00-$3.00 / $10.00-$15.00 | $0.10-$0.15 | Strict tool calls (`search_flights`, `search_stays`, `create_payment_link`), hotel/villa ranking, nuanced group chat replies. |
+| **Tier 3: Frontier Reasoning (5%)** | Claude Opus 4.5 / Gemini Pro / GPT-5 reasoning | $3.00-$5.00 / $15.00-$25.00 | $0.15-$0.50 | Multi-city route optimization, conflicting group budget/date negotiation, complex itinerary synthesis. |
+
+- **Structured Agent Memory:** Postgres JSONB + `pgvector` (`agent_memories` scoped by `trip_id` and `user_id`) instead of black-box memory SaaS.
+- **Social & Listing Ingestion:** Firecrawl ($2/1k pages) for blogs/restaurants/hotels; Apify Actors (`tri_angle/airbnb-scraper`, Instagram/TikTok scrapers) for listings and reels; Supadata for fast video transcript extraction.
+- **Generative Media:** Fal.ai (Flux / Ideogram) on a strict generate-once-and-cache-by-destination-slug policy in Cloudflare R2 / Vercel Blob.
+
+---
+
+## 5. Path A: Messaging, WhatsApp, Email & Global SMS/OTP
+
+- **WhatsApp:** Use **Direct Meta WhatsApp Cloud API** ($0 BSP markup; full Official Groups API up to 8 friends once OBA verified; 360dialog as managed backup). Stay strictly positioned as a vertical travel/booking/splitting utility to comply with Meta Section 4.7.
+- **Global SMS / OTP (US, MX, IL, EU):** Lead with **WhatsApp OTP** and fall back to **Prelude** (EUR 0.032/verify + multi-carrier smart routing + built-in SMS pumping defense), cutting global OTP costs 60%-80% vs Twilio Verify ($0.05/verify + carrier fees).
+- **Email (Outbound + Inbound Parsing):** Use **Resend** (already live on `travis.run`) for magic links, invites, receipts, AND **Resend Inbound** (`trips@travis.run` and `<trip-hash>@inbound.travis.run`) so forwarded airline, Airbnb, and hotel confirmations trigger a Trigger.dev + Tier-1 LLM job that auto-populates Plan, Explore, Tab, and derived booking status. Upgrade mission-critical auth mail to Postmark if needed, and offload bulk digests to AWS SES at 1M+/mo scale.
+
+---
+
+## 6. Path A: Headless Payments, Vaulted Cards & Fintech Rails
+
+Zero custom checkout ownership. Generate payments anywhere (QR code, one-time link, in-app Apple Pay / saved card, or chat button), reconcile every cent via signed idempotent webhooks, and never touch raw card numbers.
+
+- **Day-1 Free P2P & Splits:** Cent-exact Postgres ledger + local payment deep-links (Venmo/Zelle, SPEI/DiMo, SEPA Instant, Bit/PayBox).
+- **Headless Payment Links:** Stripe Checkout one-time links (QR, Apple Pay, card) tied to exact expense & split, supporting single-payer overrides ("Daniel will pay for everyone") and live webhook funding updates back into chat.
+- **Group Pass Monetization:** Stripe Billing + Adaptive Pricing ($19-$29 splittable Per-trip Group Pass).
+- **Cross-Border FX & Wallets:** Bridge (USD/EUR/MXN bank-to-bank rails) + Wise Platform / Airwallex (ILS) + opt-in Privy Wallet.
+- **Group Spend Cards:** Stripe Issuing (single-use virtual travel cards + capped group spend cards with MCC locks and auto-freeze).
+- **Saved-Card Vault & Agentic Payment Authorization (PCI-DSS SAQ-A):** Never store raw PANs or CVVs in app databases or standard secrets vaults. Use **Stripe SetupIntents + Network Tokens / Shared Payment Tokens** (scoped to merchant, exact dollar cap, and expiry). For future third-party merchant checkouts outside Stripe, isolate vaulting behind a certified PCI Level-1 proxy vault (**Basis Theory**, **Evervault**, or **VGS**) or fund single-use **Stripe Issuing** virtual cards, gated by per-trip spend caps and Passkey / Face ID step-up confirmation.
+
+---
+
+## 7. Path B: iOS & Android Architecture & App Store Strategy (No Shortcuts)
+
+- **Skip Capacitor:** High Apple Guideline 4.2 rejection risk ("repackaged website"), webview scroll/gesture feel, fragile Share Sheet and Live Activities.
+- **Recommended Enterprise Path:** Keep `travis.run/t/<hash>` web + PWA for zero-friction guest entry, and build the native iOS & Android app in **Expo / React Native inside a Turborepo monorepo** sharing 100% of TypeScript domain logic, API client, Zod schemas, and cent-exact Tab math. Delivers 60fps native navigation, haptics, **iOS/Android Share Sheet Extension** (share IG Reels/TikTok/Airbnb straight into a trip), Universal Links / App Links, APNs/FCM push (Knock or OneSignal), Sign in with Apple, Apple Pay, and iOS Live Activities.
+- **App Store 30% IAP Strategy (2026):** Under Apple Guideline 3.1.3(e), real-world travel bookings and P2P splits are **100% exempt** from Apple's fee (run on Stripe/Apple Pay). For the digital Per-trip Group Pass (Guideline 3.1.1): (1) keep web purchases on Stripe Billing (0% Apple fee); (2) offer 1-tap StoreKit 2 via RevenueCat inside iOS (15% Small Business Program under $1M/yr); (3) leverage US external web checkout links where conversion beats IAP margin.
+
+---
+
+## 8. Enterprise Outreach Queue & Phased Build Roadmap
+
+### Apply / Pitch This Week (Wave 1)
+1. **Apple Developer ($99/yr) & Google Play ($25)** (1-2 wks)
+2. **Meta Business & WhatsApp Official Business Account (OBA)** (1-4 wks)
+3. **Expedia Partner Solutions (Rapid API: Hotels + Vrbo)** (4-8 wks)
+4. **Booking.com Demand API** (4-8 wks)
+5. **Stripe Issuing & Bridge KYB** (2-6 wks)
+
+### Phased Build Sequence
+- **Phase 0 (Week 1):** Founder sign-off on Masterplan. Submit Wave 1 enterprise applications. Upgrade Vercel off Hobby. Extract cent-exact Tab math + Zod schemas into shared `packages/core`.
+- **Phase 1 (Weeks 2-4):** Wire Supabase Postgres (`trip_id`-indexed schema + RLS), Better Auth (creator auth + atomic guest claim + Passkeys + WhatsApp/Prelude OTP), Resend outbound + inbound booking email parser (Trigger.dev), and Vercel AI SDK + AI Gateway + Langfuse.
+- **Phase 2 (Weeks 5-8):** Connect Duffel flights, LiteAPI stays, Apify/Firecrawl villa & social link parser, Google Places + Mapbox, Viator/GYG experiences, Stripe Checkout headless payment links + idempotent webhooks, Stripe Billing Group Pass, and Telegram Bot + Mini App.
+- **Phase 3 (Weeks 9-14):** Ship Expo / React Native iOS & Android app (Share Sheet, Universal Links, Apple Pay, Live Activities, RevenueCat/web Group Pass). Graduate hotels/villas onto Expedia Rapid (Vrbo) + Booking.com, flights onto Amadeus Enterprise, add Cover Genius insurance + Airalo eSIMs, launch WhatsApp Official Groups API + Linq iMessage, and activate Bridge + Wise + Stripe Issuing cards.
