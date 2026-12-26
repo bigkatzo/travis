@@ -1,6 +1,6 @@
 # Travis brand assets
 
-Vector brand kit for the Travis Voyager identity. All artwork is hand-structured SVG (no embedded rasters).
+Vector brand kit for the Travis Travis identity. All artwork is hand-structured SVG (no embedded rasters).
 
 ## Colors
 
@@ -22,7 +22,7 @@ Vector brand kit for the Travis Voyager identity. All artwork is hand-structured
 |------|-------------|
 | `travis-wordmark.svg` | Deep Forest wordmark only |
 | `travis-wordmark-light.svg` | White wordmark for dark backgrounds |
-| `travis-lockup.svg` | Voyager mascot + Travis wordmark |
+| `travis-lockup.svg` | Travis mascot + Travis wordmark |
 | `travis-lockup-mono.svg` | Single-color lockup (Deep Forest) |
 | `travis-lockup-on-dark.svg` | Lockup on Deep Forest background |
 | `travis-lockup-on-light.svg` | Lockup on Canvas background |
@@ -31,7 +31,7 @@ Vector brand kit for the Travis Voyager identity. All artwork is hand-structured
 
 | File | Description |
 |------|-------------|
-| `voyager-body.svg` | Hull + orbital ring only (`currentColor`, no eyes) |
+| `travis-body.svg` | Hull + orbital ring only (`currentColor`, no eyes) |
 | `expressions/idle.svg` | Default attentive eyes |
 | `expressions/thinking.svg` | Asymmetric angled eyes |
 | `expressions/searching.svg` | Wide focused eyes |
@@ -58,9 +58,9 @@ Mascot SVGs use `#hull`, `#orbital-ring`, `#left-eye`, and `#right-eye` groups f
 
 | File | Description |
 |------|-------------|
-| `icon-primary.svg` | Travis Green tile, white Voyager |
-| `icon-dark.svg` | Deep Forest tile, green Voyager |
-| `icon-accent.svg` | Sky tile, forest Voyager |
+| `icon-primary.svg` | Travis Green tile, white Travis |
+| `icon-dark.svg` | Deep Forest tile, green Travis |
+| `icon-accent.svg` | Sky tile, forest Travis |
 | `favicon.svg` | 32×32 favicon source |
 | `favicon-16.png` | 16×16 PNG |
 | `favicon-32.png` | 32×32 PNG |
@@ -93,7 +93,7 @@ Mascot SVGs use `#hull`, `#orbital-ring`, `#left-eye`, and `#right-eye` groups f
 
 | File | Description |
 |------|-------------|
-| `voyager-motion.css` | Bob, cruise, bank, lift-off, blink; respects `prefers-reduced-motion` |
+| `travis-motion.css` | Bob, cruise, bank, lift-off, blink; respects `prefers-reduced-motion` |
 
 ### `preview/`
 
@@ -112,7 +112,7 @@ Mascot SVGs use `#hull`, `#orbital-ring`, `#left-eye`, and `#right-eye` groups f
 node scripts/build-brand-assets.mjs   # SVG kit from /tmp/travis-assets/travis-brand
 npm install --no-save sharp to-ico    # one-off for favicon raster exports
 node scripts/generate-favicons.mjs    # ICO + PNG set from public/icon.svg
-node scripts/generate-apple-touch.mjs # white Voyager on #19C76B squircle
+node scripts/generate-apple-touch.mjs # white Travis on #19C76B squircle
 ```
 
 Open `public/brand/preview/index.html` in a browser to review the kit.

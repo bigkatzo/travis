@@ -96,7 +96,7 @@ export default async function TripInviteOpenGraphImage({ params }: Props) {
           }}
         />
 
-        {/* Top brand row: Voyager + JOIN TRIP */}
+        {/* Top brand row: Travis + JOIN TRIP */}
         <div
           style={{
             position: "absolute",

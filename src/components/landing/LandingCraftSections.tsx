@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Voyager } from "@/components/voyager/Voyager";
+import { Travis } from "@/components/travis/Travis";
 import {
   DestinationWash,
   SHOW_DESTINATION_SILHOUETTES,
@@ -234,7 +234,7 @@ export function TellTravisSection() {
           </div>
         </div>
 
-        {/* Chat demo card with Voyager peeking */}
+        {/* Chat demo card with Travis peeking */}
         <motion.div
           initial={reduce ? false : { opacity: 0, y: 18 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -247,7 +247,7 @@ export function TellTravisSection() {
             animate={reduce ? undefined : { y: [0, -6, 0] }}
             transition={{ duration: 3.6, repeat: Infinity, ease: "easeInOut" }}
           >
-            <Voyager size={72} expression="found" pose="hover" color="#19C76B" />
+            <Travis size={72} expression="found" pose="hover" color="#19C76B" />
           </motion.div>
 
           <div
@@ -262,7 +262,7 @@ export function TellTravisSection() {
             <div className="rounded-[22px] bg-[#F8FAFC]/95 p-4 backdrop-blur-sm sm:p-5">
               <div className="mb-4 flex items-center gap-2">
                 <span className="grid size-8 place-items-center rounded-full bg-[var(--travis-green)]/15">
-                  <Voyager size={22} expression="idle" pose="hover" color="#19C76B" animate={false} />
+                  <Travis size={22} expression="idle" pose="hover" color="#19C76B" animate={false} />
                 </span>
                 <div>
                   <p className="font-display text-sm font-bold text-[#0B1215]">Travis</p>
@@ -289,7 +289,7 @@ export function TellTravisSection() {
 
                     <div className="flex items-end gap-2">
                       <span className="mb-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-[var(--travis-green)]">
-                        <Voyager size={18} expression="idle" pose="hover" color="#FFFFFF" animate={false} />
+                        <Travis size={18} expression="idle" pose="hover" color="#FFFFFF" animate={false} />
                       </span>
                       <div className="max-w-[88%] rounded-[18px] rounded-bl-md bg-white px-3.5 py-2.5 text-[13px] font-medium leading-snug text-[#0B1215] shadow-[0_4px_14px_rgba(15,23,42,0.06)]">
                         {prompt.reply}
@@ -454,7 +454,7 @@ export function GroupChatSection() {
                   <Avatar key={m.who} initials={m.who} color={m.color} size={30} />
                 ))}
                 <span className="inline-grid size-[30px] place-items-center rounded-full bg-[var(--travis-green)] ring-2 ring-white">
-                  <Voyager size={18} expression="idle" pose="hover" color="#FFFFFF" animate={false} />
+                  <Travis size={18} expression="idle" pose="hover" color="#FFFFFF" animate={false} />
                 </span>
               </div>
               <div className="min-w-0">
@@ -488,7 +488,7 @@ export function GroupChatSection() {
                 transition={{ duration: 0.45, delay: reduce ? 0 : 0.22, ease: EASE }}
               >
                 <span className="mb-0.5 inline-grid size-[26px] shrink-0 place-items-center rounded-full bg-[var(--travis-green)]">
-                  <Voyager size={16} expression="thinking" pose="cruise" color="#FFFFFF" animate={false} />
+                  <Travis size={16} expression="thinking" pose="cruise" color="#FFFFFF" animate={false} />
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="mb-1.5 text-[11px] font-bold text-[var(--travis-green)]">Travis</p>
@@ -597,7 +597,7 @@ export function EveryoneHappySection() {
             rotate={-4}
             className="!mx-2.5 !gap-1.5 border-black/[0.08] bg-[#FFFFFF] shadow-[0_8px_22px_rgba(15,23,42,0.14)] sm:!mx-3"
           >
-            <Voyager size={24} expression="idle" pose="hover" color="#19C76B" animate={false} />
+            <Travis size={24} expression="idle" pose="hover" color="#19C76B" animate={false} />
             <span className="font-display text-[16px] font-bold tracking-tight text-[#0F172A] sm:text-[18px]">
               Travis
             </span>
@@ -707,13 +707,13 @@ export function DarkFooter() {
         <div className="flex flex-col gap-9 sm:gap-10 lg:flex-row lg:items-start lg:justify-between lg:gap-16">
           <div className="max-w-xs">
             <Link href="/" className="inline-flex items-center gap-2.5">
-              <Voyager size={36} expression="idle" pose="hover" color="#19C76B" animate={false} />
+              <Travis size={36} expression="idle" pose="hover" color="#19C76B" animate={false} />
               <span className="font-display text-xl font-bold tracking-tight text-white">
                 Travis
               </span>
             </Link>
             <p className="mt-4 font-display text-sm font-semibold tracking-tight text-white/70">
-              Group trip planner. Travel, made multiplayer.
+              Travel, made multiplayer.
             </p>
             <p className="mt-6 text-xs text-white/35">© 2026 Travis</p>
           </div>

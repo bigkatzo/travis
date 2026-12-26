@@ -1,4 +1,4 @@
-/** Curated trip cover photos. Never use the dark-green + yellow Voyager placeholder. */
+/** Curated trip cover photos. Never use the dark-green + yellow Travis placeholder. */
 
 export const MADRID_WEDDING_COVER = "/images/trips/madrid-wedding-cover.jpg";
 
@@ -26,6 +26,7 @@ export function isPlaceholderCover(url?: string | null): boolean {
   return (
     url.includes("og-image") ||
     url.includes("voyager") ||
+    url.includes("travis-body") ||
     url.endsWith(".svg")
   );
 }

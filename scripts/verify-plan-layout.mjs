@@ -230,17 +230,17 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
   await boot(page, { explore: "flights" });
   await assertOnSummary(page, `${name} boot`, failures);
 
-  // Mobile Voyager mark opens Summary from Explore, and toggles back.
+  // Mobile Travis mark opens Summary from Explore, and toggles back.
   if (width <= 430) {
     await openExplore(page);
     await page.locator("#brandHomeBtn").click({ force: true });
     await page.waitForTimeout(200);
-    const afterVoyager = await page.evaluate(() => ({
+    const afterTravis = await page.evaluate(() => ({
       home: !document.getElementById("view-home")?.classList.contains("hidden"),
       pressed: document.getElementById("brandHomeBtn")?.getAttribute("aria-pressed"),
     }));
-    if (!afterVoyager.home || afterVoyager.pressed !== "true") {
-      failures.push(`${name}: Voyager mark did not open Summary`);
+    if (!afterTravis.home || afterTravis.pressed !== "true") {
+      failures.push(`${name}: Travis mark did not open Summary`);
     }
     await page.locator("#brandHomeBtn").click({ force: true });
     await page.waitForTimeout(200);
@@ -249,7 +249,7 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
       pressed: document.getElementById("brandHomeBtn")?.getAttribute("aria-pressed"),
     }));
     if (!toggled.explore || toggled.pressed !== "false") {
-      failures.push(`${name}: Voyager mark did not toggle back from Summary`);
+      failures.push(`${name}: Travis mark did not toggle back from Summary`);
     }
   }
 

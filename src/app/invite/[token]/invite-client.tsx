@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
-import { Voyager } from "@/components/voyager/Voyager";
+import { Travis } from "@/components/travis/Travis";
 import { GlassButton, GlassCard } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
 import { verifyPin } from "@/lib/pin";
@@ -43,7 +43,7 @@ export default function InviteJoinPage() {
     return (
       <div className="travis-shell grid min-h-dvh place-items-center px-5">
         <GlassCard className="w-full max-w-sm p-6 text-center" surface="frosted">
-          <Voyager size={64} expression="concerned" className="mx-auto" />
+          <Travis size={64} expression="concerned" className="mx-auto" />
           <h1 className="mt-3 font-display text-xl font-bold">Invite not found</h1>
           <p className="mt-2 text-sm text-[var(--muted-foreground)]">
             This link may have been rotated or turned off by the trip owner.
@@ -107,7 +107,7 @@ export default function InviteJoinPage() {
           transition={{ duration: 0.6 }}
           className="flex flex-col items-center"
         >
-          <Voyager size={110} expression="celebrating" pose="lift-off" color="#FFDA55" />
+          <Travis size={110} expression="celebrating" pose="lift-off" color="#FFDA55" />
           <p className="mt-6 text-sm font-semibold uppercase tracking-[0.2em] text-white/70">
             You&apos;ve been invited to
           </p>
@@ -131,7 +131,7 @@ export default function InviteJoinPage() {
     return (
       <div className="app-signin-shell flex min-h-dvh flex-col items-center justify-center px-5 py-10">
         <div className="w-full max-w-[380px]">
-          <Voyager size={64} expression="waiting" className="mx-auto" />
+          <Travis size={64} expression="waiting" className="mx-auto" />
           <h1 className="mt-4 text-center font-display text-2xl font-bold tracking-tight">
             Sign in to join
           </h1>
@@ -167,7 +167,7 @@ export default function InviteJoinPage() {
     return (
       <div className="app-signin-shell flex min-h-dvh flex-col items-center justify-center px-5 py-10">
         <div className="w-full max-w-[380px]">
-          <Voyager size={64} expression="concerned" className="mx-auto" />
+          <Travis size={64} expression="concerned" className="mx-auto" />
           <h1 className="mt-4 text-center font-display text-2xl font-bold tracking-tight">
             Enter PIN
           </h1>
@@ -260,7 +260,7 @@ export default function InviteJoinPage() {
 
   return (
     <div className="grid min-h-dvh place-items-center">
-      <Voyager size={88} expression="celebrating" pose="lift-off" />
+      <Travis size={88} expression="celebrating" pose="lift-off" />
       <p className="mt-4 font-display text-xl font-bold">Joined</p>
     </div>
   );

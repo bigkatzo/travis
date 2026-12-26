@@ -2726,7 +2726,7 @@ function migrateLegacyVotes(votes) {
 const UI_KEY = "travis_ui_state";
 /** Persisted UI prefs. `nav` is omitted so load/refresh always opens Summary. */
 const UI_FIELDS = ["dates", "datesOpen", "customArrive", "customDepart", "tier", "pkgSort", "fltStops", "fltSort", "fltVotedOnly", "stayCat", "staySort", "stayVotedOnly", "actMostVoted", "actVotedOnly", "areas", "planTab", "recFilter", "staysView", "resTab", "resSort", "resVotedOnly", "resNoVeto", "feedFilter", "exploreTab", "actSection", "foodFilter", "calDay", "planArrive", "planDepart", "planDatesManual"];
-/** Last non-Summary tab for Voyager icon toggle-back. */
+/** Last non-Summary tab for Travis icon toggle-back. */
 let homeReturnNav = "explore";
 const ACTIVITY_SECTIONS = ["all", "food", "culture", "entertainment", "outdoors", "business"];
 const ACTIVITY_SECTION_META = {
@@ -4871,7 +4871,7 @@ function showPicker() {
   ov.style.transform = "";
   if (!M) return;
   anim(ov, { opacity: [0, 1] }, { duration: 0.22 });
-  anim(".picker-voyager-wrap, .picker-eyebrow, .picker-brand, .picker-choose-row, .picker-choose", { opacity: [0, 1], y: [-10, 0] }, { duration: 0.38, ease: "easeOut" });
+  anim(".picker-travis-wrap, .picker-eyebrow, .picker-brand, .picker-choose-row, .picker-choose", { opacity: [0, 1], y: [-10, 0] }, { duration: 0.38, ease: "easeOut" });
   anim(".picker-glass", { opacity: [0, 1], y: [16, 0] }, { duration: 0.4, delay: 0.08, ease: PFP_EASE });
   const tiles = document.querySelectorAll(".profile-tile");
   anim(tiles, { opacity: [0, 1], scale: [0.78, 1], y: [14, 0] }, { ...SPRING_SOFT, delay: M.stagger ? M.stagger(0.04, { startDelay: 0.12 }) : 0 });
@@ -6777,7 +6777,7 @@ function syncBrandHomeActive(on) {
   }
 }
 
-/** Mobile header Voyager: open Summary, or toggle back to the previous tab. */
+/** Mobile header Travis: open Summary, or toggle back to the previous tab. */
 function toggleHomeFromBrand() {
   if (state.nav === "home") {
     const back = VIEWS.includes(homeReturnNav) && homeReturnNav !== "home" ? homeReturnNav : "explore";

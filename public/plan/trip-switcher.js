@@ -270,10 +270,10 @@ export function createTripSwitcherController(activeTrip) {
     if (railThumb && active) {
       if (active.cover) {
         railThumb.innerHTML = `<img src="${esc(active.cover)}" alt="" />`;
-        railThumb.classList.remove("is-voyager");
+        railThumb.classList.remove("is-travis");
       } else {
         railThumb.innerHTML = `<img src="/brand/mascot/expressions/idle.svg" alt="" />`;
-        railThumb.classList.add("is-voyager");
+        railThumb.classList.add("is-travis");
       }
     }
   }
@@ -475,7 +475,7 @@ export function createTripSwitcherController(activeTrip) {
   function triggerHtml({ rail = false } = {}) {
     if (rail) {
       return `<button type="button" class="trip-sw-rail" id="tripSwRailBtn" data-trip-sw-trigger aria-haspopup="dialog" aria-expanded="false" aria-label="${esc(shortName())}" title="${esc(shortName())}">
-        <span class="trip-sw-rail-thumb is-voyager" id="tripSwRailThumb"><img src="/brand/mascot/expressions/idle.svg" alt="" /></span>
+        <span class="trip-sw-rail-thumb is-travis" id="tripSwRailThumb"><img src="/brand/mascot/expressions/idle.svg" alt="" /></span>
         <span class="trip-sw-rail-meta">
           <span class="trip-sw-rail-name" data-trip-sw-label>${esc(shortName())}</span>
           ${CHEVRON}

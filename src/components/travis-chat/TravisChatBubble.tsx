@@ -1,12 +1,12 @@
 "use client";
 
-import { Voyager } from "@/components/voyager/Voyager";
-import type { VoyagerExpression } from "@/lib/types";
+import { Travis } from "@/components/travis/Travis";
+import type { TravisExpression } from "@/lib/types";
 
 type Props = {
   role: "user" | "assistant";
   content: string;
-  expression?: VoyagerExpression;
+  expression?: TravisExpression;
   showAvatar?: boolean;
 };
 
@@ -34,7 +34,7 @@ export function TravisChatBubble({
             aria-hidden
             className="pointer-events-none absolute left-1/2 top-1/2 h-10 w-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[color-mix(in_srgb,#19C76B_18%,transparent)] blur-lg"
           />
-          <Voyager size={36} expression={expression} pose="hover" />
+          <Travis size={36} expression={expression} pose="hover" />
         </div>
       ) : (
         <div className="w-9 shrink-0" />

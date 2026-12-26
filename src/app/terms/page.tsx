@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { Voyager } from "@/components/voyager/Voyager";
+import { Travis } from "@/components/travis/Travis";
 
 export const metadata: Metadata = {
   title: "Terms",
@@ -14,7 +14,7 @@ export default function TermsPage() {
     <main className="min-h-dvh bg-[#F6F5EF] px-5 py-12 text-[#0B1215] sm:px-8">
       <div className="mx-auto max-w-2xl">
         <Link href="/" className="inline-flex items-center gap-2.5">
-          <Voyager size={28} expression="idle" pose="hover" color="#19C76B" animate={false} />
+          <Travis size={28} expression="idle" pose="hover" color="#19C76B" animate={false} />
           <span className="font-display text-lg font-bold tracking-tight">Travis</span>
         </Link>
         <h1 className="mt-10 font-display text-3xl font-bold tracking-tight sm:text-4xl">

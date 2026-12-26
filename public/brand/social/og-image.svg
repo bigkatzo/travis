@@ -31,7 +31,7 @@
   <text x="80" y="395" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="28" font-weight="500" fill="#557066">Group trip planner for flights, stays, itineraries,</text>
   <text x="80" y="435" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="28" font-weight="500" fill="#557066">and splitting expenses.</text>
   <g transform="translate(880 175) scale(2.2)">
-    <g id="voyager">
+    <g id="travis">
   <g id="hull" transform="rotate(-14 64 64)">
     <path d="M64 19 C84.3 19 100.2 32.8 104.5 52.6 Q105 54.5 107.2 55.2 C117 58.8 123 64 123 70 C123 76.2 115.9 82.3 103.7 86 Q101.6 86.6 100.6 88.5 C93.4 102.5 80.6 110 64 110 C47.4 110 34.6 102.5 27.4 88.5 Q26.4 86.6 24.3 86 C12.1 82.3 5 76.2 5 70 C5 64 11 58.8 20.8 55.2 Q23 54.5 23.5 52.6 C27.8 32.8 43.7 19 64 19 Z" fill="#19C76B" fill-rule="evenodd"/>
   </g>

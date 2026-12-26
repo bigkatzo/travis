@@ -19,7 +19,7 @@ const nextConfig: NextConfig = {
       beforeFiles: [
         { source: "/plan", destination: "/plan/index.html" },
         { source: "/plan/", destination: "/plan/index.html" },
-        // Always serve the canonical Travis Voyager mark (never a stale default).
+        // Always serve the canonical Travis Travis mark (never a stale default).
         { source: "/plan/favicon.ico", destination: "/favicon.ico" },
         { source: "/plan/favicon-32.png", destination: "/favicon-32x32.png" },
         { source: "/plan/apple-touch-icon.png", destination: "/apple-touch-icon.png" },
