@@ -3497,7 +3497,7 @@ function currencyChipInnerHtml(code) {
 /**
  * Shared chip-only + Search currencies body used by:
  * long-hold header sheet, Settings → Edit options, replace panel.
- * (Add Expense uses a compact header-chip row + <select> — not this picker.)
+ * (Add Expense uses a compact header-chip row + More ⌄ disclosure — not this picker.)
  *
  * mode:
  *  - "toggle"  → multi-select header options (data-toggle-curr, .on)
@@ -8170,6 +8170,7 @@ function openTabExpenseSheet() {
     description: "",
     amountMajor: "",
     currency: initialCurrency,
+    currencyExpanded: false,
     payerId: me,
     splitMode: "equal",
     splitIds: splitPool.map(p => p.id),
@@ -8268,25 +8269,25 @@ function openTabExpenseSheet() {
     const pct = percentTotal();
     const allSelected = draft.splitIds.length === splitPool.length && splitPool.every(p => draft.splitIds.includes(p.id));
     const sym = draftSym();
-    // Compact: 1–3 header chips + full-catalog <select>. Full chip+search stays in Settings / header sheet.
+    // Compact: 1–3 header chips + More ⌄ disclosure for the rest of CURRENCY_CATALOG.
+    // Full chip+search stays in Settings / header sheet.
     const headerCurrencies = (state.currencyOptions || defaultCurrencyOptions())
       .filter(c => CURRENCY_CATALOG[c]);
     const currencyOutsideHeader = !headerCurrencies.includes(draft.currency);
+    const topRowCodes = currencyOutsideHeader
+      ? [...headerCurrencies, draft.currency]
+      : headerCurrencies;
+    const topRowSet = new Set(topRowCodes);
     const catalogCodes = filterCurrencyCatalog("");
-    const moreSelectOptions = [
-      `<option value=""${currencyOutsideHeader ? "" : " selected"}>More</option>`,
-      ...catalogCodes.map(code => {
-        const meta = CURRENCY_CATALOG[code] || { symbol: code };
-        const label = String(meta.symbol || code) === String(code)
-          ? code
-          : `${meta.symbol} ${code}`;
-        const selected = currencyOutsideHeader && code === draft.currency ? " selected" : "";
-        return `<option value="${esc(code)}"${selected}>${esc(label)}</option>`;
-      }),
-    ].join("");
-    const headerChips = headerCurrencies.map(code => {
-      const on = !currencyOutsideHeader && code === draft.currency;
+    const trayCodes = catalogCodes.filter(c => !topRowSet.has(c));
+    const currExpanded = !!draft.currencyExpanded;
+    const headerChips = topRowCodes.map(code => {
+      const on = code === draft.currency;
       return `<button type="button" class="curr-chip exp-curr-chip${on ? " on" : ""}" data-exp-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}" aria-label="${esc((CURRENCY_CATALOG[code]?.name || code))}">${currencyChipInnerHtml(code)}</button>`;
+    }).join("");
+    const trayChips = trayCodes.map(code => {
+      const on = code === draft.currency;
+      return `<button type="button" class="curr-chip exp-curr-chip${on ? " on" : ""}" data-exp-curr="${esc(code)}" data-exp-curr-tray="1" aria-pressed="${on ? "true" : "false"}" aria-label="${esc((CURRENCY_CATALOG[code]?.name || code))}">${currencyChipInnerHtml(code)}</button>`;
     }).join("");
 
     content.innerHTML = `
@@ -8303,10 +8304,17 @@ function openTabExpenseSheet() {
         <div class="exp-amount-row">
           <input id="tabAmount" class="tab-field exp-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${esc(String(draft.amountMajor))}" />
         </div>
-        <label class="exp-label" for="expCurrMore">Currency</label>
-        <div class="exp-curr-compact" role="group" aria-label="Expense currency">
-          ${headerChips}
-          <select id="expCurrMore" class="exp-curr-more${currencyOutsideHeader ? " on" : ""}" aria-label="More currencies">${moreSelectOptions}</select>
+        <label class="exp-label" id="expCurrLabel">Currency</label>
+        <div class="exp-curr-wrap${currExpanded ? " is-open" : ""}" id="expCurrWrap">
+          <div class="exp-curr-compact" role="group" aria-labelledby="expCurrLabel" aria-label="Expense currency">
+            ${headerChips}
+            <button type="button" class="exp-curr-toggle" id="expCurrToggle" aria-expanded="${currExpanded ? "true" : "false"}" aria-controls="expCurrTray" aria-label="${currExpanded ? "Hide more currencies" : "More currencies"}"><span class="exp-curr-toggle-label">More</span><span class="exp-curr-toggle-chev" aria-hidden="true">⌄</span></button>
+          </div>
+          <div class="exp-curr-tray" id="expCurrTray"${currExpanded ? "" : " inert"}>
+            <div class="exp-curr-tray-inner">
+              <div class="exp-curr-tray-chips" role="group" aria-label="More currencies">${trayChips}</div>
+            </div>
+          </div>
         </div>
 
         <label class="exp-label">Paid by</label>
@@ -8384,19 +8392,22 @@ function openTabExpenseSheet() {
     });
     content.querySelectorAll("[data-exp-curr]").forEach(b => b.addEventListener("click", () => {
       const next = b.dataset.expCurr;
-      if (!FX[next] || next === draft.currency) return;
-      draft.currency = next;
-      render();
-    }));
-    document.getElementById("expCurrMore")?.addEventListener("change", e => {
-      const next = e.target.value;
-      if (!next) return;
-      if (!FX[next] || next === draft.currency) {
-        // Keep select showing More when the active currency is already a header chip.
-        if (headerCurrencies.includes(draft.currency)) e.target.value = "";
+      const fromTray = b.hasAttribute("data-exp-curr-tray");
+      if (!FX[next]) return;
+      if (next === draft.currency) {
+        // Re-tapping the active chip (esp. from tray) still collapses the disclosure.
+        if (fromTray && draft.currencyExpanded) {
+          draft.currencyExpanded = false;
+          render();
+        }
         return;
       }
       draft.currency = next;
+      if (fromTray || draft.currencyExpanded) draft.currencyExpanded = false;
+      render();
+    }));
+    document.getElementById("expCurrToggle")?.addEventListener("click", () => {
+      draft.currencyExpanded = !draft.currencyExpanded;
       render();
     });
     content.querySelectorAll("[data-payer]").forEach(b => b.addEventListener("click", () => { draft.payerId = b.dataset.payer; render(); }));

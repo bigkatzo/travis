@@ -46,11 +46,16 @@ async function openAddExpense(page) {
 }
 
 async function selectCurrency(page, code) {
-  const chip = page.locator(`.exp-curr-chip[data-exp-curr="${code}"], .exp-curr-pill[data-exp-curr="${code}"]`);
-  if (await chip.count()) {
-    await chip.first().click();
+  const topChip = page.locator(`.exp-curr-compact .exp-curr-chip[data-exp-curr="${code}"], .exp-curr-compact .exp-curr-pill[data-exp-curr="${code}"]`);
+  if (await topChip.count()) {
+    await topChip.first().click();
   } else {
-    await page.locator("#expCurrMore, select.exp-curr-more").selectOption(code);
+    const toggle = page.locator("#expCurrToggle, .exp-curr-toggle");
+    if (await toggle.count()) {
+      const expanded = await toggle.first().getAttribute("aria-expanded");
+      if (expanded !== "true") await toggle.first().click();
+    }
+    await page.locator(`.exp-curr-tray [data-exp-curr="${code}"], [data-exp-curr="${code}"]`).first().click();
   }
   await page.waitForTimeout(150);
 }

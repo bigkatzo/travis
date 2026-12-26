@@ -1,7 +1,7 @@
 /**
  * Cross-entry-point check:
  * - Header long-hold sheet + Settings edit: full CURRENCY_CATALOG chip + search UI
- * - Add Expense: compact 1–3 header chips + More <select> (all catalog codes)
+ * - Add Expense: compact 1–3 header chips + More ⌄ disclosure tray (rest of catalog)
  */
 import { chromium } from "playwright";
 
@@ -81,6 +81,43 @@ function assertFullCatalog(label, info, { expectOn } = {}) {
   }
 }
 
+function inspectExpenseCurrency() {
+  const wrap = document.querySelector(".exp-curr-wrap");
+  const root = document.querySelector(".exp-curr-compact");
+  if (!root || !wrap) return { missing: true };
+  const search = wrap.querySelector("input[type='search']");
+  const nativeSelect = wrap.querySelector("select");
+  const chips = [...root.querySelectorAll(".curr-chip, .exp-curr-chip")].map(
+    (b) => b.dataset.expCurr
+  );
+  const on = [...root.querySelectorAll(".curr-chip.on, .exp-curr-chip.on")].map(
+    (b) => b.dataset.expCurr
+  );
+  const toggle = wrap.querySelector("#expCurrToggle, .exp-curr-toggle");
+  const tray = wrap.querySelector("#expCurrTray, .exp-curr-tray");
+  const trayChips = tray
+    ? [...tray.querySelectorAll(".curr-chip, .exp-curr-chip")].map((b) => b.dataset.expCurr)
+    : [];
+  const toggleText = (toggle?.textContent || "").replace(/\s+/g, " ").trim();
+  return {
+    missing: false,
+    hasSearch: !!search,
+    hasNativeSelect: !!nativeSelect,
+    chipCount: chips.length,
+    chips,
+    on,
+    hasToggle: !!toggle,
+    toggleText,
+    expanded: wrap.classList.contains("is-open"),
+    toggleExpanded: toggle?.getAttribute("aria-expanded") === "true",
+    trayCount: trayChips.length,
+    trayHasZar: trayChips.includes("ZAR"),
+    trayHasClp: trayChips.includes("CLP"),
+    trayHasPen: trayChips.includes("PEN"),
+    paidByVisible: !!document.querySelector(".exp-payer-row, [data-payer]"),
+  };
+}
+
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({
   viewport: { width: 390, height: 844 },
@@ -127,7 +164,7 @@ await page.waitForTimeout(80);
 await page.keyboard.press("Escape");
 await page.waitForTimeout(300);
 
-// 3) Add Expense — compact chips + More select (NOT full catalog chip grid)
+// 3) Add Expense — compact chips + More ⌄ disclosure (NOT full catalog chip grid / native select)
 await page.goto(`${base}?profile=Arik&tab=tab&v=${Date.now()}`, { waitUntil: "domcontentloaded" });
 await page.evaluate(() => {
   document.getElementById("splash")?.remove();
@@ -167,114 +204,86 @@ const clicked = await page.evaluate(() => {
 console.log("expense open via", clicked);
 await page.waitForTimeout(600);
 
-let exp = await page.evaluate(() => {
-  const root = document.querySelector(".exp-curr-compact");
-  if (!root) return { missing: true };
-  const search = root.querySelector("input[type='search']");
-  const chips = [...root.querySelectorAll(".curr-chip, .exp-curr-chip")].map(
-    (b) => b.dataset.expCurr
-  );
-  const on = [...root.querySelectorAll(".curr-chip.on, .exp-curr-chip.on")].map(
-    (b) => b.dataset.expCurr
-  );
-  const select = root.querySelector("#expCurrMore, select.exp-curr-more");
-  const optionValues = select
-    ? [...select.options].map((o) => o.value).filter(Boolean)
-    : [];
-  return {
-    missing: false,
-    hasSearch: !!search,
-    chipCount: chips.length,
-    chips,
-    on,
-    hasSelect: !!select,
-    selectOn: !!(select && select.classList.contains("on")),
-    selectValue: select?.value ?? null,
-    optionCount: optionValues.length,
-    hasPenOpt: optionValues.includes("PEN"),
-    hasZarOpt: optionValues.includes("ZAR"),
-    hasClpOpt: optionValues.includes("CLP"),
-    paidByVisible: !!document.querySelector(".exp-payer-row, [data-payer]"),
-  };
-});
+let exp = await page.evaluate(inspectExpenseCurrency);
 if (exp.missing) {
   await page.getByRole("button", { name: /add/i }).first().click({ timeout: 3000 }).catch(() => {});
   await page.waitForTimeout(500);
-  exp = await page.evaluate(() => {
-    const root = document.querySelector(".exp-curr-compact");
-    if (!root) return { missing: true };
-    const search = root.querySelector("input[type='search']");
-    const chips = [...root.querySelectorAll(".curr-chip, .exp-curr-chip")].map(
-      (b) => b.dataset.expCurr
-    );
-    const on = [...root.querySelectorAll(".curr-chip.on, .exp-curr-chip.on")].map(
-      (b) => b.dataset.expCurr
-    );
-    const select = root.querySelector("#expCurrMore, select.exp-curr-more");
-    const optionValues = select
-      ? [...select.options].map((o) => o.value).filter(Boolean)
-      : [];
-    return {
-      missing: false,
-      hasSearch: !!search,
-      chipCount: chips.length,
-      chips,
-      on,
-      hasSelect: !!select,
-      selectOn: !!(select && select.classList.contains("on")),
-      selectValue: select?.value ?? null,
-      optionCount: optionValues.length,
-      hasPenOpt: optionValues.includes("PEN"),
-      hasZarOpt: optionValues.includes("ZAR"),
-      hasClpOpt: optionValues.includes("CLP"),
-      paidByVisible: !!document.querySelector(".exp-payer-row, [data-payer]"),
-    };
-  });
+  exp = await page.evaluate(inspectExpenseCurrency);
 }
 
 if (exp.missing) fail("expense: missing compact currency row");
 else {
   if (exp.hasSearch) fail("expense: should not show search box");
   else ok("expense: no search box");
+  if (exp.hasNativeSelect) fail("expense: native <select> should be gone");
+  else ok("expense: no native select");
   if (exp.chipCount < 1 || exp.chipCount > 3) fail(`expense: expected 1–3 chips, got ${exp.chipCount}`);
   else ok(`expense: ${exp.chipCount} header chips (${exp.chips.join(",")})`);
   if (!exp.chips.includes("USD") || !exp.chips.includes("PEN") || !exp.chips.includes("NZD")) {
     fail(`expense: chips should match header opts, got ${exp.chips}`);
   } else ok("expense: chips match header opts");
-  if (!exp.hasSelect) fail("expense: missing More select");
-  else ok("expense: has More select");
-  if (exp.optionCount < 20) fail(`expense: select catalog too small (${exp.optionCount})`);
-  else ok(`expense: select catalog size ${exp.optionCount}`);
-  if (!exp.hasPenOpt || !exp.hasZarOpt || !exp.hasClpOpt) fail("expense: select missing PEN/ZAR/CLP");
-  else ok("expense: select has PEN/ZAR/CLP");
+  if (!exp.hasToggle) fail("expense: missing More ⌄ disclosure toggle");
+  else ok("expense: has More ⌄ disclosure toggle");
+  if (!/More/i.test(exp.toggleText || "") || !/⌄|v/i.test(exp.toggleText || "")) {
+    fail(`expense: toggle should read More ⌄, got "${exp.toggleText}"`);
+  } else ok(`expense: toggle label "${exp.toggleText}"`);
+  if (exp.expanded || exp.toggleExpanded) fail("expense: disclosure should start collapsed");
+  else ok("expense: disclosure starts collapsed");
+  if (exp.trayCount < 20) fail(`expense: tray catalog too small (${exp.trayCount})`);
+  else ok(`expense: tray catalog size ${exp.trayCount}`);
+  if (!exp.trayHasZar || !exp.trayHasClp) fail("expense: tray missing ZAR/CLP");
+  else ok("expense: tray has ZAR/CLP");
+  if (exp.trayHasPen) fail("expense: tray should omit header currencies (PEN)");
+  else ok("expense: tray omits header currencies");
   if (exp.on.length !== 1 || exp.on[0] !== "USD") fail(`expense: expected USD chip active, got ${exp.on}`);
   else ok("expense: USD chip active");
-  if (exp.selectOn) fail("expense: More select should not be active when a header chip is selected");
-  else ok("expense: More select idle while chip selected");
   if (!exp.paidByVisible) fail("expense: Paid by not visible");
   else ok("expense: Paid by visible");
 }
 
-if (!exp.missing && exp.hasSelect) {
-  await page.selectOption("#expCurrMore", "ZAR");
+if (!exp.missing && exp.hasToggle) {
+  await page.locator("#expCurrToggle").click();
   await page.waitForTimeout(120);
+  const opened = await page.evaluate(() => {
+    const wrap = document.querySelector(".exp-curr-wrap");
+    const toggle = document.querySelector("#expCurrToggle");
+    return {
+      expanded: wrap?.classList.contains("is-open"),
+      aria: toggle?.getAttribute("aria-expanded"),
+    };
+  });
+  if (!opened.expanded || opened.aria !== "true") {
+    fail(`expense: disclosure did not open (expanded=${opened.expanded} aria=${opened.aria})`);
+  } else ok("expense: disclosure opens on More ⌄ tap");
+
+  await page.locator('.exp-curr-tray [data-exp-curr="ZAR"]').click();
+  await page.waitForTimeout(150);
   const after = await page.evaluate(() => {
+    const wrap = document.querySelector(".exp-curr-wrap");
     const root = document.querySelector(".exp-curr-compact");
+    const chips = [...root.querySelectorAll(".curr-chip, .exp-curr-chip")].map(
+      (b) => b.dataset.expCurr
+    );
     const on = [...root.querySelectorAll(".curr-chip.on, .exp-curr-chip.on")].map(
       (b) => b.dataset.expCurr
     );
-    const select = root.querySelector("#expCurrMore");
+    const tray = wrap.querySelector(".exp-curr-tray");
+    const trayHasZar = !!tray?.querySelector('[data-exp-curr="ZAR"]');
     return {
+      chips,
       on,
-      selectOn: select?.classList.contains("on"),
-      selectValue: select?.value,
+      expanded: wrap.classList.contains("is-open"),
+      trayHasZar,
     };
   });
-  if (after.on.length) fail(`expense: chips should clear when outside currency picked, got ${after.on}`);
-  else ok("expense: chips cleared for outside currency");
-  if (!after.selectOn || after.selectValue !== "ZAR") {
-    fail(`expense: select should be active ZAR, got on=${after.selectOn} value=${after.selectValue}`);
-  } else ok("expense: select active for ZAR");
+  if (after.expanded) fail("expense: tray should collapse after picking ZAR");
+  else ok("expense: tray collapses after pick");
+  if (!after.chips.includes("ZAR")) fail(`expense: ZAR should stay in top row when collapsed, got ${after.chips}`);
+  else ok("expense: ZAR kept visible in top row");
+  if (after.on.length !== 1 || after.on[0] !== "ZAR") fail(`expense: expected ZAR active, got ${after.on}`);
+  else ok("expense: ZAR chip active");
+  if (after.trayHasZar) fail("expense: ZAR should leave tray while pinned in top row");
+  else ok("expense: ZAR omitted from tray while selected");
 }
 
 await browser.close();
