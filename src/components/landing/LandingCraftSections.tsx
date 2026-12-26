@@ -179,7 +179,7 @@ export function TellTravisSection() {
             transition={{ duration: 0.5, delay: reduce ? 0 : 0.08, ease: EASE }}
             className="mt-4 max-w-sm text-base text-[#4B5563] sm:text-lg"
           >
-            Share dates, budget, or vibe in a private note. The shared trip stays current.
+            Share your dates, budget, and vibe. Travis handles the back-and-forth so everyone is happy.
           </motion.p>
 
           <div

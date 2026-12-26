@@ -73,7 +73,7 @@ const BENEFITS = [
   {
     id: "happen",
     title: "Make the trip actually happen.",
-    body: 'Turn "we should go" texts into real dates and picks.',
+    body: 'Turn "we should go" texts into real adventures, not dead group chats.',
     step: undefined as string | undefined,
     band: "canvas" as const,
     destination: undefined as DestinationVariant | undefined,
@@ -91,7 +91,7 @@ const BENEFITS = [
   {
     id: "organize",
     title: "Everything in one live plan.",
-    body: "Shared itinerary for flights, stays, and updates. Zero spreadsheets.",
+    body: "Everyone stays synced on flights, stays, and changes. No spreadsheets, no buried links.",
     step: "04",
     band: "canvas" as const,
     destination: undefined as DestinationVariant | undefined,
