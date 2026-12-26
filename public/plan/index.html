@@ -493,19 +493,14 @@
       width: 100%;
       min-width: 0;
     }
-    /* Explore tabs + calendar toggle share one row; date chips sit directly under */
+    /* Mobile: Explore tabs + calendar toggle share one row; date chips sit directly under.
+       Desktop (≥1024): row is a plain block so .explore-tabs keep pre-PR #102 full-width styling. */
     .explore-tabs-row {
       display: flex;
       align-items: center;
       gap: 8px;
       width: 100%;
       min-width: 0;
-    }
-    .explore-tabs-row .explore-tabs {
-      flex: 1 1 auto;
-      min-width: 0;
-      width: auto;
-      max-width: none;
     }
     /* Same neutral shell as .bell-btn; open/closed is icon contrast only */
     .dates-toggle-btn,
@@ -618,7 +613,10 @@
       width: 100%;
       max-width: none;
     }
+    /* Same as pre-PR #102: Explore/Plan sub-tabs span the pin band */
+    .pin-band .explore-tabs,
     .pin-band .plan-tabs,
+    .pin-tabs-slot .explore-tabs,
     .pin-tabs-slot .plan-tabs {
       margin: 0;
       width: 100%;
@@ -2446,8 +2444,17 @@
       box-shadow: none;
     }
     @media (min-width: 700px) {
-      .explore-tabs-row .explore-tabs { max-width: 420px; flex: 0 1 420px; }
+      .explore-tabs { max-width: 420px; }
       .plan-tabs { max-width: 460px; }
+    }
+    /* Mobile only: share one row with the calendar toggle (compact) */
+    @media (max-width: 1023px) {
+      .explore-tabs-row .explore-tabs {
+        flex: 1 1 auto;
+        min-width: 0;
+        width: auto;
+        max-width: none;
+      }
     }
     .explore-tab, .plan-tab {
       flex: 1 1 0;
@@ -5626,11 +5633,18 @@
       #exploreTabsBand > .date-strip-mobile-host {
         display: none !important;
       }
-      .explore-tabs-row .explore-tabs {
-        flex: 0 1 420px;
-        max-width: 420px;
-        width: 100%;
+      /* Restore pre-PR #102 Explore sub-tabs: full pin-band width (not a left-shrunk flex pill) */
+      .explore-tabs-row {
+        display: block;
       }
+      .explore-tabs-row .explore-tabs,
+      .pin-band .explore-tabs,
+      .pin-tabs-slot .explore-tabs {
+        width: 100%;
+        max-width: none;
+        flex: none;
+      }
+      .explore-tabs { max-width: 460px; }
       .dates-toggle-slot {
         width: 36px;
         height: 36px;

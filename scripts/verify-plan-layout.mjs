@@ -113,6 +113,17 @@ async function measureChrome(page, { expectDock = true } = {}) {
       cal: box(cal),
       calSlot: box(q("#datesToggleSlot")),
       exploreTabs: box(exploreTabs),
+      exploreTabsBand: box(exploreBand),
+      exploreTabsFullWidth: (() => {
+        if (!exploreTabs || !exploreBand) return false;
+        const tabsW = exploreTabs.getBoundingClientRect().width;
+        const bandBox = exploreBand.getBoundingClientRect();
+        const cs = getComputedStyle(exploreBand);
+        const pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+        const inner = bandBox.width - pad;
+        // Pre-PR #102: tabs fill the pin-band content box (not a ~420px left pill)
+        return tabsW > 600 && Math.abs(tabsW - inner) < 8;
+      })(),
       dock: expectDock ? box(dock) : null,
       dockCenters: expectDock
         ? dockBtns.map((b) => {
@@ -258,6 +269,12 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
         if (m.calInlineWithTabs) failures.push(`${step.label}: desktop must not show calendar inline with Explore tabs`);
         if (m.stripUnderTabs) failures.push(`${step.label}: desktop must not show date chips under Explore tabs`);
         if (!m.stripInHeader) failures.push(`${step.label}: desktop date chips should live in the top header`);
+        // Pre-PR #102: Explore sub-tabs span the pin band (not a left-shrunk ~420px pill)
+        if (!m.exploreTabsFullWidth) {
+          failures.push(
+            `${step.label}: desktop Explore tabs should span pin band width (tabs=${m.exploreTabs?.width?.toFixed?.(1)}, band=${m.exploreTabsBand?.width?.toFixed?.(1)})`
+          );
+        }
       } else {
         if (!m.calInlineWithTabs) failures.push(`${step.label}: mobile calendar toggle should sit inline with Explore tabs`);
         if (m.calInHeader) failures.push(`${step.label}: mobile calendar must not live in the top header`);
