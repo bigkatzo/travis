@@ -211,6 +211,7 @@
       background:
         radial-gradient(120% 80% at 50% 0%, #1d1d1f 0%, #0e0e10 55%, #09090B 100%);
     }
+    .picker-overlay.hidden { display: none; }
     .picker-overlay::before {
       content: "";
       position: absolute; inset: 0; pointer-events: none; opacity: 0.045;
@@ -5737,15 +5738,10 @@
       </div>
     </div>
   </div>
-  <script>
-    try {
-      var splashProfile = new URLSearchParams(location.search).get("profile") || localStorage.getItem("travis_profile");
-      if (splashProfile) document.getElementById("splash").classList.add("hidden");
-    } catch (e) {}
-  </script>
-
-
   <!-- Desktop left rail (Store.fun style) — lg+ only -->
+  <!-- Splash stays visible during boot/hydrate for returning users (covers load
+       instead of #pickerOverlay). #pickerOverlay starts with .hidden in HTML.
+       playSplash() dismisses splash; showPicker() only runs when a profile is needed. -->
   <aside id="deskRail" class="desk-rail" aria-label="Desktop navigation">
     <div class="desk-rail-panel">
       <div class="desk-rail-head">
@@ -5813,7 +5809,7 @@
   </button>
 
   <!-- Profile picker -->
-  <div id="pickerOverlay" class="picker-overlay" role="dialog" aria-modal="true" aria-label="Select profile">
+  <div id="pickerOverlay" class="picker-overlay hidden" role="dialog" aria-modal="true" aria-label="Select profile">
     <div class="picker-inner">
       <div class="picker-voyager-wrap">
         <img class="picker-voyager" src="/brand/mascot/expressions/idle.svg" width="84" height="84" alt="" />

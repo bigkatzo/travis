@@ -4662,16 +4662,17 @@ function flyAvatarToHeader(sourceEl, profile, onDone) {
 
 function showPicker() {
   const ov = document.getElementById("pickerOverlay");
-  ov.classList.remove("hidden");
-  ov.style.opacity = "";
-  ov.style.transform = "";
-  // Warm decode cache before (re)painting tiles so imgs never start grey.
+  // Warm decode + populate #profileGrid BEFORE revealing the overlay so the
+  // first paint never flashes an empty black Netflix screen.
   preloadAllProfileAvatars();
   renderPicker();
   document.querySelectorAll(".profile-tile").forEach(t => {
     t.classList.toggle("current", t.dataset.pick === state.profileId);
     t.style.opacity = ""; t.style.transform = "";
   });
+  ov.classList.remove("hidden");
+  ov.style.opacity = "";
+  ov.style.transform = "";
   if (!M) return;
   anim(ov, { opacity: [0, 1] }, { duration: 0.22 });
   anim(".picker-voyager-wrap, .picker-eyebrow, .picker-brand, .picker-choose-row, .picker-choose", { opacity: [0, 1], y: [-10, 0] }, { duration: 0.38, ease: "easeOut" });
@@ -9505,12 +9506,18 @@ function stopSplashMedia(splash) {
 
 function playSplash() {
   const splash = document.getElementById("splash");
-  if (!splash) return;
-  if (state.profileId) {
-    splash.classList.add("hidden");
-    stopSplashMedia(splash);
+  const needsProfile = !state.profileId;
+  // Never use #pickerOverlay as a loading screen — keep it hidden until the
+  // trip-specific #splash finishes (first visit) or forever (returning users).
+  // Grid stays pre-populated behind the scenes.
+  document.getElementById("pickerOverlay")?.classList.add("hidden");
+
+  if (!splash) {
+    if (needsProfile) showPicker();
     return;
   }
+
+  // Trip/project splash (cover, title, branding via applyTripChrome) — not a blank overlay.
   applyTripChrome();
   // Kick iOS autoplay after user gesture isn't required for muted+playsinline,
   // but ensure play() is attempted once the element is ready.
@@ -9530,6 +9537,8 @@ function playSplash() {
     setTimeout(() => {
       splash.classList.add("hidden");
       stopSplashMedia(splash);
+      // Reveal dark Netflix picker only after trip splash when a profile is still needed.
+      if (needsProfile) showPicker();
     }, hideMs);
   };
   splash.addEventListener("pointerup", close, { once: true });
@@ -9537,7 +9546,8 @@ function playSplash() {
   splash.addEventListener("keydown", e => {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); close(); }
   });
-  const wait = reduced ? 900 : 2800;
+  // Returning users: trip splash covers hydrate (picker stays hidden). First visit: longer beat.
+  const wait = needsProfile ? (reduced ? 900 : 2800) : (reduced ? 500 : 1100);
   setTimeout(close, wait);
 }
 
@@ -9593,13 +9603,14 @@ const tripSwitcher = createTripSwitcherController(TRIP || {
 /* ---------------- boot ---------------- */
 applyTripChrome();
 preloadAllProfileAvatars();
-renderPicker();
+renderPicker(); // populate #profileGrid while overlay stays .hidden
 renderDateStrip();
 loadCurrency(state.profileId);
 updateProfileBtn();
 wireSignInNudge();
-if (state.profileId) document.getElementById("pickerOverlay").classList.add("hidden");
-else showPicker();
+/* Overlay starts with .hidden in HTML. Splash covers load/hydrate for everyone.
+   showPicker() runs only after splash (no saved profile) or Switch profile —
+   never as an empty/loading screen. */
 playSplash();
 
 document.getElementById("pickerSkip").addEventListener("click", () => {
