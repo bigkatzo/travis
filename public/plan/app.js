@@ -9126,6 +9126,44 @@ function resetDeck(gridId, sig) {
 }
 
 
+/** Short trip label for the browser tab (`Madrid · Travis`). */
+function tripTabLabel() {
+  const id = activeTripId();
+  const isMadrid = canonicalizeMadridTripId(id) === MADRID_CANONICAL_TRIP_ID;
+  if (!isMadrid) {
+    try {
+      const trips = readDemoTrips();
+      const row = trips.find((t) => t && t.id === id);
+      if (row) {
+        const dest = String(row.destination || row.location || row.city || "")
+          .split(",")[0]
+          .trim();
+        if (dest) return dest;
+        const name = String(row.name || "").trim();
+        if (name) {
+          // Prefer a trailing city segment when the name is "Friends · Lisbon".
+          const parts = name.split("·").map((p) => p.trim()).filter(Boolean);
+          if (parts.length > 1) return parts[parts.length - 1];
+          return name;
+        }
+      }
+    } catch {}
+  }
+  const trip = typeof TRIP !== "undefined" ? TRIP : null;
+  const fromTrip = String(
+    (trip && (trip.location || trip.city)) || "",
+  ).trim();
+  if (fromTrip) return fromTrip.split(",")[0].trim() || fromTrip;
+  return "Trip";
+}
+
+function syncDocumentTitle(label) {
+  const name = String(label || tripTabLabel() || "Trip").trim() || "Trip";
+  try {
+    document.title = name + " · Travis";
+  } catch {}
+}
+
 function applyTripChrome() {
   const trip = TRIP || {};
   const splashCfg = trip.splash || {};
@@ -9160,6 +9198,7 @@ function applyTripChrome() {
   setText("pickerEyebrow", trip.inviteEyebrow || [trip.location, trip.dateLabel].filter(Boolean).join(" · "));
   setText("pickerBrand", trip.name);
   setText("pickerChoose", trip.inviteChoose || "Who’s joining?");
+  syncDocumentTitle();
 }
 
 function stopSplashMedia(splash) {

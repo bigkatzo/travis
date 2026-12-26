@@ -5,6 +5,7 @@ import { NOINDEX_ROBOTS, SITE_URL } from "@/lib/seo";
 import {
   invitePosterDescription,
   invitePosterTitle,
+  inviteTabTitle,
   resolveTripInvitePoster,
 } from "@/lib/trip-invite-og";
 import JoinByCodePage from "./join-client";
@@ -15,16 +16,18 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { code } = await params;
   const poster = resolveTripInvitePoster(code);
   const normalized = poster.code || "trip";
-  const title = invitePosterTitle(poster);
+  const tabTitle = inviteTabTitle(poster);
+  const ogTitle = invitePosterTitle(poster);
   const description = invitePosterDescription(poster);
   const ogImageUrl = `${SITE_URL}/t/${normalized}/opengraph-image`;
 
   return {
-    title,
+    // Becomes `<Trip> · Travis` via the root title template.
+    title: tabTitle,
     description,
     robots: NOINDEX_ROBOTS,
     openGraph: {
-      title,
+      title: ogTitle,
       description,
       url: poster.shareUrl,
       images: [
@@ -32,13 +35,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
           url: ogImageUrl,
           width: 1200,
           height: 630,
-          alt: title,
+          alt: ogTitle,
         },
       ],
     },
     twitter: {
       card: "summary_large_image",
-      title,
+      title: ogTitle,
       description,
       images: [ogImageUrl],
     },

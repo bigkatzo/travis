@@ -94,10 +94,30 @@ export function invitePosterDescription(poster: TripInvitePoster): string {
     .join(" · ");
 }
 
+/** Social / OG headline for invite posters (not the browser tab title). */
 export function invitePosterTitle(poster: TripInvitePoster): string {
   if (poster.known) return `Join ${poster.title}`;
   if (poster.code && poster.code !== "trip") {
     return `Join ${displayShareCode(poster.code)}`;
   }
   return "Join trip on Travis";
+}
+
+/**
+ * Short trip label for the browser tab: `Madrid · Travis` (template adds · Travis).
+ * Prefers destination city, then trip name, then share code.
+ */
+export function inviteTabTitle(poster: TripInvitePoster): string {
+  if (poster.known) {
+    const dest = String(poster.destination || "")
+      .split(",")[0]
+      .trim();
+    if (dest) return dest;
+    const name = String(poster.title || "").trim();
+    if (name) return name;
+  }
+  if (poster.code && poster.code !== "trip") {
+    return displayShareCode(poster.code);
+  }
+  return "Trip";
 }

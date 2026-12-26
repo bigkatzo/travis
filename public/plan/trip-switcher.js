@@ -248,6 +248,13 @@ export function createTripSwitcherController(activeTrip) {
     return shortLabel(trips.find((t) => t.active) || trips[0] || { shortName: "Madrid" });
   }
 
+  function syncDocumentTitle(label) {
+    const name = String(label || shortName() || "Trip").trim() || "Trip";
+    try {
+      document.title = `${name} · Travis`;
+    } catch {}
+  }
+
   function syncTriggers() {
     const label = shortName();
     document.querySelectorAll("[data-trip-sw-label]").forEach((el) => {
@@ -257,6 +264,7 @@ export function createTripSwitcherController(activeTrip) {
       el.setAttribute("aria-label", label);
       el.setAttribute("title", label);
     });
+    syncDocumentTitle(label);
     const railThumb = document.getElementById("tripSwRailThumb");
     const active = trips.find((t) => t.active) || trips[0];
     if (railThumb && active) {
@@ -321,6 +329,9 @@ export function createTripSwitcherController(activeTrip) {
         const href = btn.getAttribute("data-trip-href");
         const isActive = btn.getAttribute("aria-current") === "true";
         if (href && !isActive) {
+          const tripId = btn.getAttribute("data-trip-id");
+          const next = trips.find((t) => t.id === tripId);
+          if (next?.shortName) syncDocumentTitle(next.shortName);
           navigateTop(href);
           return;
         }
