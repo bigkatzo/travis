@@ -295,7 +295,7 @@ async function runViewport(browser, { width, height, isMobile, label: vpLabel })
   if (!curr.hasSearch) fail(`${vpLabel}: currency picker missing search`);
   else if (curr.hasList) fail(`${vpLabel}: currency picker still has row list`);
   else ok(`${vpLabel}: currency chip-only with search`);
-  if (!/in header/.test(curr.hint)) fail(`${vpLabel}: currency hint missing "in header" (${curr.hint})`);
+  if (!/selected · tap to change/.test(curr.hint)) fail(`${vpLabel}: currency hint missing "selected · tap to change" (${curr.hint})`);
   if (curr.dupes.length) fail(`${vpLabel}: duplicate chips ${curr.dupes.join(",")}`);
   else ok(`${vpLabel}: CHF chip="${curr.chf}"`);
   if (isMobile) await page.screenshot({ path: path.join(ARTIFACTS, "fix-currencies-mobile.png"), fullPage: false });

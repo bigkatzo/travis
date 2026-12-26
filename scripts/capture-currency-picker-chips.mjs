@@ -75,7 +75,7 @@ if (!check.hasPen || !check.hasNzd || !check.hasZar || !check.hasClp) {
   throw new Error(`full catalog missing: PEN=${check.hasPen} NZD=${check.hasNzd} ZAR=${check.hasZar} CLP=${check.hasClp}`);
 }
 if (check.catalogSize < 20) throw new Error(`catalog too small: ${check.catalogSize}`);
-if (!/3\/3 in header/.test(check.hint)) throw new Error(`bad hint: ${check.hint}`);
+if (!/^3 selected · tap to change$/.test(check.hint)) throw new Error(`bad hint: ${check.hint}`);
 if (!check.on.includes("PEN")) throw new Error("PEN selected but not green");
 
 // Search "Peruvian" / "PEN" / "Sol"

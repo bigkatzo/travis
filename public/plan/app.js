@@ -3616,7 +3616,7 @@ function renderSettingsCurrencySection() {
         <h4>Currency</h4>
         <button type="button" class="set-link-btn" id="setCurrEditBtn">${replaceTarget ? "Done" : (currencyEditOpen ? "Done" : "Edit options")}</button>
       </div>
-      <p class="set-note">Defaults: USD · your local (${esc(local)}) · ${esc((typeof TRIP !== "undefined" && TRIP.city) || "trip")} (${esc(dest)}). Pick 1–${MAX_CURRENCY_OPTIONS} for the header.</p>
+      <p class="set-note">Defaults: USD · your local (${esc(local)}) · ${esc((typeof TRIP !== "undefined" && TRIP.city) || "trip")} (${esc(dest)}). Pick 1–${MAX_CURRENCY_OPTIONS} currencies.</p>
       <div class="set-curr-switch" id="setCurrSwitch" role="group" aria-label="Display currency">
         ${opts.map(code => {
           const meta = CURRENCY_CATALOG[code] || { symbol: code };
@@ -3635,7 +3635,7 @@ function renderSettingsCurrencySection() {
             query: currencyEditQuery,
             pinnedOpts: opts,
             searchId: "currEditSearch",
-            hintHtml: `<div class="curr-edit-hint">${onCount}/${MAX_CURRENCY_OPTIONS} in header · tap to toggle</div>`,
+            hintHtml: `<div class="curr-edit-hint">${onCount} selected · tap to change</div>`,
             ariaLabel: "Currency options",
             mode: "toggle",
           })}
@@ -3774,7 +3774,7 @@ function renderCurrencyPicker() {
     <div class="sheet-head">
       <div>
         <div class="sheet-title">Currencies</div>
-        <div class="sheet-sub">Pick up to ${MAX_CURRENCY_OPTIONS} for the header</div>
+        <div class="sheet-sub">Choose up to ${MAX_CURRENCY_OPTIONS} currencies</div>
       </div>
       <button class="sheet-close" id="currReplaceClose" type="button" aria-label="Done">${ICON.x}</button>
     </div>
@@ -3782,7 +3782,7 @@ function renderCurrencyPicker() {
       query: replaceQuery,
       pinnedOpts: opts,
       searchId: "currPickerSearch",
-      hintHtml: `<p class="curr-picker-hint">${onCount}/${MAX_CURRENCY_OPTIONS} in header · tap to toggle</p>`,
+      hintHtml: `<p class="curr-picker-hint">${onCount} selected · tap to change</p>`,
       ariaLabel: "Currencies",
       mode: "toggle",
     })}
@@ -8042,7 +8042,7 @@ function openTabExpenseSheet() {
             query: draft.currencyQuery,
             pinnedOpts: expensePinned,
             searchId: "expCurrSearch",
-            hintHtml: `<div class="curr-edit-hint">Currency · full catalog</div>`,
+            hintHtml: `<div class="curr-edit-hint">Currency</div>`,
             ariaLabel: "Expense currency",
             mode: "single",
             activeCode: draft.currency,
