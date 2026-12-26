@@ -38,6 +38,39 @@ export const DEST_PLACEHOLDERS = [
 ] as const;
 
 const ROTATE_MS = 3200;
+const DEST_PLACEHOLDER_SESSION_KEY = "travis.destPlaceholderStart";
+
+function readPreviousStartIndex(): number | null {
+  try {
+    const raw = sessionStorage.getItem(DEST_PLACEHOLDER_SESSION_KEY);
+    if (raw == null) return null;
+    const n = Number.parseInt(raw, 10);
+    if (!Number.isFinite(n)) return null;
+    const len = DEST_PLACEHOLDERS.length;
+    return ((n % len) + len) % len;
+  } catch {
+    return null;
+  }
+}
+
+function writeStartIndex(index: number) {
+  try {
+    sessionStorage.setItem(DEST_PLACEHOLDER_SESSION_KEY, String(index));
+  } catch {
+    /* private mode / unavailable — rotation still works without persistence */
+  }
+}
+
+/** Random index in [0, len), optionally excluding the previous reload's start. */
+function pickRandomStartIndex(exclude: number | null): number {
+  const len = DEST_PLACEHOLDERS.length;
+  if (len <= 1) return 0;
+  if (exclude == null || exclude < 0 || exclude >= len) {
+    return Math.floor(Math.random() * len);
+  }
+  const pick = Math.floor(Math.random() * (len - 1));
+  return pick >= exclude ? pick + 1 : pick;
+}
 
 /**
  * Opening hero used by Create Trip (and any empty Travis chat surface).
@@ -55,7 +88,9 @@ export function TravisChatHero({
   minLength = 8,
 }: Props) {
   const reduceMotion = useReducedMotion();
+  // Fixed SSR/hydration start; real start index is chosen client-side on mount.
   const [rotatingIndex, setRotatingIndex] = useState(0);
+  const [seeded, setSeeded] = useState(false);
   const [visible, setVisible] = useState(true);
   const isEmpty = value.trim().length === 0;
   const shouldRotate = !placeholder && isEmpty;
@@ -63,7 +98,19 @@ export function TravisChatHero({
     placeholder ?? DEST_PLACEHOLDERS[rotatingIndex % DEST_PLACEHOLDERS.length];
 
   useEffect(() => {
-    if (!shouldRotate) return;
+    // Defer past the first paint so SSR/hydration stay on index 0, then seed
+    // a random start (skipping the previous reload via sessionStorage).
+    const id = window.setTimeout(() => {
+      const start = pickRandomStartIndex(readPreviousStartIndex());
+      writeStartIndex(start);
+      setRotatingIndex(start);
+      setSeeded(true);
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  useEffect(() => {
+    if (!seeded || !shouldRotate) return;
     let cancelled = false;
     let fadeTimer = 0;
     const tick = window.setInterval(() => {
@@ -84,7 +131,7 @@ export function TravisChatHero({
       window.clearInterval(tick);
       if (fadeTimer) window.clearTimeout(fadeTimer);
     };
-  }, [shouldRotate, reduceMotion]);
+  }, [seeded, shouldRotate, reduceMotion]);
 
   const voyagerFloat = reduceMotion
     ? undefined
