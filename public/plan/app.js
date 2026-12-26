@@ -65,6 +65,12 @@ import { createShareTripController } from "/plan/share.js";
 import { createTripSwitcherController } from "/plan/trip-switcher.js";
 import { closeJoinCodeModal, isJoinCodeOpen } from "/plan/join-code.js";
 import {
+  travisSelectHtml,
+  mountAllTravisSelects,
+  closeAllTravisSelects,
+  destroyTravisSelectsIn,
+} from "/plan/travis-select.js";
+import {
   majorToMinor,
   minorToMajor,
   computeExpenseShares as computeExpenseSharesPure,
@@ -1422,6 +1428,37 @@ function wireCalDayView(el, days) {
   }
 }
 
+function calWhenFieldsHtml({ start, durationMin }) {
+  const startVal = start || "14:00";
+  const durVal = durationMin || DEFAULT_DURATION_MIN;
+  const timeSelect = travisSelectHtml({
+    variant: "field",
+    align: "start",
+    ariaLabel: "Time",
+    value: startVal,
+    options: hourOptions().map((h) => ({ value: h, label: h })),
+    attrs: { "data-cal-start": "" },
+  });
+  const durSelect = travisSelectHtml({
+    variant: "field",
+    align: "start",
+    ariaLabel: "Duration",
+    value: String(durVal),
+    options: durationOptions().map((d) => ({ value: String(d.value), label: d.label })),
+    attrs: { "data-cal-dur": "" },
+  });
+  return (
+    '<div class="cal-sheet-grid">' +
+      '<label class="cal-field"><span>Time</span>' + timeSelect + "</label>" +
+      '<label class="cal-field"><span>Duration</span>' + durSelect + "</label>" +
+    "</div>"
+  );
+}
+
+function mountCalWhenFields(scope) {
+  mountAllTravisSelects(scope || document);
+}
+
 function openAddToCalendarSheet(item) {
   const days = tripDaysVisible();
   const existing = findEntryBySource(state.calEntries, item.id);
@@ -1432,12 +1469,6 @@ function openAddToCalendarSheet(item) {
     const m = dayMeta(d.date);
     return '<button type="button" class="cal-chip' + (d.date === def.date ? " active" : "") + '" data-cal-date="' + esc(d.date) + '">' + esc(m.shortBadge) + "</button>";
   }).join("");
-  const hourOpts = hourOptions().map(h =>
-    '<option value="' + esc(h) + '"' + (h === def.start ? " selected" : "") + ">" + esc(h) + "</option>"
-  ).join("");
-  const durOpts = durationOptions().map(d =>
-    '<option value="' + d.value + '"' + ((def.durationMin || DEFAULT_DURATION_MIN) === d.value ? " selected" : "") + ">" + esc(d.label) + "</option>"
-  ).join("");
 
   const content = document.getElementById("sheetContent");
   content.classList.remove("pick-sheet");
@@ -1445,21 +1476,20 @@ function openAddToCalendarSheet(item) {
   destroyPickModalMap();
   pickSheetState = null;
   openSheetStayId = null;
+  destroyTravisSelectsIn(content);
   content.innerHTML =
     '<div class="sheet-grab"></div>' +
     '<div class="sheet-head"><div><div class="sheet-title">Add to calendar</div>' +
       '<div class="sheet-sub">' + esc(item.name) + (item.area ? " · " + esc(item.area) : "") + "</div></div>" +
       '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
     '<div class="cal-sheet-section"><div class="cal-sheet-label">Day</div><div class="cal-chip-row" data-date-chips>' + dayChips + "</div></div>" +
-    '<div class="cal-sheet-grid">' +
-      '<label class="cal-field"><span>Time</span><select class="cal-input" data-cal-start>' + hourOpts + "</select></label>" +
-      '<label class="cal-field"><span>Duration</span><select class="cal-input" data-cal-dur>' + durOpts + "</select></label>" +
-    "</div>" +
+    calWhenFieldsHtml({ start: def.start, durationMin: def.durationMin || DEFAULT_DURATION_MIN }) +
     '<div class="cal-sheet-actions">' +
       '<button type="button" class="propose-submit" data-cal-save-source>Save to calendar</button>' +
       (existing ? '<button type="button" class="propose-cancel" data-cal-remove-source>Remove</button>' : "") +
       '<button type="button" class="propose-cancel" data-close-sheet>Cancel</button>' +
     "</div>";
+  mountCalWhenFields(content);
 
   let pickedDate = def.date;
   content.querySelectorAll("[data-cal-date]").forEach(btn => {
@@ -1498,12 +1528,6 @@ function openAddActivitySheet({ date, start }) {
     const m = dayMeta(d.date);
     return '<button type="button" class="cal-chip' + (d.date === date ? " active" : "") + '" data-cal-date="' + esc(d.date) + '">' + esc(m.shortBadge) + "</button>";
   }).join("");
-  const hourOpts = hourOptions().map(h =>
-    '<option value="' + esc(h) + '"' + (h === start ? " selected" : "") + ">" + esc(h) + "</option>"
-  ).join("");
-  const durOpts = durationOptions().map(d =>
-    '<option value="' + d.value + '"' + (d.value === DEFAULT_DURATION_MIN ? " selected" : "") + ">" + esc(d.label) + "</option>"
-  ).join("");
   const pickList = catalog.all.slice(0, 40).map(it => {
     const scheduled = findEntryBySource(state.calEntries, it.id);
     return (
@@ -1517,6 +1541,7 @@ function openAddActivitySheet({ date, start }) {
 
   const content = document.getElementById("sheetContent");
   openSheetStayId = null;
+  destroyTravisSelectsIn(content);
   content.innerHTML =
     '<div class="sheet-grab"></div>' +
     '<div class="sheet-head"><div><div class="sheet-title">Add activity</div></div>' +
@@ -1526,10 +1551,7 @@ function openAddActivitySheet({ date, start }) {
       '<button type="button" class="cal-mode-tab" data-cal-mode="create">Create new</button>' +
     "</div>" +
     '<div class="cal-sheet-section"><div class="cal-sheet-label">When</div><div class="cal-chip-row" data-date-chips>' + dayChips + "</div></div>" +
-    '<div class="cal-sheet-grid">' +
-      '<label class="cal-field"><span>Time</span><select class="cal-input" data-cal-start>' + hourOpts + "</select></label>" +
-      '<label class="cal-field"><span>Duration</span><select class="cal-input" data-cal-dur>' + durOpts + "</select></label>" +
-    "</div>" +
+    calWhenFieldsHtml({ start, durationMin: DEFAULT_DURATION_MIN }) +
     '<div data-cal-panel="pick" class="cal-pick-panel">' +
       '<div class="cal-pick-list">' + (pickList || '<div class="empty">No activities yet.</div>') + "</div>" +
     "</div>" +
@@ -1543,6 +1565,7 @@ function openAddActivitySheet({ date, start }) {
       '<div class="cal-sheet-actions"><button type="button" class="propose-submit" data-cal-create>Save &amp; schedule</button></div>' +
     "</div>" +
     '<div class="cal-sheet-actions"><button type="button" class="propose-cancel" data-close-sheet>Cancel</button></div>';
+  mountCalWhenFields(content);
 
   let pickedDate = date;
   const syncWhen = () => ({
@@ -1635,27 +1658,20 @@ function openCalEntrySheet(entryId) {
     const m = dayMeta(d.date);
     return '<button type="button" class="cal-chip' + (d.date === entry.date ? " active" : "") + '" data-cal-date="' + esc(d.date) + '">' + esc(m.shortBadge) + "</button>";
   }).join("");
-  const hourOpts = hourOptions().map(h =>
-    '<option value="' + esc(h) + '"' + (h === entry.start ? " selected" : "") + ">" + esc(h) + "</option>"
-  ).join("");
-  const durOpts = durationOptions().map(d =>
-    '<option value="' + d.value + '"' + ((entry.durationMin || DEFAULT_DURATION_MIN) === d.value ? " selected" : "") + ">" + esc(d.label) + "</option>"
-  ).join("");
 
+  destroyTravisSelectsIn(content);
   content.innerHTML =
     '<div class="sheet-grab"></div>' +
     '<div class="sheet-head"><div><div class="sheet-title">' + esc(entry.title) + "</div></div>" +
       '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
     '<div class="cal-sheet-section"><div class="cal-sheet-label">Day</div><div class="cal-chip-row">' + dayChips + "</div></div>" +
-    '<div class="cal-sheet-grid">' +
-      '<label class="cal-field"><span>Time</span><select class="cal-input" data-cal-start>' + hourOpts + "</select></label>" +
-      '<label class="cal-field"><span>Duration</span><select class="cal-input" data-cal-dur>' + durOpts + "</select></label>" +
-    "</div>" +
+    calWhenFieldsHtml({ start: entry.start, durationMin: entry.durationMin || DEFAULT_DURATION_MIN }) +
     '<div class="cal-sheet-actions">' +
       '<button type="button" class="propose-submit" data-cal-save-entry>Save changes</button>' +
       '<button type="button" class="propose-cancel danger" data-cal-remove-entry>Remove from Plan</button>' +
       '<button type="button" class="propose-cancel" data-close-sheet>Cancel</button>' +
     "</div>";
+  mountCalWhenFields(content);
 
   let pickedDate = entry.date;
   content.querySelectorAll("[data-cal-date]").forEach(btn => {
@@ -2644,34 +2660,6 @@ function migrateLegacyNav() {
     if (!ACTIVITY_SECTIONS.includes(state.actSection) || state.actSection === "all") state.actSection = "food";
   }
 }
-/** Size .sort-select to the selected label so native <select> doesn't stretch to the longest option. */
-function fitSortSelect(sel) {
-  if (!sel || !(sel instanceof HTMLSelectElement)) return;
-  const opt = sel.options[sel.selectedIndex];
-  const label = (opt && opt.text) || "";
-  const cs = getComputedStyle(sel);
-  const mirror = document.createElement("span");
-  mirror.setAttribute("aria-hidden", "true");
-  mirror.style.cssText = "position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;pointer-events:none;";
-  mirror.style.font = cs.font;
-  mirror.style.letterSpacing = cs.letterSpacing;
-  mirror.style.fontWeight = cs.fontWeight;
-  mirror.style.fontSize = cs.fontSize;
-  mirror.style.fontFamily = cs.fontFamily;
-  mirror.textContent = label;
-  document.body.appendChild(mirror);
-  const textW = mirror.getBoundingClientRect().width;
-  mirror.remove();
-  const padL = parseFloat(cs.paddingLeft) || 0;
-  const padR = parseFloat(cs.paddingRight) || 0;
-  const border = (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0);
-  const next = Math.ceil(textW + padL + padR + border + 1);
-  const max = Math.min(window.innerWidth * 0.42, 148);
-  sel.style.width = Math.max(48, Math.min(next, max)) + "px";
-}
-function fitAllSortSelects() {
-  ["fltSort", "staySort", "resSort"].forEach(id => fitSortSelect(document.getElementById(id)));
-}
 function syncFilterControls() {
   document.querySelectorAll("#stayCatPills [data-scat]").forEach(b => b.classList.toggle("active", b.dataset.scat === state.stayCat));
   document.querySelectorAll("#stopPills [data-stops]").forEach(b => b.classList.toggle("active", b.dataset.stops === state.fltStops));
@@ -2684,7 +2672,6 @@ function syncFilterControls() {
   if (resSort) resSort.value = state.resSort;
   const fltSort = document.getElementById("fltSort");
   if (fltSort && state.fltSort) fltSort.value = state.fltSort;
-  fitAllSortSelects();
 }
 
 
@@ -6389,10 +6376,7 @@ function syncFlightFilterButtons(votedCnt) {
     vo.setAttribute("aria-pressed", String(state.fltVotedOnly));
     vo.innerHTML = "Voted" + (votedCnt ? `<span class="pill-cnt">· ${votedCnt}</span>` : "");
   }
-  if (sel) {
-    if (sel.value !== state.fltSort) sel.value = state.fltSort;
-    fitSortSelect(sel);
-  }
+  if (sel && sel.value !== state.fltSort) sel.value = state.fltSort;
 }
 
 function renderFlights() {
@@ -6548,10 +6532,7 @@ function renderStaysInner() {
     voBtn.setAttribute("aria-pressed", String(state.stayVotedOnly));
     voBtn.innerHTML = "Voted" + (votedInScope ? `<span class="pill-cnt">· ${votedInScope}</span>` : "");
   }
-  if (sSel) {
-    if (sSel.value !== state.staySort) sSel.value = state.staySort;
-    fitSortSelect(sSel);
-  }
+  if (sSel && sSel.value !== state.staySort) sSel.value = state.staySort;
 
   if (state.stayVotedOnly) list = list.filter(x => x.t.details.length > 0);
 
@@ -6644,6 +6625,8 @@ function resetSheetChrome() {
   openSheetStayId = null;
   const sheet = document.getElementById("sheetContent");
   const bd = document.getElementById("sheetBackdrop");
+  closeAllTravisSelects();
+  if (sheet) destroyTravisSelectsIn(sheet);
   sheet?.classList.remove("pick-sheet", "sheet-with-foot");
   bd?.classList.remove("pick-open");
 }
@@ -7357,10 +7340,17 @@ function renderRound2Box(r2Flight, r2Stay) {
     const avail = shortlist.filter(x => !proposedIds.has(x.id));
     const pickHtml = avail.length ? `
       <div class="r2-pick-row">
-        <select class="r2-select" data-r2-select="${kind}" aria-label="Propose final ${kind}">
-          <option value="">Propose ${r2.options.length ? "another option…" : "Option A…"}</option>
-          ${avail.map(x => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join("")}
-        </select>
+        ${travisSelectHtml({
+          variant: "boxed",
+          align: "start",
+          ariaLabel: `Propose final ${kind}`,
+          value: "",
+          options: [
+            { value: "", label: `Propose ${r2.options.length ? "another option…" : "Option A…"}` },
+            ...avail.map((x) => ({ value: x.id, label: x.label })),
+          ],
+          attrs: { "data-r2-select": kind },
+        })}
         <button type="button" class="r2-btn" data-r2-propose="${kind}">Propose</button>
       </div>
     ` : "";
@@ -7388,6 +7378,7 @@ function renderRound2Box(r2Flight, r2Stay) {
     return { id: s.id, t, label: `${s.name} (${s.area}) · ${tot != null ? moneyText(tot / groupSize()) + " pp" : GROUP_RATE}${t.yesPpl ? " · " + t.yesPpl + "/" + groupSize() + " yes" : ""}`, price: tot ?? Infinity };
   }).sort((a, b) => b.t.score - a.t.score || a.price - b.price).slice(0, 10);
 
+  destroyTravisSelectsIn(el);
   el.innerHTML = `
     <section class="r2-box compact ${r2Open ? "open" : ""}" aria-label="Final round">
       <button type="button" class="r2-toggle" id="r2Toggle" aria-expanded="${r2Open}">
@@ -7407,6 +7398,7 @@ function renderRound2Box(r2Flight, r2Stay) {
     </section>
   `;
 
+  mountAllTravisSelects(el);
   el.querySelectorAll("[data-r2-accept]").forEach(btn => {
     btn.addEventListener("click", () => {
       const [kind, itemId] = btn.dataset.r2Accept.split(":");
@@ -9802,11 +9794,8 @@ document.getElementById("fltVotedOnlyBtn")?.addEventListener("click", () => {
   state.fltVotedOnly = !state.fltVotedOnly;
   renderFlights();
 });
-document.getElementById("fltSort").addEventListener("change", e => {
+document.getElementById("fltSort")?.addEventListener("change", e => {
   state.fltSort = e.target.value;
-  fitSortSelect(e.target);
-  // Safari keeps :focus-visible on <select> after picking; drop the ring.
-  e.target.blur();
   renderFlights();
 });
 document.querySelectorAll("#stayCatPills [data-scat]").forEach(btn => {
@@ -9867,11 +9856,8 @@ document.querySelectorAll("#foodFilterPills [data-foodf]").forEach(btn => {
   });
 });
 if (PLAN_TABS.includes(planParam)) state.planTab = planParam;
-document.getElementById("staySort").addEventListener("change", e => {
+document.getElementById("staySort")?.addEventListener("change", e => {
   state.staySort = e.target.value;
-  fitSortSelect(e.target);
-  // Safari keeps :focus-visible on <select> after picking; drop the ring.
-  e.target.blur();
   renderStays();
 });
 document.querySelectorAll("#resTabPills .cat-pill").forEach(btn => {
@@ -9892,14 +9878,12 @@ document.getElementById("resNoVetoBtn")?.addEventListener("click", () => {
 });
 document.getElementById("resSort")?.addEventListener("change", e => {
   state.resSort = e.target.value;
-  fitSortSelect(e.target);
-  // Safari keeps :focus-visible on <select> after picking; drop the ring.
-  e.target.blur();
   renderResults();
 });
 document.getElementById("shareSummaryBtn").addEventListener("click", copyGroupSummary);
-window.addEventListener("resize", () => { syncCurrencyUI(false); syncSegThumb(false); fitAllSortSelects(); });
-if (document.fonts?.ready) document.fonts.ready.then(() => { syncCurrencyUI(false); syncSegThumb(false); fitAllSortSelects(); });
+window.addEventListener("resize", () => { syncCurrencyUI(false); syncSegThumb(false); });
+if (document.fonts?.ready) document.fonts.ready.then(() => { syncCurrencyUI(false); syncSegThumb(false); });
+mountAllTravisSelects(document);
 
 hydrateCalendar();
 hydrateGuideImports();

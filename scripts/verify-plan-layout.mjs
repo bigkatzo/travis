@@ -117,11 +117,14 @@ function assertStable(label, baseline, next, paths, failures) {
 }
 
 async function clickNav(page, nav) {
-  const mobile = await page.evaluate(() => window.innerWidth < 860);
+  const mobile = await page.evaluate(() => window.innerWidth < 1024);
   if (mobile) {
     await page.locator(`.bottom-nav [data-nav="${nav}"]`).click({ force: true });
   } else {
-    await page.locator(`.desktop-nav [data-nav="${nav}"]`).click({ force: true });
+    // Desktop uses the left desk-rail (legacy .desktop-nav stays display:none).
+    const rail = page.locator(`.desk-rail [data-nav="${nav}"], .desk-rail-item[data-nav="${nav}"]`);
+    if (await rail.count()) await rail.first().click({ force: true });
+    else await page.locator(`.desktop-nav [data-nav="${nav}"]`).click({ force: true });
   }
   await page.waitForTimeout(120);
 }
@@ -172,6 +175,7 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
 
   let baseline = null;
   let exploreBaseline = null;
+  let deskOffExploreBaseline = null;
   const snapshots = {};
 
   for (const step of steps) {
@@ -249,16 +253,42 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
           }
         }
       }
-      assertStable(
-        step.label,
-        baseline,
-        m,
-        ["top.x", "top.y", "top.width", "top.height", "brand.x", "brand.y", "avatar.x", "avatar.y", "bell.x", "bell.y", "curr.x", "curr.y"],
-        failures
-      );
-      // Calendar slot width reserved even when icon hidden
-      if (baseline.calSlot && m.calSlot) {
-        assertStable(step.label, baseline, m, ["calSlot.x", "calSlot.y", "calSlot.width", "calSlot.height"], failures);
+      // Mobile: full header-top row stays put across every tab.
+      // Desktop desk-rail: Explore shares the top row with the date strip (header-top
+      // sits in grid-column 2), then spans the full row off-Explore — so top.x/width
+      // intentionally change. Compare avatar/bell/curr/calSlot among like layouts only.
+      if (expectDock) {
+        assertStable(
+          step.label,
+          baseline,
+          m,
+          ["top.x", "top.y", "top.width", "top.height", "brand.x", "brand.y", "avatar.x", "avatar.y", "bell.x", "bell.y", "curr.x", "curr.y"],
+          failures
+        );
+        if (baseline.calSlot && m.calSlot) {
+          assertStable(step.label, baseline, m, ["calSlot.x", "calSlot.y", "calSlot.width", "calSlot.height"], failures);
+        }
+      } else if (onExplore && exploreBaseline) {
+        assertStable(
+          step.label,
+          exploreBaseline,
+          m,
+          ["top.x", "top.y", "top.width", "avatar.x", "bell.x", "curr.x"],
+          failures
+        );
+      } else {
+        // Non-Explore desktop tabs should match each other (use first non-explore snapshot).
+        if (!deskOffExploreBaseline) deskOffExploreBaseline = m;
+        assertStable(
+          step.label,
+          deskOffExploreBaseline,
+          m,
+          ["top.x", "top.y", "top.width", "top.height", "avatar.x", "avatar.y", "bell.x", "bell.y", "curr.x", "curr.y"],
+          failures
+        );
+        if (deskOffExploreBaseline.calSlot && m.calSlot) {
+          assertStable(step.label, deskOffExploreBaseline, m, ["calSlot.x", "calSlot.y", "calSlot.width", "calSlot.height"], failures);
+        }
       }
     }
 
