@@ -199,7 +199,8 @@ On success, expiry, or Kill Switch, the credential is immediately frozen/cancele
 
 Users (and Captains, where trip-scoped) configure:
 
-- **Per-transaction auto-approve threshold** (below this, agent may proceed without extra tap).
+- **Trust Level** (Section 4): global default plus optional per-trip and per-payment-method overrides on the 8-level autonomy ladder.
+- **Per-transaction auto-approve threshold** / Trust Level `$X` caps (below this, agent may proceed without extra tap when the effective level allows).
 - **Per-trip budget ceiling** (hard stop when cumulative autonomous + link spend would exceed).
 - **Daily / monthly velocity caps**.
 - **Category toggles:** Flights, Stays, Dining, Tab splits (and future categories off by default until enabled).
@@ -239,22 +240,65 @@ Fail-closed: if an issuer API call fails, retry with urgency alerting; do not re
 | View or edit vault PII | Passkey / Face ID / WebAuthn step-up |
 | Raise spend limits or disable category locks | Passkey / Face ID / WebAuthn step-up |
 | Enable Mode B autonomous checkouts | Explicit opt-in + step-up |
+| Step up Trust Level (more autonomy) | Passkey / WebAuthn re-authentication + signed mandate in audit log |
 | Sign Mode B consumer intent | Passkey / WebAuthn (per booking or mandate) |
 | Support/admin break-glass | Dual control + step-up + ticket binding |
 
 **Immutable, user-visible audit log** records at minimum:
 
-`who` / `which agent` / `trip` / `merchant` / `fields accessed` / `intent proof id` / `timestamp`
+`who` / `which agent` / `trip` / `merchant` / `fields accessed` / `intent proof id` / `trust_level` / `timestamp`
 
 Logs are append-only from the user's perspective, exportable, and never contain raw PAN, CVV, passport numbers, or national IDs (aliases and redacted metadata only).
 
 ---
 
-## 4. Dual-Mode Checkout UX
+## 4. Trust Levels (8-Level Autonomy Ladder)
+
+User-configurable autonomy is expressed as an **8-level Trust Ladder**. The Policy Engine evaluates the effective trust level **before** minting any Mode B credential or applying vault autofill, and refuses any action above the resolved level.
+
+### 4.1 Scope of Configuration
+
+- Users set a **global default trust level**.
+- Users may **override** that default **per trip** and/or **per payment method**.
+- Effective level for a checkout = most restrictive applicable override (payment-method override beats trip override beats global default), unless a higher-priority mandate explicitly documents otherwise in the signed audit record.
+- **Stepping up** to a more autonomous level (for example moving from Level 7 toward Levels 1 to 4) requires **Passkey / WebAuthn re-authentication** and records a **signed mandate** in the immutable audit log.
+- Stepping down (more restrictive) does not require step-up auth.
+- Brand-new users start at **Level 8 (Manual only)**. Once a user populates their Vault, the **recommended default** is **Level 7 (Manual only with explicit prefilled secrets)**.
+- Levels 1 to 4 still obey prepaid-only Mode B rules, single-instance scoped credentials, synchronous issuer Kill Switch, and the immutable audit log. Trust Level never widens PCI or licensing boundaries in Sections 2, 3, and 7.
+
+### 4.2 Ladder (Exact Order)
+
+| Level | Name | Policy Engine enforcement |
+| --- | --- | --- |
+| **1** | **Full autonomous (all vendors)** | Allow full autonomous payment using vaulted secrets across **all eligible prepaid vendors**. Still protected by synchronous issuer Kill Switch, single-instance credentials (amount + Travel MCC + 10-minute TTL), signed consumer intent, and immutable audit log. Ineligible flows (pay-at-property, car rental incidentals) remain Mode A. |
+| **2** | **Capped autonomous (all vendors)** | Allow autonomous payment up to **`$X`** across all eligible prepaid vendors. Anything **above `$X`** steps down to explicit approval (Level 5 or 6 path, whichever the user configured as the step-down target; default Level 5 quick-tap). `$X` is user-configured in integer minor units. |
+| **3** | **Whitelisted vendors only** | Allow autonomous payment **only** at user-whitelisted vendors/merchants. Non-whitelisted merchants are refused for Mode B and routed to Mode A or an approval step. |
+| **4** | **Capped + whitelisted vendors** | Allow autonomous payment up to **`$X` only** at user-whitelisted vendors. Fail closed if either the amount exceeds `$X` or the merchant is not on the whitelist. |
+| **5** | **Quick-tap confirmation (WhatsApp / Email)** | Bot prepares checkout (aliases + draft mandate) but **must not** mint SPT/Issuing credentials until the user completes a **signed quick-tap confirmation** via WhatsApp or Email. Unsigned or expired taps are rejected. |
+| **6** | **Supervised explicit approval (Login / Passkey auth)** | Require an **explicit approval form** with login / Passkey auth where the user **supervises and manually approves** the bot's checkout actions before execution. No credential mint without that approval. |
+| **7** | **Manual only with explicit prefilled secrets** | **Manual checkout only.** The user explicitly selects which prefilled vault secrets (passport, address, payment method) to apply via the Travis site or app. No autonomous Mode B mint. **Recommended default** once a user populates their Vault. |
+| **8** | **Manual only** | Completely manual checkout with **zero vault autofill** and **zero autonomous access**. Safe baseline for brand-new users. |
+
+### 4.3 Enforcement Algorithm (Policy Engine)
+
+For every checkout attempt:
+
+1. Resolve effective trust level (payment method → trip → global).
+2. Confirm prepaid-API eligibility; otherwise force Mode A regardless of level.
+3. Apply level-specific gates (whitelist, `$X` cap, quick-tap, Passkey approval, explicit secret selection, or hard manual).
+4. Levels 1 to 4 only: mint single-instance SPT/Issuing Travel VC after signed consumer intent; append audit row with `trust_level`.
+5. Levels 5 to 6: wait for confirmation/approval artifact; then proceed as Mode B prepaid or Mode A Checkout Redirect per the approved plan.
+6. Levels 7 to 8: never mint autonomous credentials; Level 7 may inject only user-selected vault aliases at submit time; Level 8 injects nothing from the vault.
+
+Kill Switch remains available at every level and synchronously freezes Issuing cards / revokes SPTs when triggered.
+
+---
+
+## 5. Dual-Mode Checkout UX
 
 Travis supports two complementary checkout modes. Mode A is the default for almost all travelers; Mode B is explicit opt-in for autonomous **prepaid** execution.
 
-### 4.1 Mode A (Default: Ultra-Friendly One-Time Prefilled Links)
+### 5.1 Mode A (Default: Ultra-Friendly One-Time Prefilled Links)
 
 **Shape:** Signed, expiring `/pay/<token>` links that **redirect to Stripe Checkout (Hosted Page)**.
 
@@ -285,24 +329,24 @@ Travis supports two complementary checkout modes. Mode A is the default for almo
 - Settlement updates Tab only via signed idempotent webhooks.
 - Travel partners remain **Merchant of Record** on Mode A bookings.
 
-### 4.2 Mode B (Opt-In Autonomous Checkouts)
+### 5.2 Mode B (Opt-In Autonomous Checkouts)
 
-**Shape:** Mandate-verified agent execution against SPT/ACP or Stripe Issuing Travel VCs for **prepaid B2B APIs only**.
+**Shape:** Mandate-verified agent execution against SPT/ACP or Stripe Issuing Travel VCs for **prepaid B2B APIs only**, gated by the effective **Trust Level** (Section 4).
 
 **Requirements before any autonomous charge:**
 
-1. User has explicitly enabled Mode B for the relevant prepaid categories.
+1. User has explicitly enabled Mode B for the relevant prepaid categories and effective Trust Level is **1 to 4** (or **5 to 6** after confirmation/approval succeeds).
 2. Policy Engine confirms the booking is prepaid-API eligible (not pay-at-property / car rental incidental).
 3. Passkey / WebAuthn-signed consumer intent is stored (exact itinerary, max amount, merchant, timestamp).
-4. Policy engine accepts amount, merchant/MCC, velocity, and trip ceiling.
+4. Policy engine accepts amount, merchant/MCC, velocity, trip ceiling, and Trust Level gates (cap `$X`, whitelist, quick-tap, or supervised approval as applicable).
 5. Edge mints a scoped SPT or 10-minute Travel VC.
-6. On completion: **instant receipt** into chat/app + append to the **immutable audit trail**.
+6. On completion: **instant receipt** into chat/app + append to the **immutable audit trail** (including `trust_level`).
 
 If any check fails, Travis falls back to Mode A (Stripe Checkout Redirect `/pay/<token>`) rather than widening credential scope or replaying a consumer PAN.
 
 ---
 
-## 5. Phased Compliance Roadmap
+## 6. Phased Compliance Roadmap
 
 | Phase | Scope | Compliance outcome |
 | --- | --- | --- |
@@ -318,32 +362,32 @@ If any check fails, Travis falls back to Mode A (Stripe Checkout Redirect `/pay/
 
 ---
 
-## 6. Licensing, AML & Multi-Rail Hard Rules
+## 7. Licensing, AML & Multi-Rail Hard Rules
 
-### 6.1 Zero Flow of Funds on Travis's Balance Sheet
+### 7.1 Zero Flow of Funds on Travis's Balance Sheet
 
 - Travel partners stay **Merchant of Record** on Mode A.
 - Any fiat-to-USDC conversion routes strictly through **Bridge** (the licensed partner owns KYC / OFAC / Travel Rule).
 - **x402 / USDC on Solana** settles **non-custodially** from user wallets (Privy / Phantom). Travis never custodians customer balances for those rails.
 
-### 6.2 PayPal & Klarna Scope
+### 7.2 PayPal & Klarna Scope
 
 - **Allowed:** Mode A direct merchant checkout of a **specific travel booking** via Stripe Checkout Redirect.
 - **Forbidden:** Tab splits, stored-value pots, crypto / USDC on-ramps or off-ramps, Mode B autonomous credentials.
 
-### 6.3 `mcp.travis.run` x402 Scope
+### 7.3 `mcp.travis.run` x402 Scope
 
 - Scope x402 discovery on `mcp.travis.run` to paying **Travis directly for its own services** (API access, concierge, Group Pass).
 - Do **not** operate as an unlicensed multi-merchant payment router for third-party travel MoRs via x402.
 
-### 6.4 Same-Rail Refunds (AML)
+### 7.4 Same-Rail Refunds (AML)
 
 - Enforce strict **same-rail refund** routing back to each contributor's **original funding source**.
 - **Never** card-in / USDC-out (or any cross-rail refund that would create money-transmission or AML red flags).
 
 ---
 
-## 7. Engineering Invariants (Checklist)
+## 8. Engineering Invariants (Checklist)
 
 - [ ] Mode A uses Stripe Checkout Redirect only; zero Travis parent payment DOM; no Travis-owned payment iframes to monitor under PCI DSS v4.0.1.
 - [ ] No Basis Theory / Evervault / VGS (or other) consumer PAN-replay proxy in architecture or dependencies.
@@ -354,6 +398,8 @@ If any check fails, Travis falls back to Mode A (Stripe Checkout Redirect `/pay/
 - [ ] Mode B uses SPT/ACP and/or Stripe Issuing Travel VCs only; prepaid B2B APIs only; pay-at-property hotels and car rentals forced to Mode A.
 - [ ] Mode B credentials are single-instance, amount-locked, Travel-MCC-locked, and 10-minute TTL.
 - [ ] Each Mode B booking stores Passkey / WebAuthn-signed consumer intent (itinerary, max amount, merchant, timestamp); no chargeback-waiver requirement.
+- [ ] Trust Levels 1 to 8 are enforced by the Policy Engine in exact order; global default plus per-trip and per-payment-method overrides; new users default to Level 8; Vault-populated recommended default is Level 7.
+- [ ] Stepping up Trust Level requires Passkey / WebAuthn re-authentication and a signed mandate in the audit log.
 - [ ] Kill Switch synchronously freezes/cancels Stripe Issuing cards and revokes SPTs (not DB-flag-only).
 - [ ] PayPal / Klarna limited to Mode A specific travel booking checkout.
 - [ ] Zero customer funds on Travis balance sheet; Bridge for fiat<->USDC; non-custodial Privy/Phantom for USDC; x402 only for Travis's own services on `mcp.travis.run`.
@@ -363,7 +409,7 @@ If any check fails, Travis falls back to Mode A (Stripe Checkout Redirect `/pay/
 
 ---
 
-## 8. Related Documents
+## 9. Related Documents
 
 - Product direction and agentic distribution priority: `docs/PRODUCT_BIBLE.md`
 - Backend, messaging, and fintech implementation plan: `docs/TECHNICAL_MASTERPLAN.md`
