@@ -4698,19 +4698,23 @@
     }
     .curr-replace-sheet,
     .curr-picker-sheet {
-      /* Compact chips-only picker — no tall catalog list */
-      max-height: min(72vh, 420px);
+      /* Compact chip-only picker — search + chips, no tall catalog list */
+      max-height: min(70vh, 320px);
       width: min(100%, 560px);
       max-width: 100%;
       box-sizing: border-box;
       overflow-x: hidden;
+      padding-bottom: calc(16px + env(safe-area-inset-bottom));
     }
     .curr-replace-list,
     .curr-picker-list { max-height: min(48vh, 380px); }
     .curr-edit-row.is-slot { outline: 1px solid var(--travis-green, #19C76B); }
+    .curr-picker-search {
+      width: 100%; max-width: 100%; margin: 0 0 8px; box-sizing: border-box;
+    }
     .curr-picker-chips {
-      margin: 0 0 8px;
-      padding-bottom: 4px;
+      margin: 0;
+      padding-bottom: 0;
     }
     .curr-chip-row {
       display: flex; flex-wrap: wrap; gap: 8px;
@@ -4732,6 +4736,11 @@
     .curr-chip-code { font-size: 11.5px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.9; }
     .curr-picker-hint {
       font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 10px;
+    }
+    .curr-edit-empty {
+      width: 100%;
+      font-size: 12.5px; font-weight: 600; color: var(--muted);
+      padding: 6px 2px 4px; margin: 0;
     }
 
 

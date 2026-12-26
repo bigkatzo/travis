@@ -3493,6 +3493,22 @@ function filterCurrencyCatalog(query) {
   });
 }
 
+/** Default quick chips (USD · EUR · ILS · MXN · GBP · CAD · JPY · CHF). Search unlocks the full catalog. */
+const CURRENCY_PICKER_DEFAULT_CHIPS = 8;
+
+/**
+ * Chip codes for the currency picker / settings editor.
+ * Empty query → compact popular set, always including every header currency so green chips match the counter.
+ * Non-empty query → live filter by code, symbol, or full name across the full catalog.
+ */
+function currencyPickerChipCodes(query, selectedOpts = []) {
+  const q = String(query || "").trim();
+  if (q) return filterCurrencyCatalog(q);
+  const popular = POPULAR_CURRENCIES.filter(c => CURRENCY_CATALOG[c]).slice(0, CURRENCY_PICKER_DEFAULT_CHIPS);
+  const extras = (selectedOpts || []).filter(c => CURRENCY_CATALOG[c] && !popular.includes(c));
+  return [...extras, ...popular];
+}
+
 function renderCurrencyReplacePanel(from) {
   const filtered = filterCurrencyCatalog(replaceQuery);
   const opts = state.currencyOptions || [];
@@ -3521,7 +3537,6 @@ function renderCurrencyReplacePanel(from) {
 function renderSettingsCurrencySection() {
   const opts = state.currencyOptions || defaultCurrencyOptions();
   const edited = currencyOptionsEdited();
-  const filtered = filterCurrencyCatalog(currencyEditQuery);
   const local = detectLocalCurrency();
   const dest = tripDestinationCurrency();
   return `
@@ -3547,22 +3562,11 @@ function renderSettingsCurrencySection() {
         <div class="curr-edit" id="currEditPanel">
           <input type="search" class="curr-edit-search propose-input" id="currEditSearch" placeholder="Search currencies" value="${esc(currencyEditQuery)}" autocomplete="off" />
           <div class="curr-edit-hint">${opts.length}/${MAX_CURRENCY_OPTIONS} in header · tap to toggle</div>
-          <div class="curr-chip-row" role="group" aria-label="Quick currencies">
-            ${POPULAR_CURRENCIES.slice(0, 8).filter(c => CURRENCY_CATALOG[c]).map(code => {
+          <div class="curr-chip-row" role="group" aria-label="Currency options">
+            ${currencyPickerChipCodes(currencyEditQuery, opts).map(code => {
               const on = opts.includes(code);
-              return `<button type="button" class="curr-chip${on ? " on" : ""}" data-toggle-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}">${currencyChipInnerHtml(code)}</button>`;
-            }).join("")}
-          </div>
-          <div class="curr-edit-list" role="listbox" aria-label="Currency options">
-            ${filtered.map(code => {
-              const on = opts.includes(code);
-              const meta = CURRENCY_CATALOG[code];
-              return `<button type="button" class="curr-edit-row${on ? " on" : ""}" data-toggle-curr="${esc(code)}" role="option" aria-selected="${on ? "true" : "false"}">
-                <span class="curr-edit-sym">${currencyButtonHtml(code)}</span>
-                <span class="curr-edit-meta"><strong>${esc(code)}</strong><small>${esc(meta.name)}</small></span>
-                <span class="curr-edit-check" aria-hidden="true">${on ? "✓" : ""}</span>
-              </button>`;
-            }).join("") || `<div class="curr-edit-empty">No matches</div>`}
+              return `<button type="button" class="curr-chip${on ? " on" : ""}" data-toggle-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}" aria-label="${esc((CURRENCY_CATALOG[code]?.name || code))}">${currencyChipInnerHtml(code)}</button>`;
+            }).join("") || `<div class="curr-edit-empty">No matching currencies</div>`}
           </div>
         </div>` : ""}
     </div>
@@ -3701,8 +3705,8 @@ function renderCurrencyPicker() {
   const sheet = document.getElementById("currReplaceSheet");
   if (!sheet || !currencyPickerOpen) return;
   const opts = state.currencyOptions || [];
-  // Chips only — no search field, no vertical catalog list.
-  const chips = POPULAR_CURRENCIES.filter(c => CURRENCY_CATALOG[c]);
+  const chips = currencyPickerChipCodes(replaceQuery, opts);
+  const onCount = opts.filter(c => CURRENCY_CATALOG[c]).length;
   sheet.innerHTML = `
     <div class="sheet-grab" aria-hidden="true"></div>
     <div class="sheet-head">
@@ -3712,15 +3716,29 @@ function renderCurrencyPicker() {
       </div>
       <button class="sheet-close" id="currReplaceClose" type="button" aria-label="Done">${ICON.x}</button>
     </div>
-    <p class="curr-picker-hint">${opts.length}/${MAX_CURRENCY_OPTIONS} selected · tap to toggle</p>
+    <input type="search" class="curr-edit-search curr-picker-search propose-input" id="currPickerSearch" placeholder="Search currencies" value="${esc(replaceQuery)}" autocomplete="off" />
+    <p class="curr-picker-hint">${onCount}/${MAX_CURRENCY_OPTIONS} in header · tap to toggle</p>
     <div class="curr-chip-row curr-picker-chips" role="group" aria-label="Currencies">
       ${chips.map(code => {
         const on = opts.includes(code);
         return `<button type="button" class="curr-chip${on ? " on" : ""}" data-toggle-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}" aria-label="${esc((CURRENCY_CATALOG[code]?.name || code))}">${currencyChipInnerHtml(code)}</button>`;
-      }).join("")}
+      }).join("") || `<div class="curr-edit-empty">No matching currencies</div>`}
     </div>
   `;
   document.getElementById("currReplaceClose")?.addEventListener("click", closeCurrencyPicker);
+  const search = document.getElementById("currPickerSearch");
+  if (search) {
+    search.addEventListener("input", () => {
+      replaceQuery = search.value || "";
+      const caret = search.selectionStart ?? search.value.length;
+      renderCurrencyPicker();
+      const again = document.getElementById("currPickerSearch");
+      if (again) {
+        again.focus({ preventScroll: true });
+        try { again.setSelectionRange(caret, caret); } catch {}
+      }
+    });
+  }
   sheet.querySelectorAll("[data-toggle-curr]").forEach(btn => {
     btn.addEventListener("click", () => toggleCurrencyOption(btn.dataset.toggleCurr));
   });
@@ -3735,6 +3753,9 @@ function openCurrencyPicker() {
   bd.classList.remove("hidden");
   bd.setAttribute("aria-hidden", "false");
   bd.setAttribute("aria-label", "Choose currencies");
+  requestAnimationFrame(() => {
+    document.getElementById("currPickerSearch")?.focus({ preventScroll: true });
+  });
 }
 // Test/debug hooks (also used by Playwright verification)
 window.openCurrencyPicker = openCurrencyPicker;
