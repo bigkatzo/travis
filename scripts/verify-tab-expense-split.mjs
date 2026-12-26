@@ -46,7 +46,12 @@ async function openAddExpense(page) {
 }
 
 async function selectCurrency(page, code) {
-  await page.locator(`.exp-curr-pill[data-exp-curr="${code}"]`).click();
+  const chip = page.locator(`.exp-curr-chip[data-exp-curr="${code}"], .exp-curr-pill[data-exp-curr="${code}"]`);
+  if (await chip.count()) {
+    await chip.first().click();
+  } else {
+    await page.locator("#expCurrMore, select.exp-curr-more").selectOption(code);
+  }
   await page.waitForTimeout(150);
 }
 
