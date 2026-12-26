@@ -64,6 +64,15 @@ import { installPullToRefresh } from "/plan/pull-to-refresh.js";
 import { createShareTripController } from "/plan/share.js";
 import { createTripSwitcherController } from "/plan/trip-switcher.js";
 import { closeJoinCodeModal, isJoinCodeOpen } from "/plan/join-code.js";
+import {
+  majorToMinor,
+  minorToMajor,
+  computeExpenseShares as computeExpenseSharesPure,
+  convertMinor,
+  convertSharesToBase,
+  simplifyDebts,
+  computeBalances,
+} from "/plan/tab-math.js";
 
 /* ------------------------------------------------------------------
    Motion libraries (vendored in /vendor so the static deploy is self-contained)
@@ -3746,7 +3755,11 @@ function homeScheduleHighlights(limit = 3) {
     .slice(0, limit);
 }
 function homeExpenseSnapshot() {
-  const totalMinor = (tabExpenses || []).reduce((s, e) => s + (Number(e.amountMinor) || 0), 0);
+  const totalMinor = (tabExpenses || []).reduce((s, e) => {
+    const row = typeof normalizeTabExpense === "function" ? normalizeTabExpense(e) : e;
+    const curr = typeof expenseCurrency === "function" ? expenseCurrency(row) : (row.currency || "EUR");
+    return s + convertMinor(Math.trunc(Number(row.amountMinor) || 0), curr, "EUR", FX);
+  }, 0);
   const people = groupSize();
   const avgMinor = people ? Math.round(totalMinor / people) : 0;
   const bal = typeof tabBalances === "function" ? tabBalances() : {};
@@ -4082,11 +4095,11 @@ function renderSummaries() {
   const heroPhoto = PHOTOS.granVia || PHOTOS.plazaMayor || PHOTOS.centro;
   const tripName = (TRIP && TRIP.name) || "Rafa & Maia · Madrid";
   const tripMeta = ((TRIP && TRIP.dateLabel) || "May 2027") + " · " + ((TRIP && TRIP.location) || "Madrid");
-  const balCls = !exp.me ? "zero" : exp.myBal > 1 ? "pos" : exp.myBal < -1 ? "neg" : "zero";
+  const balCls = !exp.me ? "zero" : exp.myBal > 0 ? "pos" : exp.myBal < 0 ? "neg" : "zero";
   const balPill = !exp.me
     ? "-"
-    : (exp.myBal > 1 ? "+" : exp.myBal < -1 ? "−" : "") + formatTabMoney(Math.abs(exp.myBal));
-  const spendUsd = eurMinorToUsd(exp.totalMinor || 0);
+    : (exp.myBal > 0 ? "+" : exp.myBal < 0 ? "−" : "") + formatTabMoney(Math.abs(exp.myBal), "EUR");
+  const spendUsd = minorToMajor(exp.totalMinor || 0) / (FX.EUR.rate || 0.9365);
   const spendHtml = '<span class="amt" data-usd="' + spendUsd + '">' + money(spendUsd) + "</span>";
 
   home.innerHTML =
@@ -4861,18 +4874,34 @@ function tabCategoryLabel(cat) {
   return c.charAt(0).toUpperCase() + c.slice(1);
 }
 
+/** Traveler share in Tab base currency (EUR) minors — matches tabBalances(). */
 function travelerExpenseShareMinor(expense, travelerId) {
-  const splits = (expense.splitIds || []).filter(Boolean);
-  if (!splits.length) return 0;
-  if (!splits.includes(travelerId)) return 0;
-  return Math.round((Number(expense.amountMinor) || 0) / splits.length);
+  const row = normalizeTabExpense(expense);
+  const id = String(travelerId || "");
+  if (!(row.splitIds || []).includes(id)) return 0;
+  const nativeShares = computeExpenseShares(row);
+  const { shares } = convertSharesToBase(
+    nativeShares,
+    Math.trunc(Number(row.amountMinor) || 0),
+    expenseCurrency(row),
+    TAB_BASE_CURRENCY,
+    tabFxRates(),
+  );
+  return shares.find(s => s.id === id)?.amountMinor || 0;
 }
 
 function travelerTabPaidMinor(travelerId) {
   const id = String(travelerId || "");
   let paid = 0;
   for (const e of travelerTabExpenses(id)) {
-    if (e.payerId === id) paid += Number(e.amountMinor) || 0;
+    if (e.payerId !== id) continue;
+    const row = normalizeTabExpense(e);
+    paid += convertMinor(
+      Math.trunc(Number(row.amountMinor) || 0),
+      expenseCurrency(row),
+      TAB_BASE_CURRENCY,
+      tabFxRates(),
+    );
   }
   return paid;
 }
@@ -4892,9 +4921,9 @@ function renderChoicesTabPanel(travelerId) {
   const net = bal[id] != null ? bal[id] : (travelerTabPaidMinor(id) - travelerTabShareMinor(id));
   const paid = travelerTabPaidMinor(id);
   const share = travelerTabShareMinor(id);
-  const netCls = net > 1 ? "pos" : net < -1 ? "neg" : "zero";
-  const netLabel = net > 1 ? "Owed" : net < -1 ? "Owes" : "Settled up";
-  const netAmt = (net > 1 ? "+" : net < -1 ? "−" : "") + formatTabMoney(Math.abs(net));
+  const netCls = net > 0 ? "pos" : net < 0 ? "neg" : "zero";
+  const netLabel = net > 0 ? "Owed" : net < 0 ? "Owes" : "Settled up";
+  const netAmt = (net > 0 ? "+" : net < 0 ? "−" : "") + formatTabMoney(Math.abs(net), TAB_BASE_CURRENCY);
 
   if (!rows.length) {
     return '<div class="choices-empty ch-tab-empty">' +
@@ -4906,13 +4935,17 @@ function renderChoicesTabPanel(travelerId) {
   const list = rows.map(e => {
     const myShare = travelerExpenseShareMinor(e, id);
     const paidByMe = e.payerId === id;
-    const impactMinor = paidByMe ? (Number(e.amountMinor) || 0) - myShare : -myShare;
-    const impactCls = impactMinor > 1 ? "pos" : impactMinor < -1 ? "neg" : "zero";
-    const impactLbl = impactMinor > 1
-      ? "+" + formatTabMoney(impactMinor)
-      : impactMinor < -1
-        ? "−" + formatTabMoney(Math.abs(impactMinor))
-        : formatTabMoney(0);
+    const row = normalizeTabExpense(e);
+    const paidBase = paidByMe
+      ? convertMinor(Math.trunc(Number(row.amountMinor) || 0), expenseCurrency(row), TAB_BASE_CURRENCY, tabFxRates())
+      : 0;
+    const impactMinor = paidByMe ? paidBase - myShare : -myShare;
+    const impactCls = impactMinor > 0 ? "pos" : impactMinor < 0 ? "neg" : "zero";
+    const impactLbl = impactMinor > 0
+      ? "+" + formatTabMoney(impactMinor, TAB_BASE_CURRENCY)
+      : impactMinor < 0
+        ? "−" + formatTabMoney(Math.abs(impactMinor), TAB_BASE_CURRENCY)
+        : formatTabMoney(0, TAB_BASE_CURRENCY);
     const metaBits = [
       "Paid by " + profileLabel(e.payerId),
       e.expenseDate || "",
@@ -4922,12 +4955,12 @@ function renderChoicesTabPanel(travelerId) {
       '<div class="ch-tab-main">' +
         '<div class="ch-tab-desc">' + esc(e.description) + "</div>" +
         '<div class="ch-tab-meta">' + esc(metaBits.join(" · ")) + "</div>" +
-        '<div class="ch-tab-share">Share ' + formatTabMoney(myShare) +
+        '<div class="ch-tab-share">Share ' + formatTabMoney(myShare, TAB_BASE_CURRENCY) +
           (paidByMe ? " · paid full" : "") +
         "</div>" +
       "</div>" +
       '<div class="ch-tab-side">' +
-        '<div class="ch-tab-total">' + formatTabMoney(e.amountMinor) + "</div>" +
+        '<div class="ch-tab-total">' + formatExpenseListAmount(e) + "</div>" +
         '<div class="ch-tab-impact ' + impactCls + '">' + impactLbl + "</div>" +
       "</div>" +
     "</div>";
@@ -4936,8 +4969,8 @@ function renderChoicesTabPanel(travelerId) {
   return '<div class="ch-tab-panel">' +
     '<div class="ch-tab-summary">' +
       '<div class="ch-tab-stats">' +
-        '<div class="ch-tab-stat"><span class="ch-tab-stat-l">Paid</span><span class="ch-tab-stat-v">' + formatTabMoney(paid) + "</span></div>" +
-        '<div class="ch-tab-stat"><span class="ch-tab-stat-l">Share</span><span class="ch-tab-stat-v">' + formatTabMoney(share) + "</span></div>" +
+        '<div class="ch-tab-stat"><span class="ch-tab-stat-l">Paid</span><span class="ch-tab-stat-v">' + formatTabMoney(paid, TAB_BASE_CURRENCY) + "</span></div>" +
+        '<div class="ch-tab-stat"><span class="ch-tab-stat-l">Share</span><span class="ch-tab-stat-v">' + formatTabMoney(share, TAB_BASE_CURRENCY) + "</span></div>" +
         '<div class="ch-tab-stat"><span class="ch-tab-stat-l">' + netLabel + '</span><span class="ch-tab-stat-v ' + netCls + '">' + netAmt + "</span></div>" +
       "</div>" +
     "</div>" +
@@ -7427,135 +7460,176 @@ function saveTabExpenses(list) {
 }
 let tabExpenses = loadTabExpenses();
 
-function eurMinorToUsd(minor) {
-  const eur = (Number(minor) || 0) / 100;
-  return eur / (FX.EUR.rate || 0.9365);
-}
-function formatTabMoney(eurMinor) {
-  return money(eurMinorToUsd(eurMinor));
-}
+const TAB_BASE_CURRENCY = "EUR";
+
 function travelerShareWeight(p) {
   return Math.max(1, Number(p?.people) || 1);
 }
 
+function tabPeopleWeightOf(id) {
+  return travelerShareWeight(getProfile(id));
+}
+
+/** Currency of amountMinor on the expense row (currency field is authoritative). */
+function expenseCurrency(e) {
+  const code = e?.currency || e?.entryCurrency || TAB_BASE_CURRENCY;
+  return FX[code] ? code : TAB_BASE_CURRENCY;
+}
+
+/**
+ * Normalize legacy rows that stored FX-converted EUR minors while remembering
+ * the entry currency. New rows keep amountMinor in native currency cents.
+ */
+function normalizeTabExpense(e) {
+  if (!e || typeof e !== "object") return e;
+  const entry = e.entryCurrency && FX[e.entryCurrency] ? e.entryCurrency : null;
+  const curr = e.currency && FX[e.currency] ? e.currency : null;
+  // Legacy: currency forced to EUR, entryCurrency is the real spend currency,
+  // amountMinor already EUR — keep as EUR so balances stay consistent.
+  if (entry && curr === "EUR" && entry !== "EUR" && e.nativeAmountMinor == null) {
+    return { ...e, currency: "EUR", entryCurrency: entry };
+  }
+  // New / correct: amountMinor is in currency (native).
+  if (curr) return { ...e, currency: curr, entryCurrency: entry || curr };
+  return { ...e, currency: TAB_BASE_CURRENCY, entryCurrency: entry || TAB_BASE_CURRENCY };
+}
+
 function computeExpenseShares(e) {
-  const mode = e.splitMode || "equal";
-  const ids = (e.splitIds || []).filter(id => getProfile(id));
-  if (!ids.length || !(e.amountMinor > 0)) return [];
-  const total = e.amountMinor;
-  if (mode === "exact" && e.exactMinors) {
-    return ids.map(id => ({ id, amountMinor: Math.round(Number(e.exactMinors[id]) || 0) }));
-  }
-  if (mode === "shares" && e.shareWeights) {
-    const weights = ids.map(id => ({ id, w: Math.max(0, Number(e.shareWeights[id]) || 0) }));
-    const sumW = weights.reduce((s, x) => s + x.w, 0) || 1;
-    let allocated = 0;
-    return weights.map((x, i) => {
-      const amt = i === weights.length - 1 ? total - allocated : Math.round(total * x.w / sumW);
-      allocated += amt;
-      return { id: x.id, amountMinor: amt };
-    });
-  }
-  if (mode === "percent" && e.percents) {
-    let allocated = 0;
-    return ids.map((id, i) => {
-      const pct = Number(e.percents[id]) || 0;
-      const amt = i === ids.length - 1 ? total - allocated : Math.round(total * pct / 100);
-      allocated += amt;
-      return { id, amountMinor: amt };
-    });
-  }
-  const weights = ids.map(id => ({ id, w: travelerShareWeight(getProfile(id)) }));
-  const sumW = weights.reduce((s, x) => s + x.w, 0) || 1;
-  let allocated = 0;
-  return weights.map((x, i) => {
-    const amt = i === weights.length - 1 ? total - allocated : Math.round(total * x.w / sumW);
-    allocated += amt;
-    return { id: x.id, amountMinor: amt };
-  });
+  const ids = (e?.splitIds || []).filter(id => getProfile(id));
+  return computeExpenseSharesPure({ ...e, splitIds: ids }, tabPeopleWeightOf);
+}
+
+function tabFxRates() {
+  return FX;
 }
 
 function tabBalances() {
-  const bal = {};
-  for (const p of PROFILES) bal[p.id] = 0;
-  for (const e of tabExpenses) {
-    const payer = e.payerId;
-    const shares = computeExpenseShares(e);
-    if (!shares.length) continue;
-    if (bal[payer] != null) bal[payer] += e.amountMinor;
-    for (const s of shares) {
-      if (bal[s.id] != null) bal[s.id] -= s.amountMinor;
-    }
-  }
-  return bal;
+  const expenses = (tabExpenses || []).map(normalizeTabExpense);
+  return computeBalances(
+    expenses,
+    PROFILES.map(p => p.id),
+    tabFxRates(),
+    TAB_BASE_CURRENCY,
+    tabPeopleWeightOf,
+  );
 }
+
 function simplifyTabDebts(bal) {
-  const creditors = [];
-  const debtors = [];
-  for (const [id, v] of Object.entries(bal)) {
-    if (v > 1) creditors.push({ id, amt: v });
-    else if (v < -1) debtors.push({ id, amt: -v });
-  }
-  creditors.sort((a, b) => b.amt - a.amt);
-  debtors.sort((a, b) => b.amt - a.amt);
-  const out = [];
-  let i = 0, j = 0;
-  while (i < debtors.length && j < creditors.length) {
-    const pay = Math.min(debtors[i].amt, creditors[j].amt);
-    out.push({ from: debtors[i].id, to: creditors[j].id, amountMinor: pay });
-    debtors[i].amt -= pay;
-    creditors[j].amt -= pay;
-    if (debtors[i].amt <= 1) i++;
-    if (creditors[j].amt <= 1) j++;
-  }
-  return out;
+  // Integer-cent balances: no epsilon fudge. ±1 cent is a real debt.
+  return simplifyDebts(bal, 0);
 }
+
 function profileLabel(id) {
   return getProfile(id)?.label || id;
 }
 function tabCurrencySym(curr = state.currency) {
   return (FX[curr] || FX.USD).symbol;
 }
-function amountRawToEurMinor(amtRaw, curr = state.currency) {
-  const code = FX[curr] ? curr : state.currency;
-  const usd = code === "USD" ? amtRaw : amtRaw / ((FX[code] || FX.USD).rate || 1);
-  return Math.round(usd * (FX.EUR.rate || 0.9365) * 100);
+
+/**
+ * Format integer minors of `currency` into the active display currency.
+ * Whole-unit presentation matches existing Tab summary chrome.
+ */
+function formatTabMoney(minor, currency = TAB_BASE_CURRENCY) {
+  const curr = FX[currency] ? currency : TAB_BASE_CURRENCY;
+  const major = minorToMajor(minor);
+  const usd = curr === "USD" ? major : major / ((FX[curr] || FX.USD).rate || 1);
+  return money(usd);
 }
 
 function formatTabMoneyFromMajor(major, curr = state.currency) {
-  // major is in display currency units
   return tabCurrencySym(curr) + (Number(major) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function formatExpenseListAmount(e) {
+  const row = normalizeTabExpense(e);
+  return formatTabMoney(row.amountMinor, expenseCurrency(row));
 }
 
 function submitTabExpenseFromDraft(draft) {
   const desc = String(draft.description || "").trim();
-  const amtRaw = Number(draft.amountMajor);
-  const payerId = draft.payerId || PROFILES[0]?.id;
-  const splitIds = (draft.splitIds || []).filter(id => getProfile(id));
   const entryCurrency = FX[draft.currency] ? draft.currency : state.currency;
-  if (!desc || !(amtRaw > 0) || !splitIds.length) {
+  const nativeMinor = majorToMinor(draft.amountMajor);
+  const payerId = draft.payerId || activeProfiles()[0]?.id || PROFILES[0]?.id;
+  const splitIds = (draft.splitIds || []).filter(id => getProfile(id) && !isTravelerDeclined(id));
+  const splitMode = draft.splitMode || "equal";
+
+  if (!desc || !(nativeMinor > 0) || !splitIds.length) {
     showToast("Add a name, amount, and at least one person");
     return false;
   }
-  const eurMinor = amountRawToEurMinor(amtRaw, entryCurrency);
+
+  if (splitMode === "exact") {
+    const usedCents = draft.exactMinors
+      ? splitIds.reduce((s, id) => s + Math.trunc(Number(draft.exactMinors[id]) || 0), 0)
+      : splitIds.reduce((s, id) => s + majorToMinor(draft.exactMajors?.[id]), 0);
+    if (usedCents !== nativeMinor) {
+      showToast("Exact amounts must add up to the total");
+      return false;
+    }
+  }
+
+  if (splitMode === "percent") {
+    const pct = splitIds.reduce((s, id) => s + (Number(draft.percents?.[id]) || 0), 0);
+    if (Math.abs(pct - 100) > 0.05) {
+      showToast("Percents must add up to 100%");
+      return false;
+    }
+  }
+
+  if (splitMode === "shares") {
+    const sumW = splitIds.reduce((s, id) => s + Math.max(0, Number(draft.shareWeights?.[id]) || 0), 0);
+    if (!(sumW > 0)) {
+      showToast("Add at least one share");
+      return false;
+    }
+  }
+
+  const exactMinors = splitMode === "exact"
+    ? (draft.exactMinors || Object.fromEntries(
+        splitIds.map(id => [id, majorToMinor(draft.exactMajors?.[id])])
+      ))
+    : undefined;
+
+  const nativeShares = computeExpenseShares({
+    amountMinor: nativeMinor,
+    splitIds,
+    splitMode,
+    exactMinors,
+    shareWeights: draft.shareWeights,
+    percents: draft.percents,
+  });
+  const { baseTotal, shares: baseShares } = convertSharesToBase(
+    nativeShares,
+    nativeMinor,
+    entryCurrency,
+    TAB_BASE_CURRENCY,
+    tabFxRates(),
+  );
+
   const row = {
     id: "exp_local_" + Date.now(),
     description: desc,
     category: "general",
-    amountMinor: eurMinor,
-    currency: "EUR",
+    amountMinor: nativeMinor,
+    currency: entryCurrency,
     entryCurrency,
+    nativeAmountMinor: nativeMinor,
+    amountBaseMinor: baseTotal,
+    baseCurrency: TAB_BASE_CURRENCY,
+    splitMinors: Object.fromEntries(nativeShares.map(s => [s.id, s.amountMinor])),
+    splitBaseMinors: Object.fromEntries(baseShares.map(s => [s.id, s.amountMinor])),
     expenseDate: new Date().toISOString().slice(0, 10),
     payerId,
     splitIds,
-    splitMode: draft.splitMode || "equal",
+    splitMode,
   };
-  if (draft.splitMode === "exact") row.exactMinors = draft.exactMinors || {};
-  if (draft.splitMode === "shares") row.shareWeights = draft.shareWeights || {};
-  if (draft.splitMode === "percent") row.percents = draft.percents || {};
+  if (splitMode === "exact") row.exactMinors = exactMinors;
+  if (splitMode === "shares") row.shareWeights = draft.shareWeights || {};
+  if (splitMode === "percent") row.percents = draft.percents || {};
+
   tabExpenses = [row, ...tabExpenses];
   saveTabExpenses(tabExpenses);
-  // Persist to shared trip-state store (best-effort)
   try {
     fetch("/api/trip-state?trip=" + encodeURIComponent(activeTripId()), {
       method: "POST",
@@ -7599,29 +7673,34 @@ function openTabExpenseSheet() {
   }
 
   function liveSharesPreview() {
-    const amt = Number(draft.amountMajor) || 0;
-    if (!(amt > 0) || !draft.splitIds.length) return [];
-    const eurMinor = amountRawToEurMinor(amt, draft.currency);
+    const nativeMinor = majorToMinor(draft.amountMajor);
+    if (!(nativeMinor > 0) || !draft.splitIds.length) return [];
     const fake = {
-      amountMinor: eurMinor,
+      amountMinor: nativeMinor,
       splitIds: draft.splitIds,
       splitMode: draft.splitMode,
-      exactMinors: Object.fromEntries(Object.entries(draft.exactMajors || {}).map(([id, maj]) => [id, amountRawToEurMinor(Number(maj) || 0, draft.currency)])),
+      exactMinors: Object.fromEntries(
+        Object.entries(draft.exactMajors || {}).map(([id, maj]) => [id, majorToMinor(maj)])
+      ),
       shareWeights: draft.shareWeights,
       percents: draft.percents,
     };
-    return computeExpenseShares(fake).map(s => {
-      // convert eur minor back to the expense currency for the live preview
-      const usd = (s.amountMinor / 100) / (FX.EUR.rate || 0.9365);
-      const major = draft.currency === "USD" ? usd : usd * ((FX[draft.currency] || FX.USD).rate || 1);
-      return { id: s.id, major };
-    });
+    // Split entirely in draft.currency cents — zero FX round-trip.
+    return computeExpenseShares(fake).map(s => ({
+      id: s.id,
+      amountMinor: s.amountMinor,
+      major: minorToMajor(s.amountMinor),
+    }));
+  }
+
+  function remainingExactCents() {
+    const total = majorToMinor(draft.amountMajor);
+    const used = draft.splitIds.reduce((s, id) => s + majorToMinor(draft.exactMajors[id]), 0);
+    return total - used;
   }
 
   function remainingExact() {
-    const amt = Number(draft.amountMajor) || 0;
-    const used = draft.splitIds.reduce((s, id) => s + (Number(draft.exactMajors[id]) || 0), 0);
-    return Math.round((amt - used) * 100) / 100;
+    return minorToMajor(remainingExactCents());
   }
 
   function percentTotal() {
@@ -7740,7 +7819,7 @@ function openTabExpenseSheet() {
           }).join("")}
         </div>
 
-        ${draft.splitMode === "exact" ? `<p class="exp-live-hint${Math.abs(rem) < 0.005 ? " ok" : ""}">${esc(moneyLabel(rem))} left</p>` : ""}
+        ${draft.splitMode === "exact" ? `<p class="exp-live-hint${remainingExactCents() === 0 ? " ok" : ""}">${esc(moneyLabel(rem))} left</p>` : ""}
         ${draft.splitMode === "percent" ? `<p class="exp-live-hint${Math.abs(pct - 100) < 0.05 ? " ok" : ""}">${pct}% total</p>` : ""}
 
         ${selectedProfiles().length === 2 ? `
@@ -7752,7 +7831,7 @@ function openTabExpenseSheet() {
         ` : ""}
 
         <p class="exp-summary" id="expSummary">${summaryLine()}</p>
-        <button type="button" class="travis-btn exp-save" id="tabAddBtn" ${!(draft.description.trim() && Number(draft.amountMajor) > 0 && draft.splitIds.length) ? "disabled" : ""}>Save expense</button>
+        <button type="button" class="travis-btn exp-save" id="tabAddBtn" disabled>Save expense</button>
       </div>
     `;
 
@@ -7783,9 +7862,9 @@ function openTabExpenseSheet() {
         draft.exactMajors[inp.dataset.exact] = inp.value.replace(/[^0-9.]/g, "");
         const hint = content.querySelector(".exp-live-hint");
         if (hint) {
-          const r = remainingExact();
-          hint.textContent = moneyLabel(r) + " left";
-          hint.classList.toggle("ok", Math.abs(r) < 0.005);
+          const rCents = remainingExactCents();
+          hint.textContent = moneyLabel(minorToMajor(rCents)) + " left";
+          hint.classList.toggle("ok", rCents === 0);
         }
         syncSave();
       });
@@ -7838,12 +7917,15 @@ function openTabExpenseSheet() {
     document.getElementById("tabAddBtn")?.addEventListener("click", () => {
       const ok = submitTabExpenseFromDraft({
         description: draft.description,
-        amountMajor: Number(draft.amountMajor),
+        amountMajor: draft.amountMajor,
         currency: draft.currency,
         payerId: draft.payerId,
         splitIds: draft.splitIds,
         splitMode: draft.splitMode,
-        exactMinors: Object.fromEntries(Object.entries(draft.exactMajors).map(([id, maj]) => [id, amountRawToEurMinor(Number(maj) || 0, draft.currency)])),
+        exactMinors: Object.fromEntries(
+          Object.entries(draft.exactMajors).map(([id, maj]) => [id, majorToMinor(maj)])
+        ),
+        exactMajors: draft.exactMajors,
         shareWeights: draft.shareWeights,
         percents: draft.percents,
       });
@@ -7852,14 +7934,14 @@ function openTabExpenseSheet() {
       renderTab();
       showToast("Expense saved", "check");
     });
+    syncSave();
   }
 
   function syncSave() {
     const btn = document.getElementById("tabAddBtn");
     const sum = document.getElementById("expSummary");
-    // summaryLine returns HTML-escaped entities via esc() - for textContent use plain
     if (sum) {
-      const amt = Number(draft.amountMajor) || 0;
+      const amt = majorToMinor(draft.amountMajor);
       const sel = selectedProfiles();
       if (!(amt > 0) || !sel.length) sum.textContent = "Add a name and amount to preview the split";
       else {
@@ -7868,11 +7950,18 @@ function openTabExpenseSheet() {
         sum.textContent = `${payerName} paid · ${sel.length} people`;
       }
     }
-    if (btn) btn.disabled = !(draft.description.trim() && Number(draft.amountMajor) > 0 && draft.splitIds.length);
+    let canSave = !!(draft.description.trim() && majorToMinor(draft.amountMajor) > 0 && draft.splitIds.length);
+    if (canSave && draft.splitMode === "exact") canSave = remainingExactCents() === 0;
+    if (canSave && draft.splitMode === "percent") canSave = Math.abs(percentTotal() - 100) < 0.05;
+    if (canSave && draft.splitMode === "shares") {
+      canSave = draft.splitIds.reduce((s, id) => s + Math.max(0, Number(draft.shareWeights[id]) || 0), 0) > 0;
+    }
+    if (btn) btn.disabled = !canSave;
   }
 
   showSheet();
   render();
+  syncSave();
   requestAnimationFrame(() => document.getElementById("tabDesc")?.focus());
 }
 
@@ -7885,13 +7974,13 @@ function renderTab() {
   const debts = simplifyTabDebts(bal);
   const me = state.profileId && bal[state.profileId] != null ? state.profileId : null;
   const myBal = me ? (bal[me] || 0) : 0;
-  const netCls = myBal > 1 ? "pos" : myBal < -1 ? "neg" : "zero";
+  const netCls = myBal > 0 ? "pos" : myBal < 0 ? "neg" : "zero";
   const netLabel = !me
     ? "Pick a traveler to see your balance"
-    : myBal > 1 ? "You're owed" : myBal < -1 ? "You owe" : "You're settled up";
+    : myBal > 0 ? "You're owed" : myBal < 0 ? "You owe" : "You're settled up";
   const netAmt = !me
     ? "-"
-    : (myBal > 1 ? "+" : myBal < -1 ? "−" : "") + formatTabMoney(Math.abs(myBal));
+    : (myBal > 0 ? "+" : myBal < 0 ? "−" : "") + formatTabMoney(Math.abs(myBal), TAB_BASE_CURRENCY);
   const settleDebts = me
     ? debts.filter(d => d.from === me || d.to === me)
     : debts;
@@ -7907,9 +7996,9 @@ function renderTab() {
           : youGet
             ? `${esc(fromLbl)} owe${plural ? "" : "s"} you`
             : `${esc(fromLbl)} → ${esc(toLbl)}`;
-        return `<li><span class="ts-muted">${line}</span><span class="ts-amt">${formatTabMoney(d.amountMinor)}</span></li>`;
+        return `<li><span class="ts-muted">${line}</span><span class="ts-amt">${formatTabMoney(d.amountMinor, TAB_BASE_CURRENCY)}</span></li>`;
       }).join("")}</ul>`
-    : (me && Math.abs(myBal) <= 1
+    : (me && myBal === 0
       ? ""
       : `<ul class="tab-settle"><li><span class="ts-muted">${me ? "No open settlements with you" : "Everyone is settled"}</span><span class="ts-amt"></span></li></ul>`);
 
@@ -7934,7 +8023,7 @@ function renderTab() {
         <div class="te-desc">${esc(e.description)}</div>
         <div class="te-meta">${esc(profileLabel(e.payerId))} · ${esc(e.expenseDate)}</div>
       </div>
-      <div class="te-amt">${formatTabMoney(e.amountMinor)}</div>
+      <div class="te-amt">${formatExpenseListAmount(e)}</div>
     </div>
   `).join("") || '<div class="empty">No expenses yet.</div>';
 }
