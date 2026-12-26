@@ -563,61 +563,46 @@ function CurrencyCoin({
   );
 }
 
-/** Section 04 — trip tab / expense split (multi-currency). */
+/** Section 05 — Travis as floating financial hub (no phone frame). */
 export function MockTabs({ className }: { className?: string }) {
   const reduce = useReducedMotion();
-  const expenses = [
-    {
-      title: "Villa deposit",
-      meta: "Split 4 ways · USD",
-      total: "$800",
-      each: "$200",
-      avatars: [
-        { who: "A", color: "#65B8F5" },
-        { who: "M", color: "#A58BF6" },
-        { who: "J", color: "#FF9B62" },
-        { who: "S", color: "#19C76B" },
-      ],
-    },
-    {
-      title: "Tapas dinner",
-      meta: "Split 4 ways · EUR",
-      total: "€164",
-      each: "€41",
-      avatars: [
-        { who: "A", color: "#65B8F5" },
-        { who: "M", color: "#A58BF6" },
-        { who: "J", color: "#FF9B62" },
-        { who: "S", color: "#19C76B" },
-      ],
-    },
-    {
-      title: "Airport transfer",
-      meta: "Split 4 ways · GBP",
-      total: "£58",
-      each: "£14.50",
-      avatars: [
-        { who: "A", color: "#65B8F5" },
-        { who: "M", color: "#A58BF6" },
-        { who: "J", color: "#FF9B62" },
-        { who: "S", color: "#19C76B" },
-      ],
-    },
+  const friends = [
+    { who: "A", color: "#65B8F5" },
+    { who: "M", color: "#A58BF6" },
+    { who: "J", color: "#FF9B62" },
+    { who: "S", color: "#19C76B" },
   ];
-
-  const currencies = [
-    { code: "USD", symbol: "$" },
-    { code: "EUR", symbol: "€" },
-    { code: "GBP", symbol: "£" },
-    { code: "JPY", symbol: "¥" },
-    { code: "ILS", symbol: "₪" },
+  const settlements = [
+    {
+      from: { who: "J", name: "Jon", color: "#FF9B62" },
+      to: { who: "A", name: "Arik", color: "#65B8F5" },
+      amount: "$118",
+      rotate: -1.5,
+    },
+    {
+      from: { who: "S", name: "Sofi", color: "#19C76B" },
+      to: { who: "M", name: "Maia", color: "#A58BF6" },
+      amount: "€42",
+      rotate: 1.5,
+    },
   ];
 
   return (
-    <div className={cn("relative", className)}>
-      {/* Floating currency coins — peek around the phone card */}
+    <div
+      className={cn(
+        "relative mx-auto w-full max-w-[360px] overflow-visible px-3 pt-3 sm:max-w-[400px] sm:px-5 sm:pt-4",
+        className,
+      )}
+    >
+      {/* Soft mint atmosphere — not a phone bezel */}
+      <div
+        className="pointer-events-none absolute left-1/2 top-[38%] h-[58%] w-[78%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#E8F7EE]/70 blur-2xl"
+        aria-hidden
+      />
+
+      {/* Floating currency chips — € sits clear of the €1,200 total */}
       <motion.div
-        className="pointer-events-none absolute -right-1 top-10 z-20 sm:-right-3 sm:top-12"
+        className="pointer-events-none absolute right-0 top-0 z-20 translate-x-3 -translate-y-4 sm:right-0 sm:translate-x-4 sm:-translate-y-5"
         initial={reduce ? false : { opacity: 0, y: 10, scale: 0.9 }}
         whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
         viewport={{ once: true, amount: 0.15 }}
@@ -627,7 +612,7 @@ export function MockTabs({ className }: { className?: string }) {
         <CurrencyCoin symbol="€" tone="green" className="rotate-[8deg]" />
       </motion.div>
       <motion.div
-        className="pointer-events-none absolute -left-1 top-[42%] z-20 sm:-left-4"
+        className="pointer-events-none absolute left-1 top-[46%] z-20 sm:left-2"
         initial={reduce ? false : { opacity: 0, x: -8, scale: 0.9 }}
         whileInView={reduce ? undefined : { opacity: 1, x: 0, scale: 1 }}
         viewport={{ once: true, amount: 0.15 }}
@@ -637,7 +622,7 @@ export function MockTabs({ className }: { className?: string }) {
         <CurrencyCoin symbol="$" tone="forest" className="-rotate-[10deg]" />
       </motion.div>
       <motion.div
-        className="pointer-events-none absolute -right-0.5 bottom-24 z-20 sm:-right-2 sm:bottom-28"
+        className="pointer-events-none absolute right-1 bottom-[22%] z-20 sm:right-2"
         initial={reduce ? false : { opacity: 0, y: 12, scale: 0.9 }}
         whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
         viewport={{ once: true, amount: 0.15 }}
@@ -646,113 +631,201 @@ export function MockTabs({ className }: { className?: string }) {
       >
         <CurrencyCoin symbol="£" tone="cream" className="rotate-[-6deg]" />
       </motion.div>
+
+      {/* 1 — Split booking payment (serrated paper-receipt outline only) */}
       <motion.div
-        className="pointer-events-none absolute left-2 top-2 z-10 hidden sm:block"
-        initial={reduce ? false : { opacity: 0, scale: 0.85 }}
-        whileInView={reduce ? undefined : { opacity: 1, scale: 1 }}
+        className="relative z-10"
+        initial={reduce ? false : { opacity: 0, y: 18 }}
+        whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.15 }}
-        transition={{ duration: 0.5, delay: 0.18, ease: EASE }}
-        aria-hidden
+        transition={{ duration: 0.6, delay: 0.05, ease: EASE }}
+        style={{
+          filter:
+            "drop-shadow(0 22px 34px rgba(13,43,29,0.13)) drop-shadow(0 2px 4px rgba(13,43,29,0.05))",
+        }}
       >
-        <CurrencyCoin symbol="¥" tone="sky" className="size-8 rotate-[14deg] text-sm shadow-[0_8px_18px_rgba(7,59,48,0.12)] sm:size-8" />
-      </motion.div>
-      <motion.div
-        className="pointer-events-none absolute right-8 top-[58%] z-20 hidden sm:block"
-        initial={reduce ? false : { opacity: 0, y: 8, scale: 0.9 }}
-        whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
-        viewport={{ once: true, amount: 0.15 }}
-        transition={{ duration: 0.5, delay: 0.28, ease: EASE }}
-        aria-hidden
-      >
-        <CurrencyCoin symbol="₪" tone="cream" className="size-8 rotate-[11deg] text-sm shadow-[0_8px_18px_rgba(7,59,48,0.12)] sm:size-8" />
-      </motion.div>
-
-      <PhoneChrome className="relative z-10">
-        <div className="mb-2.5 flex items-center justify-between">
-          <div>
-            <p className="text-sm font-bold text-[var(--deep-forest)]">Trip tab</p>
-            <p className="text-[10px] text-[var(--muted-foreground)]">Madrid Crew · 4</p>
-          </div>
-          <Voyager size={32} expression="found" pose="hover" animate={false} />
-        </div>
-
-        {/* Compact multi-currency strip */}
-        <div className="mb-3 flex items-center gap-1.5 overflow-hidden">
-          {currencies.map((c) => (
-            <span
-              key={c.code}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-black/[0.06] bg-white px-2 py-0.5 shadow-[0_2px_8px_rgba(7,59,48,0.06)]"
-            >
-              <span className="grid size-4 place-items-center rounded-full bg-[var(--deep-forest)] text-[9px] font-bold leading-none text-white">
-                {c.symbol}
-              </span>
-              <span className="text-[9px] font-bold tracking-wide text-[var(--deep-forest)]/70">
-                {c.code}
-              </span>
-            </span>
-          ))}
-        </div>
-
-        <div className="space-y-2">
-          {expenses.map((e, i) => (
-            <motion.div
-              key={e.title}
-              className="rounded-2xl bg-white p-3 shadow-sm"
-              initial={reduce ? false : { opacity: 0, y: 12 }}
-              whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.15 }}
-              transition={{ duration: 0.45, delay: 0.08 * i, ease: EASE }}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-[var(--deep-forest)]">{e.title}</p>
-                  <p className="text-[10px] text-[var(--muted-foreground)]">{e.meta}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-extrabold text-[var(--deep-forest)]">{e.total}</p>
-                  <p className="text-[10px] font-semibold text-[var(--travis-green)]">{e.each} ea</p>
+        <div
+          className="relative bg-white"
+          style={{
+            WebkitMaskImage:
+              "radial-gradient(circle at 50% 0, transparent 6.5px, #000 7px), radial-gradient(circle at 50% 100%, transparent 6.5px, #000 7px), linear-gradient(#000,#000)",
+            WebkitMaskSize: "20px 10px, 20px 10px, 100% calc(100% - 18px)",
+            WebkitMaskPosition: "0 0, 0 100%, 0 9px",
+            WebkitMaskRepeat: "repeat-x, repeat-x, no-repeat",
+            maskImage:
+              "radial-gradient(circle at 50% 0, transparent 6.5px, #000 7px), radial-gradient(circle at 50% 100%, transparent 6.5px, #000 7px), linear-gradient(#000,#000)",
+            maskSize: "20px 10px, 20px 10px, 100% calc(100% - 18px)",
+            maskPosition: "0 0, 0 100%, 0 9px",
+            maskRepeat: "repeat-x, repeat-x, no-repeat",
+          }}
+        >
+          {/* Header / price — content unchanged */}
+          <div className="px-4 pb-3.5 pt-[22px] sm:px-5 sm:pb-4 sm:pt-6">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--travis-green)]">
+                  Booking
+                </p>
+                <p className="mt-1 truncate text-base font-extrabold text-[var(--deep-forest)] sm:text-lg">
+                  Chamberí Villa
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">Madrid · May 26–Jun 1</p>
+              </div>
+              <div className="shrink-0 pr-1 text-right sm:pr-2">
+                <p className="text-xl font-extrabold tracking-tight text-[var(--deep-forest)] sm:text-2xl">
+                  €1,200
+                </p>
+                <div className="mt-1 flex justify-end gap-1">
+                  {(["$", "€", "£"] as const).map((s) => (
+                    <span
+                      key={s}
+                      className="grid size-5 place-items-center rounded-full bg-[#E8F7EE] text-[10px] font-bold text-[var(--travis-green)]"
+                    >
+                      {s}
+                    </span>
+                  ))}
                 </div>
               </div>
-              <div className="mt-2 flex -space-x-1.5">
-                {e.avatars.map((a) => (
-                  <Avatar key={a.who} initials={a.who} color={a.color} />
+            </div>
+          </div>
+
+          {/* Dashed divider (no side notches) */}
+          <div className="mx-4 border-t border-dashed border-[var(--deep-forest)]/20 sm:mx-5" aria-hidden />
+
+          {/* Stub — split — content unchanged */}
+          <div className="px-4 pb-[22px] pt-3.5 sm:px-5 sm:pb-6 sm:pt-4">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold text-[var(--deep-forest)]/70">
+                Split 4 ways · €300 ea
+              </p>
+              <div className="flex -space-x-1.5">
+                {friends.map((f) => (
+                  <Avatar key={f.who} initials={f.who} color={f.color} />
                 ))}
               </div>
-            </motion.div>
-          ))}
+            </div>
+            <div className="flex h-2.5 overflow-hidden rounded-full">
+              {friends.map((f) => (
+                <span
+                  key={f.who}
+                  className="h-full flex-1 first:rounded-l-full last:rounded-r-full"
+                  style={{ background: f.color }}
+                />
+              ))}
+            </div>
+          </div>
         </div>
+      </motion.div>
 
-        <motion.div
-          className="mt-3 flex items-center justify-between rounded-2xl bg-[#E8F7EE] px-3 py-2.5"
-          initial={reduce ? false : { opacity: 0, y: 10 }}
-          whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.15 }}
-          transition={{ duration: 0.5, delay: 0.3, ease: EASE }}
-        >
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--travis-green)]">
-            <span className="grid size-4 place-items-center rounded-full bg-[var(--travis-green)] text-[9px] text-white">
-              ✓
-            </span>
-            All settled
-          </span>
-          <span className="text-[10px] font-semibold text-[var(--deep-forest)]/55">
-            $ · € · £ settled
-          </span>
-        </motion.div>
-      </PhoneChrome>
+      {/* Connector: booking → Travis hub (tight) */}
+      <div className="relative z-[5] mx-auto h-4 w-full max-w-[140px] sm:h-5" aria-hidden>
+        <svg className="h-full w-full" viewBox="0 0 140 20" fill="none" preserveAspectRatio="none">
+          <motion.path
+            d="M70 1 C70 7 70 12 70 19"
+            stroke="var(--travis-green)"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeDasharray="4 5"
+            opacity={0.45}
+            initial={reduce ? false : { pathLength: 0, opacity: 0 }}
+            whileInView={reduce ? undefined : { pathLength: 1, opacity: 0.45 }}
+            viewport={{ once: true, amount: 0.15 }}
+            transition={{ duration: 0.7, delay: 0.2, ease: EASE }}
+          />
+        </svg>
+      </div>
 
+      {/* 2 — Bare Voyager hub (no badge, no legend) */}
       <motion.div
-        className="absolute -bottom-5 -left-2 z-20 w-[70%] sm:-left-4 sm:w-[64%]"
-        initial={reduce ? false : { opacity: 0, y: 18, rotate: -4 }}
-        whileInView={reduce ? undefined : { opacity: 1, y: 0, rotate: -2 }}
+        className="relative z-10 flex justify-center"
+        initial={reduce ? false : { opacity: 0, y: 10, scale: 0.94 }}
+        whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
         viewport={{ once: true, amount: 0.15 }}
-        transition={{ duration: 0.65, delay: 0.28, ease: EASE }}
+        transition={{ duration: 0.55, delay: 0.18, ease: EASE }}
       >
-        <div className="rounded-2xl border border-[var(--travis-green)]/20 bg-white px-3 py-2.5 shadow-[0_16px_36px_rgba(7,59,48,0.16)]">
-          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--travis-green)]">
-            Your balance
-          </p>
-          <p className="mt-0.5 text-sm font-extrabold text-[var(--deep-forest)]">$0 · even</p>
+        <Voyager size={48} expression="found" pose="hover" animate={!reduce} />
+      </motion.div>
+
+      {/* Connector: hub → settlements (tight) */}
+      <div className="relative z-[5] mx-auto h-5 w-full max-w-[280px] sm:h-5" aria-hidden>
+        <svg className="h-full w-full" viewBox="0 0 280 20" fill="none" preserveAspectRatio="none">
+          <motion.path
+            d="M140 1 C140 8 72 11 48 19"
+            stroke="var(--travis-green)"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeDasharray="4 5"
+            opacity={0.4}
+            initial={reduce ? false : { pathLength: 0, opacity: 0 }}
+            whileInView={reduce ? undefined : { pathLength: 1, opacity: 0.4 }}
+            viewport={{ once: true, amount: 0.15 }}
+            transition={{ duration: 0.65, delay: 0.28, ease: EASE }}
+          />
+          <motion.path
+            d="M140 1 C140 8 208 11 232 19"
+            stroke="var(--travis-green)"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeDasharray="4 5"
+            opacity={0.4}
+            initial={reduce ? false : { pathLength: 0, opacity: 0 }}
+            whileInView={reduce ? undefined : { pathLength: 1, opacity: 0.4 }}
+            viewport={{ once: true, amount: 0.15 }}
+            transition={{ duration: 0.65, delay: 0.34, ease: EASE }}
+          />
+        </svg>
+      </div>
+
+      {/* 3 — Friend-to-friend settlements */}
+      <div className="relative z-10 grid grid-cols-2 gap-2 sm:gap-3">
+        {settlements.map((s, i) => (
+          <motion.div
+            key={s.amount}
+            className="rounded-2xl border border-black/[0.05] bg-white px-2.5 py-2.5 shadow-[0_14px_32px_rgba(7,59,48,0.11)] sm:px-3 sm:py-3"
+            style={{ transform: `rotate(${s.rotate}deg)` }}
+            initial={reduce ? false : { opacity: 0, y: 16 }}
+            whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.15 }}
+            transition={{ duration: 0.5, delay: 0.28 + i * 0.08, ease: EASE }}
+          >
+            <div className="flex items-center gap-1.5">
+              <Avatar initials={s.from.who} color={s.from.color} />
+              <span className="text-[10px] font-bold text-[var(--deep-forest)]/35" aria-hidden>
+                →
+              </span>
+              <Avatar initials={s.to.who} color={s.to.color} />
+            </div>
+            <p className="mt-2 text-[11px] font-bold leading-tight text-[var(--deep-forest)] sm:text-[12px]">
+              {s.from.name} → {s.to.name}
+            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              <p className="text-[13px] font-extrabold text-[var(--deep-forest)]">{s.amount}</p>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#E8F7EE] px-1.5 py-0.5 text-[9px] font-bold text-[var(--travis-green)] sm:text-[10px]">
+                <span className="grid size-3 place-items-center rounded-full bg-[var(--travis-green)] text-[7px] leading-none text-white">
+                  ✓
+                </span>
+                Paid
+              </span>
+            </div>
+          </motion.div>
+        ))}
+      </div>
+
+      {/* Resolution badge */}
+      <motion.div
+        className="relative z-20 mx-auto mt-3 w-fit sm:mt-3.5"
+        initial={reduce ? false : { opacity: 0, y: 14, scale: 0.96 }}
+        whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
+        viewport={{ once: true, amount: 0.15 }}
+        transition={{ duration: 0.55, delay: 0.42, ease: EASE }}
+      >
+        <div className="inline-flex items-center gap-2 rounded-full border border-[var(--travis-green)]/25 bg-white px-4 py-2.5 shadow-[0_16px_36px_rgba(25,199,107,0.2)]">
+          <span className="grid size-5 place-items-center rounded-full bg-[var(--travis-green)] text-[11px] font-bold text-white">
+            ✓
+          </span>
+          <span className="text-[13px] font-extrabold text-[var(--deep-forest)]">
+            All settled · $0 owed
+          </span>
         </div>
       </motion.div>
     </div>
