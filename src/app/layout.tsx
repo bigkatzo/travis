@@ -6,6 +6,7 @@ import { ThemeSync } from "@/components/ThemeSync";
 import { BodyScrollLockObserver } from "@/components/BodyScrollLockObserver";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import {
+  ICON_CACHE_BUST,
   SITE_DESCRIPTION,
   SITE_KEYWORDS,
   SITE_NAME,
@@ -41,12 +42,27 @@ export const metadata: Metadata = {
   publisher: SITE_NAME,
   icons: {
     icon: [
-      { url: "/favicon.ico?v=2", sizes: "any" },
-      { url: "/icon.svg?v=2", type: "image/svg+xml" },
-      { url: "/favicon-32x32.png?v=2", sizes: "32x32", type: "image/png" },
+      { url: `/favicon.ico?${ICON_CACHE_BUST}`, sizes: "any" },
+      { url: `/icon.svg?${ICON_CACHE_BUST}`, type: "image/svg+xml" },
+      {
+        url: `/favicon-32x32.png?${ICON_CACHE_BUST}`,
+        sizes: "32x32",
+        type: "image/png",
+      },
+      {
+        url: `/favicon-16x16.png?${ICON_CACHE_BUST}`,
+        sizes: "16x16",
+        type: "image/png",
+      },
     ],
-    shortcut: "/favicon.ico?v=2",
-    apple: [{ url: "/apple-touch-icon.png?v=2", sizes: "180x180", type: "image/png" }],
+    shortcut: `/favicon.ico?${ICON_CACHE_BUST}`,
+    apple: [
+      {
+        url: `/apple-touch-icon.png?${ICON_CACHE_BUST}`,
+        sizes: "180x180",
+        type: "image/png",
+      },
+    ],
   },
   openGraph: {
     type: "website",

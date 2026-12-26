@@ -168,11 +168,8 @@ export default function CreateTripPage() {
     setInvitePin,
   } = useDemoStore();
 
-  // Skip the redundant Sign in gate; go straight to the real auth screen.
-  useEffect(() => {
-    if (!ready || currentUser) return;
-    router.replace("/app/auth?next=/app/create");
-  }, [ready, currentUser, router]);
+  // Trip-first / taste-first: never redirect create behind auth.
+  // Unsigned visitors build the trip immediately; sign-in stays optional later.
 
   const reactId = useId().replace(/:/g, "");
   const [draftTripId] = useState(() => `draft_intake_${reactId || "x"}`);
@@ -348,7 +345,6 @@ export default function CreateTripPage() {
   }
 
   function onCreateTrip() {
-    if (!currentUser) return;
     const prompt = openingPrompt || tripName;
     const intakePayload = {
       ...context,
@@ -360,6 +356,7 @@ export default function CreateTripPage() {
       },
     };
 
+    // createTripFromIntake silently mints a local creator when unsigned.
     const { trip } = createTripFromIntake(prompt, intakePayload);
     updateTripDetails(trip.id, {
       name: tripName.trim() || trip.name,
@@ -380,7 +377,7 @@ export default function CreateTripPage() {
     saveTripMemories(trip.id, remapped, intakePayload);
 
     const seats = Array.from({ length: peopleCount }, (_, i) => ({
-      displayName: i === 0 ? currentUser.displayName || "You" : "",
+      displayName: i === 0 ? currentUser?.displayName || "You" : "",
       role: i === 0 ? "Captain" : undefined,
     }));
     setTravelers(trip.id, seats);
@@ -397,7 +394,7 @@ export default function CreateTripPage() {
     }, 900);
   }
 
-  if (!ready || !currentUser) {
+  if (!ready) {
     return <TravisBrandSplash className="min-h-dvh w-full" />;
   }
 

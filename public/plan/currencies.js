@@ -37,10 +37,16 @@ export const CURRENCY_CATALOG = {
   PEN: { symbol: "S/", name: "Peruvian Sol", rate: 3.75 },
 };
 
-/** Popular travel set shown first in the edit picker. */
+/**
+ * Popular travel set ranked first in every currency picker.
+ * Full catalog (CURRENCY_CATALOG) is always available via chips + search —
+ * this list only controls sort order, never a hard cap.
+ */
 export const POPULAR_CURRENCIES = [
   "USD", "EUR", "ILS", "MXN", "GBP", "CAD", "JPY", "CHF",
   "AUD", "BRL", "COP", "AED", "THB", "KRW", "INR", "TRY",
+  "NZD", "ZAR", "CLP", "PEN", "ARS", "PLN", "SEK", "NOK",
+  "DKK", "SGD", "HKD",
 ];
 
 /** Country / region ISO → currency (trip destinations + common homes). */

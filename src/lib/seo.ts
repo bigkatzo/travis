@@ -1,15 +1,22 @@
-/** Shared SEO copy for travis.run. No em dashes. */
+/** Shared SEO copy for travis.run. No em dashes — use ·. */
 
 export const SITE_URL = "https://travis.run";
 
 export const SITE_NAME = "Travis";
 
-export const SITE_TITLE = "Travis | Group Travel Planner for Friends";
+/** Browser tab title for the marketing homepage (absolute; do not apply the `%s · Travis` template). */
+export const SITE_TITLE = "Travis · Travel, made multiplayer.";
 
 export const SITE_DESCRIPTION =
   "Plan trips with friends. Vote on flights and stays, build a shared itinerary, and split travel expenses. Travis is the AI travel agent for groups.";
 
 export const SITE_TAGLINE = "Travel, made multiplayer.";
+
+/**
+ * Bump when favicon bytes change so Safari / Chrome drop a cached Next.js "N"
+ * or any prior mark. Keep in sync with public/plan/index.html and brand preview.
+ */
+export const ICON_CACHE_BUST = "v=3";
 
 export const OG_ALT =
   "Travis. Travel, made multiplayer. Group trip planner for flights, stays, itineraries, and splitting expenses.";

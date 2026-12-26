@@ -3,16 +3,17 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <link rel="icon" href="/favicon.ico?v=2" sizes="any" />
-  <link rel="shortcut icon" href="/favicon.ico?v=2" />
-  <link rel="icon" href="/icon.svg?v=2" type="image/svg+xml" />
-  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=2" />
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" sizes="180x180" />
+  <link rel="icon" href="/favicon.ico?v=3" sizes="any" />
+  <link rel="shortcut icon" href="/favicon.ico?v=3" />
+  <link rel="icon" href="/icon.svg?v=3" type="image/svg+xml" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=3" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=3" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3" sizes="180x180" />
   <link rel="manifest" href="/plan/site.webmanifest" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Travis" />
   <meta name="robots" content="noindex, nofollow" />
-  <meta property="og:title" content="Travis | Group Travel Planner for Friends" />
+  <meta property="og:title" content="Travis · Travel, made multiplayer." />
   <meta property="og:description" content="Plan trips with friends. Vote on flights and stays, build a shared itinerary, and split travel expenses." />
   <meta property="og:url" content="https://travis.run/plan/" />
   <meta property="og:image" content="https://travis.run/og-image.png" />
@@ -20,7 +21,7 @@
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="Travis. Travel, made multiplayer. Group trip planner for flights, stays, itineraries, and splitting expenses." />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Travis | Group Travel Planner for Friends" />
+  <meta name="twitter:title" content="Travis · Travel, made multiplayer." />
   <meta name="twitter:description" content="Plan trips with friends. Vote on flights and stays, build a shared itinerary, and split travel expenses." />
   <meta name="twitter:image" content="https://travis.run/og-image.png" />
   <meta name="apple-mobile-web-app-title" content="Travis" />
@@ -42,7 +43,7 @@
       } catch (e) {}
     })();
   </script>
-  <title>Travis | Group Travel Planner for Friends</title>
+  <title>Madrid · Travis</title>
   <meta name="description" content="Plan trips with friends. Vote on flights and stays, build a shared itinerary, and split travel expenses." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -299,6 +300,13 @@
     .profile-tile:nth-child(n+4) { width: calc(50% - 10px); }
     .has-photo { overflow: hidden; padding: 0; }
     .has-photo img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit; }
+    /* iOS Safari: overflow+radius alone can square-clip under transform; keep circle mask on header dots */
+    .p-dot.has-photo,
+    .p-dot.has-photo img {
+      border-radius: 50%;
+      -webkit-clip-path: circle(50%);
+      clip-path: circle(50%);
+    }
     .profile-avatar {
       width: 80px; height: 80px; border-radius: 24px;
       display: grid; place-items: center;
@@ -308,6 +316,49 @@
         0 12px 28px rgba(0,0,0,0.4);
       transition: box-shadow 0.22s var(--ease-out), transform 0.22s var(--ease-out);
       will-change: transform;
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
+    }
+    /* Flying clone: picker → header handoff (GPU-composited, always circular on iOS) */
+    .pfp-flyer {
+      position: fixed;
+      z-index: 11000;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      -webkit-clip-path: circle(50%);
+      clip-path: circle(50%);
+      overflow: hidden;
+      pointer-events: none;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
+      will-change: transform;
+      transform: translate3d(0, 0, 0);
+      transform-origin: center center;
+    }
+    .pfp-flyer img {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: cover;
+      border-radius: 50%;
+      -webkit-clip-path: circle(50%);
+      clip-path: circle(50%);
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
+    }
+    .p-dot.pfp-settle {
+      animation: pfp-settle-pulse 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes pfp-settle-pulse {
+      0% { transform: scale(1); }
+      45% { transform: scale(1.14); }
+      100% { transform: scale(1); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .p-dot.pfp-settle { animation: none; }
     }
     .profile-tile:active .profile-avatar { transform: scale(0.94); }
     .profile-tile:focus-visible .profile-avatar,
@@ -938,7 +989,12 @@
       box-shadow: 0 1px 2px rgba(0,0,0,0.06);
     }
     .profile-btn:active { transform: scale(0.97); }
-    .p-dot { width: 26px; height: 26px; border-radius: 50%; color: #fff; font-size: 10.5px; font-weight: 800; display: grid; place-items: center; }
+    .p-dot {
+      width: 26px; height: 26px; border-radius: 50%; color: #fff; font-size: 10.5px; font-weight: 800;
+      display: grid; place-items: center; overflow: hidden;
+      -webkit-backface-visibility: hidden; backface-visibility: hidden;
+      /* No opacity transition — handoff must swap in a single frame (iOS Safari). */
+    }
 
     .date-strip {
       max-width: 1200px; margin: 0 auto;
@@ -1040,6 +1096,23 @@
     .exp-curr-pills { display: flex; flex-wrap: wrap; gap: 6px; }
     .exp-curr-pill { border: 1px solid var(--border); background: var(--card); border-radius: 999px; padding: 6px 10px; font-size: 12px; font-weight: 700; color: var(--text); cursor: pointer; }
     .exp-curr-pill.active { border-color: var(--travis-green); background: color-mix(in srgb, var(--travis-green) 12%, var(--card)); color: var(--text); }
+    .exp-curr-picker {
+      margin: 0 0 12px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      box-sizing: border-box;
+    }
+    .exp-curr-picker .curr-picker-search { margin-bottom: 6px; }
+    .exp-curr-picker .curr-edit-hint { margin-bottom: 8px; }
+    .exp-curr-chips {
+      max-height: min(28vh, 160px);
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+      margin: 0;
+    }
     .exp-payer-row, .exp-mode-seg { display: flex; flex-wrap: wrap; gap: 6px; }
     .exp-payer, .exp-mode { border: 1px solid var(--border); background: var(--card); border-radius: 999px; padding: 8px 12px; font-size: 13px; font-weight: 700; cursor: pointer; color: var(--text); }
     .exp-payer.active, .exp-mode.active { border-color: var(--text); background: var(--text); color: var(--bg); }
@@ -1415,9 +1488,19 @@
       background-position: right center;
       background-size: 12px 12px;
     }
+    /* Pointer/touch (incl. Safari select tap): no focus chrome. */
+    .sort-select:focus,
     .sort-select:focus-visible {
-      outline: 2px solid var(--travis-green);
-      outline-offset: 2px;
+      outline: none;
+      box-shadow: none;
+    }
+    /* Keyboard on fine-pointer devices only: subtle rounded ring (never a sharp square). */
+    @media (hover: hover) and (pointer: fine) {
+      .sort-select:focus-visible {
+        outline: 2px solid var(--travis-green);
+        outline-offset: 2px;
+        border-radius: 8px;
+      }
     }
     @media (min-width: 860px) {
       .filter-row,
@@ -2944,10 +3027,8 @@
     .map-legend .lg-gold { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #1f1a17; border: 1.5px solid #d9b36a; margin-right: 3px; vertical-align: -1px; }
     .map-legend button.showing, .map-legend button.active-view { border-color: var(--text); }
     .map-box { position: relative; }
-    #tripMap { height: min(64vh, 600px); }
+    #tripMap { height: min(64vh, 600px); touch-action: none; }
     @media (min-width: 860px) { #tripMap { height: 640px; } }
-    .touch-hint { position: absolute; inset: 0; z-index: 650; display: grid; place-items: center; background: rgba(0,0,0,0.38); color: #fff; font-size: 14px; font-weight: 700; border-radius: 18px; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
-    .touch-hint.show { opacity: 1; }
     .map-area-foot { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--muted); margin-top: 8px; min-height: 0; }
     .map-area-foot:empty { display: none; }
     .map-area-foot a { color: var(--text); font-weight: 700; text-decoration: none; white-space: nowrap; }
@@ -2999,7 +3080,7 @@
     .stays-map .map-legend::-webkit-scrollbar { display: none; }
     .stays-map .map-legend button { flex-shrink: 0; white-space: nowrap; padding: 5px 10px; font-size: 12px; }
     .stays-map .map-box { position: relative; }
-    .stays-map #tripMap { height: clamp(420px, calc(100dvh - 330px), 680px); min-height: 420px; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); z-index: 1; }
+    .stays-map #tripMap { height: clamp(420px, calc(100dvh - 330px), 680px); min-height: 420px; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); z-index: 1; touch-action: none; }
     @media (min-width: 860px) { .stays-map #tripMap { height: 680px; } }
     .deck-nav.map-hidden { display: none !important; }
     .view-fab { display: none; }
@@ -3684,7 +3765,7 @@
     /* ---------- Settings / profile sheet ---------- */
     .set-head { display: flex; align-items: center; gap: 12px; margin: 4px 0 14px; }
     .set-av { width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; color: #fff; font-weight: 800; overflow: hidden; flex-shrink: 0; }
-    .set-av img { width: 100%; height: 100%; object-fit: cover; }
+    .set-av img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
     .set-title { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; }
     .set-sub { font-size: 12.5px; color: var(--muted); }
     .set-sec { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 14px; }
@@ -3694,8 +3775,12 @@
       width: 56px; height: 56px; border-radius: 50%; overflow: hidden; flex-shrink: 0;
       display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 18px;
       border: none; padding: 0; cursor: pointer;
+      -webkit-clip-path: circle(50%); clip-path: circle(50%);
     }
-    .set-pfp-av img { width: 100%; height: 100%; object-fit: cover; }
+    .set-pfp-av img {
+      width: 100%; height: 100%; object-fit: cover; border-radius: 50%;
+      -webkit-clip-path: circle(50%); clip-path: circle(50%);
+    }
     .set-pfp-av.is-skel { animation: skel-pulse 1.1s ease-in-out infinite; background: var(--muted) !important; }
     .set-pfp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
     .set-pfp-link {
@@ -4698,19 +4783,28 @@
     }
     .curr-replace-sheet,
     .curr-picker-sheet {
-      /* Compact chips-only picker — no tall catalog list */
-      max-height: min(72vh, 420px);
+      /* Chip-only full-catalog picker — search + scrollable chips, no row list */
+      max-height: min(78vh, 520px);
       width: min(100%, 560px);
       max-width: 100%;
       box-sizing: border-box;
       overflow-x: hidden;
+      padding-bottom: calc(16px + env(safe-area-inset-bottom));
     }
     .curr-replace-list,
     .curr-picker-list { max-height: min(48vh, 380px); }
     .curr-edit-row.is-slot { outline: 1px solid var(--travis-green, #19C76B); }
-    .curr-picker-chips {
-      margin: 0 0 8px;
-      padding-bottom: 4px;
+    .curr-picker-search {
+      width: 100%; max-width: 100%; margin: 0 0 8px; box-sizing: border-box;
+    }
+    .curr-picker-chips,
+    .curr-edit .curr-picker-chips {
+      margin: 0;
+      padding-bottom: 0;
+      max-height: min(46vh, 280px);
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
     }
     .curr-chip-row {
       display: flex; flex-wrap: wrap; gap: 8px;
@@ -4732,6 +4826,11 @@
     .curr-chip-code { font-size: 11.5px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.9; }
     .curr-picker-hint {
       font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 10px;
+    }
+    .curr-edit-empty {
+      width: 100%;
+      font-size: 12.5px; font-weight: 600; color: var(--muted);
+      padding: 6px 2px 4px; margin: 0;
     }
 
 

@@ -2004,13 +2004,12 @@ function renderPicks() {
 }
 
 /* ---------- Map (Airbnb-style: price pills, preview cards, search as the map moves) ---------- */
-let leafletLoading = null, tripMap = null, mapGroups = {}, mapSig = "", touchHintTimer = null;
+let leafletLoading = null, tripMap = null, mapGroups = {}, mapSig = "";
 let stayMarkers = {}, groupMarkers = [], selectedStayId = null, programmaticMove = false, mapReady = false;
 let previewIds = [], suppressCardScroll = false, regroupTimer = null;
 const CITY_BOUNDS = [[40.404, -3.724], [40.453, -3.676]];
 const CITY_CENTER = [40.4245, -3.7005];
 const defaultZoom = () => 14;
-const isTouch = window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
 function loadScript(src) {
   return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
 }
@@ -2055,7 +2054,7 @@ function renderMapShell() {
     '<button type="button" data-layer="picks"><i class="lg-pick"></i>Picks <small><b class="lg-gold"></b>Guides</small></button>' +
     '<button type="button" data-layer="sights"><i class="lg-sight"></i>Sights</button>' +
     '<button type="button" id="mapVenueBtn"><i class="lg-venue"></i>Meetup spot</button></div>' +
-    '<div class="map-box"><div id="tripMap"></div>' + (isTouch ? '<div class="touch-hint" id="touchHint" aria-hidden="true">Use two fingers to move the map</div>' : "") +
+    '<div class="map-box"><div id="tripMap"></div>' +
     '<div class="map-preview" id="mapPreview" hidden><div class="map-preview-track" id="mapPreviewTrack"></div></div></div>' +
     '<div class="map-area-foot" id="mapAreaFoot"></div>';
   el.querySelectorAll("[data-layer]").forEach(b => b.addEventListener("click", () => {
@@ -2392,38 +2391,6 @@ function closePreview() {
   scheduleRegroup();
 }
 
-function setupTouchGestures(L) {
-  if (!isTouch) return;
-  const map = tripMap;
-  map.dragging.disable(); // one finger scrolls the page; two fingers move the map
-  const c = map.getContainer();
-  const hint = document.getElementById("touchHint");
-  const showHint = () => {
-    if (!hint) return;
-    hint.classList.add("show");
-    clearTimeout(touchHintTimer);
-    touchHintTimer = setTimeout(() => hint.classList.remove("show"), 1400);
-  };
-  const mid = t => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
-  let last = null;
-  c.addEventListener("touchstart", e => {
-    if (e.touches.length === 2) { last = mid(e.touches); if (hint) hint.classList.remove("show"); }
-    else last = null;
-  }, { passive: true });
-  c.addEventListener("touchmove", e => {
-    if (e.touches.length === 2 && last) {
-      const m = mid(e.touches);
-      const dx = last.x - m.x, dy = last.y - m.y;
-      last = m;
-      if (Math.abs(dx) + Math.abs(dy) > 0.5) map.panBy([dx, dy], { animate: false, noMoveStart: true });
-    } else if (e.touches.length === 1) {
-      showHint();
-    }
-  }, { passive: true });
-  const end = e => { if (e.touches.length < 2) last = null; };
-  c.addEventListener("touchend", end, { passive: true });
-  c.addEventListener("touchcancel", end, { passive: true });
-}
 function onMapMoved() {
   scheduleRegroup();
   if (programmaticMove || !mapReady) return;
@@ -2444,14 +2411,19 @@ function renderMap() {
       }, 60);
       return;
     }
-    tripMap = L.map("tripMap", { scrollWheelZoom: false, zoomControl: false, dragging: !isTouch, tap: true });
+    tripMap = L.map("tripMap", {
+      scrollWheelZoom: false,
+      zoomControl: false,
+      dragging: true,
+      touchZoom: true,
+      tap: true,
+    });
     L.control.zoom({ position: "topright" }).addTo(tripMap);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(tripMap);
     tripMap.setView(CITY_CENTER, defaultZoom());
     L.marker([VENUE.lat, VENUE.lng], { icon: plainIcon(L, "venue", "★", 30), zIndexOffset: 900, title: VENUE.name })
       .bindPopup('<div class="mp-title">' + esc(VENUE.name) + '</div><div class="mp-sub">Group meetup</div>', { maxWidth: 200 }).addTo(tripMap);
     tripMap.on("click", () => closePreview());
-    setupTouchGestures(L);
     tripMap.on("moveend zoomend", onMapMoved);
     refreshMapData(false);
     setTimeout(() => {
@@ -3477,6 +3449,7 @@ function resetCurrencyOptions() {
   showToast("Currencies reset", "check");
 }
 
+/** Full ranked catalog codes matching query (empty query → entire CURRENCY_CATALOG). */
 function filterCurrencyCatalog(query) {
   const q = String(query || "").trim().toLowerCase();
   const catalogCodes = Object.keys(CURRENCY_CATALOG);
@@ -3493,8 +3466,97 @@ function filterCurrencyCatalog(query) {
   });
 }
 
+/**
+ * Shared chip order for every currency picker entry point.
+ * - Full CURRENCY_CATALOG (no 8/16 cap)
+ * - Selected / active currencies always pinned first so green chips match X/3
+ * - Search filters by code, symbol, or full name; pinned selected stay visible
+ */
+function currencyPickerChipCodes(query, pinnedOpts = []) {
+  const pinned = [...new Set((pinnedOpts || []).filter(c => CURRENCY_CATALOG[c]))];
+  const filtered = filterCurrencyCatalog(query);
+  const q = String(query || "").trim();
+  if (!q) {
+    const rest = filtered.filter(c => !pinned.includes(c));
+    return [...pinned, ...rest];
+  }
+  // Keep pinned selected visible even when they don't match the query,
+  // so the green-chip count always equals the header counter.
+  const matchRest = filtered.filter(c => !pinned.includes(c));
+  return [...pinned, ...matchRest];
+}
+
+/** Chip label: symbol + code, but skip code when it equals the symbol (CHF CHF → CHF). */
+function currencyChipInnerHtml(code) {
+  const meta = CURRENCY_CATALOG[code] || { symbol: code };
+  const sym = currencyButtonHtml(code);
+  if (String(meta.symbol || code) === String(code)) return sym;
+  return `${sym}<span class="curr-chip-code">${esc(code)}</span>`;
+}
+
+/**
+ * Shared chip-only + Search currencies body used by:
+ * long-hold header sheet, Settings → Edit options, Add Expense, replace panel.
+ *
+ * mode:
+ *  - "toggle"  → multi-select header options (data-toggle-curr, .on)
+ *  - "single"  → single active currency (data-exp-curr / data-select-curr, .on)
+ *  - "replace" → replace one header slot (data-replace-curr, .on for slot)
+ */
+function renderCurrencyChipPickerBody({
+  query = "",
+  pinnedOpts = [],
+  searchId,
+  hintHtml = "",
+  ariaLabel = "Currencies",
+  mode = "toggle",
+  activeCode = null,
+  replaceFrom = null,
+  chipRowClass = "curr-chip-row curr-picker-chips",
+} = {}) {
+  const chips = currencyPickerChipCodes(query, pinnedOpts);
+  const buttons = chips.map(code => {
+    let on = false;
+    let attr = "";
+    if (mode === "toggle") {
+      on = pinnedOpts.includes(code);
+      attr = `data-toggle-curr="${esc(code)}"`;
+    } else if (mode === "replace") {
+      on = code === replaceFrom;
+      attr = `data-replace-curr="${esc(code)}"`;
+    } else {
+      on = code === activeCode;
+      attr = `data-exp-curr="${esc(code)}" data-select-curr="${esc(code)}"`;
+    }
+    return `<button type="button" class="curr-chip${on ? " on" : ""}" ${attr} aria-pressed="${on ? "true" : "false"}" aria-label="${esc((CURRENCY_CATALOG[code]?.name || code))}">${currencyChipInnerHtml(code)}</button>`;
+  }).join("");
+  return `
+    <input type="search" class="curr-edit-search curr-picker-search propose-input" id="${esc(searchId)}" placeholder="Search currencies" value="${esc(query)}" autocomplete="off" />
+    ${hintHtml}
+    <div class="${esc(chipRowClass)}" role="group" aria-label="${esc(ariaLabel)}">
+      ${buttons || `<div class="curr-edit-empty">No matching currencies</div>`}
+    </div>`;
+}
+
+function replaceCurrencySlot(from, to) {
+  if (!from || !to || !FX[to]) return;
+  const cur = [...(state.currencyOptions || [])];
+  const idx = cur.indexOf(from);
+  if (idx < 0) return;
+  if (cur.includes(to) && to !== from) {
+    // Swap positions when target is already in the header.
+    const other = cur.indexOf(to);
+    cur[idx] = to;
+    cur[other] = from;
+  } else {
+    cur[idx] = to;
+  }
+  replaceTarget = null;
+  replaceQuery = "";
+  setCurrencyOptions(cur, { select: to === state.currency || from === state.currency ? to : undefined });
+}
+
 function renderCurrencyReplacePanel(from) {
-  const filtered = filterCurrencyCatalog(replaceQuery);
   const opts = state.currencyOptions || [];
   return `
         <div class="curr-edit curr-replace-inline" id="currReplacePanel">
@@ -3502,35 +3564,31 @@ function renderCurrencyReplacePanel(from) {
             <div class="curr-replace-title">Replace ${esc(from)}</div>
             <button type="button" class="set-link-btn" id="currReplaceCancel">Cancel</button>
           </div>
-          <input type="search" class="curr-edit-search propose-input" id="currReplaceSearch" placeholder="Search currencies" value="${esc(replaceQuery)}" autocomplete="off" />
-          <div class="curr-edit-list curr-replace-list" role="listbox" aria-label="Replacement currency">
-            ${filtered.map(code => {
-              const selected = opts.includes(code);
-              const isSlot = code === from;
-              const rowMeta = CURRENCY_CATALOG[code];
-              return `<button type="button" class="curr-edit-row${selected ? " on" : ""}${isSlot ? " is-slot" : ""}" data-replace-curr="${esc(code)}" role="option" aria-selected="${isSlot ? "true" : "false"}">
-                <span class="curr-edit-sym">${currencyButtonHtml(code)}</span>
-                <span class="curr-edit-meta"><strong>${esc(code)}</strong><small>${esc(rowMeta.name)}${selected && !isSlot ? " · swap" : ""}</small></span>
-                <span class="curr-edit-check" aria-hidden="true">${isSlot ? "•" : selected ? "✓" : ""}</span>
-              </button>`;
-            }).join("") || `<div class="curr-edit-empty">No matches</div>`}
-          </div>
+          ${renderCurrencyChipPickerBody({
+            query: replaceQuery,
+            pinnedOpts: opts,
+            searchId: "currReplaceSearch",
+            hintHtml: `<div class="curr-edit-hint">Tap a currency to replace ${esc(from)}</div>`,
+            ariaLabel: "Replacement currency",
+            mode: "replace",
+            replaceFrom: from,
+          })}
         </div>`;
 }
 
 function renderSettingsCurrencySection() {
   const opts = state.currencyOptions || defaultCurrencyOptions();
   const edited = currencyOptionsEdited();
-  const filtered = filterCurrencyCatalog(currencyEditQuery);
   const local = detectLocalCurrency();
   const dest = tripDestinationCurrency();
+  const onCount = opts.filter(c => CURRENCY_CATALOG[c]).length;
   return `
     <div class="set-sec" id="setCurrencySec">
       <div class="set-sec-head">
         <h4>Currency</h4>
         <button type="button" class="set-link-btn" id="setCurrEditBtn">${replaceTarget ? "Done" : (currencyEditOpen ? "Done" : "Edit options")}</button>
       </div>
-      <p class="set-note">Defaults: USD · your local (${esc(local)}) · ${esc((typeof TRIP !== "undefined" && TRIP.city) || "trip")} (${esc(dest)}). Pick 1–${MAX_CURRENCY_OPTIONS} for the header.</p>
+      <p class="set-note">Defaults: USD · your local (${esc(local)}) · ${esc((typeof TRIP !== "undefined" && TRIP.city) || "trip")} (${esc(dest)}). Pick 1–${MAX_CURRENCY_OPTIONS} currencies.</p>
       <div class="set-curr-switch" id="setCurrSwitch" role="group" aria-label="Display currency">
         ${opts.map(code => {
           const meta = CURRENCY_CATALOG[code] || { symbol: code };
@@ -3545,25 +3603,14 @@ function renderSettingsCurrencySection() {
       ${replaceTarget ? renderCurrencyReplacePanel(replaceTarget) : ""}
       ${!replaceTarget && currencyEditOpen ? `
         <div class="curr-edit" id="currEditPanel">
-          <input type="search" class="curr-edit-search propose-input" id="currEditSearch" placeholder="Search currencies" value="${esc(currencyEditQuery)}" autocomplete="off" />
-          <div class="curr-edit-hint">${opts.length}/${MAX_CURRENCY_OPTIONS} in header · tap to toggle</div>
-          <div class="curr-chip-row" role="group" aria-label="Quick currencies">
-            ${POPULAR_CURRENCIES.slice(0, 8).filter(c => CURRENCY_CATALOG[c]).map(code => {
-              const on = opts.includes(code);
-              return `<button type="button" class="curr-chip${on ? " on" : ""}" data-toggle-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}">${currencyChipInnerHtml(code)}</button>`;
-            }).join("")}
-          </div>
-          <div class="curr-edit-list" role="listbox" aria-label="Currency options">
-            ${filtered.map(code => {
-              const on = opts.includes(code);
-              const meta = CURRENCY_CATALOG[code];
-              return `<button type="button" class="curr-edit-row${on ? " on" : ""}" data-toggle-curr="${esc(code)}" role="option" aria-selected="${on ? "true" : "false"}">
-                <span class="curr-edit-sym">${currencyButtonHtml(code)}</span>
-                <span class="curr-edit-meta"><strong>${esc(code)}</strong><small>${esc(meta.name)}</small></span>
-                <span class="curr-edit-check" aria-hidden="true">${on ? "✓" : ""}</span>
-              </button>`;
-            }).join("") || `<div class="curr-edit-empty">No matches</div>`}
-          </div>
+          ${renderCurrencyChipPickerBody({
+            query: currencyEditQuery,
+            pinnedOpts: opts,
+            searchId: "currEditSearch",
+            hintHtml: `<div class="curr-edit-hint">${onCount} selected · tap to change</div>`,
+            ariaLabel: "Currency options",
+            mode: "toggle",
+          })}
         </div>` : ""}
     </div>
   `;
@@ -3689,38 +3736,43 @@ function bindSettingsCurrency(root) {
   });
 }
 
-/** Chip label: symbol + code, but skip code when it equals the symbol (CHF CHF → CHF). */
-function currencyChipInnerHtml(code) {
-  const meta = CURRENCY_CATALOG[code] || { symbol: code };
-  const sym = currencyButtonHtml(code);
-  if (String(meta.symbol || code) === String(code)) return sym;
-  return `${sym}<span class="curr-chip-code">${esc(code)}</span>`;
-}
-
 function renderCurrencyPicker() {
   const sheet = document.getElementById("currReplaceSheet");
   if (!sheet || !currencyPickerOpen) return;
   const opts = state.currencyOptions || [];
-  // Chips only — no search field, no vertical catalog list.
-  const chips = POPULAR_CURRENCIES.filter(c => CURRENCY_CATALOG[c]);
+  const onCount = opts.filter(c => CURRENCY_CATALOG[c]).length;
   sheet.innerHTML = `
     <div class="sheet-grab" aria-hidden="true"></div>
     <div class="sheet-head">
       <div>
         <div class="sheet-title">Currencies</div>
-        <div class="sheet-sub">Pick up to ${MAX_CURRENCY_OPTIONS} for the header</div>
+        <div class="sheet-sub">Choose up to ${MAX_CURRENCY_OPTIONS} currencies</div>
       </div>
       <button class="sheet-close" id="currReplaceClose" type="button" aria-label="Done">${ICON.x}</button>
     </div>
-    <p class="curr-picker-hint">${opts.length}/${MAX_CURRENCY_OPTIONS} selected · tap to toggle</p>
-    <div class="curr-chip-row curr-picker-chips" role="group" aria-label="Currencies">
-      ${chips.map(code => {
-        const on = opts.includes(code);
-        return `<button type="button" class="curr-chip${on ? " on" : ""}" data-toggle-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}" aria-label="${esc((CURRENCY_CATALOG[code]?.name || code))}">${currencyChipInnerHtml(code)}</button>`;
-      }).join("")}
-    </div>
+    ${renderCurrencyChipPickerBody({
+      query: replaceQuery,
+      pinnedOpts: opts,
+      searchId: "currPickerSearch",
+      hintHtml: `<p class="curr-picker-hint">${onCount} selected · tap to change</p>`,
+      ariaLabel: "Currencies",
+      mode: "toggle",
+    })}
   `;
   document.getElementById("currReplaceClose")?.addEventListener("click", closeCurrencyPicker);
+  const search = document.getElementById("currPickerSearch");
+  if (search) {
+    search.addEventListener("input", () => {
+      replaceQuery = search.value || "";
+      const caret = search.selectionStart ?? search.value.length;
+      renderCurrencyPicker();
+      const again = document.getElementById("currPickerSearch");
+      if (again) {
+        again.focus({ preventScroll: true });
+        try { again.setSelectionRange(caret, caret); } catch {}
+      }
+    });
+  }
   sheet.querySelectorAll("[data-toggle-curr]").forEach(btn => {
     btn.addEventListener("click", () => toggleCurrencyOption(btn.dataset.toggleCurr));
   });
@@ -3735,6 +3787,9 @@ function openCurrencyPicker() {
   bd.classList.remove("hidden");
   bd.setAttribute("aria-hidden", "false");
   bd.setAttribute("aria-label", "Choose currencies");
+  requestAnimationFrame(() => {
+    document.getElementById("currPickerSearch")?.focus({ preventScroll: true });
+  });
 }
 // Test/debug hooks (also used by Playwright verification)
 window.openCurrencyPicker = openCurrencyPicker;
@@ -4380,13 +4435,237 @@ async function refreshVotesQuietly() {
   } catch {}
 }
 
-/* ---------------- profile picker ---------------- */
+/* ---------------- profile picker / avatar handoff ---------------- */
 let pickerBusy = false;
+const PFP_EASE = [0.22, 1, 0.36, 1];
+const avatarDecodeCache = new Map();
+
+/** Eager + sync decode so modal avatars paint on frame 1 (no grey flash). */
+function avatarImgHtml(src) {
+  return `<img src="${esc(src)}" alt="" loading="eager" decoding="sync" fetchpriority="high">`;
+}
+
+function preloadAvatar(src) {
+  if (!src) return Promise.resolve();
+  if (avatarDecodeCache.has(src)) return avatarDecodeCache.get(src);
+  const p = new Promise(resolve => {
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => {
+      if (typeof img.decode === "function") {
+        img.decode().then(resolve, resolve);
+      } else resolve();
+    };
+    img.onerror = () => resolve();
+    img.src = src;
+  });
+  avatarDecodeCache.set(src, p);
+  return p;
+}
+
+function preloadAllProfileAvatars() {
+  return Promise.all(PROFILES.map(p => (p.avatar ? preloadAvatar(p.avatar) : Promise.resolve())));
+}
+
+/** Update selected class in place — never tear down `<img>` nodes on tap. */
+function markPickerSelection(id) {
+  document.querySelectorAll(".profile-tile[data-pick]").forEach(t => {
+    t.classList.toggle("current", t.dataset.pick === id);
+  });
+}
+
+/**
+ * Set header avatar without wiping to empty/grey. Reuses the existing `<img>`
+ * when `src` is unchanged so iOS never flashes a blank circle.
+ * @param {{ opacity?: string|number, settle?: boolean }} [opts]
+ */
+function updateProfileBtn(opts = {}) {
+  const p = getProfile(state.profileId);
+  const dot = document.getElementById("pDot");
+  const name = document.getElementById("pName");
+  if (!dot || !name) return;
+  dot.classList.remove("pfp-settle");
+  if (p) {
+    dot.style.background = p.color;
+    if (p.avatar) {
+      let img = dot.querySelector("img");
+      if (img && img.getAttribute("src") === p.avatar) {
+        img.loading = "eager";
+        img.decoding = "sync";
+      } else if (img) {
+        img.loading = "eager";
+        img.decoding = "sync";
+        img.fetchPriority = "high";
+        img.setAttribute("src", p.avatar);
+      } else {
+        dot.textContent = "";
+        dot.insertAdjacentHTML("beforeend", avatarImgHtml(p.avatar));
+      }
+      dot.classList.add("has-photo");
+    } else {
+      dot.textContent = p.initials;
+      dot.classList.remove("has-photo");
+    }
+    name.textContent = p.label.split(" ")[0];
+  } else {
+    dot.textContent = "?";
+    dot.style.background = "#717171";
+    dot.classList.remove("has-photo");
+    name.textContent = "Profile";
+  }
+  if (opts.opacity != null) dot.style.opacity = String(opts.opacity);
+  else dot.style.opacity = "";
+  if (opts.settle) {
+    // Retrigger CSS settle pulse
+    void dot.offsetWidth;
+    dot.classList.add("pfp-settle");
+    const clear = () => dot.classList.remove("pfp-settle");
+    dot.addEventListener("animationend", clear, { once: true });
+    setTimeout(clear, 500);
+  }
+}
+
+/**
+ * Swap header avatar to `profile` in place (reuse `<img>`, never wipe to empty).
+ * Keeps opacity at 1 so the slot never blanks during flight.
+ */
+function swapHeaderAvatarImage(p) {
+  if (!p) return;
+  const dot = document.getElementById("pDot");
+  if (!dot) return;
+  dot.classList.remove("pfp-settle");
+  dot.style.background = p.color;
+  dot.style.transition = "none";
+  dot.style.opacity = "1";
+  if (p.avatar) {
+    let img = dot.querySelector("img");
+    if (!img) {
+      // Only clear text when inserting a real image (initials → photo).
+      if (!dot.querySelector("img")) dot.textContent = "";
+      dot.insertAdjacentHTML("beforeend", avatarImgHtml(p.avatar));
+    } else if (img.getAttribute("src") !== p.avatar) {
+      img.loading = "eager";
+      img.decoding = "sync";
+      img.fetchPriority = "high";
+      img.setAttribute("src", p.avatar);
+    } else {
+      img.loading = "eager";
+      img.decoding = "sync";
+    }
+    dot.classList.add("has-photo");
+  } else {
+    dot.textContent = p.initials || "?";
+    dot.classList.remove("has-photo");
+  }
+}
+
+/**
+ * Fly a circular GPU-composited clone from the picker avatar to the header.
+ * Destination keeps a painted avatar for the whole flight; we swap to the new
+ * image under the flyer on the landing frame for a zero-gap handoff.
+ */
+function flyAvatarToHeader(sourceEl, profile, onDone) {
+  const dest = document.getElementById("pDot");
+  const name = document.getElementById("pName");
+  const landAndHandoff = () => {
+    // Swap destination to the new photo WHILE flyer still covers the slot.
+    swapHeaderAvatarImage(profile);
+    void dest?.offsetWidth;
+    if (dest) {
+      dest.classList.remove("pfp-settle");
+      void dest.offsetWidth;
+      dest.classList.add("pfp-settle");
+      const clear = () => dest.classList.remove("pfp-settle");
+      dest.addEventListener("animationend", clear, { once: true });
+      setTimeout(clear, 500);
+    }
+  };
+  if (!sourceEl || !dest || !profile?.avatar || reducedMotion || !M) {
+    if (name && profile) name.textContent = profile.label.split(" ")[0];
+    updateProfileBtn();
+    onDone?.();
+    return;
+  }
+
+  // Warm decode so the landing-frame src swap never paints grey.
+  preloadAvatar(profile.avatar);
+
+  // Set the name first so the header cluster settles at its final width
+  // before we measure the landing target (avoids mid-flight layout shift).
+  if (name) name.textContent = profile.label.split(" ")[0];
+
+  const srcRect = sourceEl.getBoundingClientRect();
+  const destRect = dest.getBoundingClientRect();
+  if (srcRect.width < 4 || destRect.width < 4) {
+    updateProfileBtn();
+    onDone?.();
+    return;
+  }
+
+  // Keep source painted — only soft-fade so no grey teardown flash.
+  const prevSrcOpacity = sourceEl.style.opacity;
+  sourceEl.style.opacity = "0.55";
+  sourceEl.style.transition = "opacity 0.28s ease";
+
+  const flyer = document.createElement("div");
+  flyer.className = "pfp-flyer";
+  flyer.setAttribute("aria-hidden", "true");
+  flyer.innerHTML = avatarImgHtml(profile.avatar);
+  const size = Math.max(srcRect.width, srcRect.height);
+  Object.assign(flyer.style, {
+    left: srcRect.left + (srcRect.width - size) / 2 + "px",
+    top: srcRect.top + (srcRect.height - size) / 2 + "px",
+    width: size + "px",
+    height: size + "px",
+    background: profile.color || "transparent",
+  });
+  document.body.appendChild(flyer);
+
+  const srcCx = srcRect.left + srcRect.width / 2;
+  const srcCy = srcRect.top + srcRect.height / 2;
+  const destCx = destRect.left + destRect.width / 2;
+  const destCy = destRect.top + destRect.height / 2;
+  const dx = destCx - srcCx;
+  const dy = destCy - srcCy;
+  const scale = destRect.width / size;
+
+  let done = false;
+  const cleanup = () => {
+    if (done) return;
+    done = true;
+    // 1) Swap destination under the still-visible flyer.
+    landAndHandoff();
+    // 2) Next frame: drop the flyer — destination already shows the new photo.
+    requestAnimationFrame(() => {
+      flyer.remove();
+      sourceEl.style.opacity = prevSrcOpacity || "";
+      sourceEl.style.transition = "";
+      if (dest) dest.style.transition = "";
+      onDone?.();
+    });
+  };
+
+  // Double-rAF so iOS commits the initial layer before transform starts.
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      flyer.style.transition = "transform 0.58s cubic-bezier(0.22, 1, 0.36, 1)";
+      flyer.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`;
+    });
+  });
+
+  flyer.addEventListener("transitionend", (e) => {
+    if (e.propertyName === "transform" || !e.propertyName) cleanup();
+  }, { once: true });
+  setTimeout(cleanup, 720);
+}
+
 function showPicker() {
   const ov = document.getElementById("pickerOverlay");
   ov.classList.remove("hidden");
   ov.style.opacity = "";
   ov.style.transform = "";
+  // Warm decode cache before (re)painting tiles so imgs never start grey.
+  preloadAllProfileAvatars();
   renderPicker();
   document.querySelectorAll(".profile-tile").forEach(t => {
     t.classList.toggle("current", t.dataset.pick === state.profileId);
@@ -4395,7 +4674,7 @@ function showPicker() {
   if (!M) return;
   anim(ov, { opacity: [0, 1] }, { duration: 0.22 });
   anim(".picker-voyager-wrap, .picker-eyebrow, .picker-brand, .picker-choose-row, .picker-choose", { opacity: [0, 1], y: [-10, 0] }, { duration: 0.38, ease: "easeOut" });
-  anim(".picker-glass", { opacity: [0, 1], y: [16, 0] }, { duration: 0.4, delay: 0.08, ease: [0.22, 1, 0.36, 1] });
+  anim(".picker-glass", { opacity: [0, 1], y: [16, 0] }, { duration: 0.4, delay: 0.08, ease: PFP_EASE });
   const tiles = document.querySelectorAll(".profile-tile");
   anim(tiles, { opacity: [0, 1], scale: [0.78, 1], y: [14, 0] }, { ...SPRING_SOFT, delay: M.stagger ? M.stagger(0.04, { startDelay: 0.12 }) : 0 });
   anim("#pickerSkip", { opacity: [0, 1] }, { duration: 0.3, delay: 0.32 });
@@ -4429,35 +4708,45 @@ function selectProfile(id, tile) {
   if (id) localStorage.setItem("travis_profile", id);
   else localStorage.removeItem("travis_profile");
   loadCurrency(id);
-  updateProfileBtn();
-  renderAll();
-  if (id) { fetchVotes(); markJoined(id); }
-  if (M && tile) {
+
+  // In-place selection only — never rebuild the grid (that flashes grey imgs).
+  markPickerSelection(id);
+
+  const p = getProfile(id);
+  const avatarEl = tile?.querySelector(".profile-avatar");
+  const canFly = Boolean(M && tile && p?.avatar && avatarEl);
+
+  const afterSelect = () => {
+    pickerBusy = false;
+    const skip = document.getElementById("pickerSkip");
+    if (skip) skip.style.opacity = "";
+    renderAll();
+    if (id) { fetchVotes(); markJoined(id); }
+  };
+
+  if (canFly) {
     pickerBusy = true;
     const tiles = [...document.querySelectorAll(".profile-tile")];
-    anim(tiles.filter(t => t !== tile), { opacity: 0.25, scale: 0.94 }, { duration: 0.25 });
+    anim(tiles.filter(t => t !== tile), { opacity: 0.22, scale: 0.94 }, { duration: 0.28, ease: PFP_EASE });
     anim("#pickerSkip", { opacity: 0 }, { duration: 0.2 });
-    const a = anim(tile.querySelector(".profile-avatar"), { scale: [1, 1.12, 1.06] }, { duration: 0.38, ease: "easeOut" });
-    const fin = () => { pickerBusy = false; hidePicker(); document.getElementById("pickerSkip").style.opacity = ""; };
-    if (a?.finished) a.finished.then(fin).catch(fin); else fin();
-  } else {
-    hidePicker();
-  }
-}
+    // Fade the overlay while the clone flies so the handoff feels continuous.
+    const ov = document.getElementById("pickerOverlay");
+    if (ov) anim(ov, { opacity: [1, 0] }, { duration: 0.5, delay: 0.08, ease: PFP_EASE });
 
-function updateProfileBtn() {
-  const p = getProfile(state.profileId);
-  const dot = document.getElementById("pDot");
-  const name = document.getElementById("pName");
-  if (p) {
-    dot.style.background = p.color;
-    if (p.avatar) { dot.innerHTML = `<img src="${esc(p.avatar)}" alt="">`; dot.classList.add("has-photo"); }
-    else { dot.textContent = p.initials; dot.classList.remove("has-photo"); }
-    name.textContent = p.label.split(" ")[0];
+    flyAvatarToHeader(avatarEl, p, () => {
+      // Flyer finish already revealed + settle-pulsed the header avatar.
+      const ovEl = document.getElementById("pickerOverlay");
+      if (ovEl) {
+        ovEl.classList.add("hidden");
+        ovEl.style.opacity = "";
+        ovEl.style.transform = "";
+      }
+      afterSelect();
+    });
   } else {
-    dot.textContent = "?";
-    dot.style.background = "#717171";
-    name.textContent = "Profile";
+    updateProfileBtn();
+    hidePicker();
+    afterSelect();
   }
 }
 
@@ -4646,7 +4935,8 @@ async function fetchVotes() {
       applyServerState(j);
       renderAll();
       const ov = document.getElementById("pickerOverlay");
-      if (ov && !ov.classList.contains("hidden")) { renderPicker(); }
+      // Never tear down picker imgs mid-selection / mid-flight (grey flash on iOS).
+      if (ov && !ov.classList.contains("hidden") && !pickerBusy) { renderPicker(); }
       renderSummaries();
     }
   } catch {
@@ -5757,10 +6047,55 @@ function tallyPill(t) {
 
 /* ---------------- rendering ---------------- */
 function renderPicker() {
+  // Skip destructive rebuild while a selection flight is in progress.
+  if (pickerBusy) {
+    markPickerSelection(state.profileId);
+    return;
+  }
   const grid = document.getElementById("profileGrid");
+  const existing = [...grid.querySelectorAll(".profile-tile[data-pick]")];
+  const sameRoster =
+    existing.length === PROFILES.length &&
+    existing.every((el, i) => el.dataset.pick === PROFILES[i]?.id);
+
+  if (sameRoster) {
+    // Update selection + labels in place; keep hot `<img>` nodes.
+    PROFILES.forEach((p, i) => {
+      const tile = existing[i];
+      if (!tile) return;
+      tile.classList.toggle("current", p.id === state.profileId);
+      const av = tile.querySelector(".profile-avatar");
+      const nameEl = tile.querySelector(".profile-name");
+      const tagEl = tile.querySelector(".profile-tag");
+      if (nameEl) nameEl.textContent = p.label;
+      if (tagEl) tagEl.textContent = p.tag;
+      if (av) {
+        av.style.background = p.color;
+        if (p.avatar) {
+          av.classList.add("has-photo");
+          let img = av.querySelector("img");
+          if (!img) {
+            av.textContent = "";
+            av.insertAdjacentHTML("beforeend", avatarImgHtml(p.avatar));
+          } else if (img.getAttribute("src") !== p.avatar) {
+            img.loading = "eager";
+            img.decoding = "sync";
+            img.setAttribute("src", p.avatar);
+          }
+        } else if (!av.classList.contains("add-avatar")) {
+          av.classList.remove("has-photo");
+          av.textContent = p.initials;
+        }
+      }
+    });
+    markPickerSelection(state.profileId);
+    renderSummaries();
+    return;
+  }
+
   grid.innerHTML = PROFILES.map(p => `
     <div class="profile-tile ${p.id === state.profileId ? "current" : ""}" data-pick="${esc(p.id)}" role="button" tabindex="0">
-      <div class="profile-avatar${p.avatar ? " has-photo" : ""}" style="background:${p.color}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : esc(p.initials)}</div>
+      <div class="profile-avatar${p.avatar ? " has-photo" : ""}" style="background:${p.color}">${p.avatar ? avatarImgHtml(p.avatar) : esc(p.initials)}</div>
       <div class="profile-name">${esc(p.label)}</div>
       <div class="profile-tag">${esc(p.tag)}</div>
     </div>
@@ -7834,6 +8169,7 @@ function openTabExpenseSheet() {
     description: "",
     amountMajor: "",
     currency: initialCurrency,
+    currencyQuery: "",
     payerId: me,
     splitMode: "equal",
     splitIds: splitPool.map(p => p.id),
@@ -7932,9 +8268,12 @@ function openTabExpenseSheet() {
     const pct = percentTotal();
     const allSelected = draft.splitIds.length === splitPool.length && splitPool.every(p => draft.splitIds.includes(p.id));
     const sym = draftSym();
-    const currOpts = (state.currencyOptions || defaultCurrencyOptions()).map(code =>
-      `<button type="button" class="exp-curr-pill${code === draft.currency ? " active" : ""}" data-exp-curr="${esc(code)}" aria-pressed="${code === draft.currency ? "true" : "false"}">${esc((FX[code] || {}).symbol || code)} ${esc(code)}</button>`
-    ).join("");
+    // Same full catalog + Search currencies UI as header / Settings pickers.
+    // Pin active expense currency + header options so they stay visible & highlighted.
+    const expensePinned = [
+      draft.currency,
+      ...(state.currencyOptions || defaultCurrencyOptions()),
+    ].filter((c, i, arr) => CURRENCY_CATALOG[c] && arr.indexOf(c) === i);
 
     content.innerHTML = `
       ${SHEET_TOP}
@@ -7949,7 +8288,18 @@ function openTabExpenseSheet() {
         <label class="exp-label">Amount</label>
         <div class="exp-amount-row">
           <input id="tabAmount" class="tab-field exp-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${esc(String(draft.amountMajor))}" />
-          <div class="exp-curr-pills" role="group" aria-label="Currency">${currOpts}</div>
+        </div>
+        <div class="exp-curr-picker">
+          ${renderCurrencyChipPickerBody({
+            query: draft.currencyQuery,
+            pinnedOpts: expensePinned,
+            searchId: "expCurrSearch",
+            hintHtml: `<div class="curr-edit-hint">Currency</div>`,
+            ariaLabel: "Expense currency",
+            mode: "single",
+            activeCode: draft.currency,
+            chipRowClass: "curr-chip-row curr-picker-chips exp-curr-chips",
+          })}
         </div>
 
         <label class="exp-label">Paid by</label>
@@ -8025,10 +8375,24 @@ function openTabExpenseSheet() {
       const a = document.getElementById("tabAmount");
       if (a) { a.focus(); try { a.setSelectionRange(a.value.length, a.value.length); } catch {} }
     });
+    const expSearch = document.getElementById("expCurrSearch");
+    if (expSearch) {
+      expSearch.addEventListener("input", () => {
+        draft.currencyQuery = expSearch.value || "";
+        const caret = expSearch.selectionStart ?? expSearch.value.length;
+        render();
+        const again = document.getElementById("expCurrSearch");
+        if (again) {
+          again.focus({ preventScroll: true });
+          try { again.setSelectionRange(caret, caret); } catch {}
+        }
+      });
+    }
     content.querySelectorAll("[data-exp-curr]").forEach(b => b.addEventListener("click", () => {
       const next = b.dataset.expCurr;
       if (!FX[next] || next === draft.currency) return;
       draft.currency = next;
+      draft.currencyQuery = "";
       render();
     }));
     content.querySelectorAll("[data-payer]").forEach(b => b.addEventListener("click", () => { draft.payerId = b.dataset.payer; render(); }));
@@ -9042,6 +9406,44 @@ function resetDeck(gridId, sig) {
 }
 
 
+/** Short trip label for the browser tab (`Madrid · Travis`). */
+function tripTabLabel() {
+  const id = activeTripId();
+  const isMadrid = canonicalizeMadridTripId(id) === MADRID_CANONICAL_TRIP_ID;
+  if (!isMadrid) {
+    try {
+      const trips = readDemoTrips();
+      const row = trips.find((t) => t && t.id === id);
+      if (row) {
+        const dest = String(row.destination || row.location || row.city || "")
+          .split(",")[0]
+          .trim();
+        if (dest) return dest;
+        const name = String(row.name || "").trim();
+        if (name) {
+          // Prefer a trailing city segment when the name is "Friends · Lisbon".
+          const parts = name.split("·").map((p) => p.trim()).filter(Boolean);
+          if (parts.length > 1) return parts[parts.length - 1];
+          return name;
+        }
+      }
+    } catch {}
+  }
+  const trip = typeof TRIP !== "undefined" ? TRIP : null;
+  const fromTrip = String(
+    (trip && (trip.location || trip.city)) || "",
+  ).trim();
+  if (fromTrip) return fromTrip.split(",")[0].trim() || fromTrip;
+  return "Trip";
+}
+
+function syncDocumentTitle(label) {
+  const name = String(label || tripTabLabel() || "Trip").trim() || "Trip";
+  try {
+    document.title = name + " · Travis";
+  } catch {}
+}
+
 function applyTripChrome() {
   const trip = TRIP || {};
   const splashCfg = trip.splash || {};
@@ -9076,6 +9478,7 @@ function applyTripChrome() {
   setText("pickerEyebrow", trip.inviteEyebrow || [trip.location, trip.dateLabel].filter(Boolean).join(" · "));
   setText("pickerBrand", trip.name);
   setText("pickerChoose", trip.inviteChoose || "Who’s joining?");
+  syncDocumentTitle();
 }
 
 function stopSplashMedia(splash) {
@@ -9174,6 +9577,7 @@ const tripSwitcher = createTripSwitcherController(TRIP || {
 
 /* ---------------- boot ---------------- */
 applyTripChrome();
+preloadAllProfileAvatars();
 renderPicker();
 renderDateStrip();
 loadCurrency(state.profileId);
@@ -9375,6 +9779,8 @@ document.getElementById("fltVotedOnlyBtn")?.addEventListener("click", () => {
 document.getElementById("fltSort").addEventListener("change", e => {
   state.fltSort = e.target.value;
   fitSortSelect(e.target);
+  // Safari keeps :focus-visible on <select> after picking; drop the ring.
+  e.target.blur();
   renderFlights();
 });
 document.querySelectorAll("#stayCatPills [data-scat]").forEach(btn => {
@@ -9438,6 +9844,8 @@ if (PLAN_TABS.includes(planParam)) state.planTab = planParam;
 document.getElementById("staySort").addEventListener("change", e => {
   state.staySort = e.target.value;
   fitSortSelect(e.target);
+  // Safari keeps :focus-visible on <select> after picking; drop the ring.
+  e.target.blur();
   renderStays();
 });
 document.querySelectorAll("#resTabPills .cat-pill").forEach(btn => {
@@ -9459,6 +9867,8 @@ document.getElementById("resNoVetoBtn")?.addEventListener("click", () => {
 document.getElementById("resSort")?.addEventListener("change", e => {
   state.resSort = e.target.value;
   fitSortSelect(e.target);
+  // Safari keeps :focus-visible on <select> after picking; drop the ring.
+  e.target.blur();
   renderResults();
 });
 document.getElementById("shareSummaryBtn").addEventListener("click", copyGroupSummary);
@@ -10504,6 +10914,7 @@ function saveProfileAvatar(profileId, dataUrl) {
   }
   if (!saveRoster(r)) return false;
   applyRoster();
+  if (dataUrl) preloadAvatar(dataUrl);
   updateProfileBtn();
   return true;
 }
@@ -10544,13 +10955,17 @@ function bindSettingsProfilePhoto(p) {
     }, 600);
   });
 }
-function openSettings() {
+async function openSettings() {
   if (!state.profileId || !getProfile(state.profileId)) { showPicker(); return; }
   settingsOpen = true;
   travelerDraft = null;
   currencyEditOpen = false;
   currencyEditQuery = "";
   state.myContact = loadLocalMyContact(state.profileId);
+  const p = getProfile(state.profileId);
+  // Decode before first paint so large + preview avatars are crisp on frame 1.
+  if (p?.avatar) await preloadAvatar(p.avatar);
+  if (!settingsOpen) return;
   renderSettings();
   showSheet();
 }
@@ -10558,14 +10973,17 @@ function renderSettings() {
   if (!settingsOpen) return;
   const p = getProfile(state.profileId);
   if (!p) return;
+  if (p.avatar) preloadAvatar(p.avatar);
   const content = document.getElementById("sheetContent");
   openSheetStayId = null;
   const c = state.myContact || { email: "", whatsapp: "" };
+  const headAv = p.avatar ? avatarImgHtml(p.avatar) : esc(p.initials);
+  const pfpAv = p.avatar ? avatarImgHtml(p.avatar) : esc(p.initials);
   content.innerHTML = `
     ${SHEET_TOP}
     <div class="sheet-head">
       <div class="set-head">
-        <button type="button" class="set-av" data-open-choices="${esc(p.id)}" style="background:${p.color}" aria-label="${esc("View " + p.label + "'s choices")}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" />` : esc(p.initials)}</button>
+        <button type="button" class="set-av" data-open-choices="${esc(p.id)}" style="background:${p.color}" aria-label="${esc("View " + p.label + "'s choices")}">${headAv}</button>
         <div>
           <div class="set-title">${esc(p.label)}</div>
           <div class="set-sub">${esc(p.tag)} · ${groupSize()} people · ${roomCount()} rooms</div>
@@ -10582,7 +11000,7 @@ function renderSettings() {
     <div class="set-sec" id="setProfilePhotoSec">
       <h4>Profile photo</h4>
       <div class="set-pfp-row">
-        <button type="button" class="set-pfp-av" id="setPfpAvBtn" style="background:${p.color}" aria-label="Upload profile photo">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" />` : esc(p.initials)}</button>
+        <button type="button" class="set-pfp-av" id="setPfpAvBtn" style="background:${p.color}" aria-label="Upload profile photo">${pfpAv}</button>
         <div class="set-pfp-actions">
           <button type="button" class="set-pfp-link" id="setPfpUpload">Upload photo</button>
           <button type="button" class="set-pfp-link muted" id="setPfpCreate">Create avatar</button>
@@ -10629,7 +11047,7 @@ function renderSettings() {
       <div class="roster-list">
         ${PROFILES.map(x => `
           <div class="roster-row">
-            <button type="button" class="roster-av" data-open-choices="${esc(x.id)}" style="background:${x.color}" aria-label="${esc("View " + x.label + "'s choices")}">${x.avatar ? `<img src="${esc(x.avatar)}" alt="" />` : esc(x.initials)}</button>
+            <button type="button" class="roster-av" data-open-choices="${esc(x.id)}" style="background:${x.color}" aria-label="${esc("View " + x.label + "'s choices")}">${x.avatar ? avatarImgHtml(x.avatar) : esc(x.initials)}</button>
             <div class="roster-name">${esc(x.label)}<small>${esc(x.tag)}</small></div>
             <button type="button" class="roster-edit" data-roster-edit="${esc(x.id)}" aria-label="Edit ${esc(x.label)}">${PENCIL_SVG}</button>
           </div>`).join("")}
@@ -10645,11 +11063,6 @@ function renderSettings() {
     closeSheet();
   });
   document.getElementById("setSwitch").addEventListener("click", () => {
-    const cur = getProfile(state.profileId);
-    const name = cur?.label || "this traveler";
-    // Guarded profile switch: confirm before leaving votes-as context
-    const ok = window.confirm(`Voting as ${name}. Switch to another traveler?`);
-    if (!ok) return;
     settingsOpen = false;
     currencyEditOpen = false;
     currencyEditQuery = "";

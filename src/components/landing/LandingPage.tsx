@@ -516,7 +516,7 @@ function Hero() {
             transition={{ duration: 0.38, delay: reduce ? 0 : 0.78, ease: EASE }}
             className="mt-9 flex flex-wrap items-center justify-center gap-3 lg:justify-start"
           >
-            <CtaLink href="/app" variant="primary" className="min-w-[168px]">
+            <CtaLink href="/app/create" variant="primary" className="min-w-[168px]">
               Start trip
             </CtaLink>
             <CtaLink href="#meet-travis" variant="secondary" className="min-w-[168px]">
