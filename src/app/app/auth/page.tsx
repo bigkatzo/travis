@@ -227,6 +227,15 @@ function AuthInner() {
         </form>
 
         <p className="mt-6 text-center text-sm text-[var(--muted-foreground)]">
+          <Link
+            href={next}
+            className="font-semibold text-[var(--foreground)] underline-offset-2 hover:underline"
+          >
+            Continue without signing in
+          </Link>
+          <span className="mx-2 text-[var(--border)]" aria-hidden>
+            ·
+          </span>
           <Link href="/" className="font-semibold text-[var(--foreground)] underline-offset-2 hover:underline">
             Back
           </Link>

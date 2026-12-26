@@ -27,14 +27,46 @@ A trip in Travis is a universal group container, never a one-off template for a 
 
 - **Creation (Three destination modes from day one):** Supports single-destination trips, multi-destination routes (such as a Eurotrip), and open vibe-first trips (such as "we want to ski") where Travis proposes destinations for the group to vote on.
 - **Invites (Mass-ready hashed share links):** Every trip uses a clean short hash URL (`/t/<prefix>-<8-char-hash>`, e.g. `/t/mad-9k4x7p2q`). Signed-out guests land on an exciting visual invite and pick their profile; signed-in users auto-join into `/app`.
-- **Identity (Creator auth, zero-friction guests, seamless claim):** Creating a trip requires an authenticated account (`owner_user_id`), while invited travelers join through `/t/<hash>` with zero login wall (picking an unclaimed slot or adding themselves via a signed guest session). Signing in later atomically claims their `trip_member` row, preserving every past vote, expense, and payment while unlocking My Trips, Travis Wallet, and cross-trip balances.
+- **Identity (Taste first, auth after):** Anyone can create or join a trip with zero login wall via a signed guest session. Signing in later atomically claims their `trip_member` row, preserving every past vote, expense, and payment while unlocking My Trips, Travis Wallet, and cross-trip balances. Full entry flows and auth boundaries live in **§3 Auth Flows**.
 - **Roles (Captain, travelers, and weighted couples):** The organizer role is `Captain` (never "Leader"). Travelers can be solo or paired as couples so headcounts, room needs, votes, and expense splits weight accurately.
 - **Status (System-derived booking readiness):** Trip status (`Planning`, `Partially booked`, `All set`) is computed automatically from confirmed flights, stays, and plan items, never toggled manually with Booked/Cancel buttons.
 - **Autonomy (Individual decline and leave flow):** Just like a Splitwise group, any traveler can decline or cancel the trip for themselves without deleting or breaking the group for everyone else, and can rejoin cleanly if plans change.
 
 ---
 
-## 3. App Architecture and Navigation
+## 3. Auth Flows ("Taste First, Auth After")
+
+**Core rule:** Nobody ever hits a login wall while testing Travis or joining a trip. Auth appears only at natural "keep / share / pay" moments.
+
+### The 3 entry flows
+
+**Flow A ("Start trip" → `/app/create`)**  
+Landing hero **Start trip** drops straight into trip creation with zero login wall. Travis mints a signed httpOnly guest cookie, creates the trip with the visitor as Captain, and lands them directly in `/t/<hash>`. A soft, non-blocking "Save this trip" auth nudge appears only on high-intent actions (copying the invite link, creating a 2nd trip, or returning later).
+
+**Flow B ("Try Now" → `/app`)**  
+Landing **Try Now** (and any other Try Now CTAs on `/`) opens `/app`. Signed-in users see My Trips. Guests open `/app` directly with zero login wall: device guest trips, an interactive Madrid demo, a Start trip CTA into `/app/create`, and a quiet top-right Sign in button. Never hard-redirect guests to `/app/auth`.
+
+**Flow C (Invite link `/t/<hash>`)**  
+The invite opens the live trip immediately with zero login wall. The first interactive action shows a lightweight "Who are you?" picker (tap a pre-listed name or type a name) backed by a guest session tied to `trip_members`.
+
+### Auth boundary
+
+| Boundary | What is allowed |
+| --- | --- |
+| **Guest OK** | Viewing `/`, `/app`, and `/t/<hash>`; creating a first trip; voting, commenting, adding stays/flights; chatting with Travis (rate-limited for guests); logging draft expenses on Tab. |
+| **Soft nudge (dismissible)** | Sharing `/t/<hash>`; creating a 2nd trip; enabling notifications; returning after 24h. |
+| **Hard auth required** | Saving payment methods / Travis Wallet; paying or receiving funds/payouts; syncing My Trips across devices; booking real flights/hotels; deleting a trip or changing Captain. |
+
+### Key edge cases
+
+- **Seamless claim:** On sign-in, `claim_guest_session()` upgrades the guest into an authenticated member with zero reload and zero data loss (votes, expenses, chat, and seat stay intact).
+- **Verified-seat lock:** Pre-listed names on the invite picker can be locked so only the intended traveler claims that seat.
+- **Invisible anti-abuse taste limits:** Guests get about 10 to 15 Travis chat messages before an earned, free sign-in prompt. Limits stay invisible until earned; never block the first taste.
+- **Passwordless-only auth methods:** Continue with Apple, Continue with Google, and Email magic link / 6-digit code via Resend. No passwords.
+
+---
+
+## 4. App Architecture and Navigation
 
 | Surface | Role in the group | Key behavior |
 | --- | --- | --- |
@@ -52,7 +84,7 @@ A trip in Travis is a universal group container, never a one-off template for a 
 
 ---
 
-## 4. In-Chat Travis Agent and Intelligence
+## 5. In-Chat Travis Agent and Intelligence
 
 Travis is meant to become a permanent member of the group chat, the same way Rick lives inside crypto Telegram groups and Rose handles group safety. It accompanies the group before, during, and across trips, structuring messy chat into bookable cards and keeping plans fresh.
 
@@ -64,7 +96,7 @@ Travis is meant to become a permanent member of the group chat, the same way Ric
 
 ---
 
-## 5. Monetization, Agentic Commerce, and Fintech
+## 6. Monetization, Agentic Commerce, and Fintech
 
 The financial layer is elemental to Travis. Group chats already hold the highest-intent travel spend on the internet, but today that spend leaks across spreadsheets, WhatsApp threads, Venmo, and fragmented booking tabs. Travis captures the loop from decision to payment.
 
@@ -84,7 +116,7 @@ The financial layer is elemental to Travis. Group chats already hold the highest
 
 ---
 
-## 6. Design System and Unslop UI
+## 7. Design System and Unslop UI
 
 Big visuals, simple UI, minimalist copy. Every screen should feel like a calm, high-craft consumer app, never a cluttered SaaS dashboard.
 
@@ -106,7 +138,7 @@ Big visuals, simple UI, minimalist copy. Every screen should feel like a calm, h
 
 ---
 
-## 7. Technical Architecture and Scale
+## 8. Technical Architecture and Scale
 
 - **Scale-proof from day one:** Data model, routing, and hashed trip URLs support hundreds of thousands of trips without re-architecting.
 - **Cent-exact financial math:** Non-negotiable engineering rule: never round-trip through FX before splitting; compute all splits, saved breakdowns, net balances, and settle-up transfers in exact integer minor units (cents) with Hamilton largest-remainder allocation and strict `sum(balances) === 0` conservation.
@@ -115,10 +147,11 @@ Big visuals, simple UI, minimalist copy. Every screen should feel like a calm, h
 
 ---
 
-## 8. Guardrails and Open Decisions
+## 9. Guardrails and Open Decisions
 
 ### Always Do
 - Keep every trip universal and Splitwise-group-first.
+- Keep taste-first auth: never put a login wall in front of testing Travis or joining a trip.
 - Derive booking readiness automatically from real trip state.
 - Let individuals decline or leave cleanly without breaking the group.
 - Lead with big visuals, clean cards, and minimal plain copy.
@@ -130,10 +163,12 @@ Big visuals, simple UI, minimalist copy. Every screen should feel like a calm, h
 - Never use native `window.prompt` or `window.confirm` dialogs.
 - Never replace an entire working page when asked for targeted edits.
 - Never wire external infra or send test emails/messages until explicitly greenlit.
+- Never hard-redirect `/app` or `/app/create` to auth before the visitor has tasted the product.
 
 ### Status Checklist
 - [x] Core app shell, Explore, Plan calendar (flexible & flight-adaptive), Votes, Tab cent-exact Splitwise splits, and unified Join modal (Shipped to `main`)
 - [x] Derived booking status and per-traveler decline/leave flow (Shipped to `main`, PR #67)
+- [x] Taste-first landing CTAs: Start trip → `/app/create`, Try Now → `/app` (no create/app login wall)
 - [ ] Replace Votes "Copy summary for WhatsApp" with a clean Share deep-link button (Awaiting go-ahead)
 - [ ] Finalize landing page section 05 payments visual: Proposal 1 vs Proposal 3 (PR #35 held)
 - [ ] Generative media and art direction guide (Dedicated phase)

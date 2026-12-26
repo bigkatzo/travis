@@ -18,6 +18,7 @@ import { useDemoStore } from "@/lib/demo-store";
 import { computeBalances, simplifyDebts, formatMoney } from "@/lib/finance";
 import { useBodyScrollLock } from "@/lib/scroll-lock";
 import { shareUrlForCode } from "@/lib/share-code";
+import { tripWorkspacePath } from "@/lib/trip-project";
 import type { TripOption, VoteValue } from "@/lib/types";
 import { guideBadgeFromOption } from "@/lib/guide-import";
 
@@ -219,8 +220,10 @@ export default function TripPage() {
     );
   }
 
-  if (!api.currentUser) {
-    router.replace(`/app/auth?next=/app/trips/${id}`);
+  // Taste-first: never gate the trip workspace behind auth. Unsigned visitors
+  // can explore; optional sign-in lives on /app/auth.
+  if (!api.currentUser && trip.shareCode) {
+    router.replace(tripWorkspacePath(trip));
     return null;
   }
 
