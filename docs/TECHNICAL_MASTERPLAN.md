@@ -164,7 +164,50 @@ Sync invariants:
 
 ---
 
-## 5. Path A: Core Backend, Auth, Identity & Multi-Channel Linking
+## 5. Calendar & Existing Apps Sync Architecture
+
+Product behavior for what travelers experience lives in `docs/PRODUCT_BIBLE.md` §5.5. This section locks the sync protocols, feeds, and adapters.
+
+### Tokenized live `.ics` subscription (Day 1)
+
+Issue a per-`(trip_id, traveler_id)` HTTPS `.ics` feed behind a rotating opaque token (no login wall for Apple Calendar / Google Calendar / Outlook subscribe-by-URL).
+
+| RFC 5545 field | Travis rule |
+| --- | --- |
+| `UID` | Stable per `plan_slots` / `reservations` id so updates replace, never duplicate |
+| `SEQUENCE` | Monotonic bump on every material change (time, venue, primary swap, cancel) |
+| `STATUS` | `CONFIRMED` for locked/booked; `TENTATIVE` only when traveler opted into holds; `CANCELLED` when a fallback loser or cancel resolves |
+| Default filter | Emit only `booking_state IN (confirmed)` (plus locked Plan slots). Holds omitted unless `sync_tentative_holds = true` |
+| Fallback swaps | Keeper keeps same `UID` with bumped `SEQUENCE`; loser emits `STATUS:CANCELLED` then drops on next prune |
+
+Feed regeneration is cacheable with short ETag / `Last-Modified`; durable workers invalidate on reservation or `plan_slots.role` changes. Zero-auth subscribe URL rotates via token revoke without rewriting calendar apps' stored URL until the traveler re-copies.
+
+### Optional OAuth two-way calendar sync
+
+For travelers who connect an account (Google Calendar API, Microsoft Graph, CalDAV for Apple/iCloud where available):
+
+1. **Read free/busy** during date picking and Stage 1 scout so Travis can prefer windows that clear the crew without shipping raw event titles to the LLM by default (busy blocks only unless the traveler grants fuller scope).
+2. **Write confirmed events** directly into the traveler's primary or trip-named calendar as a complement (not a replacement) to the `.ics` feed.
+3. Store refresh tokens in the vault boundary; application servers hold only opaque calendar-connection ids. Kill Switch / disconnect revokes tokens and stops writers immediately.
+
+### Wallet pass generation
+
+| Platform | Format | When minted |
+| --- | --- | --- |
+| Apple Wallet | Signed `.pkpass` bundles | Confirmed flights, hotel check-ins, event tickets |
+| Google Wallet | Signed JWT save objects | Same confirmed inventory |
+
+Passes regenerate when PNR, gate, room, or ticket QR changes; cancelled bookings revoke / expire the pass object. Never mint passes for `proposed` / `voting` items.
+
+### Maps export & outbound handoff hooks
+
+- **Maps:** Deep-link and saved-list export helpers for Apple Maps and Google Maps (pinned stays, restaurants, activities with lat/lng + local address). Prefer the traveler's Maps preference from Settings / widgets.
+- **Chat relays:** Outbound hooks post material Plan / Tab / vote updates into WhatsApp / iMessage channels already linked via `identity_links` (same Domain API as Section 8 messaging).
+- **Settlement handoffs:** Deep-link adapters for Splitwise, Venmo, and Stripe Tab that carry Travis Tab totals as display hints; Travis ledger remains canonical (`sum(balances) === 0`). Handoffs never invent a second source of truth.
+
+---
+
+## 6. Path A: Core Backend, Auth, Identity & Multi-Channel Linking
 
 Every API route under `/api/*` must accept both HTTP-only session cookies (web) and short-lived Bearer JWTs (Expo mobile + Telegram Mini App) from day one.
 
@@ -193,7 +236,7 @@ Store a single canonical `user_id` (nullable until claimed) mapped to an `identi
 
 ---
 
-## 6. Path A: LLM Routing Stack, Agent Harness & Ingestion
+## 7. Path A: LLM Routing Stack, Agent Harness & Ingestion
 
 Route every call by task complexity through **Vercel AI SDK + Vercel AI Gateway** (0% token markup vs OpenRouter's 5.5%-8%) with prompt caching and strict JSON schemas, holding AI COGS around **$2.10 per 5-day group trip** (<$3.50 hard cap).
 
@@ -209,7 +252,7 @@ Route every call by task complexity through **Vercel AI SDK + Vercel AI Gateway*
 
 ---
 
-## 7. Path A: Messaging, WhatsApp, Email & Global SMS/OTP
+## 8. Path A: Messaging, WhatsApp, Email & Global SMS/OTP
 
 - **WhatsApp:** Use **Direct Meta WhatsApp Cloud API** ($0 BSP markup; full Official Groups API up to 8 friends once OBA verified; 360dialog as managed backup). Stay strictly positioned as a vertical travel/booking/splitting utility to comply with Meta Section 4.7.
 - **Global SMS / OTP (US, MX, IL, EU):** Lead with **WhatsApp OTP** and fall back to **Prelude** (EUR 0.032/verify + multi-carrier smart routing + built-in SMS pumping defense), cutting global OTP costs 60%-80% vs Twilio Verify ($0.05/verify + carrier fees).
@@ -217,7 +260,7 @@ Route every call by task complexity through **Vercel AI SDK + Vercel AI Gateway*
 
 ---
 
-## 8. Path A: Headless Payments, Vaulted Cards & Fintech Rails
+## 9. Path A: Headless Payments, Vaulted Cards & Fintech Rails
 
 Zero custom checkout ownership. Generate payments anywhere (QR code, one-time link, in-app Apple Pay / saved card, or chat button), reconcile every cent via signed idempotent webhooks, and never touch raw card numbers.
 
@@ -230,15 +273,15 @@ Zero custom checkout ownership. Generate payments anywhere (QR code, one-time li
 
 ---
 
-## 9. Agentic-First Distribution Strategy (Implementation Priority)
+## 10. Agentic-First Distribution Strategy (Implementation Priority)
 
 Product distribution priority is strict and agentic-first. Implementation workstreams should follow this order even when parallelized; do not invert the stack (for example shipping miniapps before Chat Member + Domain API).
 
 1. **Chat Member (WhatsApp first, then Telegram / iMessage)**  
-   Permanent group participant (Rick/Rose pattern): parse links, log expenses, run votes, emit `/t/<hash>` and `/pay/<token>`. WhatsApp Cloud API is the primary channel; Telegram Bot API + Mini Apps and iMessage/RCS (Linq / Sendblue) reuse the same Domain API and identity_links graph. (Section 7 remains the messaging stack detail; this section locks product priority with WhatsApp first.)
+   Permanent group participant (Rick/Rose pattern): parse links, log expenses, run votes, emit `/t/<hash>` and `/pay/<token>`. WhatsApp Cloud API is the primary channel; Telegram Bot API + Mini Apps and iMessage/RCS (Linq / Sendblue) reuse the same Domain API and identity_links graph. (Section 8 remains the messaging stack detail; this section locks product priority with WhatsApp first.)
 
 2. **App / Web (`travis.run`)**  
-   Taste-first, auth-after multiplayer canvas and deep-link target for all chat/MCP actions. Guest `/t/<hash>` entry and atomic claim stay as specified in Section 5.
+   Taste-first, auth-after multiplayer canvas and deep-link target for all chat/MCP actions. Guest `/t/<hash>` entry and atomic claim stay as specified in Section 6.
 
 3. **MCP Server (`mcp.travis.run`) + Discoverable Agentic Payments**  
    - Transport: Streamable HTTP.  
@@ -259,7 +302,7 @@ Product distribution priority is strict and agentic-first. Implementation workst
 
 ---
 
-## 10. Path B: iOS & Android Architecture & App Store Strategy (No Shortcuts)
+## 11. Path B: iOS & Android Architecture & App Store Strategy (No Shortcuts)
 
 - **Skip Capacitor:** High Apple Guideline 4.2 rejection risk ("repackaged website"), webview scroll/gesture feel, fragile Share Sheet and Live Activities.
 - **Recommended Enterprise Path:** Keep `travis.run/t/<hash>` web + PWA for zero-friction guest entry, and build the native iOS & Android app in **Expo / React Native inside a Turborepo monorepo** sharing 100% of TypeScript domain logic, API client, Zod schemas, and cent-exact Tab math. Delivers 60fps native navigation, haptics, **iOS/Android Share Sheet Extension** (share IG Reels/TikTok/Airbnb straight into a trip), Universal Links / App Links, APNs/FCM push (Knock or OneSignal), Sign in with Apple, Apple Pay, and iOS Live Activities.
@@ -267,7 +310,7 @@ Product distribution priority is strict and agentic-first. Implementation workst
 
 ---
 
-## 11. iOS Companion & WidgetKit Build Plan (Post-Web Core)
+## 12. iOS Companion & WidgetKit Build Plan (Post-Web Core)
 
 Ship after the web core is solid. Widgets, Live Activities, and 1-tap launchers require a native iOS companion surface that shares auth and trip data with `travis.run`. Product intent: `docs/PRODUCT_BIBLE.md` §5.4.
 
@@ -301,7 +344,7 @@ User maps preference (`Google Maps` / `Apple Maps` / `Waze`) is a single Setting
 
 ---
 
-## 12. Enterprise Outreach Queue & Phased Build Roadmap
+## 13. Enterprise Outreach Queue & Phased Build Roadmap
 
 ### Apply / Pitch This Week (Wave 1)
 1. **Apple Developer ($99/yr) & Google Play ($25)** (1-2 wks)

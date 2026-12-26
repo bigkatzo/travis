@@ -224,6 +224,26 @@ On an active trip, Travis is not only a destination app; it is a **1-tap launche
 
 Implementation detail for WidgetKit / ActivityKit lives in `docs/TECHNICAL_MASTERPLAN.md`.
 
+### 5.5 Calendar & Existing Apps Sync
+
+Travis should feel native next to the calendars, wallets, maps, chats, and settle-up apps travelers already use. Sync is opt-in per traveler and never dumps unconfirmed noise into personal systems.
+
+**Live calendar sync (Apple Calendar, Google Calendar, Outlook)**
+
+- By default, only locked / booked Plan items sync out so unconfirmed proposals and open votes never clutter personal calendars.
+- Optional toggle: include tentative holds (free-cancellation speculative bookings) as tentative calendar events.
+- When a parallel fallback booking resolves (keep A, cancel B) or a hold cancels, the traveler's calendar updates automatically: the keeper stays, the loser disappears or shows cancelled.
+- Goal: personal calendars stay a clean mirror of what is actually happening on the trip, not a dump of Explore brainstorming.
+
+**Existing apps handoff and sync**
+
+- **Wallets:** Confirmed boarding passes, hotel check-ins, and event tickets land in Apple Wallet and Google Wallet so travelers can show-to-gate without digging through chat.
+- **Maps:** Pinned stays, restaurants, and activities export into Apple Maps and Google Maps saved trip lists / deep-links for offline-friendly navigation.
+- **Group chat relays:** Material trip updates (new lock, vote result, payment funded, cancel deadline) can relay into WhatsApp / iMessage so the group stays aligned without forcing everyone into the app.
+- **Settlement handoffs:** Tab can hand off or deep-link into Splitwise, Venmo, or Stripe Tab flows when a traveler prefers to settle in an existing money app, without breaking Travis's cent-exact source of truth.
+
+Engineering protocols and feed formats live in `docs/TECHNICAL_MASTERPLAN.md`.
+
 ---
 
 ## 6. Expansion Roadmap Across Industries
