@@ -18,6 +18,20 @@ Enterprise-grade architecture blueprint for **Path A** (backend, travel supply e
 - **Locked fintech guardrails:** 70%-80% Stripe + Bridge. No Stripe Treasury or Connect for consumer P2P pots, never absorb 3% card on-ramp fees, keep KYC out of the viral loop, and skip idle pot yield early (GENIUS Act / MiCA / tax risk).
 - **Messaging rollout order:** 1) Telegram Bot API 10.5 + Mini Apps ($0, instant Rick/Rose feel). 2) iMessage/RCS via Linq or Sendblue (US viral wedge). 3) WhatsApp Official Cloud Groups API (<=8 friends, LatAm/Israel/Europe). 4) Discord later.
 
+### UI craft guardrails (engineering)
+
+Product positioning and business strategy live only in `docs/PRODUCT_BIBLE.md`. Keep these short craft rules in the build path so consumer UI stays calm and high-craft:
+
+1. Big visuals, simple UI, minimalist copy. No cluttered SaaS-dashboard energy.
+2. No colored left borders on cards or callouts. Badges are for exceptions only.
+3. Delete extra text when a visual, number, or label already says it.
+4. Never nest modals; never use native `window.prompt` / `window.confirm`.
+5. Plain human copy. Zero long em dashes in UI, marketing, or SEO copy.
+6. Zero layout shift when loading, filtering, or switching tabs. One clean skeleton style.
+7. Make the full row clickable wherever a row represents an item or action.
+8. Primary brand color: Travis green (`#19C76B`). Dark mode uses greyish/blue-purplish surfaces (never pure black). Marketing landing (`/`) stays light-mode only.
+9. Study real consumer apps (Airbnb, Splitwise, Apple Calendar, iOS grouped inputs) instead of inventing awkward patterns.
+
 ---
 
 ## 2. Travel Supply Engines: Day 1 vs. Best-in-Class Enterprise
@@ -147,7 +161,7 @@ Product distribution priority is strict and agentic-first. Implementation workst
 
 ## 9. iOS Companion & WidgetKit Build Plan (Post-Web Core)
 
-Ship after the web core is solid. Widgets, Live Activities, and 1-tap launchers require a native iOS companion surface that shares auth and trip data with `travis.run`. Product intent: `docs/PRODUCT_BIBLE.md` §10.
+Ship after the web core is solid. Widgets, Live Activities, and 1-tap launchers require a native iOS companion surface that shares auth and trip data with `travis.run`. Product intent: `docs/PRODUCT_BIBLE.md` §5.4.
 
 ### Wrapper Architecture
 
