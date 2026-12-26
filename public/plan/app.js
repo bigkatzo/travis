@@ -2986,7 +2986,7 @@ function allFoodAndGuideRecs() {
   return [...imported, ...RECOMMENDATIONS.filter(r => !seen.has(r.id))];
 }
 
-const NAVS = ["explore", "plan", "results", "tab"];
+const NAVS = ["explore", "plan", "tab", "results"];
 const VIEWS = ["home", ...NAVS];
 const EXPLORE_TABS = ["flights", "stays", "activities"];
 const PLAN_TABS = ["calendar"];

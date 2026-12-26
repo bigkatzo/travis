@@ -280,16 +280,16 @@ export default function TripPage() {
       onClick: () => setTab("plan"),
     },
     {
-      id: "votes",
-      label: "Votes",
-      icon: "votes",
-      onClick: () => setTab("crew"),
-    },
-    {
       id: "tab",
       label: "Tab",
       icon: "tab",
       onClick: () => setTab("tab"),
+    },
+    {
+      id: "votes",
+      label: "Votes",
+      icon: "votes",
+      onClick: () => setTab("crew"),
     },
     {
       id: "trips",
