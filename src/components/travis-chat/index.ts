@@ -2,7 +2,7 @@
 
 export { TravisChatBubble } from "./TravisChatBubble";
 export { TravisChatComposer } from "./TravisChatComposer";
-export { TravisChatHero } from "./TravisChatHero";
+export { TravisChatHero, DEST_PLACEHOLDERS } from "./TravisChatHero";
 export {
   TravisChatThread,
   IntakeThread,

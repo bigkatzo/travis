@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -90,11 +91,13 @@ function formatTripRange(startDate?: string, endDate?: string) {
 function useVisualViewportPin(
   active: boolean,
   ref: RefObject<HTMLElement | null>,
+  onViewportShrink?: () => void,
 ) {
   useEffect(() => {
     if (!active) return;
     const el = ref.current;
     if (!el) return;
+    let lastHeight: number | null = null;
 
     const sync = () => {
       if (window.matchMedia("(min-width: 1024px)").matches) {
@@ -102,6 +105,7 @@ function useVisualViewportPin(
         el.style.height = "";
         el.style.left = "";
         el.style.right = "";
+        lastHeight = null;
         return;
       }
       const vv = window.visualViewport;
@@ -112,6 +116,12 @@ function useVisualViewportPin(
       el.style.right = "0";
       el.style.top = `${top}px`;
       el.style.height = height != null ? `${height}px` : "100dvh";
+      if (height != null) {
+        if (lastHeight != null && height < lastHeight - 24) {
+          onViewportShrink?.();
+        }
+        lastHeight = height;
+      }
     };
 
     sync();
@@ -128,7 +138,7 @@ function useVisualViewportPin(
       el.style.left = "";
       el.style.right = "";
     };
-  }, [active, ref]);
+  }, [active, ref, onViewportShrink]);
 }
 
 function useAssistantTouchGuard(active: boolean, shellRef: RefObject<HTMLElement | null>) {
@@ -173,12 +183,77 @@ export default function TripPage() {
   const [chatInput, setChatInput] = useState("");
   const [highlightOptionId, setHighlightOptionId] = useState<string | null>(null);
   const assistantShellRef = useRef<HTMLDivElement>(null);
+  const chatInputRef = useRef<HTMLInputElement>(null);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
+  const chatStickToBottomRef = useRef(true);
+
+  const scrollChatToBottom = useCallback((force = false) => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const nearBottom =
+      el.scrollHeight - el.scrollTop - el.clientHeight <= 96;
+    if (!force && !chatStickToBottomRef.current && !nearBottom) return;
+    chatStickToBottomRef.current = true;
+    const reduce =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    try {
+      el.scrollTo({
+        top: el.scrollHeight,
+        behavior: reduce ? "auto" : "smooth",
+      });
+    } catch {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, []);
+
+  const focusChatInput = useCallback(() => {
+    const input = chatInputRef.current;
+    if (!input) return;
+    try {
+      input.focus({ preventScroll: true });
+    } catch {
+      input.focus();
+    }
+  }, []);
+
+  const openAssistant = useCallback(() => {
+    // Drawer stays mounted; show it before focus so iOS opens the keyboard in-gesture
+    const shell = assistantShellRef.current;
+    if (shell) {
+      shell.classList.remove("hidden");
+      shell.setAttribute("aria-hidden", "false");
+    }
+    setAssistantOpen(true);
+    focusChatInput();
+  }, [focusChatInput]);
+
+  const onChatViewportShrink = useCallback(() => {
+    scrollChatToBottom(true);
+  }, [scrollChatToBottom]);
 
   useBodyScrollLock(assistantOpen);
-  useVisualViewportPin(assistantOpen, assistantShellRef);
+  useVisualViewportPin(assistantOpen, assistantShellRef, onChatViewportShrink);
   useAssistantTouchGuard(assistantOpen, assistantShellRef);
 
   const me = members.find((m) => m.userId === api.currentUser?.id);
+  const messages = me ? api.getAssistantMessages(id, me.id) : [];
+
+  useEffect(() => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const onScroll = () => {
+      chatStickToBottomRef.current =
+        el.scrollHeight - el.scrollTop - el.clientHeight <= 96;
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [assistantOpen]);
+
+  useEffect(() => {
+    if (!assistantOpen) return;
+    scrollChatToBottom(true);
+  }, [assistantOpen, messages.length, scrollChatToBottom]);
   const isOwner = trip?.ownerId === api.currentUser?.id;
 
   const balances = useMemo(
@@ -253,7 +328,6 @@ export default function TripPage() {
         ? shareUrlForCode(shareCode)
         : "";
 
-  const messages = me ? api.getAssistantMessages(id, me.id) : [];
   const missions = me ? api.getMissions(id, me.id) : [];
   const countdown = tripCountdownLabel(trip.startDate, trip.endDate);
   const votedMemberIds = new Set(votes.map((v) => v.memberId));
@@ -324,7 +398,7 @@ export default function TripPage() {
       id: "help",
       label: "Help",
       icon: "help",
-      onClick: () => setAssistantOpen(true),
+      onClick: () => openAssistant(),
     },
     { id: "terms", label: "Terms", href: "/terms", icon: "terms", external: true },
     { id: "privacy", label: "Privacy", href: "/privacy", icon: "privacy", external: true },
@@ -855,18 +929,21 @@ export default function TripPage() {
       {me && (
         <VoyagerFab
           expression={assistantOpen ? "thinking" : "idle"}
-          onClick={() => setAssistantOpen(true)}
+          onClick={openAssistant}
         />
       )}
 
-      {assistantOpen && me && (
+      {me && (
         <div
           ref={assistantShellRef}
-          className="travis-assistant-overlay fixed inset-0 z-50 flex h-dvh flex-col bg-black/30 p-0 sm:items-center sm:justify-center sm:p-3"
+          className={`travis-assistant-overlay fixed inset-0 z-50 flex h-dvh flex-col bg-black/30 p-0 sm:items-center sm:justify-center sm:p-3 ${
+            assistantOpen ? "" : "hidden"
+          }`}
           style={{ overscrollBehavior: "none", touchAction: "none" }}
-          data-scroll-lock="open"
+          data-scroll-lock={assistantOpen ? "open" : undefined}
           role="dialog"
           aria-modal="true"
+          aria-hidden={!assistantOpen}
           aria-label="Travis assistant"
           onClick={(e) => {
             if (e.target === e.currentTarget) setAssistantOpen(false);
@@ -895,6 +972,7 @@ export default function TripPage() {
               </button>
             </div>
             <div
+              ref={chatScrollRef}
               data-assistant-scroll
               data-scroll-lock-scroll
               className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3"
@@ -1010,17 +1088,28 @@ export default function TripPage() {
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!chatInput.trim()) return;
+                chatStickToBottomRef.current = true;
                 api.sendAssistantMessage(id, me.id, chatInput.trim());
                 setChatInput("");
+                scrollChatToBottom(true);
+                focusChatInput();
               }}
             >
               <input
+                ref={chatInputRef}
                 className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 text-base outline-none focus:ring-2 focus:ring-[var(--travis-green)]"
-                placeholder="I do not want to travel on Saturday…"
+                placeholder="Ask Travis anything"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
+                enterKeyHint="send"
+                aria-label="Message Travis"
               />
-              <GlassButton type="submit" size="sm">
+              <GlassButton
+                type="submit"
+                size="sm"
+                onPointerDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => e.preventDefault()}
+              >
                 Send
               </GlassButton>
             </form>

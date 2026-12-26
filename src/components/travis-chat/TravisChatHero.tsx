@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Voyager } from "@/components/voyager/Voyager";
 import type { VoyagerExpression } from "@/lib/types";
@@ -17,10 +18,59 @@ type Props = {
   value: string;
   onChange: (value: string) => void;
   onSend: () => void;
+  /** When omitted, rotates through DEST_PLACEHOLDERS while the input is empty. */
   placeholder?: string;
   starters?: readonly StarterChip[];
   minLength?: number;
 };
+
+/** Fun, varied destination prompts for the Start Trip hero. */
+export const DEST_PLACEHOLDERS = [
+  "Madrid in May for 7 friends...",
+  "Two weeks in Madagascar with the crew...",
+  "Romantic long weekend in Paris...",
+  "Ski week in Aspen for 6...",
+  "Island hopping in Greece this July...",
+  "Tokyo food & ramen tour for 4...",
+  "Weekend escape in Tulum for 8...",
+  "Road trip along the Amalfi Coast...",
+  "New Year's Eve in Rio with the group...",
+] as const;
+
+const ROTATE_MS = 3200;
+const DEST_PLACEHOLDER_SESSION_KEY = "travis.destPlaceholderStart";
+
+function readPreviousStartIndex(): number | null {
+  try {
+    const raw = sessionStorage.getItem(DEST_PLACEHOLDER_SESSION_KEY);
+    if (raw == null) return null;
+    const n = Number.parseInt(raw, 10);
+    if (!Number.isFinite(n)) return null;
+    const len = DEST_PLACEHOLDERS.length;
+    return ((n % len) + len) % len;
+  } catch {
+    return null;
+  }
+}
+
+function writeStartIndex(index: number) {
+  try {
+    sessionStorage.setItem(DEST_PLACEHOLDER_SESSION_KEY, String(index));
+  } catch {
+    /* private mode / unavailable — rotation still works without persistence */
+  }
+}
+
+/** Random index in [0, len), optionally excluding the previous reload's start. */
+function pickRandomStartIndex(exclude: number | null): number {
+  const len = DEST_PLACEHOLDERS.length;
+  if (len <= 1) return 0;
+  if (exclude == null || exclude < 0 || exclude >= len) {
+    return Math.floor(Math.random() * len);
+  }
+  const pick = Math.floor(Math.random() * (len - 1));
+  return pick >= exclude ? pick + 1 : pick;
+}
 
 /**
  * Opening hero used by Create Trip (and any empty Travis chat surface).
@@ -33,11 +83,56 @@ export function TravisChatHero({
   value,
   onChange,
   onSend,
-  placeholder = "Madrid in May for 7 friends...",
+  placeholder,
   starters = [],
   minLength = 8,
 }: Props) {
   const reduceMotion = useReducedMotion();
+  // Fixed SSR/hydration start; real start index is chosen client-side on mount.
+  const [rotatingIndex, setRotatingIndex] = useState(0);
+  const [seeded, setSeeded] = useState(false);
+  const [visible, setVisible] = useState(true);
+  const isEmpty = value.trim().length === 0;
+  const shouldRotate = !placeholder && isEmpty;
+  const livePlaceholder =
+    placeholder ?? DEST_PLACEHOLDERS[rotatingIndex % DEST_PLACEHOLDERS.length];
+
+  useEffect(() => {
+    // Defer past the first paint so SSR/hydration stay on index 0, then seed
+    // a random start (skipping the previous reload via sessionStorage).
+    const id = window.setTimeout(() => {
+      const start = pickRandomStartIndex(readPreviousStartIndex());
+      writeStartIndex(start);
+      setRotatingIndex(start);
+      setSeeded(true);
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  useEffect(() => {
+    if (!seeded || !shouldRotate) return;
+    let cancelled = false;
+    let fadeTimer = 0;
+    const tick = window.setInterval(() => {
+      if (cancelled) return;
+      if (reduceMotion) {
+        setRotatingIndex((i) => (i + 1) % DEST_PLACEHOLDERS.length);
+        return;
+      }
+      setVisible(false);
+      fadeTimer = window.setTimeout(() => {
+        if (cancelled) return;
+        setRotatingIndex((i) => (i + 1) % DEST_PLACEHOLDERS.length);
+        setVisible(true);
+      }, 180);
+    }, ROTATE_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(tick);
+      if (fadeTimer) window.clearTimeout(fadeTimer);
+    };
+  }, [seeded, shouldRotate, reduceMotion]);
+
   const voyagerFloat = reduceMotion
     ? undefined
     : {
@@ -77,14 +172,28 @@ export function TravisChatHero({
       </div>
 
       <div className="mt-8 w-full">
-        <TravisChatComposer
-          value={value}
-          onChange={onChange}
-          onSend={onSend}
-          placeholder={placeholder}
-          minLength={minLength}
-          autoFocus
-        />
+        {/*
+          Keep a fixed placeholder string length class via min-height on composer;
+          only the placeholder text opacity crossfades — no layout shift.
+        */}
+        <div
+          className={
+            shouldRotate
+              ? `[&_textarea]:transition-opacity [&_textarea]:duration-200 [&_textarea]:ease-out ${
+                  visible ? "[&_textarea]:opacity-100" : "[&_textarea]:opacity-55"
+                }`
+              : undefined
+          }
+        >
+          <TravisChatComposer
+            value={value}
+            onChange={onChange}
+            onSend={onSend}
+            placeholder={livePlaceholder}
+            minLength={minLength}
+            autoFocus
+          />
+        </div>
 
         {starters.length > 0 ? (
           <div className="mt-4 flex flex-wrap justify-center gap-2">
