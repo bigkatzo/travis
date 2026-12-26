@@ -472,18 +472,22 @@
     .pin-band {
       box-sizing: border-box;
       width: 100%;
-      padding: 0 var(--gutter) 8px;
+      padding: 0 var(--gutter) 10px;
       background: var(--bg);
     }
     .pin-band .filter-row,
     .pin-band .act-filter-row,
     .pin-band .res-filter-row {
       position: relative;
-      margin: 0 0 2px;
+      margin: 0;
       padding: 0;
+      gap: 12px;
       background: transparent;
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
+    }
+    .pin-band .filter-row + .filter-row {
+      margin-top: 8px;
     }
     .pin-band .pill-group { padding: 0; }
     .pin-band .sort-wrap { padding: 0; margin-top: 0; }
@@ -1265,6 +1269,10 @@
       padding: 0 16px; border-radius: 14px; cursor: pointer;
     }
     .view { padding: 0 var(--gutter); }
+    /* Desktop: .main already applies horizontal gutters — avoid double-indent vs pin-band filters. */
+    @media (min-width: 1024px) {
+      .view { padding-left: 0; padding-right: 0; }
+    }
     .trip-line { font-size: 12.5px; color: var(--muted); line-height: 1.45; margin: 0 0 16px; }
     .trip-line strong { color: var(--text); font-weight: 700; }
 
@@ -1319,7 +1327,7 @@
       flex-direction: row;
       flex-wrap: nowrap;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
       margin: 0 calc(-1 * var(--gutter)) 14px;
       padding: 0 var(--gutter);
       min-width: 0;
@@ -1338,6 +1346,18 @@
       padding: 0;
       scroll-padding-inline: 0;
       scroll-snap-type: x proximity;
+      /* Soft right fade so chips never hard-clip into the sort control */
+      -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+      mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+    }
+    /* No sort sibling → no fade (Activities primary row, Votes, etc.) */
+    .filter-row:not(:has(.sort-wrap)) .pill-group,
+    .act-filter-row:not(:has(.sort-wrap)) .pill-group,
+    .res-filter-row:not(:has(.sort-wrap)) .pill-group,
+    .hood-row .pill-group,
+    .hood-row .area-pills {
+      -webkit-mask-image: none;
+      mask-image: none;
     }
     .pill-group::-webkit-scrollbar { display: none; }
     .cat-pill {
@@ -1362,22 +1382,41 @@
     }
     .sort-wrap {
       display: flex; align-items: center; justify-content: flex-end; gap: 8px;
-      flex-shrink: 0; padding: 0 0 0 8px; min-height: 18px;
+      flex: 0 0 auto;
+      padding: 0;
+      min-height: 0;
       position: relative; z-index: 2;
-      /* Opaque so scrolling pills never paint under sort */
+      /* Opaque + soft fade so scrolling pills never collide with sort */
       background: var(--bg);
-      box-shadow: -12px 0 10px -4px var(--bg);
+      box-shadow: -14px 0 12px -2px var(--bg);
     }
     .pin-band .sort-wrap { background: var(--bg); }
     .count-label { display: none; }
+    /* Compact sort pill: label + chevron tight together (no underline, no stretch gap) */
     .sort-select {
-      appearance: none; -webkit-appearance: none;
-      border: 0; background: transparent; color: var(--text);
-      font-size: 13px; font-weight: 700; padding: 2px 18px 2px 0; cursor: pointer;
-      text-decoration: underline; text-underline-offset: 3px;
+      appearance: none; -webkit-appearance: none; -moz-appearance: none;
+      border: 1px solid transparent;
+      background-color: var(--surface-2);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px; font-weight: 700; line-height: 1.2;
+      padding: 7px 26px 7px 12px;
+      border-radius: var(--pill);
+      cursor: pointer;
+      text-decoration: none;
       white-space: nowrap;
+      field-sizing: content;
+      width: auto;
+      max-width: min(46vw, 168px);
+      box-sizing: border-box;
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23222' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-      background-repeat: no-repeat; background-position: right center;
+      background-repeat: no-repeat;
+      background-position: right 8px center;
+      background-size: 12px 12px;
+    }
+    .sort-select:focus-visible {
+      outline: 2px solid var(--travis-green);
+      outline-offset: 2px;
     }
     @media (min-width: 860px) {
       .filter-row,
@@ -1537,7 +1576,11 @@
     .votes-inline-filters .pill-group { flex: 1 1 auto; min-width: 0; }
     .votes-inline-filters .sort-wrap {
       background: var(--bg);
-      box-shadow: -10px 0 8px -4px var(--bg);
+      box-shadow: -14px 0 12px -2px var(--bg);
+    }
+    .votes-inline-filters .pill-group {
+      -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+      mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
     }
 
     .rank-list { display: flex; flex-direction: column; gap: 10px; }
@@ -2131,8 +2174,15 @@
     .plan-head h2 { display: none; } /* pin tabs already name the panel */
     .plan-head p { margin: 0; font-size: 13px; color: var(--muted); font-weight: 500; }
     .plan-head:empty { display: none; margin: 0; }
-    .hood-row { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: -4px 0 14px; padding-left: var(--gutter); }
-    @media (min-width: 700px) { .hood-row { padding-left: 0; } }
+    /* Align with pin-band filter chips: .view already supplies --gutter; do not double-indent. */
+    .hood-row {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      margin: 2px 0 14px;
+      padding-left: 0;
+    }
     .hood-row .pill-group { flex: 1; min-width: 0; }
     .map-link { align-self: flex-start; flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px; margin-right: var(--gutter); border: 1px solid var(--line); background: var(--card); border-radius: var(--pill); padding: 7px 12px; font-size: 13px; font-weight: 700; cursor: pointer; }
     @media (min-width: 700px) { .map-link { margin-right: 0; } }
@@ -2796,7 +2846,7 @@
     .hood-row { flex-direction: row; align-items: flex-start; gap: 10px; }
     .hood-row .area-pills {
       display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 7px;
-      padding: 0 var(--gutter) 0 0; flex: 1; min-width: 0;
+      padding: 0; flex: 1; min-width: 0;
       -webkit-overflow-scrolling: touch; scrollbar-width: none;
       overscroll-behavior-x: contain;
     }
@@ -4340,7 +4390,11 @@
         .home-exp-cell { background: var(--surface-2); }
         .home-action-ico.plan { background: color-mix(in srgb, #F3F5FA 8%, var(--surface-2)); }
         .sort-select {
+          background-color: var(--surface-2);
           background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239BA3B8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+          background-repeat: no-repeat;
+          background-position: right 8px center;
+          background-size: 12px 12px;
         }
         /* Votes segmented control: never inherit light .cat-pill.active fill (white-on-white). */
         .seg .cat-pill.active { background: transparent !important; color: #F3F5FA; }
@@ -4430,7 +4484,11 @@
       .home-exp-cell { background: var(--surface-2); }
       .home-action-ico.plan { background: color-mix(in srgb, #F3F5FA 8%, var(--surface-2)); }
       .sort-select {
+        background-color: var(--surface-2);
         background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239BA3B8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 8px center;
+        background-size: 12px 12px;
       }
       /* Votes segmented control: never inherit light .cat-pill.active fill (white-on-white). */
       .seg .cat-pill.active { background: transparent !important; color: #F3F5FA; }
@@ -5055,6 +5113,12 @@
       .brand-mark { width: 38px; height: 38px; }
       .header-actions { gap: 10px; }
       .pin-tabs-row { padding: 8px var(--gutter) 10px; }
+      .pin-band {
+        max-width: var(--desktop-max);
+        margin-right: auto;
+        width: 100%;
+        box-sizing: border-box;
+      }
       .explore-tabs { max-width: 460px; }
       .plan-tabs { max-width: 560px; }
 
