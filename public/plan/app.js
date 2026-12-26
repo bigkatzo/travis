@@ -99,7 +99,70 @@ const linLabel = n => n === 3 ? "worth the flight" : n === 2 ? "worth a detour" 
 const findPick = id => RECOMMENDATIONS.find(r => r.id === id) || COUPLE_ROUTES.find(r => r.id === id) || null;
 const pickName = it => it ? (it.name || it.title) : "";
 
-function selectedWindow() { return DATE_WINDOWS.find(w => w.key === state.dates) || DATE_WINDOWS[0]; }
+function formatRangeChipLabel(arrive, depart, nights) {
+  const a = normalizeIsoDate(arrive);
+  const b = normalizeIsoDate(depart);
+  if (!a || !b) return "Custom dates";
+  const aDay = Number(a.slice(8, 10));
+  const bDay = Number(b.slice(8, 10));
+  const aMon = monthLabel(a);
+  const bMon = monthLabel(b);
+  const n = nights != null ? nights : nightsBetweenIso(a, b);
+  const range =
+    aMon === bMon
+      ? `${aDay} – ${bDay} ${aMon}`
+      : `${aDay} ${aMon} – ${bDay} ${bMon}`;
+  if (!n) return range;
+  return `${range} · ${n} night${n === 1 ? "" : "s"}`;
+}
+
+function customDateWindow() {
+  const arrive = normalizeIsoDate(state.customArrive);
+  const depart = normalizeIsoDate(state.customDepart);
+  if (!arrive || !depart) return null;
+  const a = arrive <= depart ? arrive : depart;
+  const b = arrive <= depart ? depart : arrive;
+  const nights = nightsBetweenIso(a, b);
+  return {
+    key: "custom",
+    label: formatRangeChipLabel(a, b, nights),
+    nights: nights || 1,
+    arrive: a,
+    depart: b,
+    custom: true,
+  };
+}
+
+function selectedWindow() {
+  if (state.dates === "custom") {
+    return customDateWindow() || DATE_WINDOWS[0];
+  }
+  return DATE_WINDOWS.find(w => w.key === state.dates) || DATE_WINDOWS[0];
+}
+
+function hasActiveDateFilter() {
+  return state.dates !== "all";
+}
+
+/** Rank demo flight windows against a custom arrive/depart for flexible matching. */
+function scoreWindowOverlap(window, arrive, depart) {
+  if (!window?.arrive || !window?.depart) return -1;
+  if (window.arrive === arrive && window.depart === depart) return 1000;
+  const overlapStart = window.arrive > arrive ? window.arrive : arrive;
+  const overlapEnd = window.depart < depart ? window.depart : depart;
+  if (overlapStart > overlapEnd) {
+    // No overlap — prefer closest by nights + midpoint distance
+    const wN = nightsBetweenIso(window.arrive, window.depart);
+    const cN = nightsBetweenIso(arrive, depart);
+    const midW = new Date(window.arrive + "T12:00:00Z").getTime() + (wN * 86400000) / 2;
+    const midC = new Date(arrive + "T12:00:00Z").getTime() + (cN * 86400000) / 2;
+    const dayDist = Math.abs(midW - midC) / 86400000;
+    return Math.max(0, 40 - dayDist * 4 - Math.abs(wN - cN) * 3);
+  }
+  const overlapNights = nightsBetweenIso(overlapStart, overlapEnd);
+  const customNights = Math.max(1, nightsBetweenIso(arrive, depart));
+  return 200 + (overlapNights / customNights) * 80 - Math.abs(nightsBetweenIso(window.arrive, window.depart) - customNights);
+}
 
 /** Locked or leading flight outbound/return as ISO arrive/depart. */
 function flightTripRange() {
@@ -2543,7 +2606,7 @@ function migrateLegacyVotes(votes) {
 
 
 const UI_KEY = "travis_ui_state";
-const UI_FIELDS = ["nav", "dates", "datesOpen", "tier", "pkgSort", "fltStops", "fltSort", "fltVotedOnly", "stayCat", "staySort", "stayVotedOnly", "actMostVoted", "actVotedOnly", "areas", "planTab", "recFilter", "staysView", "resTab", "resSort", "resVotedOnly", "resNoVeto", "feedFilter", "exploreTab", "actSection", "foodFilter", "calDay", "planArrive", "planDepart", "planDatesManual"];
+const UI_FIELDS = ["nav", "dates", "datesOpen", "customArrive", "customDepart", "tier", "pkgSort", "fltStops", "fltSort", "fltVotedOnly", "stayCat", "staySort", "stayVotedOnly", "actMostVoted", "actVotedOnly", "areas", "planTab", "recFilter", "staysView", "resTab", "resSort", "resVotedOnly", "resNoVeto", "feedFilter", "exploreTab", "actSection", "foodFilter", "calDay", "planArrive", "planDepart", "planDatesManual"];
 const ACTIVITY_SECTIONS = ["all", "food", "culture", "entertainment", "outdoors", "business"];
 const ACTIVITY_SECTION_META = {
   all: { label: "All", plural: "experiences", icon: "grid" },
@@ -2613,6 +2676,10 @@ function applySavedUiState() {
       state.datesOpen = saved.datesOpen !== false;
       continue;
     }
+    if (k === "customArrive" || k === "customDepart") {
+      state[k] = normalizeIsoDate(saved[k]) || null;
+      continue;
+    }
     if (k === "planArrive" || k === "planDepart") {
       state[k] = normalizeIsoDate(saved[k]) || null;
       continue;
@@ -2634,6 +2701,10 @@ function applySavedUiState() {
   if (!VIEWS.includes(state.nav)) state.nav = "explore";
   if (!EXPLORE_TABS.includes(state.exploreTab)) state.exploreTab = "flights";
   if (!ACTIVITY_SECTIONS.includes(state.actSection)) state.actSection = "all";
+  if (state.dates === "custom" && !customDateWindow()) state.dates = "all";
+  if (state.dates !== "all" && state.dates !== "custom" && !DATE_WINDOWS.some(w => w.key === state.dates)) {
+    state.dates = "all";
+  }
 }
 function migrateLegacyNav() {
   if (state.nav === "flights") { state.nav = "explore"; state.exploreTab = "flights"; }
@@ -2918,6 +2989,8 @@ const state = {
   nav: new URLSearchParams(location.search).get("tab") || "explore",
   dates: "all",
   datesOpen: true,
+  customArrive: null,
+  customDepart: null,
   tier: "all",
   pkgSort: "recommended",
   fltStops: "all",
@@ -6172,18 +6245,15 @@ function syncDatesToggleBtn() {
   const explore = state.nav === "explore";
   const open = state.datesOpen !== false;
   btn.setAttribute("aria-pressed", String(open));
-  btn.classList.toggle("has-date-filter", explore && state.dates !== "all");
+  btn.classList.toggle("has-date-filter", explore && hasActiveDateFilter());
   btn.title = open ? "Hide dates" : "Show dates";
-  btn.classList.toggle("is-off-explore", !explore);
   btn.tabIndex = explore ? 0 : -1;
   btn.setAttribute("aria-hidden", String(!explore));
   if (explore) btn.removeAttribute("aria-disabled");
   else btn.setAttribute("aria-disabled", "true");
-  const slot = document.getElementById("datesToggleSlot");
-  if (slot) slot.setAttribute("aria-hidden", String(!explore));
 }
 
-/** Dates strip + calendar toggle are Explore-only; keep a reserved slot so currency/avatar/bell never shift. */
+/** Dates strip + calendar toggle live under Explore tabs (hidden with the Explore pin band). */
 function syncDatesChromeForNav({ animate = false } = {}) {
   const header = document.getElementById("planChrome");
   if (!header) return;
@@ -6208,23 +6278,215 @@ function setDatesOpen(open, { persist = true } = {}) {
   if (persist) saveUiState();
 }
 
+function setExploreDates(key, { arrive = null, depart = null } = {}) {
+  if (key === "custom") {
+    const a = normalizeIsoDate(arrive);
+    const b = normalizeIsoDate(depart);
+    if (!a || !b) return false;
+    state.customArrive = a <= b ? a : b;
+    state.customDepart = a <= b ? b : a;
+    state.dates = "custom";
+  } else {
+    state.dates = key || "all";
+    if (key !== "custom") {
+      // Keep last custom range so reopening the pencil restores it.
+    }
+  }
+  renderDateStrip();
+  renderAll();
+  saveUiState();
+  return true;
+}
+
+function clearExploreDateFilter() {
+  state.dates = "all";
+  renderDateStrip();
+  renderAll();
+  saveUiState();
+}
+
 function renderDateStrip() {
   const strip = document.getElementById("dateStrip");
   if (!strip) return;
-  strip.innerHTML = DATE_WINDOWS.map(d => `
+  const custom = customDateWindow();
+  const chips = DATE_WINDOWS.map(d => `
     <button class="date-chip ${state.dates === d.key ? "active" : ""}" data-dates="${d.key}" type="button" aria-pressed="${state.dates === d.key}">${esc(d.label)}</button>
-  `).join("");
+  `);
+  if (custom) {
+    chips.push(`
+      <button class="date-chip ${state.dates === "custom" ? "active" : ""}" data-dates="custom" type="button" aria-pressed="${state.dates === "custom"}">${esc(custom.label)}</button>
+    `);
+  }
+  strip.innerHTML = chips.join("");
   strip.querySelectorAll("[data-dates]").forEach(btn => {
     btn.addEventListener("click", () => {
-      if (state.dates === btn.dataset.dates) return;
-      state.dates = btn.dataset.dates;
+      const key = btn.dataset.dates;
+      if (state.dates === key) return;
+      if (key === "custom") {
+        if (!customDateWindow()) {
+          openExploreDateRangePicker();
+          return;
+        }
+        state.dates = "custom";
+      } else {
+        state.dates = key;
+      }
       renderDateStrip();
       renderAll();
+      saveUiState();
       btn.scrollIntoView({ inline: "nearest", block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
       enterList(currentList(), 10);
     });
   });
   syncDatesToggleBtn();
+}
+
+const XCAL_MIN = "2027-04-01";
+const XCAL_MAX = "2027-07-31";
+const XCAL_DOW = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+const XCAL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function isoFromParts(y, m, d) {
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+function shiftMonth(ym, delta) {
+  const [y, m] = ym.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function openExploreDateRangePicker() {
+  const content = document.getElementById("sheetContent");
+  if (!content) return;
+  content.classList.remove("pick-sheet");
+  document.getElementById("sheetBackdrop")?.classList.remove("pick-open");
+  destroyPickModalMap();
+  pickSheetState = null;
+  openSheetStayId = null;
+
+  const existing = customDateWindow();
+  let viewYm = (existing?.arrive || state.customArrive || "2027-05-01").slice(0, 7);
+  let draftStart = existing?.arrive || null;
+  let draftEnd = existing?.depart || null;
+
+  const renderPicker = () => {
+    const [y, m] = viewYm.split("-").map(Number);
+    const firstDow = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const prevYm = shiftMonth(viewYm, -1);
+    const nextYm = shiftMonth(viewYm, 1);
+    const canPrev = prevYm + "-01" >= XCAL_MIN.slice(0, 7) + "-01";
+    const canNext = nextYm + "-01" <= XCAL_MAX.slice(0, 7) + "-01";
+
+    const cells = [];
+    for (let i = 0; i < firstDow; i++) cells.push('<button type="button" class="xcal-day out-month" tabindex="-1" disabled></button>');
+    for (let d = 1; d <= daysInMonth; d++) {
+      const iso = isoFromParts(y, m, d);
+      const disabled = iso < XCAL_MIN || iso > XCAL_MAX;
+      const isStart = draftStart && iso === draftStart;
+      const isEnd = draftEnd && iso === draftEnd;
+      let inRange = false;
+      if (draftStart && draftEnd) {
+        const a = draftStart <= draftEnd ? draftStart : draftEnd;
+        const b = draftStart <= draftEnd ? draftEnd : draftStart;
+        inRange = iso > a && iso < b;
+      }
+      const cls = [
+        "xcal-day",
+        isStart ? "range-start" : "",
+        isEnd ? "range-end" : "",
+        inRange ? "in-range" : "",
+      ].filter(Boolean).join(" ");
+      cells.push(
+        `<button type="button" class="${cls}" data-xcal-day="${iso}" ${disabled ? "disabled" : ""} aria-label="${iso}">${d}</button>`
+      );
+    }
+
+    let summary = "Tap a start date, then an end date";
+    let summaryEmpty = true;
+    if (draftStart && draftEnd) {
+      const a = draftStart <= draftEnd ? draftStart : draftEnd;
+      const b = draftStart <= draftEnd ? draftEnd : draftStart;
+      const nights = nightsBetweenIso(a, b);
+      summary = formatRangeChipLabel(a, b, nights);
+      summaryEmpty = false;
+    } else if (draftStart) {
+      summary = `${Number(draftStart.slice(8, 10))} ${monthLabel(draftStart)} · pick end date`;
+      summaryEmpty = false;
+    }
+
+    content.innerHTML =
+      '<div class="sheet-grab"></div>' +
+      '<div class="sheet-head"><div><div class="sheet-title">Custom dates</div>' +
+        '<div class="sheet-sub">Pick any arrive and depart for this trip.</div></div>' +
+        '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
+      '<div class="xcal-nav">' +
+        `<button type="button" class="xcal-nav-btn" data-xcal-prev aria-label="Previous month" ${canPrev ? "" : "disabled"}>‹</button>` +
+        `<div class="xcal-month">${XCAL_MONTHS[m - 1]} ${y}</div>` +
+        `<button type="button" class="xcal-nav-btn" data-xcal-next aria-label="Next month" ${canNext ? "" : "disabled"}>›</button>` +
+      "</div>" +
+      `<div class="xcal-dow">${XCAL_DOW.map(d => `<span>${d}</span>`).join("")}</div>` +
+      `<div class="xcal-grid">${cells.join("")}</div>` +
+      `<div class="xcal-summary${summaryEmpty ? " is-empty" : ""}" data-xcal-summary>${esc(summary)}</div>` +
+      '<div class="xcal-actions">' +
+        '<button type="button" class="propose-cancel" data-xcal-clear>Clear</button>' +
+        `<button type="button" class="propose-submit" data-xcal-apply ${draftStart && draftEnd ? "" : "disabled"}>Apply</button>` +
+      "</div>";
+
+    content.querySelector("[data-xcal-prev]")?.addEventListener("click", () => {
+      if (!canPrev) return;
+      viewYm = prevYm;
+      renderPicker();
+    });
+    content.querySelector("[data-xcal-next]")?.addEventListener("click", () => {
+      if (!canNext) return;
+      viewYm = nextYm;
+      renderPicker();
+    });
+    content.querySelectorAll("[data-xcal-day]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const iso = btn.dataset.xcalDay;
+        if (!iso) return;
+        if (!draftStart || (draftStart && draftEnd)) {
+          draftStart = iso;
+          draftEnd = null;
+        } else if (iso < draftStart) {
+          draftEnd = draftStart;
+          draftStart = iso;
+        } else if (iso === draftStart) {
+          draftEnd = iso;
+        } else {
+          draftEnd = iso;
+        }
+        renderPicker();
+      });
+    });
+    content.querySelector("[data-xcal-clear]")?.addEventListener("click", () => {
+      draftStart = null;
+      draftEnd = null;
+      state.customArrive = null;
+      state.customDepart = null;
+      if (state.dates === "custom") state.dates = "all";
+      renderDateStrip();
+      renderAll();
+      saveUiState();
+      closeSheet();
+    });
+    content.querySelector("[data-xcal-apply]")?.addEventListener("click", () => {
+      if (!draftStart || !draftEnd) return;
+      if (setExploreDates("custom", { arrive: draftStart, depart: draftEnd })) {
+        setDatesOpen(true);
+        closeSheet();
+        const customBtn = document.querySelector('#dateStrip [data-dates="custom"]');
+        customBtn?.scrollIntoView({ inline: "nearest", block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
+      }
+    });
+    content.querySelectorAll("[data-close-sheet]").forEach(b => b.addEventListener("click", closeSheet));
+  };
+
+  renderPicker();
+  showSheet();
 }
 
 function syncPlanChromePin() {
@@ -6395,9 +6657,38 @@ function syncFlightFilterButtons(votedCnt) {
   }
 }
 
+function filterFlightsByDates(list) {
+  if (state.dates === "all") return { list, flexible: false };
+  if (state.dates !== "custom") {
+    return { list: list.filter(x => x.f.dateKey === state.dates), flexible: false };
+  }
+  const custom = customDateWindow();
+  if (!custom) return { list, flexible: false };
+
+  const scored = list.map(x => {
+    const w = DATE_WINDOWS.find(d => d.key === x.f.dateKey);
+    return { ...x, _score: scoreWindowOverlap(w, custom.arrive, custom.depart) };
+  }).filter(x => x._score >= 0);
+
+  const exact = scored.filter(x => x._score >= 1000);
+  if (exact.length) return { list: exact.map(({ _score, ...rest }) => rest), flexible: false };
+
+  const overlapping = scored.filter(x => x._score >= 200).sort((a, b) => b._score - a._score);
+  if (overlapping.length) {
+    return { list: overlapping.map(({ _score, ...rest }) => rest), flexible: true };
+  }
+
+  const closest = scored.sort((a, b) => b._score - a._score).slice(0, 8);
+  if (closest.length) {
+    return { list: closest.map(({ _score, ...rest }) => rest), flexible: true };
+  }
+  return { list: [], flexible: false };
+}
+
 function renderFlights() {
   let list = FLIGHTS.map(f => ({ f, t: getTally(f.id) }));
-  if (state.dates !== "all") list = list.filter(x => x.f.dateKey === state.dates);
+  const dateFilter = filterFlightsByDates(list);
+  list = dateFilter.list;
   if (state.fltStops === "nonstop") list = list.filter(x => x.f.stops === 0);
   else if (state.fltStops === "1stop") list = list.filter(x => x.f.stops > 0);
   else if (state.fltStops === "safe") list = list.filter(x => true);
@@ -6415,14 +6706,24 @@ function renderFlights() {
 
   const wrap = document.getElementById("flightsList");
   if (!list.length) {
-    wrap.innerHTML = `<div class="empty">${state.fltVotedOnly ? "No voted flights match this filter yet." : "No flights match this filter."}<br><button type="button" class="empty-btn" id="resetFltFilters">Show all flights</button></div>`;
+    const dateMsg = hasActiveDateFilter()
+      ? `No flights match these dates.<br><button type="button" class="empty-btn" id="resetFltDates">Show all dates</button>`
+      : (state.fltVotedOnly ? "No voted flights match this filter yet." : "No flights match this filter.");
+    wrap.innerHTML = `<div class="empty">${dateMsg}${hasActiveDateFilter() ? "" : `<br><button type="button" class="empty-btn" id="resetFltFilters">Show all flights</button>`}</div>`;
+    document.getElementById("resetFltDates")?.addEventListener("click", () => {
+      clearExploreDateFilter();
+    });
     document.getElementById("resetFltFilters")?.addEventListener("click", () => {
       state.fltStops = "all"; state.fltVotedOnly = false; state.dates = "all";
       document.querySelectorAll("#stopPills [data-stops]").forEach(b => b.classList.toggle("active", b.dataset.stops === "all"));
-      renderDateStrip(); renderFlights();
+      renderDateStrip(); renderFlights(); saveUiState();
     });
     return;
   }
+
+  const flexNote = dateFilter.flexible
+    ? `<div class="dates-flex-note" id="fltDatesFlexNote"><span>Showing closest matches for your custom dates.</span><button type="button" id="resetFltDatesNote">Show all dates</button></div>`
+    : "";
 
   // Final destination is always MAD outbound / TLV return. Hub is a stop only — never the arrival airport.
   const ORIGIN = "TLV", DEST = "MAD";
@@ -6440,7 +6741,7 @@ function renderFlights() {
       </div>
     </div>`;
 
-  wrap.innerHTML = list.map(({ f, t }) => {
+  wrap.innerHTML = flexNote + list.map(({ f, t }) => {
     const myVote = state.profileId ? state.votes[state.profileId]?.[f.id]?.vote : null;
     const status = f.weddingClash
       ? '<span class="f-status clash">Timing conflict</span>'
@@ -6494,6 +6795,10 @@ function renderFlights() {
     `;
   }).join("");
 
+  document.getElementById("resetFltDatesNote")?.addEventListener("click", () => {
+    clearExploreDateFilter();
+  });
+
   wireVotes(wrap, "data-fvote");
   if (!wrap.dataset.flightOpenBound) {
     wrap.dataset.flightOpenBound = "1";
@@ -6515,8 +6820,8 @@ function renderFlights() {
 }
 
 function getSelectedNights() {
-  const dw = DATE_WINDOWS.find(d => d.key === state.dates);
-  return dw ? dw.nights : 7;
+  const dw = selectedWindow();
+  return dw?.nights || 7;
 }
 
 function renderStaysInner() {
@@ -11307,6 +11612,12 @@ function flightEngineLinks(f) {
   document.getElementById("datesToggleBtn")?.addEventListener("click", () => {
     if (state.nav !== "explore") return;
     setDatesOpen(!(state.datesOpen !== false));
+  });
+
+  document.getElementById("datesEditBtn")?.addEventListener("click", () => {
+    if (state.nav !== "explore") return;
+    if (state.datesOpen === false) setDatesOpen(true);
+    openExploreDateRangePicker();
   });
 
   // Restore dates open/collapsed from saved UI state (Explore-only strip/toggle)

@@ -56,8 +56,10 @@ async function measureChrome(page, { expectDock = true } = {}) {
     const bell = q("#notiBellBtn");
     const curr = q("#currSwitch") || q(".curr-switch");
     const cal = q("#datesToggleBtn");
-    const calSlot = q("#datesToggleSlot");
+    const datesEdit = q("#datesEditBtn");
     const datesWrap = q("#dateStripWrap");
+    const exploreTabs = q("#exploreTabs");
+    const exploreTabsRow = q("#exploreTabsRow");
     const dock = q(".bottom-nav");
     const dockBtns = [...document.querySelectorAll(".bottom-nav .bnav-btn")];
     const main = q(".main");
@@ -67,12 +69,20 @@ async function measureChrome(page, { expectDock = true } = {}) {
     const csCal = cal ? getComputedStyle(cal) : null;
     const primary = header?.getAttribute("data-primary-nav") || null;
     const datesCollapsed = header?.classList.contains("dates-collapsed") || false;
+    const exploreBand = q("#exploreTabsBand");
+    const exploreBandVisible = exploreBand && !exploreBand.classList.contains("hidden") && exploreBand.getBoundingClientRect().height > 2;
     const datesVisible =
       datesWrap &&
       !datesCollapsed &&
       primary === "explore" &&
+      exploreBandVisible &&
       datesWrap.getBoundingClientRect().height > 2;
-    const calVisible = csCal && csCal.visibility !== "hidden" && csCal.display !== "none";
+    const calVisible =
+      !!exploreBandVisible &&
+      csCal &&
+      csCal.visibility !== "hidden" &&
+      csCal.display !== "none" &&
+      cal.getBoundingClientRect().height > 2;
 
     return {
       scrollW: document.documentElement.scrollWidth,
@@ -82,6 +92,8 @@ async function measureChrome(page, { expectDock = true } = {}) {
       primary,
       datesVisible: !!datesVisible,
       calVisible: !!calVisible,
+      calInlineWithTabs: !!(cal && exploreTabsRow && exploreTabsRow.contains(cal)),
+      pencilVisible: !!(datesEdit && datesVisible && datesEdit.getBoundingClientRect().height > 2),
       header: box(header),
       top: box(top),
       brand: box(brand),
@@ -89,7 +101,7 @@ async function measureChrome(page, { expectDock = true } = {}) {
       bell: box(bell),
       curr: box(curr),
       cal: box(cal),
-      calSlot: box(calSlot),
+      exploreTabs: box(exploreTabs),
       dock: expectDock ? box(dock) : null,
       dockCenters: expectDock
         ? dockBtns.map((b) => {
@@ -117,9 +129,15 @@ function assertStable(label, baseline, next, paths, failures) {
 }
 
 async function clickNav(page, nav) {
-  const mobile = await page.evaluate(() => window.innerWidth < 860);
-  if (mobile) {
+  const mode = await page.evaluate(() => {
+    const w = window.innerWidth;
+    if (w < 860) return "mobile";
+    return w >= 1024 && document.querySelector(".desk-rail") ? "rail" : "desktop";
+  });
+  if (mode === "mobile") {
     await page.locator(`.bottom-nav [data-nav="${nav}"]`).click({ force: true });
+  } else if (mode === "rail") {
+    await page.locator(`.desk-rail [data-nav="${nav}"]`).click({ force: true });
   } else {
     await page.locator(`.desktop-nav [data-nav="${nav}"]`).click({ force: true });
   }
@@ -223,9 +241,21 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
     const onExplore = step.label.startsWith("explore");
     if (onExplore) {
       if (!m.calVisible) failures.push(`${step.label}: calendar toggle should be visible on Explore`);
+      if (!m.calInlineWithTabs) failures.push(`${step.label}: calendar toggle should sit inline with Explore tabs`);
       if (step.label === "explore-flights" || step.label === "explore-again") {
         // dates open by default
         if (!m.datesVisible) failures.push(`${step.label}: dates strip should be visible on Explore (open)`);
+        if (!m.pencilVisible) failures.push(`${step.label}: pencil custom-dates button should be visible with date strip`);
+      }
+      // Avatar must stay a true circle on mobile (no stretched oval)
+      if (width <= 430 && m.avatar) {
+        if (Math.abs(m.avatar.width - m.avatar.height) > 1) {
+          failures.push(`${step.label}: avatar button should be circular (w=${m.avatar.width} h=${m.avatar.height})`);
+        }
+      }
+      // Tabs + calendar fit one row
+      if (m.cal && m.exploreTabs && Math.abs(m.cal.y - m.exploreTabs.y) > 8) {
+        failures.push(`${step.label}: calendar and Explore tabs should share one row`);
       }
     } else {
       if (m.calVisible) failures.push(`${step.label}: calendar toggle must be hidden off Explore`);
@@ -256,10 +286,6 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
         ["top.x", "top.y", "top.width", "top.height", "brand.x", "brand.y", "avatar.x", "avatar.y", "bell.x", "bell.y", "curr.x", "curr.y"],
         failures
       );
-      // Calendar slot width reserved even when icon hidden
-      if (baseline.calSlot && m.calSlot) {
-        assertStable(step.label, baseline, m, ["calSlot.x", "calSlot.y", "calSlot.width", "calSlot.height"], failures);
-      }
     }
 
     // Within Explore sub-tabs, also keep dates strip vertical position stable when open

@@ -171,7 +171,7 @@ const browser = await chromium.launch({ headless: true });
   await page.waitForTimeout(1000);
   await shot(page, "plan-desktop-02-flights.png");
 
-  await page.locator(".dnav-travis").first().click({ force: true });
+  await page.locator("[data-open-travis]").first().click({ force: true });
   await page.waitForSelector("#travisSheet:not(.hidden)", { timeout: 8000 });
   await page.evaluate(() => {
     const form = document.getElementById("travisCompose");
@@ -189,7 +189,8 @@ const browser = await chromium.launch({ headless: true });
   await page.waitForTimeout(1100);
   await shot(page, "plan-desktop-04-stays.png");
 
-  await page.locator('.desktop-nav [data-nav="tab"]').click({ force: true });
+  const tabNav = page.locator('.desk-rail [data-nav="tab"], .desktop-nav [data-nav="tab"]').first();
+  await tabNav.click({ force: true });
   await page.waitForTimeout(900);
   await shot(page, "plan-desktop-05-tab.png");
   await ctx.close();
@@ -251,6 +252,7 @@ const browser = await chromium.launch({ headless: true });
       ),
       calendarVisible: !!document.getElementById("datesToggleBtn"),
       datesPressed: document.getElementById("datesToggleBtn")?.getAttribute("aria-pressed"),
+      pencilVisible: !!document.getElementById("datesEditBtn"),
     };
   });
   console.log("TOP_STATE", JSON.stringify(topState));
@@ -267,13 +269,12 @@ const browser = await chromium.launch({ headless: true });
     process.exitCode = 1;
   }
   const orderOk =
-    (topState.actionsOrder?.[0] === "datesToggleSlot" || topState.actionsOrder?.[0] === "datesToggleBtn") &&
-    (topState.actionsOrder?.[1] === "headerActionsCluster" ||
-      (topState.actionsOrder?.[1]?.includes("curr") &&
-        topState.actionsOrder?.[2] === "openPickerBtn" &&
-        topState.actionsOrder?.[3] === "notiBellBtn"));
+    topState.actionsOrder?.[0] === "headerActionsCluster" ||
+    (topState.actionsOrder?.[0]?.includes("curr") &&
+      topState.actionsOrder?.[1] === "openPickerBtn" &&
+      topState.actionsOrder?.[2] === "notiBellBtn");
   if (!orderOk) {
-    console.error("FAIL: header actions order should be calendar slot → [currency · profile · bell]", topState.actionsOrder);
+    console.error("FAIL: header actions should be [currency · profile · bell] (calendar lives with Explore tabs)", topState.actionsOrder);
     process.exitCode = 1;
   }
   const clusterOrder = await page.evaluate(() =>
@@ -289,34 +290,43 @@ const browser = await chromium.launch({ headless: true });
     console.error("FAIL: right cluster order should be currency → profile → bell", clusterOrder);
     process.exitCode = 1;
   }
-  if (!topState.calendarVisible || topState.datesPressed !== "true") {
-    console.error("FAIL: calendar toggle should be visible and dates open by default", topState);
+  if (!topState.calendarVisible || topState.datesPressed !== "true" || !topState.pencilVisible) {
+    console.error("FAIL: calendar toggle + pencil should be visible and dates open by default", topState);
     process.exitCode = 1;
   }
-  // Calendar must sit in the top header, immediately left of currency pills
+  // Calendar must sit inline with Explore tabs (not in the top header actions)
   const calPos = await page.evaluate(() => {
     const cal = document.getElementById("datesToggleBtn");
-    const curr = document.querySelector(".header-actions .curr-switch");
+    const tabs = document.getElementById("exploreTabs");
+    const row = document.getElementById("exploreTabsRow");
     const pin = document.getElementById("pinTabsRow");
     const calBox = cal?.getBoundingClientRect();
-    const currBox = curr?.getBoundingClientRect();
+    const tabsBox = tabs?.getBoundingClientRect();
     const inHeader = !!cal?.closest(".header-actions");
     const inPin = !!cal?.closest("#pinTabsRow, .pin-tabs-row");
+    const inRow = !!(row && cal && row.contains(cal));
     return {
       inHeader,
       inPin,
-      calRight: calBox ? Math.round(calBox.right) : null,
-      currLeft: currBox ? Math.round(currBox.left) : null,
+      inRow,
+      calLeft: calBox ? Math.round(calBox.left) : null,
+      tabsRight: tabsBox ? Math.round(tabsBox.right) : null,
+      sameRow: calBox && tabsBox ? Math.abs(calBox.top - tabsBox.top) < 8 : false,
       pinHasCalendar: !!pin?.querySelector("#datesToggleBtn"),
+      pencilInStrip: !!document.querySelector("#dateStripWrap #datesEditBtn"),
     };
   });
   console.log("CALENDAR_POS", JSON.stringify(calPos));
-  if (!calPos.inHeader || calPos.inPin || calPos.pinHasCalendar) {
-    console.error("FAIL: calendar toggle must live in top header actions, not pin tabs row", calPos);
+  if (calPos.inHeader || !calPos.inPin || !calPos.pinHasCalendar || !calPos.inRow) {
+    console.error("FAIL: calendar toggle must live inline with Explore tabs in pin chrome", calPos);
     process.exitCode = 1;
   }
-  if ((calPos.calRight ?? 999) > (calPos.currLeft ?? 0) + 2) {
-    console.error("FAIL: calendar icon must sit immediately left of currency pills", calPos);
+  if (!calPos.sameRow || (calPos.calLeft ?? 0) < (calPos.tabsRight ?? 999) - 2) {
+    console.error("FAIL: calendar icon must sit immediately right of Explore tabs", calPos);
+    process.exitCode = 1;
+  }
+  if (!calPos.pencilInStrip) {
+    console.error("FAIL: pencil custom-dates button must live in the date strip", calPos);
     process.exitCode = 1;
   }
   // Minimalist active style: same neutral shell as bell (no green ring/fill when open)
