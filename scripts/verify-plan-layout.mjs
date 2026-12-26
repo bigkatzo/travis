@@ -56,8 +56,10 @@ async function measureChrome(page, { expectDock = true } = {}) {
     const bell = q("#notiBellBtn");
     const curr = q("#currSwitch") || q(".curr-switch");
     const cal = q("#datesToggleBtn");
-    const calSlot = q("#datesToggleSlot");
+    const datesEdit = q("#datesEditBtn");
     const datesWrap = q("#dateStripWrap");
+    const exploreTabs = q("#exploreTabs");
+    const exploreTabsRow = q("#exploreTabsRow");
     const dock = q(".bottom-nav");
     const dockBtns = [...document.querySelectorAll(".bottom-nav .bnav-btn")];
     const main = q(".main");
@@ -67,12 +69,26 @@ async function measureChrome(page, { expectDock = true } = {}) {
     const csCal = cal ? getComputedStyle(cal) : null;
     const primary = header?.getAttribute("data-primary-nav") || null;
     const datesCollapsed = header?.classList.contains("dates-collapsed") || false;
+    const exploreBand = q("#exploreTabsBand");
+    const exploreBandVisible = exploreBand && !exploreBand.classList.contains("hidden") && exploreBand.getBoundingClientRect().height > 2;
+    const desktop = window.innerWidth >= 1024;
+    const calInHeader = !!(cal && cal.closest(".header-actions, #datesToggleSlot"));
+    const calInlineWithTabs = !!(cal && exploreTabsRow && exploreTabsRow.contains(cal));
+    const stripInHeader = !!(datesWrap && datesWrap.closest("#dateStripDesktopHost, .header-collapse"));
+    const stripUnderTabs = !!(datesWrap && datesWrap.closest("#exploreTabsBand, #dateStripMobileHost"));
     const datesVisible =
       datesWrap &&
       !datesCollapsed &&
       primary === "explore" &&
-      datesWrap.getBoundingClientRect().height > 2;
-    const calVisible = csCal && csCal.visibility !== "hidden" && csCal.display !== "none";
+      datesWrap.getBoundingClientRect().height > 2 &&
+      (desktop ? stripInHeader : exploreBandVisible && stripUnderTabs);
+    const calVisible =
+      primary === "explore" &&
+      csCal &&
+      csCal.visibility !== "hidden" &&
+      csCal.display !== "none" &&
+      cal.getBoundingClientRect().height > 2 &&
+      (desktop ? calInHeader : exploreBandVisible && calInlineWithTabs);
 
     return {
       scrollW: document.documentElement.scrollWidth,
@@ -80,8 +96,14 @@ async function measureChrome(page, { expectDock = true } = {}) {
       scrollY: window.scrollY || 0,
       chromeHidden: header?.classList.contains("is-chrome-hidden") || false,
       primary,
+      desktop,
       datesVisible: !!datesVisible,
       calVisible: !!calVisible,
+      calInlineWithTabs,
+      calInHeader,
+      stripInHeader,
+      stripUnderTabs,
+      pencilVisible: !!(datesEdit && datesVisible && datesEdit.getBoundingClientRect().height > 2),
       header: box(header),
       top: box(top),
       brand: box(brand),
@@ -89,7 +111,28 @@ async function measureChrome(page, { expectDock = true } = {}) {
       bell: box(bell),
       curr: box(curr),
       cal: box(cal),
-      calSlot: box(calSlot),
+      calSlot: box(q("#datesToggleSlot")),
+      exploreTabs: box(exploreTabs),
+      exploreTabsBand: box(exploreBand),
+      exploreTabsFullWidth: (() => {
+        if (!exploreTabs || !exploreBand) return false;
+        const tabsW = exploreTabs.getBoundingClientRect().width;
+        const bandBox = exploreBand.getBoundingClientRect();
+        const cs = getComputedStyle(exploreBand);
+        const pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+        const inner = bandBox.width - pad;
+        // Pre-PR #102: tabs fill the pin-band content box (not a ~420px left pill)
+        return tabsW > 600 && Math.abs(tabsW - inner) < 8;
+      })(),
+      exploreTabIconsVisible: (() => {
+        const icons = [...document.querySelectorAll("#exploreTabs .explore-tab-icon")];
+        if (icons.length < 3) return false;
+        return icons.every((icon) => {
+          const r = icon.getBoundingClientRect();
+          const cs = getComputedStyle(icon);
+          return cs.display !== "none" && r.width >= 14 && r.width <= 16 && r.height >= 14 && r.height <= 16;
+        });
+      })(),
       dock: expectDock ? box(dock) : null,
       dockCenters: expectDock
         ? dockBtns.map((b) => {
@@ -117,14 +160,17 @@ function assertStable(label, baseline, next, paths, failures) {
 }
 
 async function clickNav(page, nav) {
-  const mobile = await page.evaluate(() => window.innerWidth < 1024);
-  if (mobile) {
+  const mode = await page.evaluate(() => {
+    const w = window.innerWidth;
+    if (w < 860) return "mobile";
+    return w >= 1024 && document.querySelector(".desk-rail") ? "rail" : "desktop";
+  });
+  if (mode === "mobile") {
     await page.locator(`.bottom-nav [data-nav="${nav}"]`).click({ force: true });
+  } else if (mode === "rail") {
+    await page.locator(`.desk-rail [data-nav="${nav}"]`).click({ force: true });
   } else {
-    // Desktop uses the left desk-rail (legacy .desktop-nav stays display:none).
-    const rail = page.locator(`.desk-rail [data-nav="${nav}"], .desk-rail-item[data-nav="${nav}"]`);
-    if (await rail.count()) await rail.first().click({ force: true });
-    else await page.locator(`.desktop-nav [data-nav="${nav}"]`).click({ force: true });
+    await page.locator(`.desktop-nav [data-nav="${nav}"]`).click({ force: true });
   }
   await page.waitForTimeout(120);
 }
@@ -175,7 +221,6 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
 
   let baseline = null;
   let exploreBaseline = null;
-  let deskOffExploreBaseline = null;
   const snapshots = {};
 
   for (const step of steps) {
@@ -225,11 +270,45 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
     }
 
     const onExplore = step.label.startsWith("explore");
+    const desktop = width >= 1024;
     if (onExplore) {
       if (!m.calVisible) failures.push(`${step.label}: calendar toggle should be visible on Explore`);
+      if (desktop) {
+        if (!m.calInHeader) failures.push(`${step.label}: desktop calendar toggle should live in the top header`);
+        if (m.calInlineWithTabs) failures.push(`${step.label}: desktop must not show calendar inline with Explore tabs`);
+        if (m.stripUnderTabs) failures.push(`${step.label}: desktop must not show date chips under Explore tabs`);
+        if (!m.stripInHeader) failures.push(`${step.label}: desktop date chips should live in the top header`);
+        // Pre-PR #102: Explore sub-tabs span the pin band (not a left-shrunk ~420px pill)
+        if (!m.exploreTabsFullWidth) {
+          failures.push(
+            `${step.label}: desktop Explore tabs should span pin band width (tabs=${m.exploreTabs?.width?.toFixed?.(1)}, band=${m.exploreTabsBand?.width?.toFixed?.(1)})`
+          );
+        }
+        if (!m.exploreTabIconsVisible) {
+          failures.push(`${step.label}: desktop Explore tabs should show 15px monochrome icons`);
+        }
+      } else {
+        if (!m.calInlineWithTabs) failures.push(`${step.label}: mobile calendar toggle should sit inline with Explore tabs`);
+        if (m.calInHeader) failures.push(`${step.label}: mobile calendar must not live in the top header`);
+        if (!m.stripUnderTabs) failures.push(`${step.label}: mobile date chips should sit under Explore tabs`);
+        if (m.exploreTabIconsVisible) {
+          failures.push(`${step.label}: mobile Explore tabs must stay text-only (hide tab icons)`);
+        }
+      }
       if (step.label === "explore-flights" || step.label === "explore-again") {
         // dates open by default
         if (!m.datesVisible) failures.push(`${step.label}: dates strip should be visible on Explore (open)`);
+        if (!m.pencilVisible) failures.push(`${step.label}: pencil custom-dates button should be visible with date strip`);
+      }
+      // Avatar must stay a true circle on mobile (no stretched oval)
+      if (width <= 430 && m.avatar) {
+        if (Math.abs(m.avatar.width - m.avatar.height) > 1) {
+          failures.push(`${step.label}: avatar button should be circular (w=${m.avatar.width} h=${m.avatar.height})`);
+        }
+      }
+      // Mobile: tabs + calendar fit one row
+      if (!desktop && m.cal && m.exploreTabs && Math.abs(m.cal.y - m.exploreTabs.y) > 8) {
+        failures.push(`${step.label}: calendar and Explore tabs should share one row`);
       }
     } else {
       if (m.calVisible) failures.push(`${step.label}: calendar toggle must be hidden off Explore`);
@@ -253,11 +332,32 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
           }
         }
       }
-      // Mobile: full header-top row stays put across every tab.
-      // Desktop desk-rail: Explore shares the top row with the date strip (header-top
-      // sits in grid-column 2), then spans the full row off-Explore — so top.x/width
-      // intentionally change. Compare avatar/bell/curr/calSlot among like layouts only.
-      if (expectDock) {
+      if (desktop) {
+        // Explore folds date chips into the top row, so .header-top width/x change off Explore.
+        // Keep currency/avatar/bell horizontal anchors + slot size stable.
+        assertStable(
+          step.label,
+          baseline,
+          m,
+          ["brand.x", "brand.y", "avatar.x", "bell.x", "curr.x"],
+          failures
+        );
+        if (baseline.calSlot && m.calSlot) {
+          assertStable(step.label, baseline, m, ["calSlot.width", "calSlot.height"], failures);
+        }
+        // Within Explore-only or off-Explore-only steps, also keep top-row geometry stable
+        const baseExplore = baseline.primary === "explore";
+        const nextExplore = m.primary === "explore";
+        if (baseExplore === nextExplore) {
+          assertStable(
+            step.label,
+            baseline,
+            m,
+            ["top.x", "top.y", "top.width", "top.height", "avatar.y", "bell.y", "curr.y", "calSlot.x", "calSlot.y"],
+            failures
+          );
+        }
+      } else {
         assertStable(
           step.label,
           baseline,
@@ -265,30 +365,6 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
           ["top.x", "top.y", "top.width", "top.height", "brand.x", "brand.y", "avatar.x", "avatar.y", "bell.x", "bell.y", "curr.x", "curr.y"],
           failures
         );
-        if (baseline.calSlot && m.calSlot) {
-          assertStable(step.label, baseline, m, ["calSlot.x", "calSlot.y", "calSlot.width", "calSlot.height"], failures);
-        }
-      } else if (onExplore && exploreBaseline) {
-        assertStable(
-          step.label,
-          exploreBaseline,
-          m,
-          ["top.x", "top.y", "top.width", "avatar.x", "bell.x", "curr.x"],
-          failures
-        );
-      } else {
-        // Non-Explore desktop tabs should match each other (use first non-explore snapshot).
-        if (!deskOffExploreBaseline) deskOffExploreBaseline = m;
-        assertStable(
-          step.label,
-          deskOffExploreBaseline,
-          m,
-          ["top.x", "top.y", "top.width", "top.height", "avatar.x", "avatar.y", "bell.x", "bell.y", "curr.x", "curr.y"],
-          failures
-        );
-        if (deskOffExploreBaseline.calSlot && m.calSlot) {
-          assertStable(step.label, deskOffExploreBaseline, m, ["calSlot.x", "calSlot.y", "calSlot.width", "calSlot.height"], failures);
-        }
       }
     }
 

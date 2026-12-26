@@ -18,19 +18,46 @@ Enterprise-grade architecture blueprint for **Path A** (backend, travel supply e
 - **Locked fintech guardrails:** 70%-80% Stripe + Bridge. No Stripe Treasury or Connect for consumer P2P pots, never absorb 3% card on-ramp fees, keep KYC out of the viral loop, and skip idle pot yield early (GENIUS Act / MiCA / tax risk).
 - **Messaging rollout order:** 1) Telegram Bot API 10.5 + Mini Apps ($0, instant Rick/Rose feel). 2) iMessage/RCS via Linq or Sendblue (US viral wedge). 3) WhatsApp Official Cloud Groups API (<=8 friends, LatAm/Israel/Europe). 4) Discord later.
 
-### UI craft guardrails (engineering)
+### Locked-In UI/UX & Anti-Slop Build Rules
 
-Product positioning and business strategy live only in `docs/PRODUCT_BIBLE.md`. Keep these short craft rules in the build path so consumer UI stays calm and high-craft:
+Product positioning and business strategy live only in `docs/PRODUCT_BIBLE.md`. All UI design decisions, anti-slop rules, and build specs live here so engineers ship against one locked craft path.
 
-1. Big visuals, simple UI, minimalist copy. No cluttered SaaS-dashboard energy.
-2. No colored left borders on cards or callouts. Badges are for exceptions only.
-3. Delete extra text when a visual, number, or label already says it.
-4. Never nest modals; never use native `window.prompt` / `window.confirm`.
-5. Plain human copy. Zero long em dashes in UI, marketing, or SEO copy.
-6. Zero layout shift when loading, filtering, or switching tabs. One clean skeleton style.
-7. Make the full row clickable wherever a row represents an item or action.
-8. Primary brand color: Travis green (`#19C76B`). Dark mode uses greyish/blue-purplish surfaces (never pure black). Marketing landing (`/`) stays light-mode only.
-9. Study real consumer apps (Airbnb, Splitwise, Apple Calendar, iOS grouped inputs) instead of inventing awkward patterns.
+#### Splash & Profile Picker Separation
+
+| Surface | When it shows | Job |
+| --- | --- | --- |
+| **App splash** | Login, general app loading, technical loads | Brand presence while the shell boots; never trip-immersive |
+| **Trip splash** | Opening a trip (`/t/<hash>` or trip workspace entry) | Excitement and immersion into upcoming plans (destination/cover energy) |
+| **Netflix-style profile picker** | Dark-only; hidden by default | Shown ONLY when the user must actually pick a profile. Never flash it as a loading state |
+
+#### Navigation Order (locked)
+
+- **Mobile bottom dock:** `Explore · Plan · [Travis] · Tab · Votes`. Center Travis is the icon-only Voyager mark (no label text, no circle chrome).
+- **Desktop rail:** `Overview · Explore · Plan · Tab · Votes`, plus a floating Travis drawer (not a fifth rail item).
+- No Packages view; no wedding-only Hosts tab.
+
+#### Anti-Slop & Minimalist Craft
+
+1. Big visuals, simple UI, minimal text. No cluttered SaaS-dashboard energy.
+2. No pure-black dark mode: use slate / blue-grey dark surfaces. No slop gradients. Marketing landing (`/`) stays light-mode only. Brand accent: Travis green (`#19C76B`).
+3. Zero long em dashes (Unicode U+2014) in UI, marketing, SEO, or this masterplan. Prefer commas, colons, parentheses, or short hyphens.
+4. Plain borderless text controls for inline disclosures (example: `Cheapest ⌄`, Add Expense `More ⌄` expanding pills inline). Do not use native `<select>` popups for these.
+5. Explore date toggle sits inline beside `Flights · Stays · Activities`, with Travis-curated date chips underneath and a pencil icon that opens the custom calendar (scout preview per §3; full curation only on confirm).
+6. No colored left borders on cards or callouts. Badges are for exceptions only.
+7. Delete extra text when a visual, number, or label already says it.
+8. Never nest modals; never use native `window.prompt` / `window.confirm`.
+9. Zero layout shift when loading, filtering, or switching tabs. One clean skeleton style.
+10. Make the full row clickable wherever a row represents an item or action.
+11. Study real consumer apps (Airbnb, Splitwise, Apple Calendar, iOS grouped inputs) instead of inventing awkward patterns.
+
+#### Mobile Chat UX (iOS Safari native feel)
+
+- Auto-focus the composer keyboard when Travis chat opens.
+- Keep the keyboard active after send (do not blur / collapse on submit).
+- Lock the chat container to `window.visualViewport` so the sheet tracks the keyboard without jump or clipped input.
+- Smooth progressive auto-scroll as streamed / arriving messages grow the thread.
+- **In-trip placeholder:** `Ask Travis anything`.
+- **Start Trip:** rotate 9 fun destination prompts, starting with Madrid.
 
 ---
 
@@ -56,7 +83,131 @@ Apply for enterprise contracts (Expedia Rapid, Booking.com, Amadeus, Cover Geniu
 
 ---
 
-## 3. Path A: Core Backend, Auth, Identity & Multi-Channel Linking
+## 3. Two-Stage Curated Date Refetch & Prefetching Pipeline
+
+Travis is a curated group travel agent, not a raw Skyscanner / OTA search engine. Explore date chips are pre-selected and pre-processed around the group's constraints (headcount, anchors such as wedding dates, nonstop prefs, budget). Flights, stays, and activities for those windows are pre-fetched, scored, and cached before travelers browse.
+
+### Why naive custom-date refetch fails
+
+Re-running the full curated fetch on every ad-hoc calendar tap:
+1. Collapses curation quality into undifferentiated search results.
+2. Wipes group context (shortlists, scores, vote-aware ranking).
+3. Burns supplier API quota and Tier-2/Tier-3 LLM spend that the <$3.50/trip AI COGS budget cannot absorb.
+
+### Stage 1: Lightweight Custom-Date Scout (Preview)
+
+When a traveler picks custom dates via the pencil icon on the date strip, Travis runs a cheap, fast scoped check only:
+- Flight fare delta vs the currently selected curated window (same origin / destination / cabin constraints).
+- Availability probe against the group's already-shortlisted stays (not a full destination search).
+
+Present a preview summary (fare delta, how many saved stays are open, rough nights total) without mutating the curated trip feed, votes, or Plan. Scout results are ephemeral (`status = scout_preview`) and never become group date chips until confirmed.
+
+### Stage 2: Confirm / Add Date Option (Full Curation Refresh)
+
+Only an explicit confirm ("Add as date option" or "Lock trip dates") triggers the full curation pipeline for that window: scored flights, stays, and activities, persisted as a pre-processed date chip shared by the whole group (`status = curated`). Locking dates may demote other windows to `archived` without deleting their cached payloads until TTL.
+
+### Vote & curation preservation
+
+Changing or adding date windows never discards existing group votes or shortlisted `trip_items`. Live availability, pricing, and open/closed day rules layer on top of the canonical items (overlay fields / join rows), so a stay that was shortlisted for Window A stays shortlisted when Window B is added; only its per-window availability and price delta update.
+
+### Data / cache schema shape
+
+| Entity / field | Role |
+| --- | --- |
+| `trip_date_windows` | One row per candidate window: `trip_id`, `start_date`, `end_date`, `source` (`travis_seed` / `group_confirm` / `captain_lock`), `status` (`scout_preview` \| `curated` \| `archived`), `locked_at` nullable |
+| `window_supply_cache` | Prefetched flights / stays / activities keyed by `(trip_id, window_id, vertical)`, with scores and supplier quote ids |
+| `item_window_overlays` | Per-`(trip_item_id, window_id)` availability, price_minor, open/closed flags; votes stay on `trip_items` |
+| Scout TTL | `scout_preview` rows + cache: 15-30 min (fare volatility); drop on trip constraint change (headcount, origin, cabin) |
+| Curated TTL | Soft revalidate 6-12 h for fares; hard invalidate on supplier webhook, headcount change, or Captain lock |
+| Invalidation | Constraint edits bump `trip.constraints_version`; workers skip stale cache keys that do not match |
+
+Durable jobs (Trigger.dev / Inngest) own Stage 2 curation and soft revalidation. Explore UI only reads `curated` windows into the date strip; `scout_preview` is modal-local until confirm.
+
+---
+
+## 4. Activity Lifecycle, Calendar Sync & Parallel Fallback Bookings
+
+Group will and real-world booking reality are two orthogonal state machines. Never conflate them into a single "booked / not booked" flag.
+
+### State machine A: Group Will (`consensus_state`)
+
+`proposed` -> `voting` -> `picked` / `voted_down` / `dropped`
+
+Proposals live in Explore / Votes. They do not appear on Plan until someone adds them to a calendar slot. Consensus changes never invent or erase supplier reservations by themselves.
+
+### State machine B: Real-World Reality (`availability_state` + `booking_state`)
+
+- **Availability:** `unchecked` -> `available` / `waitlist` / `sold_out`
+- **Reservation:** `unbooked` -> `held` (free-cancellation speculative hold with `cancel_by_at`) -> `confirmed` (locked / non-refundable) -> `cancel_needed` -> `cancelled`
+
+### Friend-group dynamics these machines must support
+
+1. **Propose != Bookable != On Calendar.** A proposal can sit in Explore / Votes without cluttering Plan. Adding to Plan creates a `plan_slots` row in `planned_unbooked` with a 1-tap availability / book check; it does not auto-book.
+2. **Hold First, Vote Later.** For scarce tables / tours with large groups, the Captain or Travis may place a free-cancellation `held` reservation before voting finishes. Travelers can still vote it down. If consensus flips against a held item, `booking_state` moves to `cancel_needed` with a proactive cutoff reminder (or auto-cancel before `cancel_by_at` per trip trust policy).
+3. **Parallel Fallback Bookings (Competing Holds).** A single Plan calendar slot supports one `primary` item plus one or more `backup` holds (example: two Friday 21:00 dinners while the group decides). Each hold surfaces its own `cancel_by_at`. Before cutoff, Plan offers 1-tap "Keep A, cancel B" resolution that confirms the keeper and transitions losers to `cancel_needed` / `cancelled`.
+
+### Canonical model & bidirectional sync
+
+Single source of truth across Explore, Votes, Plan, and Travis chat:
+
+| Table | Responsibility |
+| --- | --- |
+| `trip_items` | Canonical place / flight / stay / activity; owns `consensus_state` and shortlist identity |
+| `plan_slots` | Calendar placement: `day_date`, time range, `role` (`primary` \| `backup`), FK to `trip_item_id` |
+| `reservations` | Supplier-facing hold / confirm / cancel: `booking_state`, `availability_state`, `cancel_by_at`, supplier refs |
+
+Sync invariants:
+- Booking from Explore attaches or updates the matching `plan_slots` + `reservations` rows (creates a slot if the item was plan-less).
+- Voting down a booked / held item never silently drops the reservation; it flips consensus and queues `cancel_needed` when a live hold or confirm exists.
+- Travis chat tools mutate the same `trip_items` / `plan_slots` / `reservations` records (no parallel shadow itinerary).
+- Reminder workers watch `cancel_by_at` on competing holds and notify Captain + group before auto-cancel policy fires.
+
+---
+
+## 5. Calendar & Existing Apps Sync Architecture
+
+Product behavior for what travelers experience lives in `docs/PRODUCT_BIBLE.md` §5.5. This section locks the sync protocols, feeds, and adapters.
+
+### Tokenized live `.ics` subscription (Day 1)
+
+Issue a per-`(trip_id, traveler_id)` HTTPS `.ics` feed behind a rotating opaque token (no login wall for Apple Calendar / Google Calendar / Outlook subscribe-by-URL).
+
+| RFC 5545 field | Travis rule |
+| --- | --- |
+| `UID` | Stable per `plan_slots` / `reservations` id so updates replace, never duplicate |
+| `SEQUENCE` | Monotonic bump on every material change (time, venue, primary swap, cancel) |
+| `STATUS` | `CONFIRMED` for locked/booked; `TENTATIVE` only when traveler opted into holds; `CANCELLED` when a fallback loser or cancel resolves |
+| Default filter | Emit only `booking_state IN (confirmed)` (plus locked Plan slots). Holds omitted unless `sync_tentative_holds = true` |
+| Fallback swaps | Keeper keeps same `UID` with bumped `SEQUENCE`; loser emits `STATUS:CANCELLED` then drops on next prune |
+
+Feed regeneration is cacheable with short ETag / `Last-Modified`; durable workers invalidate on reservation or `plan_slots.role` changes. Zero-auth subscribe URL rotates via token revoke without rewriting calendar apps' stored URL until the traveler re-copies.
+
+### Optional OAuth two-way calendar sync
+
+For travelers who connect an account (Google Calendar API, Microsoft Graph, CalDAV for Apple/iCloud where available):
+
+1. **Read free/busy** during date picking and Stage 1 scout so Travis can prefer windows that clear the crew without shipping raw event titles to the LLM by default (busy blocks only unless the traveler grants fuller scope).
+2. **Write confirmed events** directly into the traveler's primary or trip-named calendar as a complement (not a replacement) to the `.ics` feed.
+3. Store refresh tokens in the vault boundary; application servers hold only opaque calendar-connection ids. Kill Switch / disconnect revokes tokens and stops writers immediately.
+
+### Wallet pass generation
+
+| Platform | Format | When minted |
+| --- | --- | --- |
+| Apple Wallet | Signed `.pkpass` bundles | Confirmed flights, hotel check-ins, event tickets |
+| Google Wallet | Signed JWT save objects | Same confirmed inventory |
+
+Passes regenerate when PNR, gate, room, or ticket QR changes; cancelled bookings revoke / expire the pass object. Never mint passes for `proposed` / `voting` items.
+
+### Maps export & outbound handoff hooks
+
+- **Maps:** Deep-link and saved-list export helpers for Apple Maps and Google Maps (pinned stays, restaurants, activities with lat/lng + local address). Prefer the traveler's Maps preference from Settings / widgets.
+- **Chat relays:** Outbound hooks post material Plan / Tab / vote updates into WhatsApp / iMessage channels already linked via `identity_links` (same Domain API as Section 8 messaging).
+- **Settlement handoffs:** Deep-link adapters for Splitwise, Venmo, and Stripe Tab that carry Travis Tab totals as display hints; Travis ledger remains canonical (`sum(balances) === 0`). Handoffs never invent a second source of truth.
+
+---
+
+## 6. Path A: Core Backend, Auth, Identity & Multi-Channel Linking
 
 Every API route under `/api/*` must accept both HTTP-only session cookies (web) and short-lived Bearer JWTs (Expo mobile + Telegram Mini App) from day one.
 
@@ -85,7 +236,7 @@ Store a single canonical `user_id` (nullable until claimed) mapped to an `identi
 
 ---
 
-## 4. Path A: LLM Routing Stack, Agent Harness & Ingestion
+## 7. Path A: LLM Routing Stack, Agent Harness & Ingestion
 
 Route every call by task complexity through **Vercel AI SDK + Vercel AI Gateway** (0% token markup vs OpenRouter's 5.5%-8%) with prompt caching and strict JSON schemas, holding AI COGS around **$2.10 per 5-day group trip** (<$3.50 hard cap).
 
@@ -101,7 +252,7 @@ Route every call by task complexity through **Vercel AI SDK + Vercel AI Gateway*
 
 ---
 
-## 5. Path A: Messaging, WhatsApp, Email & Global SMS/OTP
+## 8. Path A: Messaging, WhatsApp, Email & Global SMS/OTP
 
 - **WhatsApp:** Use **Direct Meta WhatsApp Cloud API** ($0 BSP markup; full Official Groups API up to 8 friends once OBA verified; 360dialog as managed backup). Stay strictly positioned as a vertical travel/booking/splitting utility to comply with Meta Section 4.7.
 - **Global SMS / OTP (US, MX, IL, EU):** Lead with **WhatsApp OTP** and fall back to **Prelude** (EUR 0.032/verify + multi-carrier smart routing + built-in SMS pumping defense), cutting global OTP costs 60%-80% vs Twilio Verify ($0.05/verify + carrier fees).
@@ -109,7 +260,7 @@ Route every call by task complexity through **Vercel AI SDK + Vercel AI Gateway*
 
 ---
 
-## 6. Path A: Headless Payments, Vaulted Cards & Fintech Rails
+## 9. Path A: Headless Payments, Vaulted Cards & Fintech Rails
 
 Zero custom checkout ownership. Generate payments anywhere (QR code, one-time link, in-app Apple Pay / saved card, or chat button), reconcile every cent via signed idempotent webhooks, and never touch raw card numbers.
 
@@ -122,15 +273,15 @@ Zero custom checkout ownership. Generate payments anywhere (QR code, one-time li
 
 ---
 
-## 7. Agentic-First Distribution Strategy (Implementation Priority)
+## 10. Agentic-First Distribution Strategy (Implementation Priority)
 
 Product distribution priority is strict and agentic-first. Implementation workstreams should follow this order even when parallelized; do not invert the stack (for example shipping miniapps before Chat Member + Domain API).
 
 1. **Chat Member (WhatsApp first, then Telegram / iMessage)**  
-   Permanent group participant (Rick/Rose pattern): parse links, log expenses, run votes, emit `/t/<hash>` and `/pay/<token>`. WhatsApp Cloud API is the primary channel; Telegram Bot API + Mini Apps and iMessage/RCS (Linq / Sendblue) reuse the same Domain API and identity_links graph. (Section 5 remains the messaging stack detail; this section locks product priority with WhatsApp first.)
+   Permanent group participant (Rick/Rose pattern): parse links, log expenses, run votes, emit `/t/<hash>` and `/pay/<token>`. WhatsApp Cloud API is the primary channel; Telegram Bot API + Mini Apps and iMessage/RCS (Linq / Sendblue) reuse the same Domain API and identity_links graph. (Section 8 remains the messaging stack detail; this section locks product priority with WhatsApp first.)
 
 2. **App / Web (`travis.run`)**  
-   Taste-first, auth-after multiplayer canvas and deep-link target for all chat/MCP actions. Guest `/t/<hash>` entry and atomic claim stay as specified in Section 3.
+   Taste-first, auth-after multiplayer canvas and deep-link target for all chat/MCP actions. Guest `/t/<hash>` entry and atomic claim stay as specified in Section 6.
 
 3. **MCP Server (`mcp.travis.run`) + Discoverable Agentic Payments**  
    - Transport: Streamable HTTP.  
@@ -151,7 +302,7 @@ Product distribution priority is strict and agentic-first. Implementation workst
 
 ---
 
-## 8. Path B: iOS & Android Architecture & App Store Strategy (No Shortcuts)
+## 11. Path B: iOS & Android Architecture & App Store Strategy (No Shortcuts)
 
 - **Skip Capacitor:** High Apple Guideline 4.2 rejection risk ("repackaged website"), webview scroll/gesture feel, fragile Share Sheet and Live Activities.
 - **Recommended Enterprise Path:** Keep `travis.run/t/<hash>` web + PWA for zero-friction guest entry, and build the native iOS & Android app in **Expo / React Native inside a Turborepo monorepo** sharing 100% of TypeScript domain logic, API client, Zod schemas, and cent-exact Tab math. Delivers 60fps native navigation, haptics, **iOS/Android Share Sheet Extension** (share IG Reels/TikTok/Airbnb straight into a trip), Universal Links / App Links, APNs/FCM push (Knock or OneSignal), Sign in with Apple, Apple Pay, and iOS Live Activities.
@@ -159,7 +310,7 @@ Product distribution priority is strict and agentic-first. Implementation workst
 
 ---
 
-## 9. iOS Companion & WidgetKit Build Plan (Post-Web Core)
+## 12. iOS Companion & WidgetKit Build Plan (Post-Web Core)
 
 Ship after the web core is solid. Widgets, Live Activities, and 1-tap launchers require a native iOS companion surface that shares auth and trip data with `travis.run`. Product intent: `docs/PRODUCT_BIBLE.md` §5.4.
 
@@ -193,7 +344,7 @@ User maps preference (`Google Maps` / `Apple Maps` / `Waze`) is a single Setting
 
 ---
 
-## 10. Enterprise Outreach Queue & Phased Build Roadmap
+## 13. Enterprise Outreach Queue & Phased Build Roadmap
 
 ### Apply / Pitch This Week (Wave 1)
 1. **Apple Developer ($99/yr) & Google Play ($25)** (1-2 wks)

@@ -472,6 +472,8 @@
       max-height: 0;
       opacity: 0;
       pointer-events: none;
+      margin: 0;
+      padding: 0;
     }
     /* Instant hide/show when switching primary tabs — no empty-gap animation */
     .header.chrome-nav-sync .date-strip-wrap {
@@ -491,16 +493,18 @@
       width: 100%;
       min-width: 0;
     }
-    /* Fixed-width slot so hiding the calendar on non-Explore never shifts currency/avatar/bell */
-    .dates-toggle-slot {
-      width: 36px;
-      height: 36px;
-      flex-shrink: 0;
-      display: grid;
-      place-items: center;
+    /* Mobile: Explore tabs + calendar toggle share one row; date chips sit directly under.
+       Desktop (≥1024): row is a plain block so .explore-tabs keep pre-PR #102 full-width styling. */
+    .explore-tabs-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      min-width: 0;
     }
     /* Same neutral shell as .bell-btn; open/closed is icon contrast only */
-    .dates-toggle-btn {
+    .dates-toggle-btn,
+    .dates-edit-btn {
       position: relative;
       flex-shrink: 0;
       width: 36px; height: 36px;
@@ -511,9 +515,12 @@
       display: grid; place-items: center;
       cursor: pointer;
       box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+      padding: 0;
     }
-    .dates-toggle-btn svg { width: 18px; height: 18px; }
-    .dates-toggle-btn:active { transform: scale(0.96); }
+    .dates-toggle-btn svg,
+    .dates-edit-btn svg { width: 18px; height: 18px; }
+    .dates-toggle-btn:active,
+    .dates-edit-btn:active { transform: scale(0.96); }
     .dates-toggle-btn[aria-pressed="true"] {
       /* Keep identical shell — no green ring/fill */
       border-color: var(--line);
@@ -529,11 +536,54 @@
       pointer-events: none;
     }
     .dates-toggle-btn.has-date-filter .dates-filter-dot { display: block; }
-    /* Off Explore: invisible but still occupies the slot (zero layout shift) */
-    .header[data-primary-nav]:not([data-primary-nav="explore"]) .dates-toggle-btn,
+    /* Desktop host: reserved slot so currency/avatar/bell never shift when calendar hides */
+    .dates-toggle-slot {
+      width: 36px;
+      height: 36px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+    }
+    /* Off Explore (desktop header placement): keep slot, hide icon */
+    .header[data-primary-nav]:not([data-primary-nav="explore"]) .dates-toggle-slot .dates-toggle-btn,
     .dates-toggle-btn.is-off-explore {
       visibility: hidden;
       pointer-events: none;
+    }
+    .date-strip-inner {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 2px 0 2px;
+      min-width: 0;
+    }
+    .date-strip-inner .date-strip {
+      flex: 1 1 auto;
+      min-width: 0;
+      margin: 0;
+      max-width: none;
+      padding: 0;
+    }
+    .dates-edit-btn {
+      width: 34px;
+      height: 34px;
+      color: var(--text);
+    }
+    .dates-edit-btn svg { width: 16px; height: 16px; }
+    /* Placement hosts — JS moves the shared toggle/strip between mobile Explore and desktop header */
+    .dates-toggle-mobile-host {
+      display: contents;
+    }
+    .date-strip-mobile-host:empty,
+    .dates-toggle-mobile-host:empty {
+      display: none;
+    }
+    /* Mobile: don't reserve the empty desktop calendar slot */
+    @media (max-width: 1023px) {
+      .dates-toggle-slot:empty { display: none; }
+      .date-strip-desktop-host:empty { display: none; }
     }
     .pin-band {
       box-sizing: border-box;
@@ -557,6 +607,13 @@
     }
     .pin-band .pill-group { padding: 0; }
     .pin-band .sort-wrap { padding: 0; margin-top: 0; }
+    .pin-band .explore-tabs-row,
+    .pin-tabs-slot .explore-tabs-row {
+      margin: 0;
+      width: 100%;
+      max-width: none;
+    }
+    /* Same as pre-PR #102: Explore/Plan sub-tabs span the pin band */
     .pin-band .explore-tabs,
     .pin-band .plan-tabs,
     .pin-tabs-slot .explore-tabs,
@@ -564,6 +621,12 @@
       margin: 0;
       width: 100%;
       max-width: none;
+    }
+    #exploreTabsBand .date-strip-wrap {
+      margin-top: 8px;
+    }
+    .header.dates-collapsed #exploreTabsBand .date-strip-wrap {
+      margin-top: 0;
     }
     .brand { display: flex; align-items: center; gap: 6px; min-width: 0; flex-shrink: 1; }
     .brand-mark { width: 36px; height: 36px; flex-shrink: 0; display: block; }
@@ -1041,20 +1104,25 @@
       background: var(--card); border: 1px solid var(--line); border-radius: var(--pill);
       padding: 3px 12px 3px 3px; font-size: 13px; font-weight: 700; cursor: pointer;
       box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+      flex-shrink: 0;
+      box-sizing: border-box;
     }
     .profile-btn:active { transform: scale(0.97); }
     .p-dot {
-      width: 26px; height: 26px; border-radius: 50%; color: #fff; font-size: 10.5px; font-weight: 800;
+      width: 26px; height: 26px; min-width: 26px; min-height: 26px;
+      border-radius: 50%; color: #fff; font-size: 10.5px; font-weight: 800;
       display: grid; place-items: center; overflow: hidden;
+      flex-shrink: 0;
+      aspect-ratio: 1 / 1;
       -webkit-backface-visibility: hidden; backface-visibility: hidden;
       /* No opacity transition — handoff must swap in a single frame (iOS Safari). */
     }
 
     .date-strip {
       max-width: 1200px; margin: 0 auto;
-      padding: 2px var(--gutter) 10px;
+      padding: 2px 0 8px;
       display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
-      scroll-snap-type: x proximity; scroll-padding-inline: var(--gutter);
+      scroll-snap-type: x proximity; scroll-padding-inline: 0;
       -webkit-overflow-scrolling: touch;
     }
     .date-strip::-webkit-scrollbar { display: none; }
@@ -1995,6 +2063,166 @@
     .rank-comments { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
     .rank-comment { background: var(--surface); padding: 8px 11px; border-radius: 10px; line-height: 1.4; }
 
+    /* ---------- Explore custom date-range calendar ---------- */
+    .xcal-sheet {
+      width: 100%;
+      max-width: 400px;
+      background: var(--sheet-bg, var(--card));
+      color: var(--text);
+      border-radius: 22px 22px 0 0;
+      padding: 8px 18px calc(20px + env(safe-area-inset-bottom, 0px));
+      box-shadow: var(--shadow-float);
+      box-sizing: border-box;
+    }
+    @media (min-width: 640px) {
+      .xcal-sheet {
+        border-radius: 22px;
+        padding: 18px 20px 20px;
+        max-width: 380px;
+      }
+      .xcal-sheet .sheet-grab { display: none; }
+    }
+    .xcal-nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 4px 0 12px;
+    }
+    .xcal-month {
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      text-align: center;
+      flex: 1;
+      min-width: 0;
+    }
+    .xcal-nav-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 0;
+      background: var(--surface-2);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      font-size: 18px;
+      line-height: 1;
+      padding: 0;
+    }
+    .xcal-nav-btn:active { transform: scale(0.96); }
+    .xcal-nav-btn:disabled { opacity: 0.35; cursor: default; }
+    .xcal-dow {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 2px;
+      margin-bottom: 4px;
+    }
+    .xcal-dow span {
+      text-align: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+      padding: 4px 0;
+    }
+    .xcal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 2px;
+    }
+    .xcal-day {
+      aspect-ratio: 1;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      border-radius: 50%;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      position: relative;
+      z-index: 0;
+    }
+    .xcal-day:disabled {
+      color: color-mix(in srgb, var(--muted) 45%, transparent);
+      cursor: default;
+    }
+    .xcal-day.out-month { visibility: hidden; pointer-events: none; }
+    .xcal-day.in-range {
+      background: color-mix(in srgb, #19C76B 16%, transparent);
+      color: var(--text);
+      border-radius: 0;
+    }
+    .xcal-day.range-start,
+    .xcal-day.range-end {
+      background: #19C76B;
+      color: #04140c;
+      font-weight: 800;
+      border-radius: 50%;
+      z-index: 1;
+    }
+    .xcal-day.range-start.in-range { border-radius: 50% 0 0 50%; }
+    .xcal-day.range-end.in-range { border-radius: 0 50% 50% 0; }
+    .xcal-day.range-start.range-end { border-radius: 50%; }
+    .xcal-day:not(:disabled):hover { background: color-mix(in srgb, #19C76B 12%, var(--surface-2)); }
+    .xcal-day.range-start:hover,
+    .xcal-day.range-end:hover { background: #19C76B; color: #04140c; }
+    .xcal-summary {
+      margin: 14px 0 4px;
+      text-align: center;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+      min-height: 1.4em;
+    }
+    .xcal-summary.is-empty { color: var(--muted); font-weight: 600; }
+    .xcal-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .xcal-actions .propose-cancel,
+    .xcal-actions .propose-submit {
+      flex: 1;
+      min-width: 0;
+    }
+    .xcal-actions .propose-submit:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .dates-flex-note {
+      margin: 0 0 12px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: color-mix(in srgb, #19C76B 10%, var(--surface-2));
+      border: 1px solid color-mix(in srgb, #19C76B 22%, transparent);
+      color: var(--text);
+      font-size: 13px;
+      line-height: 1.4;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 10px;
+    }
+    .dates-flex-note button {
+      border: 0;
+      background: transparent;
+      color: var(--travis-green);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      padding: 0;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
     /* ---------- Sheet ---------- */
     .sheet-backdrop { position: fixed; inset: 0; z-index: 900; background: rgba(0,0,0,0.45); display: flex; align-items: flex-end; justify-content: center; }
     @media (min-width: 640px) { .sheet-backdrop { align-items: center; padding: 20px; } }
@@ -2109,11 +2337,16 @@
         border-color: rgba(251, 191, 36, 0.28);
       }
     }
-    .note-compose { position: relative; }
+    /* Pad so the textarea focus ring is not clipped by .sheet-body overflow. */
+    .note-compose {
+      position: relative;
+      padding: 4px;
+      margin: 2px -4px 0;
+    }
     .note-compose-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
     .note-compose-row .save-comment-btn { margin-top: 0; }
     .note-status { font-size: 12.5px; color: #b42318; }
-    .mention-menu { position: absolute; left: 0; right: 0; bottom: calc(100% - 4px); z-index: 5; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.14); padding: 4px; max-height: 220px; overflow-y: auto; }
+    .mention-menu { position: absolute; left: 4px; right: 4px; bottom: calc(100% - 8px); z-index: 5; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.14); padding: 4px; max-height: 220px; overflow-y: auto; }
     .mention-opt { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px; border: 0; background: transparent; border-radius: 9px; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
     .mention-opt:hover, .mention-opt:focus { background: var(--surface); }
     .feed-badge.tag {
@@ -2135,10 +2368,19 @@
     }
     .comment-box {
       width: 100%; border: 1px solid var(--line); border-radius: 12px;
-      padding: 11px 12px; font-size: 16px; resize: vertical; min-height: 64px; margin-top: 6px;
+      padding: 11px 12px; font-size: 16px; resize: vertical; min-height: 64px; margin-top: 2px;
       background: var(--input-bg); color: var(--text);
+      box-sizing: border-box;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
     .comment-box::placeholder { color: var(--muted); opacity: 1; }
+    .comment-box:focus,
+    .comment-box:focus-visible {
+      outline: none;
+      border-color: var(--travis-green);
+      box-shadow: 0 0 0 3px rgba(25, 199, 107, 0.22);
+    }
     /* Avoid UA pure-black when color-scheme:dark is set without an explicit fill */
     html[data-theme="dark"] .comment-box,
     html[data-theme="dark"] textarea.comment-box {
@@ -2152,6 +2394,22 @@
         background: var(--input-bg);
         color: var(--text);
         border-color: var(--border);
+      }
+    }
+    html[data-theme="dark"] .comment-box:focus,
+    html[data-theme="dark"] .comment-box:focus-visible,
+    html[data-theme="dark"] textarea.comment-box:focus,
+    html[data-theme="dark"] textarea.comment-box:focus-visible {
+      border-color: var(--travis-green);
+      box-shadow: 0 0 0 3px rgba(25, 199, 107, 0.22);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .comment-box:focus,
+      :root:not([data-theme="light"]) .comment-box:focus-visible,
+      :root:not([data-theme="light"]) textarea.comment-box:focus,
+      :root:not([data-theme="light"]) textarea.comment-box:focus-visible {
+        border-color: var(--travis-green);
+        box-shadow: 0 0 0 3px rgba(25, 199, 107, 0.22);
       }
     }
     .save-comment-btn { margin-top: 8px; border: none; background: var(--travis-green); color: #04140c; font-size: 14px; font-weight: 800; padding: 11px 18px; border-radius: var(--pill); cursor: pointer; box-shadow: none; }
@@ -2381,6 +2639,15 @@
       .explore-tabs { max-width: 420px; }
       .plan-tabs { max-width: 460px; }
     }
+    /* Mobile only: share one row with the calendar toggle (compact) */
+    @media (max-width: 1023px) {
+      .explore-tabs-row .explore-tabs {
+        flex: 1 1 auto;
+        min-width: 0;
+        width: auto;
+        max-width: none;
+      }
+    }
     .explore-tab, .plan-tab {
       flex: 1 1 0;
       min-width: 0;
@@ -2390,6 +2657,36 @@
       padding: 0 4px; border-radius: var(--pill); cursor: pointer;
       white-space: nowrap;
       box-sizing: border-box;
+    }
+    /* Desktop-only monochrome icons (plane / bed / compass); mobile stays text-only */
+    .explore-tab-icon { display: none; }
+    @media (min-width: 1024px) {
+      .explore-tab {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 0 12px;
+      }
+      .explore-tab-icon {
+        display: block;
+        width: 15px;
+        height: 15px;
+        flex-shrink: 0;
+        stroke-width: 1.8;
+      }
+    }
+    @media (max-width: 390px) {
+      .explore-tabs-row { gap: 6px; }
+      .explore-tab {
+        font-size: 12px;
+        padding: 0 2px;
+      }
+      .explore-tabs-row .dates-toggle-btn {
+        width: 34px;
+        height: 34px;
+      }
+      .explore-tabs-row .dates-toggle-btn svg { width: 16px; height: 16px; }
     }
     .explore-tab.active, .plan-tab.active {
       background: var(--travis-green); color: #04140c;
@@ -4075,11 +4372,28 @@
         max-width: min(118px, 30vw);
       }
       .trip-sw-chev { width: 13px; height: 13px; }
-      .bell-btn, .dates-toggle-btn, .dates-toggle-slot { width: 34px; height: 34px; }
-      .dates-toggle-btn svg { width: 17px; height: 17px; }
+      .bell-btn, .dates-toggle-btn, .dates-edit-btn, .dates-toggle-slot { width: 34px; height: 34px; }
+      .dates-toggle-btn svg, .dates-edit-btn svg { width: 16px; height: 16px; }
+      /* True circle avatar control when the name label is hidden */
       .profile-btn #pName { display: none; }
-      .profile-btn { padding-right: 3px; }
-      .profile-btn { padding-right: 9px; }
+      .profile-btn {
+        width: 34px;
+        height: 34px;
+        min-width: 34px;
+        min-height: 34px;
+        padding: 0;
+        gap: 0;
+        border-radius: 50%;
+        justify-content: center;
+        align-items: center;
+        overflow: hidden;
+      }
+      .profile-btn .p-dot {
+        width: 28px;
+        height: 28px;
+        min-width: 28px;
+        min-height: 28px;
+      }
       .brand-edition { display: none; }
     }
 
@@ -4858,7 +5172,7 @@
         .date-chip { background: var(--card); color: var(--text); border-color: var(--border); }
         .date-chip.active { background: #F3F5FA; color: #171921; border-color: #F3F5FA; }
         .explore-tab.active, .plan-tab.active { background: var(--travis-green); color: #04140c; box-shadow: none; }
-        .bell-btn, .dates-toggle-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
+        .bell-btn, .dates-toggle-btn, .dates-edit-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
           background: var(--card); color: var(--text); border-color: var(--border);
         }
         .bell-badge { background: #19C76B; color: #071A12; border-color: var(--bg); }
@@ -4869,7 +5183,7 @@
         .vbtn.no.active { background: #F87171; color: #1a0505; box-shadow: none; }
         .date-chip, .profile-btn { backdrop-filter: none; }
         .header, .header-pin, .pin-band { background: var(--bg); }
-        .dates-toggle-btn {
+        .dates-toggle-btn, .dates-edit-btn {
           background: var(--card); color: var(--muted); border-color: var(--border);
         }
         .dates-toggle-btn[aria-pressed="true"] {
@@ -4945,7 +5259,7 @@
       .date-chip { background: var(--card); color: var(--text); border-color: var(--border); }
       .date-chip.active { background: #F3F5FA; color: #171921; border-color: #F3F5FA; }
       .explore-tab.active, .plan-tab.active { background: var(--travis-green); color: #04140c; box-shadow: none; }
-      .bell-btn, .dates-toggle-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
+      .bell-btn, .dates-toggle-btn, .dates-edit-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
         background: var(--card); color: var(--text); border-color: var(--border);
       }
       .bell-badge { background: #19C76B; color: #071A12; border-color: var(--bg); }
@@ -4956,7 +5270,7 @@
       .vbtn.no.active { background: #F87171; color: #1a0505; box-shadow: none; }
       .date-chip, .profile-btn { backdrop-filter: none; }
       .header, .header-pin, .pin-band { background: var(--bg); }
-      .dates-toggle-btn {
+      .dates-toggle-btn, .dates-edit-btn {
         background: var(--card); color: var(--muted); border-color: var(--border);
       }
       .dates-toggle-btn[aria-pressed="true"] {
@@ -5456,7 +5770,7 @@
       }
       .desktop-nav { display: none !important; }
       .header .brand { display: none !important; }
-      /* Fold utilities into the date-pills row — kill the empty 52px top strip */
+      /* Fold utilities into the date-pills row — exact pre-PR #102 desktop header chrome */
       .header-collapse {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
@@ -5483,16 +5797,25 @@
         padding-right: 0 !important;
       }
       .header-actions { margin-left: 0; }
+      /* Host is transparent so .date-strip-wrap participates in the fold grid like before */
+      .date-strip-desktop-host {
+        display: contents;
+      }
       .date-strip-wrap {
         grid-column: 1;
         grid-row: 1;
         min-width: 0;
       }
+      .date-strip-inner {
+        max-width: none;
+        margin: 0;
+        padding: 4px 0 8px;
+      }
       .date-strip {
         max-width: none !important;
         width: auto;
         margin: 0;
-        padding: 4px 0 8px 0 !important;
+        padding: 0 !important;
       }
       /* Dates hidden (collapsed or off Explore): utilities take the full row */
       .header.dates-collapsed .header-top,
@@ -5503,6 +5826,28 @@
       .header.dates-collapsed .date-strip-wrap,
       .header[data-primary-nav]:not([data-primary-nav="explore"]) .date-strip-wrap {
         display: none;
+      }
+      /* No inline calendar / below-tabs date strip on desktop Explore */
+      .explore-tabs-row .dates-toggle-mobile-host,
+      #exploreTabsBand > .date-strip-mobile-host {
+        display: none !important;
+      }
+      /* Restore pre-PR #102 Explore sub-tabs: full pin-band width (not a left-shrunk flex pill) */
+      .explore-tabs-row {
+        display: block;
+      }
+      .explore-tabs-row .explore-tabs,
+      .pin-band .explore-tabs,
+      .pin-tabs-slot .explore-tabs {
+        width: 100%;
+        max-width: none;
+        flex: none;
+      }
+      .explore-tabs { max-width: 460px; }
+      .dates-toggle-slot {
+        width: 36px;
+        height: 36px;
+        display: grid;
       }
 
       /* Floating Travis FAB (right edge) */
@@ -6045,17 +6390,12 @@
         </nav>
 
         <div class="header-actions">
-          <div class="dates-toggle-slot" id="datesToggleSlot" aria-hidden="false">
-            <button id="datesToggleBtn" class="dates-toggle-btn" type="button" aria-label="Show or hide trip dates" aria-pressed="true" aria-controls="dateStripWrap" title="Dates">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
-              <span class="dates-filter-dot" aria-hidden="true"></span>
-            </button>
-          </div>
+          <div class="dates-toggle-slot" id="datesToggleSlot" aria-hidden="true"></div>
           <div class="header-actions-cluster" id="headerActionsCluster">
             <div class="curr-switch" id="currSwitch" role="group" aria-label="Currency" data-count="3">
               <span class="curr-thumb" id="currThumb" aria-hidden="true"></span>
             </div>
-            <button id="openPickerBtn" class="profile-btn" type="button">
+            <button id="openPickerBtn" class="profile-btn" type="button" aria-label="Profile">
               <span id="pDot" class="p-dot" style="background:#19C76B">?</span>
               <span id="pName">Profile</span>
             </button>
@@ -6066,20 +6406,44 @@
           </div>
         </div>
       </div>
-
-      <div class="date-strip-wrap" id="dateStripWrap">
-        <div class="date-strip" id="dateStrip" role="group" aria-label="Trip dates"></div>
-      </div>
+      <div class="date-strip-desktop-host" id="dateStripDesktopHost"></div>
     </div>
 
     <div class="header-pin" id="planChromePin">
       <div class="pin-tabs-row" id="pinTabsRow">
         <div class="pin-tabs-slot" id="pinTabsSlot">
           <div class="pin-band" id="exploreTabsBand">
-            <div class="explore-tabs" id="exploreTabs" role="tablist" aria-label="Explore">
-              <button class="explore-tab active" data-explore="flights" type="button" role="tab" aria-selected="true">Flights</button>
-              <button class="explore-tab" data-explore="stays" type="button" role="tab" aria-selected="false">Stays</button>
-              <button class="explore-tab" data-explore="activities" type="button" role="tab" aria-selected="false">Activities</button>
+            <div class="explore-tabs-row" id="exploreTabsRow">
+              <div class="explore-tabs" id="exploreTabs" role="tablist" aria-label="Explore">
+                <button class="explore-tab active" data-explore="flights" type="button" role="tab" aria-selected="true">
+                  <svg class="explore-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>
+                  <span>Flights</span>
+                </button>
+                <button class="explore-tab" data-explore="stays" type="button" role="tab" aria-selected="false">
+                  <svg class="explore-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg>
+                  <span>Stays</span>
+                </button>
+                <button class="explore-tab" data-explore="activities" type="button" role="tab" aria-selected="false">
+                  <svg class="explore-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+                  <span>Activities</span>
+                </button>
+              </div>
+              <div class="dates-toggle-mobile-host" id="datesToggleMobileHost">
+                <button id="datesToggleBtn" class="dates-toggle-btn" type="button" aria-label="Show or hide trip dates" aria-pressed="true" aria-controls="dateStripWrap" title="Dates">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+                  <span class="dates-filter-dot" aria-hidden="true"></span>
+                </button>
+              </div>
+            </div>
+            <div class="date-strip-mobile-host" id="dateStripMobileHost">
+              <div class="date-strip-wrap" id="dateStripWrap">
+                <div class="date-strip-inner">
+                  <div class="date-strip" id="dateStrip" role="group" aria-label="Trip dates"></div>
+                  <button id="datesEditBtn" class="dates-edit-btn" type="button" aria-label="Pick custom dates" title="Custom dates">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
           <div class="pin-band hidden" id="planTabsBand">

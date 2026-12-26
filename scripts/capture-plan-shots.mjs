@@ -171,7 +171,41 @@ const browser = await chromium.launch({ headless: true });
   await page.waitForTimeout(1000);
   await shot(page, "plan-desktop-02-flights.png");
 
-  await page.locator(".dnav-travis").first().click({ force: true });
+  // Desktop: calendar + date chips live in the top header (not under Explore tabs)
+  const deskDates = await page.evaluate(() => {
+    const cal = document.getElementById("datesToggleBtn");
+    const strip = document.getElementById("dateStripWrap");
+    const pencil = document.getElementById("datesEditBtn");
+    const tabsRow = document.getElementById("exploreTabsRow");
+    return {
+      calInHeader: !!cal?.closest(".header-actions, #datesToggleSlot"),
+      calInlineTabs: !!(tabsRow && cal && tabsRow.contains(cal)),
+      stripInHeader: !!strip?.closest("#dateStripDesktopHost, .header-collapse"),
+      stripUnderTabs: !!strip?.closest("#exploreTabsBand, #dateStripMobileHost"),
+      pencilOk: !!pencil && !!strip?.contains(pencil),
+      datesPressed: cal?.getAttribute("aria-pressed"),
+      slotReserved: !!document.getElementById("datesToggleSlot"),
+      placement: document.documentElement.dataset.datesChrome || null,
+      actionsOrder: [...(document.querySelectorAll(".header-actions > *") || [])].map(
+        (el) => el.id || el.className?.toString?.().split(" ")[0] || el.tagName
+      ),
+    };
+  });
+  console.log("DESKTOP_DATES", JSON.stringify(deskDates));
+  if (
+    !deskDates.calInHeader ||
+    deskDates.calInlineTabs ||
+    !deskDates.stripInHeader ||
+    deskDates.stripUnderTabs ||
+    !deskDates.pencilOk ||
+    deskDates.datesPressed !== "true" ||
+    deskDates.actionsOrder?.[0] !== "datesToggleSlot"
+  ) {
+    console.error("FAIL: desktop dates chrome should match pre-PR #102 header (calendar slot → utilities)", deskDates);
+    process.exitCode = 1;
+  }
+
+  await page.locator("[data-open-travis]").first().click({ force: true });
   await page.waitForSelector("#travisSheet:not(.hidden)", { timeout: 8000 });
   await page.evaluate(() => {
     const form = document.getElementById("travisCompose");
@@ -189,7 +223,8 @@ const browser = await chromium.launch({ headless: true });
   await page.waitForTimeout(1100);
   await shot(page, "plan-desktop-04-stays.png");
 
-  await page.locator('.desktop-nav [data-nav="tab"]').click({ force: true });
+  const tabNav = page.locator('.desk-rail [data-nav="tab"], .desktop-nav [data-nav="tab"]').first();
+  await tabNav.click({ force: true });
   await page.waitForTimeout(900);
   await shot(page, "plan-desktop-05-tab.png");
   await ctx.close();
@@ -251,6 +286,7 @@ const browser = await chromium.launch({ headless: true });
       ),
       calendarVisible: !!document.getElementById("datesToggleBtn"),
       datesPressed: document.getElementById("datesToggleBtn")?.getAttribute("aria-pressed"),
+      pencilVisible: !!document.getElementById("datesEditBtn"),
     };
   });
   console.log("TOP_STATE", JSON.stringify(topState));
@@ -266,14 +302,12 @@ const browser = await chromium.launch({ headless: true });
     console.error("FAIL: content should start below fixed header (no overlap)", topState);
     process.exitCode = 1;
   }
+  // Mobile: calendar lives with Explore tabs — header may keep an empty reserved desktop slot
   const orderOk =
-    (topState.actionsOrder?.[0] === "datesToggleSlot" || topState.actionsOrder?.[0] === "datesToggleBtn") &&
-    (topState.actionsOrder?.[1] === "headerActionsCluster" ||
-      (topState.actionsOrder?.[1]?.includes("curr") &&
-        topState.actionsOrder?.[2] === "openPickerBtn" &&
-        topState.actionsOrder?.[3] === "notiBellBtn"));
+    !topState.actionsOrder?.includes("datesToggleBtn") &&
+    topState.actionsOrder?.some((id) => id === "headerActionsCluster" || String(id).includes("curr"));
   if (!orderOk) {
-    console.error("FAIL: header actions order should be calendar slot → [currency · profile · bell]", topState.actionsOrder);
+    console.error("FAIL: mobile header actions should not host the calendar toggle", topState.actionsOrder);
     process.exitCode = 1;
   }
   const clusterOrder = await page.evaluate(() =>
@@ -289,34 +323,43 @@ const browser = await chromium.launch({ headless: true });
     console.error("FAIL: right cluster order should be currency → profile → bell", clusterOrder);
     process.exitCode = 1;
   }
-  if (!topState.calendarVisible || topState.datesPressed !== "true") {
-    console.error("FAIL: calendar toggle should be visible and dates open by default", topState);
+  if (!topState.calendarVisible || topState.datesPressed !== "true" || !topState.pencilVisible) {
+    console.error("FAIL: calendar toggle + pencil should be visible and dates open by default", topState);
     process.exitCode = 1;
   }
-  // Calendar must sit in the top header, immediately left of currency pills
+  // Calendar must sit inline with Explore tabs (not in the top header actions)
   const calPos = await page.evaluate(() => {
     const cal = document.getElementById("datesToggleBtn");
-    const curr = document.querySelector(".header-actions .curr-switch");
+    const tabs = document.getElementById("exploreTabs");
+    const row = document.getElementById("exploreTabsRow");
     const pin = document.getElementById("pinTabsRow");
     const calBox = cal?.getBoundingClientRect();
-    const currBox = curr?.getBoundingClientRect();
+    const tabsBox = tabs?.getBoundingClientRect();
     const inHeader = !!cal?.closest(".header-actions");
     const inPin = !!cal?.closest("#pinTabsRow, .pin-tabs-row");
+    const inRow = !!(row && cal && row.contains(cal));
     return {
       inHeader,
       inPin,
-      calRight: calBox ? Math.round(calBox.right) : null,
-      currLeft: currBox ? Math.round(currBox.left) : null,
+      inRow,
+      calLeft: calBox ? Math.round(calBox.left) : null,
+      tabsRight: tabsBox ? Math.round(tabsBox.right) : null,
+      sameRow: calBox && tabsBox ? Math.abs(calBox.top - tabsBox.top) < 8 : false,
       pinHasCalendar: !!pin?.querySelector("#datesToggleBtn"),
+      pencilInStrip: !!document.querySelector("#dateStripWrap #datesEditBtn"),
     };
   });
   console.log("CALENDAR_POS", JSON.stringify(calPos));
-  if (!calPos.inHeader || calPos.inPin || calPos.pinHasCalendar) {
-    console.error("FAIL: calendar toggle must live in top header actions, not pin tabs row", calPos);
+  if (calPos.inHeader || !calPos.inPin || !calPos.pinHasCalendar || !calPos.inRow) {
+    console.error("FAIL: calendar toggle must live inline with Explore tabs in pin chrome", calPos);
     process.exitCode = 1;
   }
-  if ((calPos.calRight ?? 999) > (calPos.currLeft ?? 0) + 2) {
-    console.error("FAIL: calendar icon must sit immediately left of currency pills", calPos);
+  if (!calPos.sameRow || (calPos.calLeft ?? 0) < (calPos.tabsRight ?? 999) - 2) {
+    console.error("FAIL: calendar icon must sit immediately right of Explore tabs", calPos);
+    process.exitCode = 1;
+  }
+  if (!calPos.pencilInStrip) {
+    console.error("FAIL: pencil custom-dates button must live in the date strip", calPos);
     process.exitCode = 1;
   }
   // Minimalist active style: same neutral shell as bell (no green ring/fill when open)
@@ -350,7 +393,7 @@ const browser = await chromium.launch({ headless: true });
   await shot(page, "plan-mobile-dark-top.png");
   await shot(page, "plan-mobile-dark-explore.png");
 
-  // Scroll down: translate3d hides Row1+dates; pin (tabs+filters) flush at y=0
+  // Scroll down: translate3d hides top header; pin (tabs + mobile date strip + filters) flush at y=0
   await page.evaluate(async () => {
     const step = 24;
     for (let i = 0; i < 20; i++) {
@@ -378,11 +421,12 @@ const browser = await chromium.launch({ headless: true });
       transform: style?.transform || null,
       collapseH: Math.round(collapseH),
       topBottom: topBox ? Math.round(topBox.bottom) : null,
-      datesBottom: datesBox ? Math.round(datesBox.bottom) : null,
+      datesTop: datesBox ? Math.round(datesBox.top) : null,
       pinTop: pinBox ? Math.round(pinBox.top) : null,
       tabsTop: tabsBox ? Math.round(tabsBox.top) : null,
       filtersTop: filtersBox ? Math.round(filtersBox.top) : null,
       scrollY: window.scrollY,
+      datesInPin: !!dates?.closest("#planChromePin, #exploreTabsBand"),
     };
   });
   console.log("SCROLL_DOWN_CHROME", JSON.stringify(chromeDown));
@@ -390,12 +434,17 @@ const browser = await chromium.launch({ headless: true });
     console.error("FAIL: chrome should be hidden via is-chrome-hidden after scroll down", chromeDown);
     process.exitCode = 1;
   }
-  if ((chromeDown.topBottom ?? 99) > 2 || (chromeDown.datesBottom ?? 99) > 2) {
-    console.error("FAIL: top chrome + dates should be translated above y=0", chromeDown);
+  if ((chromeDown.topBottom ?? 99) > 2) {
+    console.error("FAIL: top chrome should be translated above y=0", chromeDown);
     process.exitCode = 1;
   }
   if (Math.abs(chromeDown.pinTop ?? 99) > 3) {
     console.error("FAIL: pin (tabs+filters) must sit flush at y=0 (zero gap)", chromeDown);
+    process.exitCode = 1;
+  }
+  // Mobile: date chips stay with Explore pin chrome (not the collapsing top bar)
+  if (!chromeDown.datesInPin || (chromeDown.datesTop ?? -1) < -2) {
+    console.error("FAIL: mobile date chips should remain visible with pin chrome after scroll", chromeDown);
     process.exitCode = 1;
   }
   // Topmost paint at y≈0 must be fixed chrome (cards may sit underneath in the hit stack)
