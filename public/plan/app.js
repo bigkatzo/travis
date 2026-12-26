@@ -10645,11 +10645,6 @@ function renderSettings() {
     closeSheet();
   });
   document.getElementById("setSwitch").addEventListener("click", () => {
-    const cur = getProfile(state.profileId);
-    const name = cur?.label || "this traveler";
-    // Guarded profile switch: confirm before leaving votes-as context
-    const ok = window.confirm(`Voting as ${name}. Switch to another traveler?`);
-    if (!ok) return;
     settingsOpen = false;
     currencyEditOpen = false;
     currencyEditQuery = "";
