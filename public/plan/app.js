@@ -2672,6 +2672,34 @@ function migrateLegacyNav() {
     if (!ACTIVITY_SECTIONS.includes(state.actSection) || state.actSection === "all") state.actSection = "food";
   }
 }
+/** Size .sort-select to the selected label so native <select> doesn't stretch to the longest option. */
+function fitSortSelect(sel) {
+  if (!sel || !(sel instanceof HTMLSelectElement)) return;
+  const opt = sel.options[sel.selectedIndex];
+  const label = (opt && opt.text) || "";
+  const cs = getComputedStyle(sel);
+  const mirror = document.createElement("span");
+  mirror.setAttribute("aria-hidden", "true");
+  mirror.style.cssText = "position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;pointer-events:none;";
+  mirror.style.font = cs.font;
+  mirror.style.letterSpacing = cs.letterSpacing;
+  mirror.style.fontWeight = cs.fontWeight;
+  mirror.style.fontSize = cs.fontSize;
+  mirror.style.fontFamily = cs.fontFamily;
+  mirror.textContent = label;
+  document.body.appendChild(mirror);
+  const textW = mirror.getBoundingClientRect().width;
+  mirror.remove();
+  const padL = parseFloat(cs.paddingLeft) || 0;
+  const padR = parseFloat(cs.paddingRight) || 0;
+  const border = (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0);
+  const next = Math.ceil(textW + padL + padR + border + 1);
+  const max = Math.min(window.innerWidth * 0.42, 148);
+  sel.style.width = Math.max(48, Math.min(next, max)) + "px";
+}
+function fitAllSortSelects() {
+  ["fltSort", "staySort", "resSort"].forEach(id => fitSortSelect(document.getElementById(id)));
+}
 function syncFilterControls() {
   document.querySelectorAll("#stayCatPills [data-scat]").forEach(b => b.classList.toggle("active", b.dataset.scat === state.stayCat));
   document.querySelectorAll("#stopPills [data-stops]").forEach(b => b.classList.toggle("active", b.dataset.stops === state.fltStops));
@@ -2682,6 +2710,9 @@ function syncFilterControls() {
   if (staySort) staySort.value = state.staySort;
   const resSort = document.getElementById("resSort");
   if (resSort) resSort.value = state.resSort;
+  const fltSort = document.getElementById("fltSort");
+  if (fltSort && state.fltSort) fltSort.value = state.fltSort;
+  fitAllSortSelects();
 }
 
 
@@ -6021,7 +6052,10 @@ function syncFlightFilterButtons(votedCnt) {
     vo.setAttribute("aria-pressed", String(state.fltVotedOnly));
     vo.innerHTML = "Voted" + (votedCnt ? `<span class="pill-cnt">· ${votedCnt}</span>` : "");
   }
-  if (sel && sel.value !== state.fltSort) sel.value = state.fltSort;
+  if (sel) {
+    if (sel.value !== state.fltSort) sel.value = state.fltSort;
+    fitSortSelect(sel);
+  }
 }
 
 function renderFlights() {
@@ -6177,7 +6211,10 @@ function renderStaysInner() {
     voBtn.setAttribute("aria-pressed", String(state.stayVotedOnly));
     voBtn.innerHTML = "Voted" + (votedInScope ? `<span class="pill-cnt">· ${votedInScope}</span>` : "");
   }
-  if (sSel && sSel.value !== state.staySort) sSel.value = state.staySort;
+  if (sSel) {
+    if (sSel.value !== state.staySort) sSel.value = state.staySort;
+    fitSortSelect(sSel);
+  }
 
   if (state.stayVotedOnly) list = list.filter(x => x.t.details.length > 0);
 
@@ -9337,6 +9374,7 @@ document.getElementById("fltVotedOnlyBtn")?.addEventListener("click", () => {
 });
 document.getElementById("fltSort").addEventListener("change", e => {
   state.fltSort = e.target.value;
+  fitSortSelect(e.target);
   renderFlights();
 });
 document.querySelectorAll("#stayCatPills [data-scat]").forEach(btn => {
@@ -9399,6 +9437,7 @@ document.querySelectorAll("#foodFilterPills [data-foodf]").forEach(btn => {
 if (PLAN_TABS.includes(planParam)) state.planTab = planParam;
 document.getElementById("staySort").addEventListener("change", e => {
   state.staySort = e.target.value;
+  fitSortSelect(e.target);
   renderStays();
 });
 document.querySelectorAll("#resTabPills .cat-pill").forEach(btn => {
@@ -9419,11 +9458,12 @@ document.getElementById("resNoVetoBtn")?.addEventListener("click", () => {
 });
 document.getElementById("resSort")?.addEventListener("change", e => {
   state.resSort = e.target.value;
+  fitSortSelect(e.target);
   renderResults();
 });
 document.getElementById("shareSummaryBtn").addEventListener("click", copyGroupSummary);
-window.addEventListener("resize", () => { syncCurrencyUI(false); syncSegThumb(false); });
-if (document.fonts?.ready) document.fonts.ready.then(() => { syncCurrencyUI(false); syncSegThumb(false); });
+window.addEventListener("resize", () => { syncCurrencyUI(false); syncSegThumb(false); fitAllSortSelects(); });
+if (document.fonts?.ready) document.fonts.ready.then(() => { syncCurrencyUI(false); syncSegThumb(false); fitAllSortSelects(); });
 
 hydrateCalendar();
 hydrateGuideImports();
