@@ -8,6 +8,8 @@ type Props = {
   className?: string;
   /** Compact trigger for mobile headers. */
   compact?: boolean;
+  /** Override the trigger label (default: "Join with code"). */
+  label?: string;
   /** Controlled open (e.g. `/app?join=1`). */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -18,6 +20,7 @@ type Props = {
 export function JoinWithCode({
   className = "",
   compact = false,
+  label = "Join with code",
   open: controlledOpen,
   onOpenChange,
   hideTrigger = false,
@@ -49,7 +52,7 @@ export function JoinWithCode({
           }
           onClick={() => setOpen(true)}
         >
-          Join with code
+          {label}
         </button>
       ) : null}
 
