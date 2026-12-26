@@ -20,18 +20,27 @@ function fail(msg) {
 }
 
 async function boot(page, { theme = "dark", explore = "flights" } = {}) {
-  const qs = new URLSearchParams({ profile: "Arik", tab: "explore", explore });
+  // Land on Summary first (no ?tab=), then open Explore for sort controls.
+  const qs = new URLSearchParams({ profile: "Arik", explore });
   await page.goto(`${base}?${qs}`, { waitUntil: "domcontentloaded" });
   await page.evaluate(({ theme }) => {
     document.getElementById("splash")?.classList.add("hidden");
     document.getElementById("splash")?.remove();
     try {
+      localStorage.removeItem("travis_ui_state");
       localStorage.setItem("travis_profile", "Arik");
       localStorage.setItem("travis_theme", theme);
     } catch {}
     document.documentElement.setAttribute("data-theme", theme);
     document.getElementById("pickerOverlay")?.classList.add("hidden");
   }, { theme });
+  await page.waitForSelector("#view-home:not(.hidden), #homeSummary", { timeout: 10000 });
+  const onHome = await page.evaluate(() => !document.getElementById("view-home")?.classList.contains("hidden"));
+  if (!onHome) fail("boot: expected Summary (Overview) on load");
+  else ok("boot: Summary on load");
+  await page.evaluate(() => {
+    document.querySelector('.bottom-nav [data-nav="explore"], .desk-rail [data-nav="explore"], .desktop-nav [data-nav="explore"]')?.click();
+  });
   await page.waitForFunction(() => {
     const el = document.getElementById("fltSort");
     return !!(el && Object.getOwnPropertyDescriptor(el, "value") && el.querySelector(".travis-select-trigger"));

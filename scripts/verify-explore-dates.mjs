@@ -20,12 +20,19 @@ async function boot(page, { theme = "dark", explore = "flights", w, h } = {}) {
       localStorage.setItem("travis_theme", "dark");
     } catch {}
   });
-  const qs = new URLSearchParams({ profile: "Arik", tab: "explore", explore });
+  // No ?tab=: confirm Summary on load, then open Explore for date strip tests.
+  const qs = new URLSearchParams({ profile: "Arik", explore });
   await page.goto(`${base}?${qs}`, { waitUntil: "domcontentloaded" });
   await page.evaluate(() => {
     document.getElementById("splash")?.classList.add("hidden");
     document.getElementById("splash")?.remove();
     document.getElementById("pickerOverlay")?.classList.add("hidden");
+  });
+  await page.waitForSelector("#view-home:not(.hidden), #homeSummary", { timeout: 15000 });
+  const onHome = await page.evaluate(() => !document.getElementById("view-home")?.classList.contains("hidden"));
+  if (!onHome) fail("boot: expected Summary (Overview) on load");
+  await page.evaluate(() => {
+    document.querySelector('.bottom-nav [data-nav="explore"], .desk-rail [data-nav="explore"], .desktop-nav [data-nav="explore"]')?.click();
   });
   await page.waitForSelector("#exploreTabs .explore-tab.active", { timeout: 15000 });
   await page.waitForSelector("#dateStrip .date-chip, #datesMoreBtn", { timeout: 10000 });

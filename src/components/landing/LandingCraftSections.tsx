@@ -713,7 +713,7 @@ export function DarkFooter() {
               </span>
             </Link>
             <p className="mt-4 font-display text-sm font-semibold tracking-tight text-white/70">
-              Group trip planner. Travel, made multiplayer.
+              Travel, made multiplayer.
             </p>
             <p className="mt-6 text-xs text-white/35">© 2026 Travis</p>
           </div>

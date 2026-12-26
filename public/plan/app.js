@@ -2724,7 +2724,10 @@ function migrateLegacyVotes(votes) {
 
 
 const UI_KEY = "travis_ui_state";
-const UI_FIELDS = ["nav", "dates", "datesOpen", "customArrive", "customDepart", "tier", "pkgSort", "fltStops", "fltSort", "fltVotedOnly", "stayCat", "staySort", "stayVotedOnly", "actMostVoted", "actVotedOnly", "areas", "planTab", "recFilter", "staysView", "resTab", "resSort", "resVotedOnly", "resNoVeto", "feedFilter", "exploreTab", "actSection", "foodFilter", "calDay", "planArrive", "planDepart", "planDatesManual"];
+/** Persisted UI prefs. `nav` is omitted so load/refresh always opens Summary. */
+const UI_FIELDS = ["dates", "datesOpen", "customArrive", "customDepart", "tier", "pkgSort", "fltStops", "fltSort", "fltVotedOnly", "stayCat", "staySort", "stayVotedOnly", "actMostVoted", "actVotedOnly", "areas", "planTab", "recFilter", "staysView", "resTab", "resSort", "resVotedOnly", "resNoVeto", "feedFilter", "exploreTab", "actSection", "foodFilter", "calDay", "planArrive", "planDepart", "planDatesManual"];
+/** Last non-Summary tab for Travis icon toggle-back. */
+let homeReturnNav = "explore";
 const ACTIVITY_SECTIONS = ["all", "food", "culture", "entertainment", "outdoors", "business"];
 const ACTIVITY_SECTION_META = {
   all: { label: "All", plural: "experiences", icon: "grid" },
@@ -2801,7 +2804,6 @@ function applySavedUiState() {
   const params = new URLSearchParams(location.search);
   for (const k of UI_FIELDS) {
     if (!(k in saved)) continue;
-    if (k === "nav" && params.get("tab")) continue;
     if (k === "planTab" && params.get("plan")) continue;
     if (k === "exploreTab" && params.get("explore")) continue;
     if (k === "areas") {
@@ -2834,7 +2836,12 @@ function applySavedUiState() {
   } else if (EXPLORE_TABS.includes(exploreParam)) {
     state.exploreTab = exploreParam;
   }
-  if (!VIEWS.includes(state.nav)) state.nav = "explore";
+  // Load/refresh always opens Summary unless an explicit ?tab= deep link is present.
+  const tabParam = params.get("tab");
+  if (tabParam === "votes") state.nav = "results";
+  else if (tabParam && VIEWS.includes(tabParam)) state.nav = tabParam;
+  else state.nav = "home";
+  if (!VIEWS.includes(state.nav)) state.nav = "home";
   if (!EXPLORE_TABS.includes(state.exploreTab)) state.exploreTab = "flights";
   if (!ACTIVITY_SECTIONS.includes(state.actSection)) state.actSection = "all";
   if (state.dates === "custom" && !customDateWindow()) state.dates = "all";
@@ -3093,7 +3100,12 @@ const state = {
   profileId: renameLegacyProfile(new URLSearchParams(location.search).get("profile") || localStorage.getItem("travis_profile") || null) || null,
   currency: "USD",
   currencyOptions: null,
-  nav: new URLSearchParams(location.search).get("tab") || "explore",
+  nav: (() => {
+    const tab = new URLSearchParams(location.search).get("tab");
+    if (tab === "votes") return "results";
+    if (tab && ["home", "explore", "plan", "tab", "results"].includes(tab)) return tab;
+    return "home";
+  })(),
   dates: "all",
   datesOpen: true,
   customArrive: null,
@@ -6735,14 +6747,15 @@ function setNav(nav, dir = 0) {
     setExploreTab(nav);
     return;
   }
-  if (!VIEWS.includes(nav)) nav = "explore";
+  if (!VIEWS.includes(nav)) nav = "home";
   const changed = nav !== state.nav;
+  if (changed && state.nav !== "home") homeReturnNav = state.nav;
   state.nav = nav;
   document.querySelectorAll("[data-nav]").forEach(b => b.classList.toggle("active", b.dataset.nav === nav));
   [...VIEWS].forEach(v => { const el = document.getElementById("view-" + v); if (el) el.classList.toggle("hidden", v !== nav); });
   if (nav === "explore") syncExplorePanels();
   syncPlanChromePin();
-  document.getElementById("brandHome")?.classList.toggle("is-home", nav === "home");
+  syncBrandHomeActive(nav === "home");
   resetChromeForTabSwitch();
   renderAll();
   if (nav === "home") refreshVotesQuietly();
@@ -6752,6 +6765,27 @@ function setNav(nav, dir = 0) {
     if (M) anim(view, { opacity: [0, 1], x: [dir * 28, 0] }, { duration: 0.32, ease: [0.22, 1, 0.36, 1] });
     enterList(currentList(), dir ? 0 : 12, 0);
   }
+}
+
+function syncBrandHomeActive(on) {
+  const brand = document.getElementById("brandHome");
+  const btn = document.getElementById("brandHomeBtn");
+  brand?.classList.toggle("is-home", on);
+  if (btn) {
+    btn.classList.toggle("is-home", on);
+    btn.setAttribute("aria-pressed", String(!!on));
+  }
+}
+
+/** Mobile header Travis: open Summary, or toggle back to the previous tab. */
+function toggleHomeFromBrand() {
+  if (state.nav === "home") {
+    const back = VIEWS.includes(homeReturnNav) && homeReturnNav !== "home" ? homeReturnNav : "explore";
+    setNav(back);
+    return;
+  }
+  homeReturnNav = state.nav;
+  setNav("home");
 }
 
 function wireVotes(root, attr) {
@@ -10262,6 +10296,12 @@ document.querySelectorAll("[data-nav]").forEach(btn => {
     const dir = Math.sign(NAVS.indexOf(btn.dataset.nav) - NAVS.indexOf(state.nav));
     setNav(btn.dataset.nav, dir);
   });
+});
+
+document.getElementById("brandHomeBtn")?.addEventListener("click", (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  toggleHomeFromBrand();
 });
 
 /* ================= Desktop left rail (Store.fun) ================= */
