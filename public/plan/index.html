@@ -503,8 +503,7 @@
       min-width: 0;
     }
     /* Same neutral shell as .bell-btn; open/closed is icon contrast only */
-    .dates-toggle-btn,
-    .dates-edit-btn {
+    .dates-toggle-btn {
       position: relative;
       flex-shrink: 0;
       width: 36px; height: 36px;
@@ -517,10 +516,8 @@
       box-shadow: 0 1px 2px rgba(0,0,0,0.06);
       padding: 0;
     }
-    .dates-toggle-btn svg,
-    .dates-edit-btn svg { width: 18px; height: 18px; }
-    .dates-toggle-btn:active,
-    .dates-edit-btn:active { transform: scale(0.96); }
+    .dates-toggle-btn svg { width: 18px; height: 18px; }
+    .dates-toggle-btn:active { transform: scale(0.96); }
     .dates-toggle-btn[aria-pressed="true"] {
       /* Keep identical shell — no green ring/fill */
       border-color: var(--line);
@@ -551,27 +548,16 @@
       pointer-events: none;
     }
     .date-strip-inner {
-      display: flex;
-      align-items: center;
-      gap: 8px;
       max-width: 1200px;
       margin: 0 auto;
       padding: 2px 0 2px;
       min-width: 0;
     }
     .date-strip-inner .date-strip {
-      flex: 1 1 auto;
-      min-width: 0;
       margin: 0;
       max-width: none;
       padding: 0;
     }
-    .dates-edit-btn {
-      width: 34px;
-      height: 34px;
-      color: var(--text);
-    }
-    .dates-edit-btn svg { width: 16px; height: 16px; }
     /* Placement hosts — JS moves the shared toggle/strip between mobile Explore and desktop header */
     .dates-toggle-mobile-host {
       display: contents;
@@ -1138,6 +1124,11 @@
     }
     .date-chip:active { transform: scale(0.96); }
     .date-chip.active { background: var(--deep-forest); color: var(--cloud-white); border-color: var(--deep-forest); }
+    /* Inline “More” custom-dates control — scrolls with chips, never sticky/pinned */
+    .date-chip.date-chip-more {
+      flex-shrink: 0;
+      font-weight: 700;
+    }
 
     /* ---------- Main ---------- */
     .main {
@@ -1660,42 +1651,204 @@
     }
     .pin-band .sort-wrap { background: var(--bg); }
     .count-label { display: none; }
-    /* Plain text sort (same as main): underline + chevron; width shrinks to selected label */
-    .sort-select {
-      appearance: none; -webkit-appearance: none; -moz-appearance: none;
-      border: 0;
-      background-color: transparent;
-      color: var(--text);
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 700;
-      padding: 2px 14px 2px 0;
-      cursor: pointer;
-      text-decoration: underline;
-      text-underline-offset: 3px;
-      white-space: nowrap;
-      field-sizing: content;
-      width: auto;
-      max-width: min(42vw, 148px);
-      box-sizing: content-box;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23222' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-      background-repeat: no-repeat;
-      background-position: right center;
-      background-size: 12px 12px;
+    /* ---------- TravisSelect (custom popover; replaces native <select>) ---------- */
+    .travis-select {
+      position: relative;
+      display: inline-flex;
+      vertical-align: middle;
+      max-width: 100%;
     }
-    /* Pointer/touch (incl. Safari select tap): no focus chrome. */
-    .sort-select:focus,
-    .sort-select:focus-visible {
+    .travis-select-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      margin: 0;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+      max-width: 100%;
+      min-width: 0;
+    }
+    .travis-select-label {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .travis-select-chev {
+      flex: 0 0 auto;
+      font-size: 10px;
+      line-height: 1;
+      opacity: 0.72;
+      margin-top: 1px;
+      transition: transform 0.18s ease;
+    }
+    .travis-select.is-open .travis-select-chev { transform: rotate(180deg); }
+    .travis-select-trigger:focus,
+    .travis-select-trigger:focus-visible {
       outline: none;
       box-shadow: none;
     }
-    /* Keyboard on fine-pointer devices only: subtle rounded ring (never a sharp square). */
     @media (hover: hover) and (pointer: fine) {
-      .sort-select:focus-visible {
+      .travis-select-trigger:focus-visible {
         outline: 2px solid var(--travis-green);
         outline-offset: 2px;
         border-radius: 8px;
       }
+    }
+    /* Plain text sort (Cheapest ⌄): underline + chevron; width shrinks to selected label */
+    .travis-select--plain .travis-select-trigger {
+      font-size: 13px;
+      font-weight: 700;
+      padding: 2px 0;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      white-space: nowrap;
+      max-width: min(42vw, 148px);
+    }
+    .travis-select--plain .travis-select-label { text-decoration: underline; text-underline-offset: 3px; }
+    .travis-select--plain .travis-select-chev { text-decoration: none; }
+    /* Field variant (calendar Time / Duration) */
+    .travis-select--field {
+      display: block;
+      width: 100%;
+    }
+    .travis-select--field .travis-select-trigger {
+      width: 100%;
+      justify-content: space-between;
+      border: 1px solid var(--line);
+      background: var(--input-bg);
+      color: var(--text);
+      font-size: 16px;
+      font-weight: 600;
+      padding: 11px 12px;
+      border-radius: 12px;
+      gap: 8px;
+    }
+    .travis-select--field.is-open .travis-select-trigger,
+    .travis-select--field .travis-select-trigger:focus-visible {
+      border-color: var(--travis-green);
+      box-shadow: 0 0 0 3px rgba(25,199,107,0.18);
+      outline: none;
+    }
+    .travis-select--field .travis-select-chev { font-size: 12px; opacity: 0.6; }
+    /* Boxed variant (Round 2 propose) */
+    .travis-select--boxed {
+      flex: 1;
+      min-width: 0;
+      width: 0;
+      max-width: 100%;
+    }
+    .travis-select--boxed .travis-select-trigger {
+      width: 100%;
+      justify-content: space-between;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 9px;
+      border-radius: 10px;
+      gap: 6px;
+    }
+    .travis-select--boxed .travis-select-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    /* Floating popover (portaled to body) */
+    .travis-select-popover {
+      position: fixed;
+      z-index: 1100;
+      box-sizing: border-box;
+      padding: 6px;
+      border-radius: 14px;
+      border: 1px solid var(--border, var(--line));
+      background: var(--card);
+      color: var(--text);
+      box-shadow: var(--shadow-float);
+      max-height: min(320px, calc(100vh - 16px));
+      max-height: min(320px, calc(100dvh - 16px));
+      overflow: hidden;
+      -webkit-overflow-scrolling: touch;
+    }
+    .travis-select-popover[hidden] { display: none !important; }
+    html[data-theme="dark"] .travis-select-popover {
+      background: var(--card-elevated, #252936);
+      border-color: var(--border);
+      box-shadow: 0 12px 36px rgba(0,0,0,0.45);
+    }
+    @media (prefers-color-scheme: dark) {
+      html:not([data-theme="light"]) .travis-select-popover {
+        background: var(--card-elevated, #252936);
+        border-color: var(--border);
+        box-shadow: 0 12px 36px rgba(0,0,0,0.45);
+      }
+    }
+    .travis-select-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      max-height: min(300px, calc(100vh - 28px));
+      max-height: min(300px, calc(100dvh - 28px));
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      outline: none;
+    }
+    .travis-select-option {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+      margin: 0;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      font-size: 14px;
+      font-weight: 650;
+      text-align: left;
+      padding: 11px 12px;
+      min-height: 44px;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    .travis-select-option-label { min-width: 0; flex: 1; }
+    .travis-select-option-check {
+      flex: 0 0 auto;
+      width: 18px;
+      height: 18px;
+      display: grid;
+      place-items: center;
+      color: #19C76B;
+      opacity: 0;
+    }
+    .travis-select-check { width: 18px; height: 18px; display: block; }
+    .travis-select-option.is-selected .travis-select-option-check { opacity: 1; }
+    .travis-select-option.is-active,
+    .travis-select-option:hover {
+      background: color-mix(in srgb, var(--travis-green) 10%, var(--surface-2, #f0efe8));
+    }
+    html[data-theme="dark"] .travis-select-option.is-active,
+    html[data-theme="dark"] .travis-select-option:hover {
+      background: color-mix(in srgb, var(--travis-green) 14%, var(--surface-2, #2C3040));
+    }
+    @media (prefers-color-scheme: dark) {
+      html:not([data-theme="light"]) .travis-select-option.is-active,
+      html:not([data-theme="light"]) .travis-select-option:hover {
+        background: color-mix(in srgb, var(--travis-green) 14%, var(--surface-2, #2C3040));
+      }
+    }
+    .travis-select-option:focus,
+    .travis-select-option:focus-visible {
+      outline: none;
     }
     @media (min-width: 860px) {
       .filter-row,
@@ -2060,6 +2213,30 @@
       text-decoration: underline;
       text-underline-offset: 2px;
     }
+    .dates-flex-note strong { font-weight: 800; }
+    .card-dates, .sheet-dates {
+      margin-top: 4px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--deep-forest);
+      letter-spacing: -0.01em;
+    }
+    [data-theme="dark"] .card-dates,
+    [data-theme="dark"] .sheet-dates { color: var(--travis-green); }
+    .pick-date-chip {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      color: var(--muted);
+    }
+    .pick-date-chip.in-window { color: var(--deep-forest); }
+    .pick-date-chip.anytime { color: var(--muted); font-weight: 700; }
+    [data-theme="dark"] .pick-date-chip.in-window { color: var(--travis-green); }
+    .pick-card--dated {
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--travis-green) 28%, transparent);
+    }
 
     /* ---------- Sheet ---------- */
     .sheet-backdrop { position: fixed; inset: 0; z-index: 900; background: rgba(0,0,0,0.45); display: flex; align-items: flex-end; justify-content: center; }
@@ -2175,11 +2352,17 @@
         border-color: rgba(251, 191, 36, 0.28);
       }
     }
-    .note-compose { position: relative; }
+    /* Inset so the textarea focus ring stays inside .sheet-body (overflow clips). */
+    .note-compose {
+      position: relative;
+      padding: 4px;
+      margin-top: 2px;
+      box-sizing: border-box;
+    }
     .note-compose-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
     .note-compose-row .save-comment-btn { margin-top: 0; }
     .note-status { font-size: 12.5px; color: #b42318; }
-    .mention-menu { position: absolute; left: 0; right: 0; bottom: calc(100% - 4px); z-index: 5; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.14); padding: 4px; max-height: 220px; overflow-y: auto; }
+    .mention-menu { position: absolute; left: 4px; right: 4px; bottom: calc(100% - 8px); z-index: 5; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.14); padding: 4px; max-height: 220px; overflow-y: auto; }
     .mention-opt { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px; border: 0; background: transparent; border-radius: 9px; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
     .mention-opt:hover, .mention-opt:focus { background: var(--surface); }
     .feed-badge.tag {
@@ -2201,10 +2384,19 @@
     }
     .comment-box {
       width: 100%; border: 1px solid var(--line); border-radius: 12px;
-      padding: 11px 12px; font-size: 16px; resize: vertical; min-height: 64px; margin-top: 6px;
+      padding: 11px 12px; font-size: 16px; resize: vertical; min-height: 64px; margin-top: 2px;
       background: var(--input-bg); color: var(--text);
+      box-sizing: border-box;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
     .comment-box::placeholder { color: var(--muted); opacity: 1; }
+    .comment-box:focus,
+    .comment-box:focus-visible {
+      outline: none;
+      border-color: var(--travis-green);
+      box-shadow: 0 0 0 3px rgba(25, 199, 107, 0.22);
+    }
     /* Avoid UA pure-black when color-scheme:dark is set without an explicit fill */
     html[data-theme="dark"] .comment-box,
     html[data-theme="dark"] textarea.comment-box {
@@ -2218,6 +2410,22 @@
         background: var(--input-bg);
         color: var(--text);
         border-color: var(--border);
+      }
+    }
+    html[data-theme="dark"] .comment-box:focus,
+    html[data-theme="dark"] .comment-box:focus-visible,
+    html[data-theme="dark"] textarea.comment-box:focus,
+    html[data-theme="dark"] textarea.comment-box:focus-visible {
+      border-color: var(--travis-green);
+      box-shadow: 0 0 0 3px rgba(25, 199, 107, 0.22);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .comment-box:focus,
+      :root:not([data-theme="light"]) .comment-box:focus-visible,
+      :root:not([data-theme="light"]) textarea.comment-box:focus,
+      :root:not([data-theme="light"]) textarea.comment-box:focus-visible {
+        border-color: var(--travis-green);
+        box-shadow: 0 0 0 3px rgba(25, 199, 107, 0.22);
       }
     }
     .save-comment-btn { margin-top: 8px; border: none; background: var(--travis-green); color: #04140c; font-size: 14px; font-weight: 800; padding: 11px 18px; border-radius: var(--pill); cursor: pointer; box-shadow: none; }
@@ -4111,11 +4319,6 @@
     .r2-btn.active { background: var(--text); color: var(--bg); }
     .r2-btn.ghost { border-color: var(--line); color: var(--muted); }
     .r2-pick-row { display: flex; gap: 6px; align-items: center; min-width: 0; max-width: 100%; }
-    .r2-select {
-      flex: 1; min-width: 0; width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
-      border: 1px solid var(--line); background: var(--card); color: var(--text);
-      font: inherit; font-size: 12.5px; font-weight: 600; padding: 7px 9px; border-radius: 10px;
-    }
 
     /* Locked Final Schedule */
     .sched-box {
@@ -4185,8 +4388,8 @@
         max-width: min(118px, 30vw);
       }
       .trip-sw-chev { width: 13px; height: 13px; }
-      .bell-btn, .dates-toggle-btn, .dates-edit-btn, .dates-toggle-slot { width: 34px; height: 34px; }
-      .dates-toggle-btn svg, .dates-edit-btn svg { width: 16px; height: 16px; }
+      .bell-btn, .dates-toggle-btn, .dates-toggle-slot { width: 34px; height: 34px; }
+      .dates-toggle-btn svg { width: 16px; height: 16px; }
       /* True circle avatar control when the name label is hidden */
       .profile-btn #pName { display: none; }
       .profile-btn {
@@ -4985,7 +5188,7 @@
         .date-chip { background: var(--card); color: var(--text); border-color: var(--border); }
         .date-chip.active { background: #F3F5FA; color: #171921; border-color: #F3F5FA; }
         .explore-tab.active, .plan-tab.active { background: var(--travis-green); color: #04140c; box-shadow: none; }
-        .bell-btn, .dates-toggle-btn, .dates-edit-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
+        .bell-btn, .dates-toggle-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
           background: var(--card); color: var(--text); border-color: var(--border);
         }
         .bell-badge { background: #19C76B; color: #071A12; border-color: var(--bg); }
@@ -4996,7 +5199,7 @@
         .vbtn.no.active { background: #F87171; color: #1a0505; box-shadow: none; }
         .date-chip, .profile-btn { backdrop-filter: none; }
         .header, .header-pin, .pin-band { background: var(--bg); }
-        .dates-toggle-btn, .dates-edit-btn {
+        .dates-toggle-btn {
           background: var(--card); color: var(--muted); border-color: var(--border);
         }
         .dates-toggle-btn[aria-pressed="true"] {
@@ -5010,9 +5213,6 @@
         .home-pick:active, .tsum-row:active, .home-action:active { background: color-mix(in srgb, var(--travis-green) 12%, var(--card)); }
         .home-exp-cell { background: var(--surface-2); }
         .home-action-ico.plan { background: color-mix(in srgb, #F3F5FA 8%, var(--surface-2)); }
-        .sort-select {
-          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239BA3B8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-        }
         /* Votes segmented control: never inherit light .cat-pill.active fill (white-on-white). */
         .seg .cat-pill.active { background: transparent !important; color: #F3F5FA; }
         .appear-seg button[aria-pressed="true"] { background: var(--seg-thumb); color: #F3F5FA; box-shadow: 0 1px 3px rgba(0,0,0,0.35); }
@@ -5075,7 +5275,7 @@
       .date-chip { background: var(--card); color: var(--text); border-color: var(--border); }
       .date-chip.active { background: #F3F5FA; color: #171921; border-color: #F3F5FA; }
       .explore-tab.active, .plan-tab.active { background: var(--travis-green); color: #04140c; box-shadow: none; }
-      .bell-btn, .dates-toggle-btn, .dates-edit-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
+      .bell-btn, .dates-toggle-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
         background: var(--card); color: var(--text); border-color: var(--border);
       }
       .bell-badge { background: #19C76B; color: #071A12; border-color: var(--bg); }
@@ -5086,7 +5286,7 @@
       .vbtn.no.active { background: #F87171; color: #1a0505; box-shadow: none; }
       .date-chip, .profile-btn { backdrop-filter: none; }
       .header, .header-pin, .pin-band { background: var(--bg); }
-      .dates-toggle-btn, .dates-edit-btn {
+      .dates-toggle-btn {
         background: var(--card); color: var(--muted); border-color: var(--border);
       }
       .dates-toggle-btn[aria-pressed="true"] {
@@ -5100,9 +5300,6 @@
       .home-pick:active, .tsum-row:active, .home-action:active { background: color-mix(in srgb, var(--travis-green) 12%, var(--card)); }
       .home-exp-cell { background: var(--surface-2); }
       .home-action-ico.plan { background: color-mix(in srgb, #F3F5FA 8%, var(--surface-2)); }
-      .sort-select {
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239BA3B8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-      }
       /* Votes segmented control: never inherit light .cat-pill.active fill (white-on-white). */
       .seg .cat-pill.active { background: transparent !important; color: #F3F5FA; }
       .appear-seg button[aria-pressed="true"] { background: var(--seg-thumb); color: #F3F5FA; box-shadow: 0 1px 3px rgba(0,0,0,0.35); }
@@ -6258,9 +6455,6 @@
               <div class="date-strip-wrap" id="dateStripWrap">
                 <div class="date-strip-inner">
                   <div class="date-strip" id="dateStrip" role="group" aria-label="Trip dates"></div>
-                  <button id="datesEditBtn" class="dates-edit-btn" type="button" aria-label="Pick custom dates" title="Custom dates">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-                  </button>
                 </div>
               </div>
             </div>
@@ -6284,11 +6478,11 @@
           </div>
           <div class="sort-wrap">
             <span class="count-label" id="fltCount" hidden></span>
-            <select id="fltSort" class="sort-select" aria-label="Sort flights">
-              <option value="price-asc">Cheapest</option>
-              <option value="nonstop-first">Nonstop first</option>
-              <option value="votes-desc">Most voted</option>
-            </select>
+            <div id="fltSort" class="travis-select travis-select--plain" data-travis-select data-variant="plain" data-align="end" data-value="price-asc" data-options='[{"value":"price-asc","label":"Cheapest"},{"value":"nonstop-first","label":"Nonstop first"},{"value":"votes-desc","label":"Most voted"}]'>
+              <button type="button" class="travis-select-trigger" aria-haspopup="listbox" aria-expanded="false" aria-label="Sort flights">
+                <span class="travis-select-label">Cheapest</span><span class="travis-select-chev" aria-hidden="true">⌄</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -6309,12 +6503,11 @@
           </div>
           <div class="sort-wrap">
             <span class="count-label" id="stayCount" hidden></span>
-            <select id="staySort" class="sort-select" aria-label="Sort stays">
-              <option value="recommended" selected>Recommended</option>
-              <option value="price-asc">Price ↑</option>
-              <option value="price-desc">Price ↓</option>
-              <option value="votes-desc">Most voted</option>
-            </select>
+            <div id="staySort" class="travis-select travis-select--plain" data-travis-select data-variant="plain" data-align="end" data-value="recommended" data-options='[{"value":"recommended","label":"Recommended"},{"value":"price-asc","label":"Price ↑"},{"value":"price-desc","label":"Price ↓"},{"value":"votes-desc","label":"Most voted"}]'>
+              <button type="button" class="travis-select-trigger" aria-haspopup="listbox" aria-expanded="false" aria-label="Sort stays">
+                <span class="travis-select-label">Recommended</span><span class="travis-select-chev" aria-hidden="true">⌄</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -6417,11 +6610,11 @@
         </div>
         <div class="sort-wrap">
           <span class="count-label" id="resCount" hidden></span>
-          <select id="resSort" class="sort-select" aria-label="Sort rankings">
-            <option value="votes-desc" selected>Most voted</option>
-            <option value="yes-desc">Most Yes</option>
-            <option value="price-asc">Cheapest</option>
-          </select>
+          <div id="resSort" class="travis-select travis-select--plain" data-travis-select data-variant="plain" data-align="end" data-value="votes-desc" data-options='[{"value":"votes-desc","label":"Most voted"},{"value":"yes-desc","label":"Most Yes"},{"value":"price-asc","label":"Cheapest"}]'>
+            <button type="button" class="travis-select-trigger" aria-haspopup="listbox" aria-expanded="false" aria-label="Sort rankings">
+              <span class="travis-select-label">Most voted</span><span class="travis-select-chev" aria-hidden="true">⌄</span>
+            </button>
+          </div>
         </div>
       </div>
 

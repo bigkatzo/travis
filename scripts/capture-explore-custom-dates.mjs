@@ -47,7 +47,7 @@ async function ensureDatesOpen(page) {
 }
 
 async function openCustomPicker(page) {
-  await page.locator("#datesEditBtn").click({ force: true });
+  await page.locator("#datesMoreBtn, #dateStrip [data-dates-more]").first().click({ force: true });
   await page.waitForSelector("[data-xcal-apply]", { timeout: 8000 });
   await page.waitForTimeout(250);
 }

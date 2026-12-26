@@ -65,6 +65,12 @@ import { createShareTripController } from "/plan/share.js";
 import { createTripSwitcherController } from "/plan/trip-switcher.js";
 import { closeJoinCodeModal, isJoinCodeOpen } from "/plan/join-code.js";
 import {
+  travisSelectHtml,
+  mountAllTravisSelects,
+  closeAllTravisSelects,
+  destroyTravisSelectsIn,
+} from "/plan/travis-select.js";
+import {
   majorToMinor,
   minorToMajor,
   computeExpenseShares as computeExpenseSharesPure,
@@ -142,6 +148,108 @@ function selectedWindow() {
 
 function hasActiveDateFilter() {
   return state.dates !== "all";
+}
+
+/**
+ * Single source of truth for Explore date context across Flights, Stays, and Activities.
+ * Always returns a safe nights count (≥1) so stay math never yields NaN.
+ */
+function exploreDateWindow() {
+  if (state.dates === "custom") {
+    const custom = customDateWindow();
+    if (custom) {
+      return {
+        key: "custom",
+        all: false,
+        custom: true,
+        arrive: custom.arrive,
+        depart: custom.depart,
+        nights: Math.max(1, Number(custom.nights) || 1),
+        label: custom.label,
+      };
+    }
+    return { key: "all", all: true, custom: false, arrive: null, depart: null, nights: 7, label: "All dates" };
+  }
+  if (!state.dates || state.dates === "all") {
+    return { key: "all", all: true, custom: false, arrive: null, depart: null, nights: 7, label: "All dates" };
+  }
+  const w = DATE_WINDOWS.find(d => d.key === state.dates);
+  if (!w || w.key === "all" || !w.arrive || !w.depart) {
+    return { key: "all", all: true, custom: false, arrive: null, depart: null, nights: 7, label: "All dates" };
+  }
+  const nights = Math.max(1, Number(w.nights) || nightsBetweenIso(w.arrive, w.depart) || 7);
+  return {
+    key: w.key,
+    all: false,
+    custom: false,
+    arrive: w.arrive,
+    depart: w.depart,
+    nights,
+    label: w.label,
+  };
+}
+
+function formatStayWindowShort(w = exploreDateWindow()) {
+  if (w.all || !w.arrive || !w.depart) {
+    return `${w.nights} night${w.nights === 1 ? "" : "s"}`;
+  }
+  const aDay = Number(w.arrive.slice(8, 10));
+  const bDay = Number(w.depart.slice(8, 10));
+  const aMon = monthLabel(w.arrive);
+  const bMon = monthLabel(w.depart);
+  const range = aMon === bMon ? `${aDay} → ${bDay} ${aMon}` : `${aDay} ${aMon} → ${bDay} ${bMon}`;
+  return `${range} · ${w.nights} night${w.nights === 1 ? "" : "s"}`;
+}
+
+function safePerPerson(totalUsd, nights = null) {
+  if (totalUsd == null || !Number.isFinite(Number(totalUsd))) return null;
+  const people = Math.max(1, groupSize());
+  const pp = Number(totalUsd) / people;
+  if (!Number.isFinite(pp)) return null;
+  if (nights != null) {
+    const n = Math.max(1, Number(nights) || 1);
+    const ppn = pp / n;
+    return Number.isFinite(ppn) ? { pp, ppn, nights: n } : { pp, ppn: null, nights: n };
+  }
+  return { pp, ppn: null, nights: null };
+}
+
+function datesFlexNoteHtml(message, resetId) {
+  return `<div class="dates-flex-note" id="${esc(resetId)}"><span>${message}</span><button type="button" data-reset-explore-dates>Show all dates</button></div>`;
+}
+
+function wireDatesFlexNote(root) {
+  root?.querySelectorAll("[data-reset-explore-dates]").forEach(btn => {
+    btn.addEventListener("click", () => clearExploreDateFilter());
+  });
+}
+
+function activityDateIso(item) {
+  return normalizeIsoDate(item?.date) || null;
+}
+
+function isoInExploreWindow(iso, w = exploreDateWindow()) {
+  if (!iso || w.all || !w.arrive || !w.depart) return true;
+  return iso >= w.arrive && iso <= w.depart;
+}
+
+/** Partition Explore activities by the shared date window. Flexible (undated) always stay visible. */
+function partitionActivitiesByDates(items) {
+  const list = Array.isArray(items) ? items : [];
+  const w = exploreDateWindow();
+  if (w.all) {
+    return { inWindow: list, flexible: [], outside: [], visible: list, window: w };
+  }
+  const inWindow = [];
+  const flexible = [];
+  const outside = [];
+  for (const item of list) {
+    const d = activityDateIso(item);
+    if (!d) flexible.push(item);
+    else if (isoInExploreWindow(d, w)) inWindow.push(item);
+    else outside.push(item);
+  }
+  return { inWindow, flexible, outside, visible: [...inWindow, ...flexible], window: w };
 }
 
 /** Rank demo flight windows against a custom arrive/depart for flexible matching. */
@@ -1485,6 +1593,37 @@ function wireCalDayView(el, days) {
   }
 }
 
+function calWhenFieldsHtml({ start, durationMin }) {
+  const startVal = start || "14:00";
+  const durVal = durationMin || DEFAULT_DURATION_MIN;
+  const timeSelect = travisSelectHtml({
+    variant: "field",
+    align: "start",
+    ariaLabel: "Time",
+    value: startVal,
+    options: hourOptions().map((h) => ({ value: h, label: h })),
+    attrs: { "data-cal-start": "" },
+  });
+  const durSelect = travisSelectHtml({
+    variant: "field",
+    align: "start",
+    ariaLabel: "Duration",
+    value: String(durVal),
+    options: durationOptions().map((d) => ({ value: String(d.value), label: d.label })),
+    attrs: { "data-cal-dur": "" },
+  });
+  return (
+    '<div class="cal-sheet-grid">' +
+      '<label class="cal-field"><span>Time</span>' + timeSelect + "</label>" +
+      '<label class="cal-field"><span>Duration</span>' + durSelect + "</label>" +
+    "</div>"
+  );
+}
+
+function mountCalWhenFields(scope) {
+  mountAllTravisSelects(scope || document);
+}
+
 function openAddToCalendarSheet(item) {
   const days = tripDaysVisible();
   const existing = findEntryBySource(state.calEntries, item.id);
@@ -1495,12 +1634,6 @@ function openAddToCalendarSheet(item) {
     const m = dayMeta(d.date);
     return '<button type="button" class="cal-chip' + (d.date === def.date ? " active" : "") + '" data-cal-date="' + esc(d.date) + '">' + esc(m.shortBadge) + "</button>";
   }).join("");
-  const hourOpts = hourOptions().map(h =>
-    '<option value="' + esc(h) + '"' + (h === def.start ? " selected" : "") + ">" + esc(h) + "</option>"
-  ).join("");
-  const durOpts = durationOptions().map(d =>
-    '<option value="' + d.value + '"' + ((def.durationMin || DEFAULT_DURATION_MIN) === d.value ? " selected" : "") + ">" + esc(d.label) + "</option>"
-  ).join("");
 
   const content = document.getElementById("sheetContent");
   content.classList.remove("pick-sheet");
@@ -1508,21 +1641,20 @@ function openAddToCalendarSheet(item) {
   destroyPickModalMap();
   pickSheetState = null;
   openSheetStayId = null;
+  destroyTravisSelectsIn(content);
   content.innerHTML =
     '<div class="sheet-grab"></div>' +
     '<div class="sheet-head"><div><div class="sheet-title">Add to calendar</div>' +
       '<div class="sheet-sub">' + esc(item.name) + (item.area ? " · " + esc(item.area) : "") + "</div></div>" +
       '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
     '<div class="cal-sheet-section"><div class="cal-sheet-label">Day</div><div class="cal-chip-row" data-date-chips>' + dayChips + "</div></div>" +
-    '<div class="cal-sheet-grid">' +
-      '<label class="cal-field"><span>Time</span><select class="cal-input" data-cal-start>' + hourOpts + "</select></label>" +
-      '<label class="cal-field"><span>Duration</span><select class="cal-input" data-cal-dur>' + durOpts + "</select></label>" +
-    "</div>" +
+    calWhenFieldsHtml({ start: def.start, durationMin: def.durationMin || DEFAULT_DURATION_MIN }) +
     '<div class="cal-sheet-actions">' +
       '<button type="button" class="propose-submit" data-cal-save-source>Save to calendar</button>' +
       (existing ? '<button type="button" class="propose-cancel" data-cal-remove-source>Remove</button>' : "") +
       '<button type="button" class="propose-cancel" data-close-sheet>Cancel</button>' +
     "</div>";
+  mountCalWhenFields(content);
 
   let pickedDate = def.date;
   content.querySelectorAll("[data-cal-date]").forEach(btn => {
@@ -1561,12 +1693,6 @@ function openAddActivitySheet({ date, start }) {
     const m = dayMeta(d.date);
     return '<button type="button" class="cal-chip' + (d.date === date ? " active" : "") + '" data-cal-date="' + esc(d.date) + '">' + esc(m.shortBadge) + "</button>";
   }).join("");
-  const hourOpts = hourOptions().map(h =>
-    '<option value="' + esc(h) + '"' + (h === start ? " selected" : "") + ">" + esc(h) + "</option>"
-  ).join("");
-  const durOpts = durationOptions().map(d =>
-    '<option value="' + d.value + '"' + (d.value === DEFAULT_DURATION_MIN ? " selected" : "") + ">" + esc(d.label) + "</option>"
-  ).join("");
   const pickList = catalog.all.slice(0, 40).map(it => {
     const scheduled = findEntryBySource(state.calEntries, it.id);
     return (
@@ -1580,6 +1706,7 @@ function openAddActivitySheet({ date, start }) {
 
   const content = document.getElementById("sheetContent");
   openSheetStayId = null;
+  destroyTravisSelectsIn(content);
   content.innerHTML =
     '<div class="sheet-grab"></div>' +
     '<div class="sheet-head"><div><div class="sheet-title">Add activity</div></div>' +
@@ -1589,10 +1716,7 @@ function openAddActivitySheet({ date, start }) {
       '<button type="button" class="cal-mode-tab" data-cal-mode="create">Create new</button>' +
     "</div>" +
     '<div class="cal-sheet-section"><div class="cal-sheet-label">When</div><div class="cal-chip-row" data-date-chips>' + dayChips + "</div></div>" +
-    '<div class="cal-sheet-grid">' +
-      '<label class="cal-field"><span>Time</span><select class="cal-input" data-cal-start>' + hourOpts + "</select></label>" +
-      '<label class="cal-field"><span>Duration</span><select class="cal-input" data-cal-dur>' + durOpts + "</select></label>" +
-    "</div>" +
+    calWhenFieldsHtml({ start, durationMin: DEFAULT_DURATION_MIN }) +
     '<div data-cal-panel="pick" class="cal-pick-panel">' +
       '<div class="cal-pick-list">' + (pickList || '<div class="empty">No activities yet.</div>') + "</div>" +
     "</div>" +
@@ -1606,6 +1730,7 @@ function openAddActivitySheet({ date, start }) {
       '<div class="cal-sheet-actions"><button type="button" class="propose-submit" data-cal-create>Save &amp; schedule</button></div>' +
     "</div>" +
     '<div class="cal-sheet-actions"><button type="button" class="propose-cancel" data-close-sheet>Cancel</button></div>';
+  mountCalWhenFields(content);
 
   let pickedDate = date;
   const syncWhen = () => ({
@@ -1698,27 +1823,20 @@ function openCalEntrySheet(entryId) {
     const m = dayMeta(d.date);
     return '<button type="button" class="cal-chip' + (d.date === entry.date ? " active" : "") + '" data-cal-date="' + esc(d.date) + '">' + esc(m.shortBadge) + "</button>";
   }).join("");
-  const hourOpts = hourOptions().map(h =>
-    '<option value="' + esc(h) + '"' + (h === entry.start ? " selected" : "") + ">" + esc(h) + "</option>"
-  ).join("");
-  const durOpts = durationOptions().map(d =>
-    '<option value="' + d.value + '"' + ((entry.durationMin || DEFAULT_DURATION_MIN) === d.value ? " selected" : "") + ">" + esc(d.label) + "</option>"
-  ).join("");
 
+  destroyTravisSelectsIn(content);
   content.innerHTML =
     '<div class="sheet-grab"></div>' +
     '<div class="sheet-head"><div><div class="sheet-title">' + esc(entry.title) + "</div></div>" +
       '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
     '<div class="cal-sheet-section"><div class="cal-sheet-label">Day</div><div class="cal-chip-row">' + dayChips + "</div></div>" +
-    '<div class="cal-sheet-grid">' +
-      '<label class="cal-field"><span>Time</span><select class="cal-input" data-cal-start>' + hourOpts + "</select></label>" +
-      '<label class="cal-field"><span>Duration</span><select class="cal-input" data-cal-dur>' + durOpts + "</select></label>" +
-    "</div>" +
+    calWhenFieldsHtml({ start: entry.start, durationMin: entry.durationMin || DEFAULT_DURATION_MIN }) +
     '<div class="cal-sheet-actions">' +
       '<button type="button" class="propose-submit" data-cal-save-entry>Save changes</button>' +
       '<button type="button" class="propose-cancel danger" data-cal-remove-entry>Remove from Plan</button>' +
       '<button type="button" class="propose-cancel" data-close-sheet>Cancel</button>' +
     "</div>";
+  mountCalWhenFields(content);
 
   let pickedDate = entry.date;
   content.querySelectorAll("[data-cal-date]").forEach(btn => {
@@ -2638,14 +2756,32 @@ function activitySectionOf(item) {
   return ACTIVITY_SECTION_BY_TAG[item.tag] || "entertainment";
 }
 function activitySectionCount(section) {
-  if (section === "all") return allExploreActivities().length + allFoodItems().length;
-  if (section === "food") return allFoodItems().length;
-  return allExploreActivities().filter(a => activitySectionOf(a) === section).length;
+  if (section === "food") return exploreFoodItems().length;
+  if (section === "all") {
+    const acts = partitionActivitiesByDates(allExploreActivities()).visible;
+    return acts.length + allFoodItems().length;
+  }
+  const acts = partitionActivitiesByDates(
+    allExploreActivities().filter(a => activitySectionOf(a) === section)
+  ).visible;
+  return acts.length;
 }
 function itemsForActivitySection(section) {
   if (section === "food") return exploreFoodItems();
-  if (section === "all") return [...allExploreActivities(), ...allFoodItems()];
-  return allExploreActivities().filter(a => activitySectionOf(a) === section);
+  if (section === "all") {
+    const acts = partitionActivitiesByDates(allExploreActivities()).visible;
+    return [...acts, ...allFoodItems()];
+  }
+  return partitionActivitiesByDates(
+    allExploreActivities().filter(a => activitySectionOf(a) === section)
+  ).visible;
+}
+function activityOutsideCount(section = "all") {
+  if (section === "food") return 0;
+  const pool = section === "all"
+    ? allExploreActivities()
+    : allExploreActivities().filter(a => activitySectionOf(a) === section);
+  return partitionActivitiesByDates(pool).outside.length;
 }
 function readUiState() {
   try {
@@ -2715,34 +2851,6 @@ function migrateLegacyNav() {
     if (!ACTIVITY_SECTIONS.includes(state.actSection) || state.actSection === "all") state.actSection = "food";
   }
 }
-/** Size .sort-select to the selected label so native <select> doesn't stretch to the longest option. */
-function fitSortSelect(sel) {
-  if (!sel || !(sel instanceof HTMLSelectElement)) return;
-  const opt = sel.options[sel.selectedIndex];
-  const label = (opt && opt.text) || "";
-  const cs = getComputedStyle(sel);
-  const mirror = document.createElement("span");
-  mirror.setAttribute("aria-hidden", "true");
-  mirror.style.cssText = "position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;pointer-events:none;";
-  mirror.style.font = cs.font;
-  mirror.style.letterSpacing = cs.letterSpacing;
-  mirror.style.fontWeight = cs.fontWeight;
-  mirror.style.fontSize = cs.fontSize;
-  mirror.style.fontFamily = cs.fontFamily;
-  mirror.textContent = label;
-  document.body.appendChild(mirror);
-  const textW = mirror.getBoundingClientRect().width;
-  mirror.remove();
-  const padL = parseFloat(cs.paddingLeft) || 0;
-  const padR = parseFloat(cs.paddingRight) || 0;
-  const border = (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0);
-  const next = Math.ceil(textW + padL + padR + border + 1);
-  const max = Math.min(window.innerWidth * 0.42, 148);
-  sel.style.width = Math.max(48, Math.min(next, max)) + "px";
-}
-function fitAllSortSelects() {
-  ["fltSort", "staySort", "resSort"].forEach(id => fitSortSelect(document.getElementById(id)));
-}
 function syncFilterControls() {
   document.querySelectorAll("#stayCatPills [data-scat]").forEach(b => b.classList.toggle("active", b.dataset.scat === state.stayCat));
   document.querySelectorAll("#stopPills [data-stops]").forEach(b => b.classList.toggle("active", b.dataset.stops === state.fltStops));
@@ -2755,7 +2863,6 @@ function syncFilterControls() {
   if (resSort) resSort.value = state.resSort;
   const fltSort = document.getElementById("fltSort");
   if (fltSort && state.fltSort) fltSort.value = state.fltSort;
-  fitAllSortSelects();
 }
 
 
@@ -3206,8 +3313,12 @@ function rollPrices(fromCurr) {
 
 function getStayCostForNights(stay, nights = 7) {
   if (!stay || stay.priceOnRequest || stay.nightlyTotalUsd == null) return null;
-  if (stay.confirmed && nights === 7) return stay.sevenNightUsd;
-  return Math.round(stay.nightlyTotalUsd * nights * 100) / 100;
+  const n = Math.max(1, Number(nights) || 7);
+  if (!Number.isFinite(Number(stay.nightlyTotalUsd))) return null;
+  if (stay.confirmed && n === 7 && stay.sevenNightUsd != null && Number.isFinite(Number(stay.sevenNightUsd))) {
+    return stay.sevenNightUsd;
+  }
+  return Math.round(stay.nightlyTotalUsd * n * 100) / 100;
 }
 const hasStayPrice = stay => !!stay && !stay.priceOnRequest && stay.nightlyTotalUsd != null;
 const GROUP_RATE = "Group-friendly rate";
@@ -6319,9 +6430,7 @@ function setExploreDates(key, { arrive = null, depart = null } = {}) {
     state.dates = "custom";
   } else {
     state.dates = key || "all";
-    if (key !== "custom") {
-      // Keep last custom range so reopening the pencil restores it.
-    }
+    // Keep last customArrive/customDepart so reopening More restores them.
   }
   renderDateStrip();
   renderAll();
@@ -6343,11 +6452,16 @@ function renderDateStrip() {
   const chips = DATE_WINDOWS.map(d => `
     <button class="date-chip ${state.dates === d.key ? "active" : ""}" data-dates="${d.key}" type="button" aria-pressed="${state.dates === d.key}">${esc(d.label)}</button>
   `);
+  // Active custom range sits ahead of More so users can reselect / see it clearly.
   if (custom) {
     chips.push(`
-      <button class="date-chip ${state.dates === "custom" ? "active" : ""}" data-dates="custom" type="button" aria-pressed="${state.dates === "custom"}">${esc(custom.label)}</button>
+      <button class="date-chip ${state.dates === "custom" ? "active" : ""}" data-dates="custom" type="button" aria-pressed="${state.dates === "custom"}" title="Custom dates">${esc(custom.label)}</button>
     `);
   }
+  // Inline More pill scrolls with the chips (never pinned beside the calendar toggle).
+  chips.push(`
+    <button class="date-chip date-chip-more" id="datesMoreBtn" data-dates-more type="button" aria-label="Pick custom dates" title="Custom dates">More</button>
+  `);
   strip.innerHTML = chips.join("");
   strip.querySelectorAll("[data-dates]").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -6368,6 +6482,11 @@ function renderDateStrip() {
       btn.scrollIntoView({ inline: "nearest", block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
       enterList(currentList(), 10);
     });
+  });
+  strip.querySelector("[data-dates-more]")?.addEventListener("click", () => {
+    if (state.nav !== "explore") return;
+    if (state.datesOpen === false) setDatesOpen(true);
+    openExploreDateRangePicker();
   });
   syncDatesToggleBtn();
 }
@@ -6682,10 +6801,7 @@ function syncFlightFilterButtons(votedCnt) {
     vo.setAttribute("aria-pressed", String(state.fltVotedOnly));
     vo.innerHTML = "Voted" + (votedCnt ? `<span class="pill-cnt">· ${votedCnt}</span>` : "");
   }
-  if (sel) {
-    if (sel.value !== state.fltSort) sel.value = state.fltSort;
-    fitSortSelect(sel);
-  }
+  if (sel && sel.value !== state.fltSort) sel.value = state.fltSort;
 }
 
 function filterFlightsByDates(list) {
@@ -6745,15 +6861,15 @@ function renderFlights() {
       clearExploreDateFilter();
     });
     document.getElementById("resetFltFilters")?.addEventListener("click", () => {
-      state.fltStops = "all"; state.fltVotedOnly = false; state.dates = "all";
+      state.fltStops = "all"; state.fltVotedOnly = false;
       document.querySelectorAll("#stopPills [data-stops]").forEach(b => b.classList.toggle("active", b.dataset.stops === "all"));
-      renderDateStrip(); renderFlights(); saveUiState();
+      clearExploreDateFilter();
     });
     return;
   }
 
   const flexNote = dateFilter.flexible
-    ? `<div class="dates-flex-note" id="fltDatesFlexNote"><span>Showing closest matches for your custom dates.</span><button type="button" id="resetFltDatesNote">Show all dates</button></div>`
+    ? datesFlexNoteHtml("Showing closest matches for your custom dates.", "fltDatesFlexNote")
     : "";
 
   // Final destination is always MAD outbound / TLV return. Hub is a stop only — never the arrival airport.
@@ -6826,10 +6942,7 @@ function renderFlights() {
     `;
   }).join("");
 
-  document.getElementById("resetFltDatesNote")?.addEventListener("click", () => {
-    clearExploreDateFilter();
-  });
-
+  wireDatesFlexNote(wrap);
   wireVotes(wrap, "data-fvote");
   if (!wrap.dataset.flightOpenBound) {
     wrap.dataset.flightOpenBound = "1";
@@ -6851,16 +6964,17 @@ function renderFlights() {
 }
 
 function getSelectedNights() {
-  const dw = selectedWindow();
-  return dw?.nights || 7;
+  return exploreDateWindow().nights;
 }
 
 function renderStaysInner() {
   const prof = getProfile(state.profileId);
-  const nights = getSelectedNights();
+  const dateWin = exploreDateWindow();
+  const nights = dateWin.nights;
   let list = STAYS.map(stay => {
     const totalUsd = getStayCostForNights(stay, nights);
-    const roomUsd = totalUsd / roomCount();
+    const rooms = Math.max(1, roomCount());
+    const roomUsd = totalUsd != null && Number.isFinite(Number(totalUsd)) ? Number(totalUsd) / rooms : null;
     return { stay, totalUsd, roomUsd, nights, t: getTally(stay.id) };
   });
 
@@ -6884,10 +6998,7 @@ function renderStaysInner() {
     voBtn.setAttribute("aria-pressed", String(state.stayVotedOnly));
     voBtn.innerHTML = "Voted" + (votedInScope ? `<span class="pill-cnt">· ${votedInScope}</span>` : "");
   }
-  if (sSel) {
-    if (sSel.value !== state.staySort) sSel.value = state.staySort;
-    fitSortSelect(sSel);
-  }
+  if (sSel && sSel.value !== state.staySort) sSel.value = state.staySort;
 
   if (state.stayVotedOnly) list = list.filter(x => x.t.details.length > 0);
 
@@ -6913,10 +7024,16 @@ function renderStaysInner() {
     return;
   }
 
-  grid.innerHTML = list.map(({ stay, totalUsd, roomUsd, t }, idx) => {
+  const stayDatesNote = !dateWin.all
+    ? datesFlexNoteHtml(`Stay pricing for <strong>${esc(formatStayWindowShort(dateWin))}</strong>.`, "stayDatesFlexNote")
+    : "";
+  const stayWindowLine = formatStayWindowShort(dateWin);
+
+  grid.innerHTML = stayDatesNote + list.map(({ stay, totalUsd, roomUsd, t }, idx) => {
     const myVote = state.profileId ? state.votes[state.profileId]?.[stay.id]?.vote : null;
-    const priced = totalUsd != null;
-    const mainPrice = priced ? fmt(totalUsd / groupSize()) : "";
+    const split = safePerPerson(totalUsd, nights);
+    const priced = split?.pp != null;
+    const mainPrice = priced ? fmt(split.pp) : "";
 
     const isConf = stay.confirmed && nights === 7 && priced;
     const isWedding = !!stay.weddingHotel;
@@ -6940,10 +7057,11 @@ function renderStaysInner() {
             <div class="card-meta-r">${ICON.star}${esc(String(stay.rating).split("/")[0])}</div>
           </div>
           <div class="card-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ${esc(stay.vinuelas)} to venue${statusNote ? ` · <span class="muted">${esc(statusNote)}</span>` : ""}</div>
+          ${!dateWin.all ? `<div class="card-dates" data-stay-dates>${esc(stayWindowLine)}</div>` : ""}
           <div class="card-price-line">
             ${priced ? `<div class="price-big">${mainPrice} <span>per person</span></div>
-            <div class="price-group">${nights} nights · per person</div>` : `<div class="price-big price-request">${GROUP_RATE}</div>
-            <div class="price-group">${nights} nights · on request</div>`}
+            <div class="price-group">${nights} night${nights === 1 ? "" : "s"} · per person</div>` : `<div class="price-big price-request">${GROUP_RATE}</div>
+            <div class="price-group">${nights} night${nights === 1 ? "" : "s"} · on request</div>`}
           </div>
           ${voteButtons(stay.id, myVote, "data-svote")}
           ${listingBtn(stay, "listing-btn-card")}
@@ -6952,7 +7070,8 @@ function renderStaysInner() {
     `;
   }).join("");
 
-  resetDeck("staysGrid", [state.dates, state.stayCat, state.staySort, state.stayVotedOnly, state.mapArea, state.areas.join(",")].join("|"));
+  resetDeck("staysGrid", [state.dates, state.customArrive, state.customDepart, state.stayCat, state.staySort, state.stayVotedOnly, state.mapArea, state.areas.join(",")].join("|"));
+  wireDatesFlexNote(grid);
   grid.querySelectorAll("[data-open-stay]").forEach(el => el.addEventListener("click", e => { if (e.target.closest("[data-listing-link]")) return; openStaySheet(el.dataset.openStay); }));
   wireGalleries(grid);
   wireVotes(grid, "data-svote");
@@ -6980,6 +7099,8 @@ function resetSheetChrome() {
   openSheetStayId = null;
   const sheet = document.getElementById("sheetContent");
   const bd = document.getElementById("sheetBackdrop");
+  closeAllTravisSelects();
+  if (sheet) destroyTravisSelectsIn(sheet);
   sheet?.classList.remove("pick-sheet", "sheet-with-foot");
   bd?.classList.remove("pick-open");
 }
@@ -7348,9 +7469,12 @@ async function renderStayModalMap(stay) {
 function openStaySheet(stayId) {
   const stay = getStay(stayId);
   if (!stay) return;
-  const nights = getSelectedNights();
+  const dateWin = exploreDateWindow();
+  const nights = dateWin.nights;
   const totalUsd = getStayCostForNights(stay, nights);
+  const split = safePerPerson(totalUsd, nights);
   const t = getTally(stay.id);
+  const stayWindowLine = formatStayWindowShort(dateWin);
 
   const content = prepDetailSheet();
   content.innerHTML = `
@@ -7362,13 +7486,14 @@ function openStaySheet(stayId) {
           <div class="sheet-title">${esc(stay.name)}</div>
           ${stay.weddingHotel ? `<div style="margin:4px 0">${WEDDING_BADGE_INLINE}</div>` : ""}
           <div class="sheet-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ★ ${esc(stay.rating)} (${esc(stay.reviews)})</div>
+          <div class="sheet-dates" data-stay-dates>${esc(stayWindowLine)}</div>
         </div>
       </div>
       ${sheetAvsRow(stay.id)}
 
       <div class="split-grid">
-        ${totalUsd != null ? `<div class="split-box"><div class="lbl">Per person (${nights} nights)</div><div class="val">${fmt(totalUsd / groupSize())}</div></div>
-        <div class="split-box"><div class="lbl">Per person per night</div><div class="val">${fmt(totalUsd / groupSize() / nights)}</div></div>` : `<div class="split-box"><div class="lbl">Price</div><div class="val" style="font-size:15px">${GROUP_RATE}</div></div>`}
+        ${split?.pp != null ? `<div class="split-box"><div class="lbl">Per person (${nights} night${nights === 1 ? "" : "s"})</div><div class="val">${fmt(split.pp)}</div></div>
+        <div class="split-box"><div class="lbl">Per person per night</div><div class="val">${split.ppn != null ? fmt(split.ppn) : "—"}</div></div>` : `<div class="split-box"><div class="lbl">Price</div><div class="val" style="font-size:15px">${GROUP_RATE}</div></div>`}
       </div>
 
       <div class="sheet-sec">
@@ -7693,10 +7818,17 @@ function renderRound2Box(r2Flight, r2Stay) {
     const avail = shortlist.filter(x => !proposedIds.has(x.id));
     const pickHtml = avail.length ? `
       <div class="r2-pick-row">
-        <select class="r2-select" data-r2-select="${kind}" aria-label="Propose final ${kind}">
-          <option value="">Propose ${r2.options.length ? "another option…" : "Option A…"}</option>
-          ${avail.map(x => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join("")}
-        </select>
+        ${travisSelectHtml({
+          variant: "boxed",
+          align: "start",
+          ariaLabel: `Propose final ${kind}`,
+          value: "",
+          options: [
+            { value: "", label: `Propose ${r2.options.length ? "another option…" : "Option A…"}` },
+            ...avail.map((x) => ({ value: x.id, label: x.label })),
+          ],
+          attrs: { "data-r2-select": kind },
+        })}
         <button type="button" class="r2-btn" data-r2-propose="${kind}">Propose</button>
       </div>
     ` : "";
@@ -7724,6 +7856,7 @@ function renderRound2Box(r2Flight, r2Stay) {
     return { id: s.id, t, label: `${s.name} (${s.area}) · ${tot != null ? moneyText(tot / groupSize()) + " pp" : GROUP_RATE}${t.yesPpl ? " · " + t.yesPpl + "/" + groupSize() + " yes" : ""}`, price: tot ?? Infinity };
   }).sort((a, b) => b.t.score - a.t.score || a.price - b.price).slice(0, 10);
 
+  destroyTravisSelectsIn(el);
   el.innerHTML = `
     <section class="r2-box compact ${r2Open ? "open" : ""}" aria-label="Final round">
       <button type="button" class="r2-toggle" id="r2Toggle" aria-expanded="${r2Open}">
@@ -7743,6 +7876,7 @@ function renderRound2Box(r2Flight, r2Stay) {
     </section>
   `;
 
+  mountAllTravisSelects(el);
   el.querySelectorAll("[data-r2-accept]").forEach(btn => {
     btn.addEventListener("click", () => {
       const [kind, itemId] = btn.dataset.r2Accept.split(":");
@@ -9567,8 +9701,18 @@ function pickCardHtml(item, voteAttr, opts = {}) {
   const photo = pickPhotoForItem(item);
   const attr = voteAttr || pickVoteAttr(item);
   const imgLoading = opts.eager ? "eager" : "lazy";
+  const dateIso = activityDateIso(item);
+  const dateWin = exploreDateWindow();
+  const dateActive = !dateWin.all;
+  const inWindow = dateIso ? isoInExploreWindow(dateIso, dateWin) : false;
+  const dateChip = dateActive
+    ? (dateIso
+      ? `<span class="pick-date-chip ${inWindow ? "in-window" : "out-window"}">${esc(dayMeta(dateIso).shortBadge || dateIso)}</span>`
+      : `<span class="pick-date-chip anytime">Anytime</span>`)
+    : (dateIso ? `<span class="pick-date-chip">${esc(dayMeta(dateIso).shortBadge || dateIso)}</span>` : "");
+  const cardClass = ["pick-card", dateActive && dateIso && inWindow ? "pick-card--dated" : "", dateActive && !dateIso ? "pick-card--anytime" : ""].filter(Boolean).join(" ");
   return `
-    <article class="pick-card" data-pick-id="${esc(item.id)}">
+    <article class="${cardClass}" data-pick-id="${esc(item.id)}"${dateIso ? ` data-act-date="${esc(dateIso)}"` : ""}>
       <div class="pick-card-media">
         <img class="pick-card-photo" src="${esc(photo)}" alt="" loading="${imgLoading}" decoding="async" />
         ${badgeLabel ? `<span class="${badgeClass}">${esc(badgeLabel)}</span>` : ""}
@@ -9577,7 +9721,7 @@ function pickCardHtml(item, voteAttr, opts = {}) {
         <div class="pick-card-head">
           <div class="pick-card-copy">
             <div class="pick-card-title">${esc(item.name)}</div>
-            ${meta ? `<div class="pick-card-meta">${esc(meta)}</div>` : ""}
+            ${meta || dateChip ? `<div class="pick-card-meta">${[meta, dateChip].filter(Boolean).join(" · ")}</div>` : ""}
             ${note ? `<div class="pick-card-note">${esc(note)}</div>` : ""}
           </div>
           <button type="button" class="${calClass}" ${calAttr} title="${esc(calTitle)}" aria-label="${esc(calTitle)}">${ICON.calendar}</button>
@@ -9658,7 +9802,8 @@ function renderActGroupedAll() {
   const previewLimit = isDesktopLayout() ? 6 : 3;
   const order = ["food", "culture", "entertainment", "outdoors", "business"];
   const groups = order.map(id => {
-    const items = id === "food" ? allFoodItems() : allExploreActivities().filter(a => activitySectionOf(a) === id);
+    const raw = id === "food" ? allFoodItems() : allExploreActivities().filter(a => activitySectionOf(a) === id);
+    const items = id === "food" ? raw : partitionActivitiesByDates(raw).visible;
     return { id, items, meta: ACTIVITY_SECTION_META[id] };
   }).filter(g => g.items.length > 0);
 
@@ -9688,11 +9833,22 @@ function renderExploreActivities() {
   document.getElementById("actFoodSubFilters")?.classList.toggle("hidden", state.actSection !== "food");
 
   const section = ACTIVITY_SECTIONS.includes(state.actSection) ? state.actSection : "all";
+  const outside = activityOutsideCount(section);
+  const outsideNote = outside > 0
+    ? datesFlexNoteHtml(
+      `${outside} scheduled pick${outside === 1 ? "" : "s"} fall outside these dates — flexible picks stay available.`,
+      "actDatesFlexNote"
+    )
+    : (!exploreDateWindow().all
+      ? datesFlexNoteHtml(`Showing picks for <strong>${esc(formatStayWindowShort())}</strong>. Flexible picks stay available.`, "actDatesFlexNote")
+      : "");
+
   if (section === "all") {
     const total = activitySectionCount("all");
     if (meta) meta.textContent = `${total} picks · grouped by type`;
     list.classList.add("pick-list--grouped");
-    list.innerHTML = total ? renderActGroupedAll() : '<div class="empty">No activities yet.</div>';
+    list.innerHTML = (outsideNote || "") + (total ? renderActGroupedAll() : '<div class="empty">No activities yet.</div>');
+    wireDatesFlexNote(list);
     wireExploreActList(list);
     return;
   }
@@ -9705,8 +9861,11 @@ function renderExploreActivities() {
       ? `${items.length} food & drink pick${items.length === 1 ? "" : "s"}`
       : `${items.length} ${label.toLowerCase()} pick${items.length === 1 ? "" : "s"}`;
   }
-  list.innerHTML = items.map((item, idx) => pickCardHtml(item, null, { eager: idx < 2 })).join("")
-    || `<div class="empty">No ${esc(label.toLowerCase())} picks yet.</div>`;
+  list.innerHTML = (outsideNote || "") + (
+    items.map((item, idx) => pickCardHtml(item, null, { eager: idx < 2 })).join("")
+    || `<div class="empty">No ${esc(label.toLowerCase())} picks yet.${outside ? `<br><button type="button" class="empty-btn" data-reset-explore-dates>Show all dates</button>` : ""}</div>`
+  );
+  wireDatesFlexNote(list);
   wireExploreActList(list);
 }
 function renderExplore() {
@@ -10200,11 +10359,8 @@ document.getElementById("fltVotedOnlyBtn")?.addEventListener("click", () => {
   state.fltVotedOnly = !state.fltVotedOnly;
   renderFlights();
 });
-document.getElementById("fltSort").addEventListener("change", e => {
+document.getElementById("fltSort")?.addEventListener("change", e => {
   state.fltSort = e.target.value;
-  fitSortSelect(e.target);
-  // Safari keeps :focus-visible on <select> after picking; drop the ring.
-  e.target.blur();
   renderFlights();
 });
 document.querySelectorAll("#stayCatPills [data-scat]").forEach(btn => {
@@ -10265,11 +10421,8 @@ document.querySelectorAll("#foodFilterPills [data-foodf]").forEach(btn => {
   });
 });
 if (PLAN_TABS.includes(planParam)) state.planTab = planParam;
-document.getElementById("staySort").addEventListener("change", e => {
+document.getElementById("staySort")?.addEventListener("change", e => {
   state.staySort = e.target.value;
-  fitSortSelect(e.target);
-  // Safari keeps :focus-visible on <select> after picking; drop the ring.
-  e.target.blur();
   renderStays();
 });
 document.querySelectorAll("#resTabPills .cat-pill").forEach(btn => {
@@ -10290,14 +10443,12 @@ document.getElementById("resNoVetoBtn")?.addEventListener("click", () => {
 });
 document.getElementById("resSort")?.addEventListener("change", e => {
   state.resSort = e.target.value;
-  fitSortSelect(e.target);
-  // Safari keeps :focus-visible on <select> after picking; drop the ring.
-  e.target.blur();
   renderResults();
 });
 document.getElementById("shareSummaryBtn").addEventListener("click", copyGroupSummary);
-window.addEventListener("resize", () => { syncCurrencyUI(false); syncSegThumb(false); fitAllSortSelects(); });
-if (document.fonts?.ready) document.fonts.ready.then(() => { syncCurrencyUI(false); syncSegThumb(false); fitAllSortSelects(); });
+window.addEventListener("resize", () => { syncCurrencyUI(false); syncSegThumb(false); });
+if (document.fonts?.ready) document.fonts.ready.then(() => { syncCurrencyUI(false); syncSegThumb(false); });
+mountAllTravisSelects(document);
 
 hydrateCalendar();
 hydrateGuideImports();
@@ -11715,12 +11866,6 @@ function flightEngineLinks(f) {
   document.getElementById("datesToggleBtn")?.addEventListener("click", () => {
     if (state.nav !== "explore") return;
     setDatesOpen(!(state.datesOpen !== false));
-  });
-
-  document.getElementById("datesEditBtn")?.addEventListener("click", () => {
-    if (state.nav !== "explore") return;
-    if (state.datesOpen === false) setDatesOpen(true);
-    openExploreDateRangePicker();
   });
 
   // Restore dates open/collapsed from saved UI state (Explore-only strip/toggle)

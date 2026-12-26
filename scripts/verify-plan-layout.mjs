@@ -56,8 +56,9 @@ async function measureChrome(page, { expectDock = true } = {}) {
     const bell = q("#notiBellBtn");
     const curr = q("#currSwitch") || q(".curr-switch");
     const cal = q("#datesToggleBtn");
-    const datesEdit = q("#datesEditBtn");
+    const datesMore = q("#datesMoreBtn, #dateStrip [data-dates-more]");
     const datesWrap = q("#dateStripWrap");
+    const dateStrip = q("#dateStrip");
     const exploreTabs = q("#exploreTabs");
     const exploreTabsRow = q("#exploreTabsRow");
     const dock = q(".bottom-nav");
@@ -103,7 +104,13 @@ async function measureChrome(page, { expectDock = true } = {}) {
       calInHeader,
       stripInHeader,
       stripUnderTabs,
-      pencilVisible: !!(datesEdit && datesVisible && datesEdit.getBoundingClientRect().height > 2),
+      moreDatesVisible: !!(
+        datesMore &&
+        datesVisible &&
+        dateStrip?.contains(datesMore) &&
+        datesMore.getBoundingClientRect().height > 2
+      ),
+      moreDatesPinned: !!(datesMore && datesVisible && datesMore.closest(".date-strip-inner") && !dateStrip?.contains(datesMore)),
       header: box(header),
       top: box(top),
       brand: box(brand),
@@ -298,7 +305,8 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
       if (step.label === "explore-flights" || step.label === "explore-again") {
         // dates open by default
         if (!m.datesVisible) failures.push(`${step.label}: dates strip should be visible on Explore (open)`);
-        if (!m.pencilVisible) failures.push(`${step.label}: pencil custom-dates button should be visible with date strip`);
+        if (!m.moreDatesVisible) failures.push(`${step.label}: More custom-dates pill should be visible inside the date chips strip`);
+        if (m.moreDatesPinned) failures.push(`${step.label}: More custom-dates control must scroll with chips (not pinned beside strip)`);
       }
       // Avatar must stay a true circle on mobile (no stretched oval)
       if (width <= 430 && m.avatar) {

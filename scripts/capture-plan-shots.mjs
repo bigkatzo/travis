@@ -175,14 +175,15 @@ const browser = await chromium.launch({ headless: true });
   const deskDates = await page.evaluate(() => {
     const cal = document.getElementById("datesToggleBtn");
     const strip = document.getElementById("dateStripWrap");
-    const pencil = document.getElementById("datesEditBtn");
+    const more = document.getElementById("datesMoreBtn") || document.querySelector("#dateStrip [data-dates-more]");
+    const dateStrip = document.getElementById("dateStrip");
     const tabsRow = document.getElementById("exploreTabsRow");
     return {
       calInHeader: !!cal?.closest(".header-actions, #datesToggleSlot"),
       calInlineTabs: !!(tabsRow && cal && tabsRow.contains(cal)),
       stripInHeader: !!strip?.closest("#dateStripDesktopHost, .header-collapse"),
       stripUnderTabs: !!strip?.closest("#exploreTabsBand, #dateStripMobileHost"),
-      pencilOk: !!pencil && !!strip?.contains(pencil),
+      moreOk: !!more && !!dateStrip?.contains(more),
       datesPressed: cal?.getAttribute("aria-pressed"),
       slotReserved: !!document.getElementById("datesToggleSlot"),
       placement: document.documentElement.dataset.datesChrome || null,
@@ -197,7 +198,7 @@ const browser = await chromium.launch({ headless: true });
     deskDates.calInlineTabs ||
     !deskDates.stripInHeader ||
     deskDates.stripUnderTabs ||
-    !deskDates.pencilOk ||
+    !deskDates.moreOk ||
     deskDates.datesPressed !== "true" ||
     deskDates.actionsOrder?.[0] !== "datesToggleSlot"
   ) {
@@ -286,7 +287,7 @@ const browser = await chromium.launch({ headless: true });
       ),
       calendarVisible: !!document.getElementById("datesToggleBtn"),
       datesPressed: document.getElementById("datesToggleBtn")?.getAttribute("aria-pressed"),
-      pencilVisible: !!document.getElementById("datesEditBtn"),
+      moreVisible: !!(document.getElementById("datesMoreBtn") || document.querySelector("#dateStrip [data-dates-more]")),
     };
   });
   console.log("TOP_STATE", JSON.stringify(topState));
@@ -323,8 +324,8 @@ const browser = await chromium.launch({ headless: true });
     console.error("FAIL: right cluster order should be currency → profile → bell", clusterOrder);
     process.exitCode = 1;
   }
-  if (!topState.calendarVisible || topState.datesPressed !== "true" || !topState.pencilVisible) {
-    console.error("FAIL: calendar toggle + pencil should be visible and dates open by default", topState);
+  if (!topState.calendarVisible || topState.datesPressed !== "true" || !topState.moreVisible) {
+    console.error("FAIL: calendar toggle + More dates pill should be visible and dates open by default", topState);
     process.exitCode = 1;
   }
   // Calendar must sit inline with Explore tabs (not in the top header actions)
@@ -333,6 +334,8 @@ const browser = await chromium.launch({ headless: true });
     const tabs = document.getElementById("exploreTabs");
     const row = document.getElementById("exploreTabsRow");
     const pin = document.getElementById("pinTabsRow");
+    const more = document.getElementById("datesMoreBtn") || document.querySelector("#dateStrip [data-dates-more]");
+    const dateStrip = document.getElementById("dateStrip");
     const calBox = cal?.getBoundingClientRect();
     const tabsBox = tabs?.getBoundingClientRect();
     const inHeader = !!cal?.closest(".header-actions");
@@ -346,7 +349,7 @@ const browser = await chromium.launch({ headless: true });
       tabsRight: tabsBox ? Math.round(tabsBox.right) : null,
       sameRow: calBox && tabsBox ? Math.abs(calBox.top - tabsBox.top) < 8 : false,
       pinHasCalendar: !!pin?.querySelector("#datesToggleBtn"),
-      pencilInStrip: !!document.querySelector("#dateStripWrap #datesEditBtn"),
+      moreInStrip: !!(more && dateStrip?.contains(more)),
     };
   });
   console.log("CALENDAR_POS", JSON.stringify(calPos));
@@ -358,8 +361,8 @@ const browser = await chromium.launch({ headless: true });
     console.error("FAIL: calendar icon must sit immediately right of Explore tabs", calPos);
     process.exitCode = 1;
   }
-  if (!calPos.pencilInStrip) {
-    console.error("FAIL: pencil custom-dates button must live in the date strip", calPos);
+  if (!calPos.moreInStrip) {
+    console.error("FAIL: More custom-dates pill must live inside the scrollable date chips strip", calPos);
     process.exitCode = 1;
   }
   // Minimalist active style: same neutral shell as bell (no green ring/fill when open)

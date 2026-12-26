@@ -2850,7 +2850,10 @@ export const ATTRACTIONS = [
 
 /** Voteable Explore → Activities catalog (experiences; Food is a sibling subsection under Activities). */
 export const EXPLORE_ACTIVITIES = [
-  { id: "xp-toledo", name: "Day trip to Toledo", area: "Toledo", tag: "Day trip", section: "outdoors", photo: PHOTOS.travel, note: "Wedding group outing · Thu 27 May", couple: true },
+  { id: "xp-toledo", name: "Day trip to Toledo", area: "Toledo", tag: "Day trip", section: "outdoors", photo: PHOTOS.travel, note: "Wedding group outing · Thu 27 May", date: "2027-05-27", couple: true },
+  { id: "xp-previa", name: "La Previa", area: "Madrid", tag: "Wedding", section: "entertainment", photo: PHOTOS.cultureShow, note: "Young guests · Thu 27 May · 21:00", date: "2027-05-27", couple: true },
+  { id: "xp-shabbat", name: "Shabbat Dinner", area: "Madrid", tag: "Wedding", section: "entertainment", photo: PHOTOS.dining, note: "Fri 28 May · 20:30", date: "2027-05-28", couple: true },
+  { id: "xp-wedding", name: "Wedding Day", area: "Castillo de Viñuelas", tag: "Wedding", section: "culture", photo: PHOTOS.palacio, note: "Sun 30 May · ceremony & celebration", date: "2027-05-30", couple: true },
   { id: "xp-prado", name: "Museo del Prado", area: "Retiro", tag: "Museum", section: "culture", photo: PHOTOS.museum, note: "Spain's landmark art museum — go early", couple: false, lat: 40.41379, lng: -3.69204 },
   { id: "xp-thyssen", name: "Thyssen-Bornemisza", area: "Paseo del Prado", tag: "Museum", section: "culture", photo: PHOTOS.museum, note: "Pair with Prado for a full art morning", couple: true },
   { id: "xp-retiro", name: "El Retiro Park", area: "Retiro", tag: "Park", section: "outdoors", photo: PHOTOS.park, note: "Puerta de Alcalá to Palacio de Cristal", couple: true, lat: 40.41495, lng: -3.68328 },
