@@ -457,7 +457,7 @@ export default function CreateTripPage() {
               onComposerChange={setComposer}
               onSendMessage={() => void onChatSend()}
               onWidgetSubmit={(a) => void onWidgetSubmit(a)}
-              composerPlaceholder="Or type a reply..."
+              composerPlaceholder="Ask Travis anything"
               footer={
                 context.destination ? (
                   <button

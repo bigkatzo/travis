@@ -8597,12 +8597,49 @@ let travisOpen = false;
 let travisThread = [];
 let travisConstraints = [];
 let travisVvCleanup = null;
+let travisStickToBottom = true;
+let travisLastVvHeight = null;
+let travisMsgsScrollWired = false;
 
-function isCoarsePointer() {
+function focusTravisInput() {
+  const input = document.getElementById("travisInput");
+  if (!input) return;
   try {
-    if (window.matchMedia("(pointer: coarse)").matches) return true;
-  } catch { /* ignore */ }
-  return "ontouchstart" in window || (navigator.maxTouchPoints || 0) > 0;
+    input.focus({ preventScroll: true });
+  } catch {
+    try { input.focus(); } catch { /* ignore */ }
+  }
+}
+
+function travisMsgsNearBottom(el, threshold = 96) {
+  if (!el) return true;
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= threshold;
+}
+
+function scrollTravisMsgs({ force = false, behavior } = {}) {
+  const el = document.getElementById("travisMsgs");
+  if (!el) return;
+  if (!force && !travisStickToBottom && !travisMsgsNearBottom(el)) return;
+  travisStickToBottom = true;
+  const motion = behavior ?? (reducedMotion ? "auto" : "smooth");
+  try {
+    el.scrollTo({ top: el.scrollHeight, behavior: motion });
+  } catch {
+    el.scrollTop = el.scrollHeight;
+  }
+}
+
+function wireTravisMsgsScrollTracking() {
+  const el = document.getElementById("travisMsgs");
+  if (!el || travisMsgsScrollWired) return;
+  travisMsgsScrollWired = true;
+  el.addEventListener(
+    "scroll",
+    () => {
+      travisStickToBottom = travisMsgsNearBottom(el);
+    },
+    { passive: true },
+  );
 }
 
 function syncTravisSheetToVisualViewport() {
@@ -8617,6 +8654,7 @@ function syncTravisSheetToVisualViewport() {
     sheet.style.bottom = "";
     sheet.style.maxHeight = "";
     sheet.style.transform = "";
+    travisLastVvHeight = null;
     return;
   }
   const vv = window.visualViewport;
@@ -8631,6 +8669,14 @@ function syncTravisSheetToVisualViewport() {
   sheet.style.maxHeight = "none";
   sheet.style.top = `${top}px`;
   sheet.style.height = height != null ? `${height}px` : "100dvh";
+  // Keyboard open: viewport shrinks — keep the latest message above the composer
+  if (height != null) {
+    const prev = travisLastVvHeight;
+    if (prev != null && height < prev - 24) {
+      scrollTravisMsgs({ force: true });
+    }
+    travisLastVvHeight = height;
+  }
 }
 
 function startTravisViewportPin() {
@@ -8656,6 +8702,7 @@ function startTravisViewportPin() {
       sheet.style.maxHeight = "";
       sheet.style.transform = "";
     }
+    travisLastVvHeight = null;
     travisVvCleanup = null;
   };
 }
@@ -8676,12 +8723,14 @@ function openTravisAssistant() {
     travisOpen = false;
     return;
   }
+  // Mount/display first so iOS Safari accepts focus in this user gesture
   bd.classList.remove("hidden");
   sheet.classList.remove("hidden");
   bd.setAttribute("aria-hidden", "false");
   document.querySelectorAll("[data-open-travis]").forEach(b => b.setAttribute("aria-pressed", "true"));
   const sub = document.getElementById("travisAssistSub");
   if (sub) sub.textContent = state.profileId ? `Helping ${travelerName()} · Madrid May 2027` : "Madrid wedding · May 2027";
+  wireTravisMsgsScrollTracking();
   renderTravisChips();
   if (!travisThread.length) {
     travisThread.push({
@@ -8689,12 +8738,10 @@ function openTravisAssistant() {
       html: greetTravisHtml(),
     });
   }
-  renderTravisMsgs();
+  renderTravisMsgs({ forceScroll: true });
   startTravisViewportPin();
-  // Don't auto-focus on touch/mobile — avoids iOS keyboard jump + zoom on open
-  if (!isCoarsePointer()) {
-    document.getElementById("travisInput")?.focus();
-  }
+  // Synchronous focus in the tap/click gesture opens the keyboard immediately
+  focusTravisInput();
 }
 function closeTravisAssistant() {
   if (!travisOpen) return;
@@ -8733,9 +8780,10 @@ function jumpFromTravisChat(tab, selector) {
   requestAnimationFrame(() => requestAnimationFrame(go));
 }
 
-function renderTravisMsgs() {
+function renderTravisMsgs({ forceScroll = false } = {}) {
   const el = document.getElementById("travisMsgs");
   if (!el) return;
+  const shouldStick = forceScroll || travisStickToBottom || travisMsgsNearBottom(el);
   el.innerHTML = travisThread.map(m => {
     if (m.role === "user") return `<div class="travis-msg user">${esc(m.text)}</div>`;
     const hasPrev = /class="travis-prev/.test(m.html || "");
@@ -8768,7 +8816,7 @@ function renderTravisMsgs() {
     openCalDay(b.dataset.jumpCalendar || null);
   }));
   el.querySelectorAll("[data-chip]").forEach(b => b.addEventListener("click", () => sendTravisMessage(b.dataset.chip)));
-  el.scrollTop = el.scrollHeight;
+  if (shouldStick) scrollTravisMsgs({ force: true });
 }
 
 function travisPrevHtml({ jumpAttr, thumb, kicker, tag, sub, priceHtml }) {
@@ -9106,20 +9154,24 @@ function travisReply(text) {
 function sendTravisMessage(text) {
   const msg = String(text || "").trim();
   if (!msg) return;
+  travisStickToBottom = true;
   travisThread.push({ role: "user", text: msg });
   const willScan = isGuideImportIntent(msg) && !scanGuideInput(msg, { target: detectGuideTarget(msg) }).needsInput;
   if (willScan) {
     travisThread.push({ role: "bot", html: `<p class="travis-scanning"><span class="travis-scan-dot" aria-hidden="true"></span>Travis is scanning your guide…</p>` });
-    renderTravisMsgs();
+    renderTravisMsgs({ forceScroll: true });
+    focusTravisInput();
     window.setTimeout(() => {
       const last = travisThread[travisThread.length - 1];
       if (last && last.role === "bot") last.html = travisReply(msg);
-      renderTravisMsgs();
+      renderTravisMsgs({ forceScroll: true });
+      focusTravisInput();
     }, 700);
     return;
   }
   travisThread.push({ role: "bot", html: travisReply(msg) });
-  renderTravisMsgs();
+  renderTravisMsgs({ forceScroll: true });
+  focusTravisInput();
 }
 
 try {
@@ -9642,12 +9694,22 @@ document.querySelectorAll("[data-home-go]").forEach(b => b.addEventListener("cli
 document.querySelectorAll("[data-open-travis]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); openTravisAssistant(); }));
 document.getElementById("travisCloseBtn")?.addEventListener("click", closeTravisAssistant);
 document.getElementById("travisBackdrop")?.addEventListener("click", closeTravisAssistant);
+(function wireTravisComposeKeepFocus() {
+  const sendBtn = document.getElementById("travisSendBtn");
+  const keepFocus = (e) => {
+    // Prevent the send control from stealing focus so the iOS keyboard stays open
+    e.preventDefault();
+  };
+  sendBtn?.addEventListener("pointerdown", keepFocus);
+  sendBtn?.addEventListener("mousedown", keepFocus);
+})();
 document.getElementById("travisCompose")?.addEventListener("submit", e => {
   e.preventDefault();
   const input = document.getElementById("travisInput");
   const text = input?.value || "";
   if (input) input.value = "";
   sendTravisMessage(text);
+  focusTravisInput();
 });
 document.getElementById("sheetBackdrop").addEventListener("click", e => {
   if (e.target.id === "sheetBackdrop") {

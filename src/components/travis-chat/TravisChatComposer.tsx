@@ -35,20 +35,24 @@ type Props = {
   className?: string;
   /** Compact variant for sticky bottom bar in a thread. */
   compact?: boolean;
+  /** Optional external ref so parents can focus inside a user gesture. */
+  inputRef?: React.RefObject<HTMLTextAreaElement | null>;
 };
 
 export function TravisChatComposer({
   value,
   onChange,
   onSend,
-  placeholder = "Type a reply...",
+  placeholder = "Ask Travis anything",
   disabled = false,
   minLength = 1,
   autoFocus = false,
   className = "",
   compact = false,
+  inputRef,
 }: Props) {
-  const ref = useRef<HTMLTextAreaElement>(null);
+  const localRef = useRef<HTMLTextAreaElement>(null);
+  const ref = inputRef ?? localRef;
   const canSend = !disabled && value.trim().length >= minLength;
 
   useEffect(() => {
@@ -58,11 +62,38 @@ export function TravisChatComposer({
     const min = compact ? 44 : 52;
     const max = compact ? 120 : 160;
     el.style.height = `${Math.min(Math.max(el.scrollHeight, min), max)}px`;
-  }, [value, compact]);
+  }, [value, compact, ref]);
 
   useEffect(() => {
-    if (autoFocus) ref.current?.focus();
-  }, [autoFocus]);
+    if (!autoFocus) return;
+    const el = ref.current;
+    if (!el) return;
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+      el.focus();
+    }
+  }, [autoFocus, ref]);
+
+  function keepComposerFocus(e: React.PointerEvent | React.MouseEvent) {
+    // Stop the send control from taking focus so the virtual keyboard stays open
+    e.preventDefault();
+  }
+
+  function submitAndKeepFocus() {
+    if (!canSend) return;
+    onSend();
+    const el = ref.current;
+    if (!el) return;
+    // Re-confirm focus after the send path (Enter or button)
+    queueMicrotask(() => {
+      try {
+        el.focus({ preventScroll: true });
+      } catch {
+        el.focus();
+      }
+    });
+  }
 
   return (
     <div
@@ -80,17 +111,20 @@ export function TravisChatComposer({
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
-            if (canSend) onSend();
+            submitAndKeepFocus();
           }
         }}
         placeholder={placeholder}
-        aria-label="Message"
+        aria-label="Message Travis"
+        enterKeyHint="send"
       />
       <button
         type="button"
         aria-label="Send"
         disabled={!canSend}
-        onClick={onSend}
+        onPointerDown={keepComposerFocus}
+        onMouseDown={keepComposerFocus}
+        onClick={submitAndKeepFocus}
         className={`absolute flex items-center justify-center rounded-full transition ${
           compact ? "bottom-2.5 right-2.5 h-9 w-9" : "bottom-3 right-3 h-11 w-11"
         } ${

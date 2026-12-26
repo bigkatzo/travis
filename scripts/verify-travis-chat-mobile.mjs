@@ -86,8 +86,14 @@ if (openState.scrollY !== 0) {
   // With position:fixed, browsers typically report scrollY 0
   console.log("note: scrollY while locked is", openState.scrollY);
 }
-if (openState.inputFocused) {
-  throw new Error("Chat input should not auto-focus on touch/mobile open");
+if (!openState.inputFocused) {
+  throw new Error("Chat input should auto-focus on open so the keyboard can appear");
+}
+const placeholder = await page.evaluate(
+  () => document.getElementById("travisInput")?.getAttribute("placeholder") || "",
+);
+if (placeholder !== "Ask Travis anything") {
+  throw new Error(`Expected placeholder "Ask Travis anything", got "${placeholder}"`);
 }
 
 const shotPath = join(OUT, "travis-chat-drawer-mobile-dark.png");
