@@ -254,7 +254,11 @@ export function sanitizeStore(store: DemoStore): DemoStore {
   const trips = dedupeById(unified.trips).map((t) => {
     const url = t.coverImageUrl || "";
     const isPlaceholder =
-      !url || url.includes("og-image") || url.endsWith(".svg") || url.includes("voyager");
+      !url ||
+      url.includes("og-image") ||
+      url.endsWith(".svg") ||
+      url.includes("voyager") ||
+      url.includes("travis-body");
     if (!isPlaceholder) return t;
     if (
       canonicalizeMadridTripId(t.id) === MADRID_CANONICAL_TRIP_ID ||

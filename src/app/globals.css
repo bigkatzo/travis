@@ -232,7 +232,7 @@ textarea {
 }
 
 /* Mascot orbital ring drift */
-@keyframes voyager-ring-drift {
+@keyframes travis-ring-drift {
   0%,
   100% {
     transform: rotate(-2deg) translateY(0);
@@ -241,12 +241,12 @@ textarea {
     transform: rotate(3deg) translateY(1px);
   }
 }
-.voyager-ring {
+.travis-ring {
   transform-origin: 64px 70px;
-  animation: voyager-ring-drift 5s ease-in-out infinite;
+  animation: travis-ring-drift 5s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .voyager-ring {
+  .travis-ring {
     animation: none;
   }
 }
@@ -625,11 +625,11 @@ html[data-theme="dark"] {
   }
 
   /* Floating Travis FAB — right edge on desktop */
-  .voyager-fab {
+  .travis-fab {
     bottom: 28px !important;
     right: 22px !important;
   }
-  .voyager-fab .voyager-fab-label {
+  .travis-fab .travis-fab-label {
     display: none;
   }
   .travis-assistant-overlay {
@@ -737,12 +737,12 @@ html[data-theme="dark"] {
 }
 
 /*
- * Hero Voyager OVNI hover — silky sine-wave float on an INNER wrapper.
+ * Hero Travis OVNI hover — silky sine-wave float on an INNER wrapper.
  * Outer fly-in (framer-motion) settles at identity; this loop is delayed
- * by --voyager-intro-delay so amplitude starts from 0 with zero seam.
+ * by --travis-intro-delay so amplitude starts from 0 with zero seam.
  * Tilt is phase-offset from vertical bob for a weightless UFO feel.
  */
-@keyframes voyager-ovni-float {
+@keyframes travis-ovni-float {
   0% {
     transform: translate3d(0, 0, 0) rotate(0deg);
   }
@@ -766,18 +766,18 @@ html[data-theme="dark"] {
   }
 }
 
-.voyager-ovni-hover {
+.travis-ovni-hover {
   transform: translate3d(0, 0, 0) rotate(0deg);
   transform-origin: 50% 55%;
   will-change: transform;
-  animation: voyager-ovni-float 5.1s cubic-bezier(0.37, 0, 0.63, 1) infinite;
-  animation-delay: var(--voyager-intro-delay, 1.25s);
+  animation: travis-ovni-float 5.1s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  animation-delay: var(--travis-intro-delay, 1.25s);
   animation-fill-mode: both;
   backface-visibility: hidden;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .voyager-ovni-hover {
+  .travis-ovni-hover {
     animation: none !important;
   }
 }

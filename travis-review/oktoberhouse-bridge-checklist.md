@@ -31,4 +31,4 @@ Source: github.com/bigkatzo/oktoberhouse @ 8e72d23 (Madrid wedding demo seed in 
 | Tab (expenses) | Yes (Travis addition) | `/app/trips/[id]` Tab |
 | Assistant | Yes (Travis addition) | trip assistant |
 | Landing marketing | Yes | `/` LandingPage |
-| Voyager eyes | Yes | Voyager.tsx + brand SVGs |
+| Travis eyes | Yes | Travis.tsx + brand SVGs |

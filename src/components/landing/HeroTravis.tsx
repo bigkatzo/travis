@@ -2,23 +2,23 @@
 
 import type { CSSProperties } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { Voyager } from "@/components/voyager/Voyager";
+import { Travis } from "@/components/travis/Travis";
 
-/** Keep in sync with FlightTrail draw-in + CSS `--voyager-intro-delay`. */
-const VOYAGER_INTRO_DURATION = 1.25;
+/** Keep in sync with FlightTrail draw-in + CSS `--travis-intro-delay`. */
+const TRAVIS_INTRO_DURATION = 1.25;
 
 const LAND_EASE = [0.22, 1, 0.36, 1] as const;
 const SETTLE_EASE = [0.37, 0, 0.63, 1] as const;
 
 /**
- * Hero lockup Voyager — UFO fly-in on an outer wrapper, then a seamless
+ * Hero lockup Travis — UFO fly-in on an outer wrapper, then a seamless
  * CSS sine-wave hover on an inner wrapper (zero snap at settle).
  * Sizes stay locked to the Travis "T" (112 mobile / 116 lg / 128 xl).
  */
-export function HeroVoyager() {
+export function HeroTravis() {
   const reduce = useReducedMotion();
   const delayStyle = {
-    ["--voyager-intro-delay"]: `${VOYAGER_INTRO_DURATION}s`,
+    ["--travis-intro-delay"]: `${TRAVIS_INTRO_DURATION}s`,
   } as CSSProperties;
 
   return (
@@ -43,23 +43,23 @@ export function HeroVoyager() {
           reduce
             ? { duration: 0 }
             : {
-                duration: VOYAGER_INTRO_DURATION,
+                duration: TRAVIS_INTRO_DURATION,
                 times: [0, 0.68, 1],
                 ease: [LAND_EASE, SETTLE_EASE],
               }
         }
       >
         {/* Inner: continuous weightless hover — identity until intro delay, then sine float */}
-        <div className={reduce ? "relative z-10" : "voyager-ovni-hover relative z-10"}>
+        <div className={reduce ? "relative z-10" : "travis-ovni-hover relative z-10"}>
           <span className="inline-flex lg:hidden">
-            <Voyager size={112} expression="idle" pose="lift-off" color="#19C76B" animate={false} />
+            <Travis size={112} expression="idle" pose="lift-off" color="#19C76B" animate={false} />
           </span>
           {/* Desktop: match capital "T" cap height (~116–128px box next to 7rem Travis) */}
           <span className="hidden lg:inline-flex xl:hidden">
-            <Voyager size={116} expression="idle" pose="lift-off" color="#19C76B" animate={false} />
+            <Travis size={116} expression="idle" pose="lift-off" color="#19C76B" animate={false} />
           </span>
           <span className="hidden xl:inline-flex">
-            <Voyager size={128} expression="idle" pose="lift-off" color="#19C76B" animate={false} />
+            <Travis size={128} expression="idle" pose="lift-off" color="#19C76B" animate={false} />
           </span>
         </div>
       </motion.div>

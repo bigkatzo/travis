@@ -1,5 +1,5 @@
 /**
- * Flat #19C76B apple-touch-icon with centered white Voyager mark.
+ * Flat #19C76B apple-touch-icon with centered white Travis mark.
  */
 import fs from "node:fs";
 import path from "node:path";

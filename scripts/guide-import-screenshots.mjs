@@ -65,7 +65,7 @@ async function main() {
     await goExploreActivities(page);
     // Seed a guide import via chat so imported badges also appear
     const openTravis = page.locator("[data-open-travis], #travisFab, button:has-text(\"Travis\")").first();
-    // Prefer voyager fab
+    // Prefer travis fab
     const fab = page.locator("[data-open-travis]").first();
     if (await fab.isVisible().catch(() => false)) await fab.click();
     else await page.evaluate(() => document.querySelector("[data-open-travis]")?.click());

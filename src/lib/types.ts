@@ -8,7 +8,7 @@ export type PreferenceKind = "must" | "preference" | "dealbreaker";
 export type PreferenceStrength = "hard" | "soft";
 export type PreferenceVisibility = "group" | "anonymous_group" | "private";
 
-export type VoyagerExpression =
+export type TravisExpression =
   | "idle"
   | "thinking"
   | "searching"
@@ -18,7 +18,7 @@ export type VoyagerExpression =
   | "celebrating"
   | "sleeping";
 
-export type VoyagerPose = "cruise" | "bank" | "lift-off" | "hover";
+export type TravisPose = "cruise" | "bank" | "lift-off" | "hover";
 
 export interface Profile {
   id: string;

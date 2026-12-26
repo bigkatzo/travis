@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AppSplash, TravisBrandSplash } from "@/components/app/AppSplash";
 import { JoinWithCode } from "@/components/app/JoinWithCode";
-import { Voyager } from "@/components/voyager/Voyager";
+import { Travis } from "@/components/travis/Travis";
 import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
 import { useDemoStore } from "@/lib/demo-store";
 import { resolveTripCover } from "@/lib/trip-covers";
@@ -226,7 +226,7 @@ function AppHomePage() {
             className="flex min-w-0 items-center gap-2.5 rounded-full outline-offset-4 transition hover:opacity-90"
             aria-label="Travis — My Trips"
           >
-            <Voyager size={40} expression="idle" className="shrink-0" />
+            <Travis size={40} expression="idle" className="shrink-0" />
             <span className="font-display text-lg font-bold leading-none tracking-tight text-[var(--travis-green)] sm:text-xl">
               Travis
             </span>
@@ -259,7 +259,7 @@ function AppHomePage() {
 
         {trips.length === 0 ? (
           <section className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-10 text-center lg:py-16">
-            <Voyager size={96} expression="waiting" pose="hover" />
+            <Travis size={96} expression="waiting" pose="hover" />
             <h1 className="mt-5 font-display text-2xl font-bold tracking-tight">No trips yet</h1>
             {/*
               Avoid flex-1 in a column: it sets flex-basis:0% and can collapse h-12

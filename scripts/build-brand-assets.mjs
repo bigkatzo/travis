@@ -28,6 +28,7 @@ const RING_RIGHT =
   "M105.8 63 C111.9 65.5 115 68 115 70 C115 72.1 111.5 74.9 104.7 77.4 Q106 70 105.8 63 Z";
 
 const WORDMARK_PATH = fs
+  // External brand-kit layout still uses voyager/ for the wordmark source SVG.
   .readFileSync(path.join(SRC, "voyager/logo.svg"), "utf8")
   .match(/<path d="(M177\.[^"]+)"/)[1];
 
@@ -135,22 +136,22 @@ function mascotSvg({
     <path d="${RING_RIGHT}" fill="${color}" fill-rule="evenodd"/>
   </g>`;
     return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none" role="img" aria-label="Voyager hull">
-  <title>Voyager hull</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none" role="img" aria-label="Travis hull">
+  <title>Travis hull</title>
   ${hullOnlyGroup}
 </svg>`;
   }
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none" role="img" aria-label="Voyager">
-  <title>Voyager</title>
-  <g id="voyager">
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none" role="img" aria-label="Travis">
+  <title>Travis</title>
+  <g id="travis">
   ${hullGroup}
   ${eyesGroup}
   </g>
 </svg>`;
 }
 
-function voyagerIcon(fill, rotate = -9) {
+function travisIcon(fill, rotate = -9) {
   const e = EXPRESSIONS.idle;
   return mascotSvg({ rotate, leftEye: e.leftEye, rightEye: e.rightEye, fill });
 }
@@ -222,15 +223,15 @@ function uiIcon(name, paths) {
 }
 
 function appIcon(bg, mascotFill) {
-  const inner = voyagerIcon(mascotFill)
-    .replace(/.*?<g id="voyager">/s, "")
+  const inner = travisIcon(mascotFill)
+    .replace(/.*?<g id="travis">/s, "")
     .replace(/<\/g>\s*<\/svg>/, "");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" role="img" aria-label="Travis app icon">
   <title>Travis</title>
   <rect width="128" height="128" rx="30" fill="${bg}"/>
   <g transform="translate(14 14) scale(0.781)">
-    <g id="voyager">${inner}
+    <g id="travis">${inner}
   </g>
   </g>
 </svg>`;
@@ -266,7 +267,7 @@ write(
 
 // ——— Mascot ———
 write(
-  "mascot/voyager-body.svg",
+  "mascot/travis-body.svg",
   mascotSvg({
     rotate: -9,
     hullOnly: true,
@@ -349,7 +350,7 @@ write(
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 128 128" role="img" aria-label="Travis">
   <rect width="128" height="128" rx="28" fill="${COLORS.green}"/>
   <g transform="translate(14 14) scale(0.781)">
-    ${voyagerIcon(COLORS.white).match(/<g id="voyager">([\s\S]*)<\/g>\s*<\/svg>/)[1]}
+    ${travisIcon(COLORS.white).match(/<g id="travis">([\s\S]*)<\/g>\s*<\/svg>/)[1]}
   </g>
 </svg>`
 );
@@ -362,7 +363,7 @@ const ogMascot = mascotSvg({
   fill: COLORS.green,
 })
   .replace('width="128" height="128" viewBox="0 0 128 128"', 'width="280" height="280" viewBox="0 0 128 128"')
-  .replace("<title>Voyager</title>", "");
+  .replace("<title>Travis</title>", "");
 
 write(
   "social/og-image.svg",
@@ -384,7 +385,7 @@ write(
   <text x="80" y="340" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="42" font-weight="600" fill="${COLORS.forest}">Travel, made multiplayer.</text>
   <text x="80" y="395" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="28" font-weight="500" fill="#557066">Your group's travel agent.</text>
   <g transform="translate(880 175) scale(2.2)">
-    ${ogMascot.replace(/^[\s\S]*?<g id="voyager">/, '<g id="voyager">').replace(/<\/svg>\s*$/, "")}
+    ${ogMascot.replace(/^[\s\S]*?<g id="travis">/, '<g id="travis">').replace(/<\/svg>\s*$/, "")}
   </g>
 </svg>`
 );

@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { PlanWorkspaceEmbed } from "@/components/app/PlanWorkspaceEmbed";
-import { Voyager } from "@/components/voyager/Voyager";
+import { Travis } from "@/components/travis/Travis";
 import { GlassButton, GlassCard } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
 import {
@@ -277,7 +277,7 @@ function JoinArrivalScreen({
       />
       <div className="relative z-10 flex min-h-dvh flex-col px-5 pb-10 pt-8">
         <div className="flex items-center justify-between gap-3">
-          <Voyager size={36} expression="celebrating" pose="hover" color="#19C76B" />
+          <Travis size={36} expression="celebrating" pose="hover" color="#19C76B" />
           <CodePill code={trip.shareCode || code} />
         </div>
         <motion.div
@@ -411,7 +411,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
     return (
       <div className="travis-shell grid min-h-dvh place-items-center px-5">
         <GlassCard className="w-full max-w-sm p-6 text-center" surface="frosted">
-          <Voyager size={64} expression="concerned" className="mx-auto" />
+          <Travis size={64} expression="concerned" className="mx-auto" />
           <h1 className="mt-3 font-display text-xl font-bold">Invalid code</h1>
           <p className="mt-2 text-sm text-[var(--muted-foreground)]">
             That invite code does not look right. Check the link and try again.
@@ -444,7 +444,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
             animate={{ opacity: 1, y: 0 }}
             className="w-full max-w-sm rounded-[1.75rem] border border-white/15 bg-white/10 p-6 shadow-[0_20px_60px_rgba(0,0,0,0.35)] backdrop-blur-xl"
           >
-            <Voyager size={64} expression="waiting" pose="hover" className="mx-auto" color="#19C76B" />
+            <Travis size={64} expression="waiting" pose="hover" className="mx-auto" color="#19C76B" />
             <p className="mt-4 text-center text-xs font-bold uppercase tracking-[0.18em] text-white/65">
               Ready to join
             </p>

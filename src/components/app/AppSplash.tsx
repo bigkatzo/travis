@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { Voyager } from "@/components/voyager/Voyager";
+import { Travis } from "@/components/travis/Travis";
 import { useBodyScrollLock } from "@/lib/scroll-lock";
-import type { VoyagerExpression } from "@/lib/types";
+import type { TravisExpression } from "@/lib/types";
 
 const TRAVIS_GREEN = "#19C76B";
 
-const GLANCE_CYCLE: VoyagerExpression[] = [
+const GLANCE_CYCLE: TravisExpression[] = [
   "idle",
   "searching",
   "idle",
@@ -19,7 +19,7 @@ const GLANCE_CYCLE: VoyagerExpression[] = [
 ];
 
 /**
- * Shared minimalist Travis brand splash — flat #19C76B, white Voyager + wordmark,
+ * Shared minimalist Travis brand splash — flat #19C76B, white Travis + wordmark,
  * gentle pulse + glancing eyes (reduced-motion safe).
  *
  * Use for every generic/green Travis loading screen. Do not use for per-trip
@@ -68,7 +68,7 @@ export function TravisBrandSplash({
               }
         }
       >
-        <Voyager
+        <Travis
           size={120}
           expression={expression}
           pose="hover"

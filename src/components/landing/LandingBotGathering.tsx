@@ -7,11 +7,11 @@ import { cn } from "@/lib/utils";
 const EASE = [0.16, 1, 0.3, 1] as const;
 const EYE_COLOR = "#073B30";
 
-type BotDesign = "voyager" | "explorer" | "alien";
+type BotDesign = "travis" | "explorer" | "alien";
 
 /** Hull silhouettes from brand-kit SVGs (eyes drawn separately). */
 const HULL: Record<BotDesign, string> = {
-  voyager:
+  travis:
     "M64 19 C84.3 19 100.2 32.8 104.5 52.6 Q105 54.5 107.2 55.2 C117 58.8 123 64 123 70 C123 76.2 115.9 82.3 103.7 86 Q101.6 86.6 100.6 88.5 C93.4 102.5 80.6 110 64 110 C47.4 110 34.6 102.5 27.4 88.5 Q26.4 86.6 24.3 86 C12.1 82.3 5 76.2 5 70 C5 64 11 58.8 20.8 55.2 Q23 54.5 23.5 52.6 C27.8 32.8 43.7 19 64 19 Z M22.2 63 C16.1 65.5 13 68 13 70 C13 72.1 16.5 74.9 23.3 77.4 Q22 70 22.2 63 Z M105.8 63 C111.9 65.5 115 68 115 70 C115 72.1 111.5 74.9 104.7 77.4 Q106 70 105.8 63 Z",
   explorer:
     "M59 15 C62 12.5 66 12.5 69 15 L116 46 C121.5 49.5 122 54 116 56.5 C100 62.8 82 65 64 65 C46 65 28 62.8 12 56.5 C6 54 6.5 49.5 12 46 Z M27 66 C39 70 51 72 64 72 C77 72 89 70 101 66 C104.5 73 105 81 102 90 C96.5 104.5 83 114 64 114 C45 114 31.5 104.5 26 90 C23 81 23.5 73 27 66 Z",
@@ -21,7 +21,7 @@ const HULL: Record<BotDesign, string> = {
 
 /** Celebrating eye paths from brand-kit celebrating.svg for each design. */
 const CELEBRATING_EYES: Record<BotDesign, { left: string; right: string }> = {
-  voyager: {
+  travis: {
     left: "M41 63 Q41 55 48 52 Q50 51 52 52 Q59 55 59 63 Q57 66 54 63 Q50 55 46 63 Q43 66 41 63 Z",
     right:
       "M69 63 Q69 55 76 52 Q78 51 80 52 Q87 55 87 63 Q85 66 82 63 Q78 55 74 63 Q71 66 69 63 Z",
@@ -39,7 +39,7 @@ const CELEBRATING_EYES: Record<BotDesign, { left: string; right: string }> = {
 };
 
 const LABELS: Record<BotDesign, string> = {
-  voyager: "Travis the Voyager",
+  travis: "Travis the Voyager",
   explorer: "Travis the Explorer",
   alien: "Travis the Alien",
 };
@@ -103,12 +103,12 @@ type ClusterMember = {
 
 /**
  * Everyone's bots coming together for the trip.
- * Design → color lock: Voyager green, Explorer yellow, Alien purple.
- * Extra companion Voyagers may use coral / sky blue at the edges.
+ * Design → color lock: Travis green, Explorer yellow, Alien purple.
+ * Extra companion Travis bots may use coral / sky blue at the edges.
  */
 const CLUSTER: ClusterMember[] = [
   {
-    design: "voyager",
+    design: "travis",
     color: "#FF6B57", // coral companion
     size: 52,
     left: 8,
@@ -144,7 +144,7 @@ const CLUSTER: ClusterMember[] = [
     floatDuration: 4.4,
   },
   {
-    design: "voyager",
+    design: "travis",
     color: "#12C46A", // Travis green lead
     size: 108,
     left: 50,
@@ -180,7 +180,7 @@ const CLUSTER: ClusterMember[] = [
     floatDuration: 4.0,
   },
   {
-    design: "voyager",
+    design: "travis",
     color: "#3B9EFF", // sky companion
     size: 54,
     left: 92,

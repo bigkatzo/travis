@@ -86,7 +86,7 @@ export default function OpenGraphImage() {
             height: "100%",
           }}
         >
-          {/* Lockup: ~main scale(1.031) Voyager + Travis wordmark height */}
+          {/* Lockup: ~main scale(1.031) Travis + Travis wordmark height */}
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
             <svg
               width="132"
@@ -143,7 +143,7 @@ export default function OpenGraphImage() {
           </div>
         </div>
 
-        {/* Large Voyager — main translate(880 175) scale(2.2) ≈ 282px */}
+        {/* Large Travis — main translate(880 175) scale(2.2) ≈ 282px */}
         <svg
           width="282"
           height="282"

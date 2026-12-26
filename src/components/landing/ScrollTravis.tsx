@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { motion, useReducedMotion, useScroll, useSpring, useTransform } from "framer-motion";
-import { Voyager } from "@/components/voyager/Voyager";
-import type { VoyagerExpression, VoyagerPose } from "@/lib/types";
+import { Travis } from "@/components/travis/Travis";
+import type { TravisExpression, TravisPose } from "@/lib/types";
 
 /** Expression tracks the story as you scroll through benefits. */
-const STAGES: Array<{ expression: VoyagerExpression; pose: VoyagerPose }> = [
+const STAGES: Array<{ expression: TravisExpression; pose: TravisPose }> = [
   { expression: "idle", pose: "lift-off" },
   { expression: "thinking", pose: "cruise" },
   { expression: "searching", pose: "bank" },
@@ -19,10 +19,10 @@ const STAGES: Array<{ expression: VoyagerExpression; pose: VoyagerPose }> = [
 /**
  * Desktop-only UFO guide — banks along the right edge after the hero,
  * reacting to scroll progress. Hidden while the hero is in view so it
- * doesn't compete with the hero Voyager. Also fades out over the Meet
+ * doesn't compete with the hero Travis. Also fades out over the Meet
  * Travis purple showcase (#meet-travis) so the centerpiece stays uncluttered.
  */
-export function ScrollVoyager() {
+export function ScrollTravis() {
   const reduce = useReducedMotion();
   const { scrollYProgress } = useScroll();
   const smooth = useSpring(scrollYProgress, { stiffness: 70, damping: 26, mass: 0.45 });
@@ -72,7 +72,7 @@ export function ScrollVoyager() {
             background: "linear-gradient(to bottom, rgba(25,199,107,0.5), transparent)",
           }}
         />
-        <Voyager
+        <Travis
           size={72}
           expression={current.expression}
           pose={current.pose}

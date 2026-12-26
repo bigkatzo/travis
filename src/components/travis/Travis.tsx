@@ -2,11 +2,11 @@
 
 import { useEffect, useId, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import type { VoyagerExpression, VoyagerPose } from "@/lib/types";
+import type { TravisExpression, TravisPose } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/** Eye path data from the Voyager brand kit (evenodd subpaths in source SVGs). */
-const EYE_PATHS: Record<VoyagerExpression, { left: string; right: string }> = {
+/** Eye path data from the Travis brand kit (evenodd subpaths in source SVGs). */
+const EYE_PATHS: Record<TravisExpression, { left: string; right: string }> = {
   idle: {
     left: "M50 47 A6 6 0 0 1 56 53 V65 A6 6 0 0 1 44 65 V53 A6 6 0 0 1 50 47 Z",
     right: "M78 47 A6 6 0 0 1 84 53 V65 A6 6 0 0 1 72 65 V53 A6 6 0 0 1 78 47 Z",
@@ -48,7 +48,7 @@ const EYE_PATHS: Record<VoyagerExpression, { left: string; right: string }> = {
   },
 };
 
-const POSE_ROTATE: Record<VoyagerPose, number> = {
+const POSE_ROTATE: Record<TravisPose, number> = {
   hover: -9,
   cruise: -9,
   bank: -22,
@@ -78,8 +78,8 @@ function contrastEyeColor(body: string): string {
 }
 
 type Props = {
-  expression?: VoyagerExpression;
-  pose?: VoyagerPose;
+  expression?: TravisExpression;
+  pose?: TravisPose;
   size?: number;
   className?: string;
   /** Hull fill. Default Travis Green. */
@@ -90,7 +90,7 @@ type Props = {
   label?: string;
 };
 
-export function Voyager({
+export function Travis({
   expression = "idle",
   pose = "hover",
   size = 96,
@@ -130,9 +130,9 @@ export function Voyager({
   const showSleep = blink || expression === "sleeping";
 
   return (
-    // `span` (not `div`) so Voyager is valid inside <p> / inline chips (EveryoneHappySection).
+    // `span` (not `div`) so Travis is valid inside <p> / inline chips (EveryoneHappySection).
     <motion.span
-      className={cn("voyager inline-flex select-none", className)}
+      className={cn("travis inline-flex select-none", className)}
       style={{ width: size, height: size }}
       aria-label={label}
       role="img"
@@ -187,7 +187,7 @@ export function Voyager({
               stroke={color}
               strokeOpacity="0.28"
               strokeWidth="2"
-              className={motionOn ? "voyager-ring" : undefined}
+              className={motionOn ? "travis-ring" : undefined}
             />
             {/* Face: contrasting fill — never same as hull */}
             <g id="eyes" style={{ transformOrigin: "64px 56px" }}>
@@ -209,22 +209,22 @@ export function Voyager({
   );
 }
 
-export function VoyagerFab({
+export function TravisFab({
   onClick,
   expression = "idle",
 }: {
   onClick?: () => void;
-  expression?: VoyagerExpression;
+  expression?: TravisExpression;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="voyager-fab fixed bottom-24 right-4 z-40 flex flex-col items-center gap-1 rounded-full p-1 transition hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--travis-green)] md:bottom-8 lg:bottom-7 lg:right-[22px]"
+      className="travis-fab fixed bottom-24 right-4 z-40 flex flex-col items-center gap-1 rounded-full p-1 transition hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--travis-green)] md:bottom-8 lg:bottom-7 lg:right-[22px]"
       aria-label="Open Travis assistant"
     >
-      <Voyager size={64} expression={expression} pose="hover" />
-      <span className="voyager-fab-label rounded-full bg-[var(--deep-forest)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--canvas)] lg:hidden">
+      <Travis size={64} expression={expression} pose="hover" />
+      <span className="travis-fab-label rounded-full bg-[var(--deep-forest)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--canvas)] lg:hidden">
         Travis
       </span>
     </button>

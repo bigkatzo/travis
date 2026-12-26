@@ -9,12 +9,12 @@ import {
   useScroll,
   useTransform,
 } from "framer-motion";
-import { Voyager } from "@/components/voyager/Voyager";
-import { HeroVoyager } from "@/components/landing/HeroVoyager";
+import { Travis } from "@/components/travis/Travis";
+import { HeroTravis } from "@/components/landing/HeroTravis";
 import { LandingBotGathering } from "@/components/landing/LandingBotGathering";
 import { LandingChromeLock } from "@/components/landing/LandingChromeLock";
 import { GetAppQrWidget } from "@/components/landing/GetAppQrWidget";
-import { ScrollVoyager } from "@/components/landing/ScrollVoyager";
+import { ScrollTravis } from "@/components/landing/ScrollTravis";
 import { FlightTrail, HorizonGlow } from "@/components/landing/TravelMotifs";
 import {
   HeroProductPreview,
@@ -201,7 +201,7 @@ function GetAppBanner() {
           className="flex size-10 shrink-0 items-center justify-center rounded-[11px] bg-[var(--travis-green)] shadow-[0_2px_8px_rgba(25,199,107,0.35)] sm:size-11 sm:rounded-[12px]"
           aria-hidden
         >
-          <Voyager size={26} expression="idle" pose="hover" color="#FFFFFF" animate={false} />
+          <Travis size={26} expression="idle" pose="hover" color="#FFFFFF" animate={false} />
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate font-display text-[13px] font-bold leading-tight tracking-tight text-[#0B1215] sm:text-sm">
@@ -400,7 +400,7 @@ function MobileLandingHeader() {
   return (
     <header className="relative z-50 flex items-center justify-between bg-transparent px-5 pt-4 sm:px-8 sm:pt-5 md:hidden">
       <Link href="/" className="flex items-center gap-2.5 text-[#042419]">
-        <Voyager size={34} expression="idle" pose="hover" color="#19C76B" />
+        <Travis size={34} expression="idle" pose="hover" color="#19C76B" />
         <span className="font-display text-lg font-bold tracking-tight">Travis</span>
       </Link>
       <CtaLink href="/app" variant="get-app" className="h-9 min-w-0 px-4 text-sm sm:px-5">
@@ -458,7 +458,7 @@ function DesktopLandingHeader() {
             dark ? "text-white" : "text-[#042419]"
           }`}
         >
-          <Voyager size={40} expression="idle" pose="hover" color="#19C76B" />
+          <Travis size={40} expression="idle" pose="hover" color="#19C76B" />
           <span className="font-display text-[24px] font-bold tracking-tight">Travis</span>
         </Link>
         <CtaLink
@@ -513,7 +513,7 @@ function Hero() {
       >
         <div className="flex flex-col items-center text-center lg:items-start lg:text-left">
           <div className="flex flex-col items-center lg:flex-row lg:items-center lg:gap-3 xl:gap-4">
-            <HeroVoyager />
+            <HeroTravis />
             <motion.h1
               initial={reduce ? false : { opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
@@ -576,7 +576,7 @@ export function LandingPage() {
       <GetAppQrWidget />
       <div className="landing-root relative overflow-x-clip bg-[var(--canvas)]">
       <GetAppBanner />
-      <ScrollVoyager />
+      <ScrollTravis />
       <Hero />
 
       {/* Zero-height overlay: tilted ribbon sits on the continuous hero→canvas seam (no cream box). */}

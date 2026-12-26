@@ -4,7 +4,7 @@ import { Suspense, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
-import { Voyager } from "@/components/voyager/Voyager";
+import { Travis } from "@/components/travis/Travis";
 import { AppearanceControl } from "@/components/AppearanceControl";
 import { ProfilePhotoControl } from "@/components/app/ProfilePhotoControl";
 import { useDemoStore } from "@/lib/demo-store";
@@ -94,7 +94,7 @@ function AuthInner() {
       <div className="app-signin-shell flex min-h-dvh flex-col items-center justify-center px-5 py-10">
         <div className="auth-column w-full max-w-[380px]">
           <div className="flex flex-col items-center text-center">
-            <Voyager size={72} expression="found" />
+            <Travis size={72} expression="found" />
             <h1 className="mt-4 font-display text-2xl font-bold tracking-tight">Settings</h1>
             <p className="mt-1 text-[15px] text-[var(--muted-foreground)]">
               {currentUser.displayName}
@@ -142,7 +142,7 @@ function AuthInner() {
     <div className="app-signin-shell flex min-h-dvh flex-col items-center justify-center px-5 py-10">
       <div className="auth-column w-full max-w-[380px]">
         <div className="flex flex-col items-center text-center">
-          <Voyager size={64} expression="idle" pose="hover" />
+          <Travis size={64} expression="idle" pose="hover" />
           <h1 className="mt-4 font-display text-[1.75rem] font-bold tracking-tight text-[var(--foreground)] sm:text-3xl">
             Sign in
           </h1>
