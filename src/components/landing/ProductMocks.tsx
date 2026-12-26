@@ -602,7 +602,7 @@ export function MockTabs({ className }: { className?: string }) {
 
       {/* Floating currency chips — € sits clear of the €1,200 total */}
       <motion.div
-        className="pointer-events-none absolute right-0 top-0 z-20 translate-x-2 -translate-y-3 sm:right-0 sm:translate-x-3 sm:-translate-y-4"
+        className="pointer-events-none absolute right-0 top-0 z-20 translate-x-3 -translate-y-4 sm:right-0 sm:translate-x-4 sm:-translate-y-5"
         initial={reduce ? false : { opacity: 0, y: 10, scale: 0.9 }}
         whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
         viewport={{ once: true, amount: 0.15 }}
