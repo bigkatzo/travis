@@ -590,7 +590,7 @@ export function MockTabs({ className }: { className?: string }) {
   return (
     <div
       className={cn(
-        "relative mx-auto w-full max-w-[360px] overflow-visible px-3 sm:max-w-[400px] sm:px-4",
+        "relative mx-auto w-full max-w-[360px] overflow-visible px-3 pt-3 sm:max-w-[400px] sm:px-5 sm:pt-4",
         className,
       )}
     >
@@ -600,9 +600,9 @@ export function MockTabs({ className }: { className?: string }) {
         aria-hidden
       />
 
-      {/* Floating currency chips */}
+      {/* Floating currency chips — € sits clear of the €1,200 total */}
       <motion.div
-        className="pointer-events-none absolute right-1 top-6 z-20 sm:right-2 sm:top-8"
+        className="pointer-events-none absolute right-0 top-0 z-20 translate-x-2 -translate-y-3 sm:right-0 sm:translate-x-3 sm:-translate-y-4"
         initial={reduce ? false : { opacity: 0, y: 10, scale: 0.9 }}
         whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
         viewport={{ once: true, amount: 0.15 }}
@@ -632,17 +632,35 @@ export function MockTabs({ className }: { className?: string }) {
         <CurrencyCoin symbol="£" tone="cream" className="rotate-[-6deg]" />
       </motion.div>
 
-      {/* 1 — Split booking payment (ticket) */}
+      {/* 1 — Split booking payment (serrated paper-receipt outline only) */}
       <motion.div
         className="relative z-10"
         initial={reduce ? false : { opacity: 0, y: 18 }}
         whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.15 }}
         transition={{ duration: 0.6, delay: 0.05, ease: EASE }}
+        style={{
+          filter:
+            "drop-shadow(0 22px 34px rgba(13,43,29,0.13)) drop-shadow(0 2px 4px rgba(13,43,29,0.05))",
+        }}
       >
-        <div className="relative overflow-visible rounded-[1.25rem] border border-black/[0.05] bg-white shadow-[0_22px_48px_rgba(7,59,48,0.14)]">
-          {/* Ticket header / price */}
-          <div className="px-4 pb-3.5 pt-4 sm:px-5 sm:pb-4 sm:pt-5">
+        <div
+          className="relative bg-white"
+          style={{
+            WebkitMaskImage:
+              "radial-gradient(circle at 50% 0, transparent 6.5px, #000 7px), radial-gradient(circle at 50% 100%, transparent 6.5px, #000 7px), linear-gradient(#000,#000)",
+            WebkitMaskSize: "20px 10px, 20px 10px, 100% calc(100% - 18px)",
+            WebkitMaskPosition: "0 0, 0 100%, 0 9px",
+            WebkitMaskRepeat: "repeat-x, repeat-x, no-repeat",
+            maskImage:
+              "radial-gradient(circle at 50% 0, transparent 6.5px, #000 7px), radial-gradient(circle at 50% 100%, transparent 6.5px, #000 7px), linear-gradient(#000,#000)",
+            maskSize: "20px 10px, 20px 10px, 100% calc(100% - 18px)",
+            maskPosition: "0 0, 0 100%, 0 9px",
+            maskRepeat: "repeat-x, repeat-x, no-repeat",
+          }}
+        >
+          {/* Header / price — content unchanged */}
+          <div className="px-4 pb-3.5 pt-[22px] sm:px-5 sm:pb-4 sm:pt-6">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--travis-green)]">
@@ -653,7 +671,7 @@ export function MockTabs({ className }: { className?: string }) {
                 </p>
                 <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">Madrid · May 26–Jun 1</p>
               </div>
-              <div className="shrink-0 text-right">
+              <div className="shrink-0 pr-1 text-right sm:pr-2">
                 <p className="text-xl font-extrabold tracking-tight text-[var(--deep-forest)] sm:text-2xl">
                   €1,200
                 </p>
@@ -671,15 +689,11 @@ export function MockTabs({ className }: { className?: string }) {
             </div>
           </div>
 
-          {/* Perforation + semicircular side notches */}
-          <div className="relative h-0" aria-hidden>
-            <span className="absolute left-0 top-1/2 z-10 size-[22px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--canvas)] ring-1 ring-[rgba(7,59,48,0.06)]" />
-            <span className="absolute right-0 top-1/2 z-10 size-[22px] -translate-y-1/2 translate-x-1/2 rounded-full bg-[var(--canvas)] ring-1 ring-[rgba(7,59,48,0.06)]" />
-            <div className="absolute inset-x-[16px] top-1/2 -translate-y-1/2 border-t border-dashed border-[var(--deep-forest)]/20" />
-          </div>
+          {/* Dashed divider (no side notches) */}
+          <div className="mx-4 border-t border-dashed border-[var(--deep-forest)]/20 sm:mx-5" aria-hidden />
 
-          {/* Ticket stub — split */}
-          <div className="px-4 pb-4 pt-3.5 sm:px-5 sm:pb-5 sm:pt-4">
+          {/* Stub — split — content unchanged */}
+          <div className="px-4 pb-[22px] pt-3.5 sm:px-5 sm:pb-6 sm:pt-4">
             <div className="mb-2 flex items-center justify-between gap-2">
               <p className="text-[11px] font-semibold text-[var(--deep-forest)]/70">
                 Split 4 ways · €300 ea
