@@ -341,7 +341,7 @@ function BenefitSection({
               <div className="mt-7 flex flex-nowrap items-center gap-2 sm:gap-3.5">
                 {(
                   [
-                    // Bright Gathering fills + dark ink for crisp KVP badges.
+                    // Bright Gathering fills + white labels for crisp KVP badges.
                     { label: "Plan", bg: "#19C76B" },
                     { label: "Book", bg: "#F5B731" },
                     { label: "Organize", bg: "#3B9EFF" },
@@ -351,7 +351,7 @@ function BenefitSection({
                   <span
                     key={pill.label}
                     className="shrink-0 whitespace-nowrap rounded-full px-3 py-2 font-display text-[13px] font-bold tracking-tight shadow-[0_6px_18px_rgba(11,18,21,0.16)] sm:px-6 sm:py-2.5 sm:text-base"
-                    style={{ backgroundColor: pill.bg, color: "#111318" }}
+                    style={{ backgroundColor: pill.bg, color: "#FFFFFF" }}
                   >
                     {pill.label}
                   </span>
