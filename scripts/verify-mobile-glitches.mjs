@@ -282,16 +282,20 @@ async function runViewport(browser, { width, height, isMobile, label: vpLabel })
   const curr = await page.evaluate(() => {
     const sheet = document.getElementById("currReplaceSheet");
     const open = document.getElementById("currReplaceBackdrop") && !document.getElementById("currReplaceBackdrop").classList.contains("hidden");
-    const search = sheet?.querySelector("input[type='search'], #currReplaceSearch");
-    const list = sheet?.querySelector(".curr-edit-list, .curr-picker-list");
+    const search = sheet?.querySelector("input[type='search'], #currPickerSearch");
+    const list = sheet?.querySelector(".curr-edit-list, .curr-picker-list, .curr-edit-row");
+    const hint = (sheet?.querySelector(".curr-picker-hint")?.textContent || "").trim();
     const chips = [...(sheet?.querySelectorAll(".curr-chip") || [])].map((c) => (c.textContent || "").replace(/\s+/g, " ").trim());
+    const onChips = [...(sheet?.querySelectorAll(".curr-chip.on") || [])].map((c) => c.getAttribute("data-toggle-curr"));
     const dupes = chips.filter((t) => /^([A-Z]{3})\s+\1$/.test(t));
-    return { open, hasSearch: !!search, hasList: !!list, chips: chips.length, dupes, chf: chips.find((t) => t.includes("CHF")) };
+    return { open, hasSearch: !!search, hasList: !!list, hint, chips: chips.length, onChips, dupes, chf: chips.find((t) => t.includes("CHF")) };
   });
   if (!curr.open) fail(`${vpLabel}: currency picker closed`);
   else ok(`${vpLabel}: currency picker open`);
-  if (curr.hasSearch || curr.hasList) fail(`${vpLabel}: currency picker still has search/list`);
-  else ok(`${vpLabel}: currency chips-only`);
+  if (!curr.hasSearch) fail(`${vpLabel}: currency picker missing search`);
+  else if (curr.hasList) fail(`${vpLabel}: currency picker still has row list`);
+  else ok(`${vpLabel}: currency chip-only with search`);
+  if (!/selected · tap to change/.test(curr.hint)) fail(`${vpLabel}: currency hint missing "selected · tap to change" (${curr.hint})`);
   if (curr.dupes.length) fail(`${vpLabel}: duplicate chips ${curr.dupes.join(",")}`);
   else ok(`${vpLabel}: CHF chip="${curr.chf}"`);
   if (isMobile) await page.screenshot({ path: path.join(ARTIFACTS, "fix-currencies-mobile.png"), fullPage: false });
