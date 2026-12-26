@@ -1383,8 +1383,8 @@
     .sort-wrap {
       display: flex; align-items: center; justify-content: flex-end; gap: 8px;
       flex: 0 0 auto;
-      padding: 0;
-      min-height: 0;
+      padding: 0 0 0 4px;
+      min-height: 18px;
       position: relative; z-index: 2;
       /* Opaque + soft fade so scrolling pills never collide with sort */
       background: var(--bg);
@@ -1392,26 +1392,27 @@
     }
     .pin-band .sort-wrap { background: var(--bg); }
     .count-label { display: none; }
-    /* Compact sort pill: label + chevron tight together (no underline, no stretch gap) */
+    /* Plain text sort (same as main): underline + chevron; width shrinks to selected label */
     .sort-select {
       appearance: none; -webkit-appearance: none; -moz-appearance: none;
-      border: 1px solid transparent;
-      background-color: var(--surface-2);
+      border: 0;
+      background-color: transparent;
       color: var(--text);
       font-family: inherit;
-      font-size: 13px; font-weight: 700; line-height: 1.2;
-      padding: 7px 26px 7px 12px;
-      border-radius: var(--pill);
+      font-size: 13px;
+      font-weight: 700;
+      padding: 2px 16px 2px 0;
       cursor: pointer;
-      text-decoration: none;
+      text-decoration: underline;
+      text-underline-offset: 3px;
       white-space: nowrap;
       field-sizing: content;
       width: auto;
-      max-width: min(46vw, 168px);
-      box-sizing: border-box;
+      max-width: min(42vw, 148px);
+      box-sizing: content-box;
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23222' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
       background-repeat: no-repeat;
-      background-position: right 8px center;
+      background-position: right center;
       background-size: 12px 12px;
     }
     .sort-select:focus-visible {
@@ -4390,11 +4391,7 @@
         .home-exp-cell { background: var(--surface-2); }
         .home-action-ico.plan { background: color-mix(in srgb, #F3F5FA 8%, var(--surface-2)); }
         .sort-select {
-          background-color: var(--surface-2);
           background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239BA3B8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-          background-repeat: no-repeat;
-          background-position: right 8px center;
-          background-size: 12px 12px;
         }
         /* Votes segmented control: never inherit light .cat-pill.active fill (white-on-white). */
         .seg .cat-pill.active { background: transparent !important; color: #F3F5FA; }
@@ -4484,11 +4481,7 @@
       .home-exp-cell { background: var(--surface-2); }
       .home-action-ico.plan { background: color-mix(in srgb, #F3F5FA 8%, var(--surface-2)); }
       .sort-select {
-        background-color: var(--surface-2);
         background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239BA3B8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-        background-repeat: no-repeat;
-        background-position: right 8px center;
-        background-size: 12px 12px;
       }
       /* Votes segmented control: never inherit light .cat-pill.active fill (white-on-white). */
       .seg .cat-pill.active { background: transparent !important; color: #F3F5FA; }

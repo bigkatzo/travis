@@ -2694,8 +2694,8 @@ function fitSortSelect(sel) {
   const padR = parseFloat(cs.paddingRight) || 0;
   const border = (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0);
   const next = Math.ceil(textW + padL + padR + border + 1);
-  const max = Math.min(window.innerWidth * 0.46, 168);
-  sel.style.width = Math.max(64, Math.min(next, max)) + "px";
+  const max = Math.min(window.innerWidth * 0.42, 148);
+  sel.style.width = Math.max(48, Math.min(next, max)) + "px";
 }
 function fitAllSortSelects() {
   ["fltSort", "staySort", "resSort"].forEach(id => fitSortSelect(document.getElementById(id)));
