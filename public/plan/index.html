@@ -2337,11 +2337,12 @@
         border-color: rgba(251, 191, 36, 0.28);
       }
     }
-    /* Pad so the textarea focus ring is not clipped by .sheet-body overflow. */
+    /* Inset so the textarea focus ring stays inside .sheet-body (overflow clips). */
     .note-compose {
       position: relative;
       padding: 4px;
-      margin: 2px -4px 0;
+      margin-top: 2px;
+      box-sizing: border-box;
     }
     .note-compose-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
     .note-compose-row .save-comment-btn { margin-top: 0; }
