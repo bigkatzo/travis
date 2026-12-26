@@ -3969,7 +3969,7 @@ function myTripControlsHtml() {
   } else {
     personal =
       '<div class="home-leave">' +
-        '<button class="tsum-btn ghost" data-leave-action="ask" type="button"' + dis + ">Can\'t make it</button>" +
+        '<button class="tsum-btn ghost danger" data-leave-action="ask" type="button"' + dis + ">Can\'t make it</button>" +
       "</div>";
   }
   return '<div class="home-status">' + readinessHtml + personal + "</div>";

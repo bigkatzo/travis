@@ -3938,7 +3938,29 @@
     }
     .tsum-btn.ghost:active { background: var(--surface-2); color: var(--text); }
     .tsum-btn.danger {
-      background: var(--text); color: var(--bg); border-color: var(--text);
+      background: var(--red); color: #fff; border-color: var(--red);
+    }
+    .tsum-btn.danger:hover,
+    .tsum-btn.danger:focus-visible {
+      background: color-mix(in srgb, var(--red) 88%, #000);
+      border-color: color-mix(in srgb, var(--red) 88%, #000);
+      color: #fff;
+      outline: none;
+    }
+    .tsum-btn.danger:active {
+      background: color-mix(in srgb, var(--red) 78%, #000);
+      border-color: color-mix(in srgb, var(--red) 78%, #000);
+      color: #fff;
+    }
+    .tsum-btn.ghost.danger {
+      background: transparent; border-color: transparent; color: var(--red);
+    }
+    .tsum-btn.ghost.danger:hover,
+    .tsum-btn.ghost.danger:focus-visible {
+      background: var(--red-bg); color: var(--red); outline: none;
+    }
+    .tsum-btn.ghost.danger:active {
+      background: color-mix(in srgb, var(--red) 22%, transparent); color: var(--red);
     }
     .tsum-btn[disabled] { opacity: 0.5; cursor: default; }
     .tsum-you { font-size: 11px; font-weight: 700; color: var(--muted); margin-left: 4px; }
@@ -4330,8 +4352,22 @@
         .rank-card.leader .rank-pos {
           background: #F3F5FA; color: #171921; border-color: #F3F5FA;
         }
-        .tsum-btn.primary, .tsum-btn.danger { background: #F3F5FA; color: #171921; border-color: #F3F5FA; }
-        .tsum-btn.ghost { color: #9BA3B8; }
+        .tsum-btn.primary { background: #F3F5FA; color: #171921; border-color: #F3F5FA; }
+        .tsum-btn.ghost:not(.danger) { color: #9BA3B8; }
+        .tsum-btn.danger {
+          background: #F87171; color: #1a0505; border-color: #F87171;
+        }
+        .tsum-btn.danger:hover,
+        .tsum-btn.danger:focus-visible,
+        .tsum-btn.danger:active {
+          background: #fb9090; border-color: #fb9090; color: #1a0505;
+        }
+        .tsum-btn.ghost.danger { background: transparent; border-color: transparent; color: #F87171; }
+        .tsum-btn.ghost.danger:hover,
+        .tsum-btn.ghost.danger:focus-visible,
+        .tsum-btn.ghost.danger:active {
+          background: rgba(248, 113, 113, 0.18); color: #F87171;
+        }
         .home-readiness { background: var(--card-elevated); }
         .choices-tab.active, .type-seg button.active, .round-step.active { background: var(--card-elevated); color: var(--text); }
         .choices-tab.tab.active { color: var(--travis-green); }
@@ -4406,8 +4442,22 @@
       .rank-card.leader .rank-pos {
         background: #F3F5FA; color: #171921; border-color: #F3F5FA;
       }
-      .tsum-btn.primary, .tsum-btn.danger { background: #F3F5FA; color: #171921; border-color: #F3F5FA; }
-      .tsum-btn.ghost { color: #9BA3B8; }
+      .tsum-btn.primary { background: #F3F5FA; color: #171921; border-color: #F3F5FA; }
+      .tsum-btn.ghost:not(.danger) { color: #9BA3B8; }
+      .tsum-btn.danger {
+        background: #F87171; color: #1a0505; border-color: #F87171;
+      }
+      .tsum-btn.danger:hover,
+      .tsum-btn.danger:focus-visible,
+      .tsum-btn.danger:active {
+        background: #fb9090; border-color: #fb9090; color: #1a0505;
+      }
+      .tsum-btn.ghost.danger { background: transparent; border-color: transparent; color: #F87171; }
+      .tsum-btn.ghost.danger:hover,
+      .tsum-btn.ghost.danger:focus-visible,
+      .tsum-btn.ghost.danger:active {
+        background: rgba(248, 113, 113, 0.18); color: #F87171;
+      }
       .home-readiness { background: var(--card-elevated); }
       .choices-tab.active, .type-seg button.active, .round-step.active { background: var(--card-elevated); color: var(--text); }
       .choices-tab.tab.active { color: var(--travis-green); }
