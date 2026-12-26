@@ -613,7 +613,7 @@ export function EveryoneHappySection() {
             </span>
           </InlineChip>
           <ChipPunctuation>.</ChipPunctuation>
-          {" No herding cats. Travis balances the group. "}
+          {" No herding cats. Travis in control. "}
           <InlineChip
             rotate={-2.5}
             className="!mr-0 !gap-1 border-black/[0.08] bg-[#FFFFFF] shadow-[0_8px_22px_rgba(15,23,42,0.14)]"
