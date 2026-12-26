@@ -57,8 +57,26 @@ export const MADRID_DEMO = {
   startDate: "2027-05-25",
   endDate: "2027-06-01",
   dateLabel: "May 2027",
-  planPath: `/plan?trip=${MADRID_CANONICAL_TRIP_ID}`,
+  /** Canonical workspace URL (share code, not internal trip id). */
+  planPath: `/t/${MADRID_SHARE_CODE}`,
 } as const;
+
+/**
+ * Canonical in-app workspace path for a trip: `/t/<shareCode>`.
+ * Madrid always uses `/t/mad-9k4x7p2q`.
+ */
+export function tripWorkspacePath(trip: {
+  id: string;
+  shareCode?: string | null;
+}): string {
+  if (canonicalizeMadridTripId(trip.id) === MADRID_CANONICAL_TRIP_ID) {
+    return `/t/${MADRID_SHARE_CODE}`;
+  }
+  const code = trip.shareCode ? canonicalizeShareCode(trip.shareCode) : "";
+  if (code) return `/t/${code}`;
+  // Pre-backfill rows: legacy query still redirects to `/t/<code>` once resolved.
+  return `/plan?trip=${encodeURIComponent(trip.id)}`;
+}
 
 /** Map any Madrid alias / share-code-as-id → the one canonical trip id. */
 export function canonicalizeMadridTripId(raw: string | null | undefined): string {

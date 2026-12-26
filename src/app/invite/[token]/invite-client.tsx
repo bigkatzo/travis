@@ -8,6 +8,7 @@ import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
 import { verifyPin } from "@/lib/pin";
+import { tripWorkspacePath } from "@/lib/trip-project";
 
 type Phase = "splash" | "auth" | "pin" | "picker" | "done";
 
@@ -88,7 +89,7 @@ export default function InviteJoinPage() {
   function claim(memberId: string | "new") {
     joinTrip(token, memberId, name || undefined);
     setPhase("done");
-    setTimeout(() => router.push(`/plan?trip=${encodeURIComponent(trip.id)}`), 900);
+    setTimeout(() => window.location.assign(tripWorkspacePath(trip)), 900);
   }
 
   if (phase === "splash") {

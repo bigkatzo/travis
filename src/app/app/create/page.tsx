@@ -31,6 +31,7 @@ import {
   coverForDestination,
   pickGeneratedCover,
 } from "@/lib/trip-covers";
+import { tripWorkspacePath } from "@/lib/trip-project";
 
 type Step = "compose" | "chat" | "blueprint" | "building";
 
@@ -391,7 +392,8 @@ export default function CreateTripPage() {
     window.setTimeout(() => {
       finalizeTrip(trip.id, pin ? { pin } : undefined);
       if (pin) void setInvitePin(trip.id, pin);
-      router.push(`/plan?trip=${encodeURIComponent(trip.id)}`);
+      // Hard navigation so middleware can rewrite `/t/<code>` → plan workspace.
+      window.location.assign(tripWorkspacePath(trip));
     }, 900);
   }
 

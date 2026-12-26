@@ -25,7 +25,10 @@ export const MADRID_LEGACY_ALIASES = ["madr27"] as const;
 
 const PREFIX_LEN = 3;
 const HASH_LEN = 8;
+/** Legacy pure-hash length (no longer minted; still accepted for lookup). */
 const PURE_HASH_LEN = 10;
+/** Fallback prefix when destination/title yields no letters (`trp-xxxxxxxx`). */
+export const DEFAULT_SHARE_CODE_PREFIX = "trp";
 
 function getCrypto(): Crypto {
   const c = globalThis.crypto;
@@ -166,7 +169,7 @@ function takenKeys(existing?: Iterable<string>): Set<string> {
 
 /**
  * Generate a unique mass-ready share code via crypto.getRandomValues.
- * With a label: `mad-9k4x7p2q`. Without: 10-char pure hash.
+ * With a label: `mad-9k4x7p2q`. Without: `trp-<8-char>`.
  */
 export function generateShareCode(opts: GenerateShareCodeOptions = {}): string {
   const taken = takenKeys(opts.existing);
@@ -184,18 +187,20 @@ export function generateShareCode(opts: GenerateShareCodeOptions = {}): string {
     if (preferred) return preferred;
   }
 
-  const prefix = opts.label?.trim() ? destinationPrefix(opts.label) : "";
+  const prefix = opts.label?.trim()
+    ? destinationPrefix(opts.label)
+    : DEFAULT_SHARE_CODE_PREFIX;
 
   for (let attempt = 0; attempt < 64; attempt++) {
-    const candidate = prefix
-      ? `${prefix}-${cryptoRandomChars(HASH_LEN)}`
-      : cryptoRandomChars(PURE_HASH_LEN);
+    const candidate = `${prefix}-${cryptoRandomChars(HASH_LEN)}`;
     const ok = tryCode(candidate);
     if (ok) return ok;
   }
 
   // Extremely unlikely fallback
-  return canonicalizeShareCode(`${prefix || "t"}${cryptoRandomChars(HASH_LEN + 2)}`);
+  return canonicalizeShareCode(
+    `${prefix || DEFAULT_SHARE_CODE_PREFIX}-${cryptoRandomChars(HASH_LEN)}`,
+  );
 }
 
 export function isCanonicalHashFormat(code: string): boolean {

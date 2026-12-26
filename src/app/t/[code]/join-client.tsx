@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
+import { PlanWorkspaceEmbed } from "@/components/app/PlanWorkspaceEmbed";
 import { Voyager } from "@/components/voyager/Voyager";
 import { GlassButton, GlassCard } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
@@ -13,9 +14,21 @@ import {
   displayShareCode,
   MADRID_SHARE_CODE,
 } from "@/lib/share-code";
-import { isMadridShareCode, MADRID_DEMO } from "@/lib/trip-project";
+import {
+  isMadridShareCode,
+  MADRID_CANONICAL_TRIP_ID,
+  MADRID_DEMO,
+} from "@/lib/trip-project";
 import { MADRID_WEDDING_COVER, resolveTripCover } from "@/lib/trip-covers";
 import type { Profile, Trip, TripMember } from "@/lib/types";
+
+/**
+ * `/t/[code]` invite + workspace entry.
+ *
+ * Hard navigations are rewritten by middleware to the plan app (URL stays
+ * `/t/<code>`). Soft navigations (Next Link / router) land here and embed
+ * the plan workspace in place so the address bar never becomes `/plan?trip=`.
+ */
 
 function formatTripRange(startDate?: string, endDate?: string) {
   if (!startDate || !endDate) return null;
@@ -167,7 +180,6 @@ const MADRID_AVATARS = [
   { id: "NS", displayName: "Noy & Sebas", color: "#D97706", photoUrl: "/plan/avatars/noy-sebas.jpg" },
 ];
 
-/** Plan `/plan` profile ids for the Madrid demo (see public/plan/data.js). */
 const MADRID_PLAN_PROFILES: Array<{ id: string; label: string }> = [
   { id: "Arik", label: "Arik" },
   { id: "Batya", label: "Batya" },
@@ -206,17 +218,14 @@ function matchPlanProfileId(displayName: string): string | null {
   return hit?.id ?? null;
 }
 
-function planHref(trip: Trip, madrid: boolean) {
-  if (madrid) return MADRID_DEMO.planPath;
-  return `/plan?trip=${encodeURIComponent(trip.id)}`;
+function workspaceTripId(trip: Trip, madrid: boolean) {
+  return madrid ? MADRID_CANONICAL_TRIP_ID : trip.id;
 }
 
-/** Hand off to `/plan`. Clear profile so the existing Netflix picker shows for guests. */
-function enterPlan(
-  trip: Trip,
-  madrid: boolean,
-  opts?: { profileId?: string | null; showPicker?: boolean },
-) {
+function preparePlanProfile(opts?: {
+  profileId?: string | null;
+  showPicker?: boolean;
+}) {
   try {
     if (opts?.showPicker || !opts?.profileId) {
       localStorage.removeItem("travis_profile");
@@ -227,7 +236,6 @@ function enterPlan(
   } catch {
     /* ignore */
   }
-  window.location.href = planHref(trip, madrid);
 }
 
 function travelerCountLabel(count: number) {
@@ -235,7 +243,6 @@ function travelerCountLabel(count: number) {
   return count === 1 ? "1 traveler" : `${count} travelers`;
 }
 
-/** Full-bleed splash-style arrival for a resolved trip invite. */
 function JoinArrivalScreen({
   trip,
   code,
@@ -252,106 +259,59 @@ function JoinArrivalScreen({
     coverImageUrl: trip.coverImageUrl,
     destination: trip.destination,
   });
-  const dateLine = formatTripRange(trip.startDate, trip.endDate);
-  const countLabel = travelerCountLabel(members.length || trip.groupSize || 0);
+  const range = formatTripRange(trip.startDate, trip.endDate);
+  const travelers = travelerCountLabel(members.length || trip.groupSize || 0);
   const authNext = `/app/auth?next=${encodeURIComponent(`/t/${code}`)}`;
 
   return (
     <div className="relative isolate min-h-dvh overflow-hidden text-white">
-      <motion.div
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={coverSrc} alt="" className="absolute inset-0 h-full w-full object-cover" />
+      <div
         className="absolute inset-0"
-        initial={reduce ? false : { scale: 1.08, opacity: 0.65 }}
-        animate={{ scale: 1, opacity: 1 }}
-        transition={{ duration: 1.15, ease: [0.22, 1, 0.36, 1] }}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={coverSrc}
-          alt=""
-          className="h-full w-full object-cover"
-        />
-      </motion.div>
-
-      <div
-        className="pointer-events-none absolute inset-0"
         style={{
           background:
-            "linear-gradient(180deg, rgba(7,12,18,0.28) 0%, rgba(7,12,18,0.18) 32%, rgba(7,12,18,0.55) 62%, rgba(7,12,18,0.88) 100%)",
+            "linear-gradient(180deg, rgba(7,12,18,0.35) 0%, rgba(7,12,18,0.55) 40%, rgba(7,12,18,0.88) 100%)",
         }}
         aria-hidden
       />
-      <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-[55%]"
-        style={{
-          background:
-            "linear-gradient(180deg, transparent 0%, rgba(7,12,18,0.45) 40%, rgba(7,12,18,0.92) 100%)",
-        }}
-        aria-hidden
-      />
-
-      <div className="relative z-10 flex min-h-dvh flex-col">
-        <motion.header
-          className="flex items-center gap-2.5 px-5 pb-2 pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-8 lg:px-12"
-          initial={reduce ? false : { opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, delay: 0.12 }}
-        >
-          <Voyager size={36} expression="idle" pose="hover" color="#19C76B" />
-          <p className="font-display text-[15px] font-bold tracking-tight text-white/95">
-            Travis
-          </p>
-        </motion.header>
-
-        <div className="flex flex-1 flex-col justify-end px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-10 sm:px-8 lg:px-12">
-          <motion.div
-            className="mx-auto w-full max-w-lg"
-            initial={reduce ? false : { opacity: 0, y: 28 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <div className="rounded-[1.75rem] border border-white/15 bg-white/10 p-5 shadow-[0_20px_60px_rgba(0,0,0,0.35)] backdrop-blur-xl sm:p-6">
-              <div className="flex items-center justify-between gap-3">
-                <CodePill code={trip.shareCode || code} />
-                {countLabel ? (
-                  <p className="shrink-0 text-[12px] font-semibold tracking-wide text-white/75">
-                    {countLabel}
-                  </p>
-                ) : null}
-              </div>
-
-              <h1 className="mt-4 font-display text-[1.85rem] font-extrabold leading-[1.12] tracking-tight text-white sm:text-4xl">
-                {trip.name}
-              </h1>
-              <p className="mt-2 text-[15px] font-medium text-white/85">
-                {trip.destination}
-                {dateLine ? ` · ${dateLine}` : ""}
-              </p>
-
-              <div className="mt-5 flex items-center gap-3">
-                <AvatarStack members={members} />
-              </div>
-
-              <button
-                type="button"
-                className="mt-6 flex h-12 w-full items-center justify-center rounded-full bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_10px_28px_rgba(25,199,107,0.38)] transition hover:brightness-105 active:scale-[0.985]"
-                onClick={onJoin}
-              >
-                Join trip
-              </button>
-
-              <div className="mt-4 flex flex-col items-center gap-3">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/55">
-                  Or sign in
-                </p>
-                <div className="flex items-center justify-center gap-3">
-                  <SignInChip href={authNext} icon={<AppleIcon />} label="Sign in with Apple" />
-                  <SignInChip href={authNext} icon={<GoogleIcon />} label="Sign in with Google" />
-                  <SignInChip href={authNext} icon={<WhatsAppIcon />} label="Sign in with WhatsApp" />
-                </div>
-              </div>
-            </div>
-          </motion.div>
+      <div className="relative z-10 flex min-h-dvh flex-col px-5 pb-10 pt-8">
+        <div className="flex items-center justify-between gap-3">
+          <Voyager size={36} expression="celebrating" pose="hover" color="#19C76B" />
+          <CodePill code={trip.shareCode || code} />
         </div>
+        <motion.div
+          className="mt-auto max-w-lg"
+          initial={reduce ? false : { opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45 }}
+        >
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-white/65">
+            You&apos;re invited
+          </p>
+          <h1 className="mt-2 font-display text-[2rem] font-extrabold leading-[1.1] tracking-tight sm:text-[2.35rem]">
+            {trip.name}
+          </h1>
+          <p className="mt-2 text-[15px] text-white/80">
+            {[trip.destination, range, travelers].filter(Boolean).join(" · ")}
+          </p>
+          {members.length > 0 && (
+            <div className="mt-5">
+              <AvatarStack members={members} />
+            </div>
+          )}
+          <GlassButton
+            className="mt-6 h-12 w-full max-w-sm text-[15px] font-bold"
+            onClick={onJoin}
+          >
+            Join trip
+          </GlassButton>
+          <div className="mt-4 flex items-center gap-2">
+            <SignInChip href={authNext} icon={<AppleIcon />} label="Sign in with Apple" />
+            <SignInChip href={authNext} icon={<GoogleIcon />} label="Sign in with Google" />
+            <SignInChip href={authNext} icon={<WhatsAppIcon />} label="Sign in with WhatsApp" />
+          </div>
+        </motion.div>
       </div>
     </div>
   );
@@ -359,6 +319,8 @@ function JoinArrivalScreen({
 
 export default function JoinByCodePage({ code: rawCode }: { code: string }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const tab = searchParams.get("tab");
   const {
     ready,
     currentUser,
@@ -371,8 +333,17 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
   const code = canonicalizeShareCode(rawCode);
   const madrid = isMadridShareCode(code);
   const autoJoinRan = useRef(false);
+  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
 
-  // Keep the address bar on the canonical lowercase hash (e.g. /t/MADR27 → /t/mad-9k4x7p2q).
+  function enterWorkspace(
+    trip: Trip,
+    isMadrid: boolean,
+    opts?: { profileId?: string | null; showPicker?: boolean },
+  ) {
+    preparePlanProfile(opts);
+    setWorkspaceId(workspaceTripId(trip, isMadrid));
+  }
+
   useEffect(() => {
     if (code && rawCode && canonicalizeShareCode(rawCode) === code) {
       const pathCode = String(rawCode).trim();
@@ -380,7 +351,6 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
     }
   }, [code, rawCode, router]);
 
-  // Seed Madrid so signed-in travelers can auto-join into /app trip lists.
   useEffect(() => {
     if (!ready || !madrid || !currentUser) return;
     ensureSeedTrip();
@@ -406,7 +376,6 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
 
   const [checkCode, setCheckCode] = useState(code);
 
-  // Signed-in: auto-join into demo store (trips list) and open /plan. No /t picker.
   useEffect(() => {
     if (!ready || !trip || !currentUser || !code || autoJoinRan.current) return;
     autoJoinRan.current = true;
@@ -420,7 +389,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
         joinTripByShareCode(code, memberId, displayName);
       }
       const profileId = madrid ? matchPlanProfileId(currentUser.displayName) : null;
-      enterPlan(trip, madrid, {
+      enterWorkspace(trip, madrid, {
         profileId,
         showPicker: !profileId,
       });
@@ -429,6 +398,10 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per signed-in landing
   }, [ready, trip, currentUser, code, madrid]);
+
+  if (workspaceId) {
+    return <PlanWorkspaceEmbed tripId={workspaceId} tab={tab} />;
+  }
 
   if (!ready) {
     return <TravisBrandSplash className="min-h-dvh w-full" />;
@@ -451,7 +424,6 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
     );
   }
 
-  /** Code not on this device (and not the known Madrid trip). */
   if (!trip) {
     const atmospheric = resolveTripCover({ destination: "travel" });
     return (
@@ -497,7 +469,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
               className="mt-3 flex h-12 w-full items-center justify-center rounded-full bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
               onClick={() => {
                 const next = canonicalizeShareCode(checkCode);
-                if (next && next !== code) router.push(`/t/${next}`);
+                if (next && next !== code) window.location.assign(`/t/${next}`);
               }}
             >
               Preview join
@@ -515,7 +487,6 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
     );
   }
 
-  // Hold splash while signed-in auto-join hands off to /plan.
   if (currentUser) {
     return <TravisBrandSplash className="min-h-dvh w-full" />;
   }
@@ -525,7 +496,7 @@ export default function JoinByCodePage({ code: rawCode }: { code: string }) {
       trip={trip}
       code={code}
       members={members}
-      onJoin={() => enterPlan(trip, madrid, { showPicker: true })}
+      onJoin={() => enterWorkspace(trip, madrid, { showPicker: true })}
     />
   );
 }
