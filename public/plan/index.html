@@ -1780,8 +1780,46 @@
     .note-time { color: var(--muted); font-weight: 500; }
     .note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
     .notes-empty { font-size: 13px; }
-    .mention { color: #0b57d0; background: rgba(11, 87, 208, 0.1); font-weight: 700; border-radius: 6px; padding: 0 4px; }
-    .mention.me { color: #8a4b00; background: rgba(255, 176, 32, 0.28); }
+    /* @mention pills — Travis green (not link-blue); high contrast in light + dark */
+    .mention {
+      display: inline;
+      color: #0E6B3A;
+      background: rgba(25, 199, 107, 0.13);
+      border: 1px solid rgba(25, 199, 107, 0.22);
+      font-weight: 700;
+      border-radius: var(--pill);
+      padding: 0.08em 0.42em;
+      vertical-align: baseline;
+      box-decoration-break: clone;
+      -webkit-box-decoration-break: clone;
+    }
+    .mention.me {
+      color: #8a4b00;
+      background: rgba(255, 176, 32, 0.28);
+      border-color: rgba(163, 90, 0, 0.28);
+    }
+    html[data-theme="dark"] .mention {
+      color: #6EE7A8;
+      background: rgba(25, 199, 107, 0.18);
+      border-color: rgba(110, 231, 168, 0.25);
+    }
+    html[data-theme="dark"] .mention.me {
+      color: #FBBF24;
+      background: rgba(251, 191, 36, 0.18);
+      border-color: rgba(251, 191, 36, 0.28);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .mention {
+        color: #6EE7A8;
+        background: rgba(25, 199, 107, 0.18);
+        border-color: rgba(110, 231, 168, 0.25);
+      }
+      :root:not([data-theme="light"]) .mention.me {
+        color: #FBBF24;
+        background: rgba(251, 191, 36, 0.18);
+        border-color: rgba(251, 191, 36, 0.28);
+      }
+    }
     .note-compose { position: relative; }
     .note-compose-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
     .note-compose-row .save-comment-btn { margin-top: 0; }
@@ -1789,7 +1827,23 @@
     .mention-menu { position: absolute; left: 0; right: 0; bottom: calc(100% - 4px); z-index: 5; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.14); padding: 4px; max-height: 220px; overflow-y: auto; }
     .mention-opt { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px; border: 0; background: transparent; border-radius: 9px; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
     .mention-opt:hover, .mention-opt:focus { background: var(--surface); }
-    .feed-badge.tag { background: rgba(11, 87, 208, 0.12); color: #0b57d0; }
+    .feed-badge.tag {
+      background: rgba(25, 199, 107, 0.13);
+      color: #0E6B3A;
+      border: 1px solid rgba(25, 199, 107, 0.22);
+    }
+    html[data-theme="dark"] .feed-badge.tag {
+      background: rgba(25, 199, 107, 0.18);
+      color: #6EE7A8;
+      border-color: rgba(110, 231, 168, 0.25);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .feed-badge.tag {
+        background: rgba(25, 199, 107, 0.18);
+        color: #6EE7A8;
+        border-color: rgba(110, 231, 168, 0.25);
+      }
+    }
     .comment-box {
       width: 100%; border: 1px solid var(--line); border-radius: 12px;
       padding: 11px 12px; font-size: 16px; resize: vertical; min-height: 64px; margin-top: 6px;
