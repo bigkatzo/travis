@@ -3496,7 +3496,8 @@ function currencyChipInnerHtml(code) {
 
 /**
  * Shared chip-only + Search currencies body used by:
- * long-hold header sheet, Settings → Edit options, Add Expense, replace panel.
+ * long-hold header sheet, Settings → Edit options, replace panel.
+ * (Add Expense uses a compact header-chip row + <select> — not this picker.)
  *
  * mode:
  *  - "toggle"  → multi-select header options (data-toggle-curr, .on)
@@ -8169,7 +8170,6 @@ function openTabExpenseSheet() {
     description: "",
     amountMajor: "",
     currency: initialCurrency,
-    currencyQuery: "",
     payerId: me,
     splitMode: "equal",
     splitIds: splitPool.map(p => p.id),
@@ -8268,12 +8268,26 @@ function openTabExpenseSheet() {
     const pct = percentTotal();
     const allSelected = draft.splitIds.length === splitPool.length && splitPool.every(p => draft.splitIds.includes(p.id));
     const sym = draftSym();
-    // Same full catalog + Search currencies UI as header / Settings pickers.
-    // Pin active expense currency + header options so they stay visible & highlighted.
-    const expensePinned = [
-      draft.currency,
-      ...(state.currencyOptions || defaultCurrencyOptions()),
-    ].filter((c, i, arr) => CURRENCY_CATALOG[c] && arr.indexOf(c) === i);
+    // Compact: 1–3 header chips + full-catalog <select>. Full chip+search stays in Settings / header sheet.
+    const headerCurrencies = (state.currencyOptions || defaultCurrencyOptions())
+      .filter(c => CURRENCY_CATALOG[c]);
+    const currencyOutsideHeader = !headerCurrencies.includes(draft.currency);
+    const catalogCodes = filterCurrencyCatalog("");
+    const moreSelectOptions = [
+      `<option value=""${currencyOutsideHeader ? "" : " selected"}>More</option>`,
+      ...catalogCodes.map(code => {
+        const meta = CURRENCY_CATALOG[code] || { symbol: code };
+        const label = String(meta.symbol || code) === String(code)
+          ? code
+          : `${meta.symbol} ${code}`;
+        const selected = currencyOutsideHeader && code === draft.currency ? " selected" : "";
+        return `<option value="${esc(code)}"${selected}>${esc(label)}</option>`;
+      }),
+    ].join("");
+    const headerChips = headerCurrencies.map(code => {
+      const on = !currencyOutsideHeader && code === draft.currency;
+      return `<button type="button" class="curr-chip exp-curr-chip${on ? " on" : ""}" data-exp-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}" aria-label="${esc((CURRENCY_CATALOG[code]?.name || code))}">${currencyChipInnerHtml(code)}</button>`;
+    }).join("");
 
     content.innerHTML = `
       ${SHEET_TOP}
@@ -8289,17 +8303,10 @@ function openTabExpenseSheet() {
         <div class="exp-amount-row">
           <input id="tabAmount" class="tab-field exp-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${esc(String(draft.amountMajor))}" />
         </div>
-        <div class="exp-curr-picker">
-          ${renderCurrencyChipPickerBody({
-            query: draft.currencyQuery,
-            pinnedOpts: expensePinned,
-            searchId: "expCurrSearch",
-            hintHtml: `<div class="curr-edit-hint">Currency</div>`,
-            ariaLabel: "Expense currency",
-            mode: "single",
-            activeCode: draft.currency,
-            chipRowClass: "curr-chip-row curr-picker-chips exp-curr-chips",
-          })}
+        <label class="exp-label" for="expCurrMore">Currency</label>
+        <div class="exp-curr-compact" role="group" aria-label="Expense currency">
+          ${headerChips}
+          <select id="expCurrMore" class="exp-curr-more${currencyOutsideHeader ? " on" : ""}" aria-label="More currencies">${moreSelectOptions}</select>
         </div>
 
         <label class="exp-label">Paid by</label>
@@ -8375,26 +8382,23 @@ function openTabExpenseSheet() {
       const a = document.getElementById("tabAmount");
       if (a) { a.focus(); try { a.setSelectionRange(a.value.length, a.value.length); } catch {} }
     });
-    const expSearch = document.getElementById("expCurrSearch");
-    if (expSearch) {
-      expSearch.addEventListener("input", () => {
-        draft.currencyQuery = expSearch.value || "";
-        const caret = expSearch.selectionStart ?? expSearch.value.length;
-        render();
-        const again = document.getElementById("expCurrSearch");
-        if (again) {
-          again.focus({ preventScroll: true });
-          try { again.setSelectionRange(caret, caret); } catch {}
-        }
-      });
-    }
     content.querySelectorAll("[data-exp-curr]").forEach(b => b.addEventListener("click", () => {
       const next = b.dataset.expCurr;
       if (!FX[next] || next === draft.currency) return;
       draft.currency = next;
-      draft.currencyQuery = "";
       render();
     }));
+    document.getElementById("expCurrMore")?.addEventListener("change", e => {
+      const next = e.target.value;
+      if (!next) return;
+      if (!FX[next] || next === draft.currency) {
+        // Keep select showing More when the active currency is already a header chip.
+        if (headerCurrencies.includes(draft.currency)) e.target.value = "";
+        return;
+      }
+      draft.currency = next;
+      render();
+    });
     content.querySelectorAll("[data-payer]").forEach(b => b.addEventListener("click", () => { draft.payerId = b.dataset.payer; render(); }));
     content.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => { draft.splitMode = b.dataset.mode; render(); }));
     document.getElementById("expSelectAll")?.addEventListener("click", () => {

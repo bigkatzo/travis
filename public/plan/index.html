@@ -1107,25 +1107,66 @@
     .exp-name { font-size: 16px !important; font-weight: 600; }
     .exp-amount-row { display: flex; flex-direction: column; gap: 8px; }
     .exp-amount { font-size: 28px !important; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-    .exp-curr-pills { display: flex; flex-wrap: wrap; gap: 6px; }
-    .exp-curr-pill { border: 1px solid var(--border); background: var(--card); border-radius: 999px; padding: 6px 10px; font-size: 12px; font-weight: 700; color: var(--text); cursor: pointer; }
-    .exp-curr-pill.active { border-color: var(--travis-green); background: color-mix(in srgb, var(--travis-green) 12%, var(--card)); color: var(--text); }
-    .exp-curr-picker {
-      margin: 0 0 12px;
-      padding: 10px 12px;
-      border-radius: 14px;
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      box-sizing: border-box;
-    }
-    .exp-curr-picker .curr-picker-search { margin-bottom: 6px; }
-    .exp-curr-picker .curr-edit-hint { margin-bottom: 8px; }
-    .exp-curr-chips {
-      max-height: min(28vh, 160px);
-      overflow: auto;
+    /* Add Expense: compact 1–3 header chips + More <select> (full catalog). */
+    .exp-curr-compact {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 5px;
+      margin: -2px 0 2px;
+      overflow-x: auto;
       -webkit-overflow-scrolling: touch;
-      overscroll-behavior: contain;
-      margin: 0;
+      scrollbar-width: none;
+    }
+    .exp-curr-compact::-webkit-scrollbar { display: none; }
+    .exp-curr-compact .exp-curr-chip {
+      flex: 0 0 auto;
+      padding: 5px 8px;
+      font-size: 11.5px;
+      gap: 4px;
+    }
+    .exp-curr-compact .exp-curr-chip .curr-chip-code { font-size: 10.5px; }
+    .exp-curr-more {
+      appearance: none; -webkit-appearance: none; -moz-appearance: none;
+      flex: 0 0 auto;
+      border: 1px solid var(--border);
+      background-color: var(--card);
+      color: var(--text);
+      font: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 5px 24px 5px 8px;
+      border-radius: var(--pill, 999px);
+      cursor: pointer;
+      line-height: 1.2;
+      max-width: min(38vw, 132px);
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23666' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 8px center;
+      background-size: 10px 10px;
+    }
+    .exp-curr-more.on {
+      background-color: var(--travis-green, #19C76B);
+      color: #04140c;
+      border-color: transparent;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2304140c' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    }
+    /* No sharp green focus box on tap; keyboard-only ring on fine pointers. */
+    .exp-curr-more:focus,
+    .exp-curr-more:focus-visible {
+      outline: none;
+      box-shadow: none;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .exp-curr-more:focus-visible {
+        outline: 2px solid color-mix(in srgb, var(--travis-green) 55%, transparent);
+        outline-offset: 2px;
+      }
+    }
+    html[data-theme="dark"] .exp-curr-more:not(.on) {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23aaa' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     }
     .exp-payer-row, .exp-mode-seg { display: flex; flex-wrap: wrap; gap: 6px; }
     .exp-payer, .exp-mode { border: 1px solid var(--border); background: var(--card); border-radius: 999px; padding: 8px 12px; font-size: 13px; font-weight: 700; cursor: pointer; color: var(--text); }
