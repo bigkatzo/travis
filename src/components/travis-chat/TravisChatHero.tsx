@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { Voyager } from "@/components/voyager/Voyager";
-import type { VoyagerExpression } from "@/lib/types";
+import { Travis } from "@/components/travis/Travis";
+import type { TravisExpression } from "@/lib/types";
 import { TravisChatComposer } from "./TravisChatComposer";
 
 type StarterChip = {
@@ -14,7 +14,7 @@ type StarterChip = {
 type Props = {
   headline?: string;
   subtitle?: string;
-  expression?: VoyagerExpression;
+  expression?: TravisExpression;
   value: string;
   onChange: (value: string) => void;
   onSend: () => void;
@@ -133,7 +133,7 @@ export function TravisChatHero({
     };
   }, [seeded, shouldRotate, reduceMotion]);
 
-  const voyagerFloat = reduceMotion
+  const travisFloat = reduceMotion
     ? undefined
     : {
         y: [0, -5, 0],
@@ -153,12 +153,12 @@ export function TravisChatHero({
           animate={{ scale: 1, opacity: 1 }}
           transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
         >
-          <motion.div className="relative" animate={voyagerFloat}>
+          <motion.div className="relative" animate={travisFloat}>
             <div
               aria-hidden
               className="pointer-events-none absolute left-1/2 top-1/2 h-[5.5rem] w-[5.5rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[color-mix(in_srgb,#19C76B_22%,transparent)] blur-2xl"
             />
-            <Voyager size={72} expression={expression} pose="hover" />
+            <Travis size={72} expression={expression} pose="hover" />
           </motion.div>
         </motion.div>
         <h1 className="mt-5 font-display text-[2rem] font-bold tracking-tight text-[var(--foreground)] sm:text-[2.25rem]">

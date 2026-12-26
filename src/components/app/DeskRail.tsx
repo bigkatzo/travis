@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Voyager } from "@/components/voyager/Voyager";
+import { Travis } from "@/components/travis/Travis";
 
 export type DeskRailItem = {
   id: string;
@@ -216,7 +216,7 @@ export function DeskRail({
               }
             }}
           >
-            <Voyager size={36} expression="idle" />
+            <Travis size={36} expression="idle" />
             <span className="desk-rail-word">Travis</span>
           </button>
           <button

@@ -1,6 +1,6 @@
 /**
  * Shared invite-poster copy for /t/[code] OG images + generateMetadata.
- * Never uses the dark-green + yellow Voyager placeholder as a cover.
+ * Never uses the dark-green + yellow Travis placeholder as a cover.
  */
 
 import {

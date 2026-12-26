@@ -4,8 +4,8 @@ import { useId } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/utils";
 
-/** Keep in sync with HeroVoyager fly-in duration. */
-const VOYAGER_INTRO_DURATION = 1.25;
+/** Keep in sync with HeroTravis fly-in duration. */
+const TRAVIS_INTRO_DURATION = 1.25;
 
 type MotifProps = {
   className?: string;
@@ -174,7 +174,7 @@ export function FlightTrail({ className, tone = "light", animateDraw = false }: 
             animate={{ width: 240 }}
             transition={
               draw
-                ? { duration: VOYAGER_INTRO_DURATION, ease: [0.16, 1, 0.3, 1] }
+                ? { duration: TRAVIS_INTRO_DURATION, ease: [0.16, 1, 0.3, 1] }
                 : { duration: 0 }
             }
           />
@@ -192,7 +192,7 @@ export function FlightTrail({ className, tone = "light", animateDraw = false }: 
           animate={{ strokeDashoffset: 0 }}
           transition={
             draw
-              ? { duration: VOYAGER_INTRO_DURATION, ease: [0.16, 1, 0.3, 1] }
+              ? { duration: TRAVIS_INTRO_DURATION, ease: [0.16, 1, 0.3, 1] }
               : { duration: 0 }
           }
         />
@@ -204,7 +204,7 @@ export function FlightTrail({ className, tone = "light", animateDraw = false }: 
         animate={{ opacity: 0.9, scale: 1 }}
         transition={
           draw
-            ? { duration: 0.28, delay: VOYAGER_INTRO_DURATION * 0.82, ease: [0.16, 1, 0.3, 1] }
+            ? { duration: 0.28, delay: TRAVIS_INTRO_DURATION * 0.82, ease: [0.16, 1, 0.3, 1] }
             : { duration: 0 }
         }
         style={{ transformOrigin: "224px 36px" }}

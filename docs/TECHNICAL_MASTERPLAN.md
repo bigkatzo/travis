@@ -32,7 +32,7 @@ Product positioning and business strategy live only in `docs/PRODUCT_BIBLE.md`. 
 
 #### Navigation Order (locked)
 
-- **Mobile bottom dock:** `Explore · Plan · [Travis] · Tab · Votes`. Center Travis is the icon-only Voyager mark (no label text, no circle chrome).
+- **Mobile bottom dock:** `Explore · Plan · [Travis] · Tab · Votes`. Center Travis is the icon-only Travis mark (no label text, no circle chrome).
 - **Desktop rail:** `Overview · Explore · Plan · Tab · Votes`, plus a floating Travis drawer (not a fifth rail item).
 - No Packages view; no wedding-only Hosts tab.
 

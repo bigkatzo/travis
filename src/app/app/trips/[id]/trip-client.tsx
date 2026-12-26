@@ -13,7 +13,7 @@ import { useParams, useRouter } from "next/navigation";
 import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app/DeskRail";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { ShareCodePanel } from "@/components/app/ShareCodePanel";
-import { Voyager, VoyagerFab } from "@/components/voyager/Voyager";
+import { Travis, TravisFab } from "@/components/travis/Travis";
 import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
 import { computeBalances, simplifyDebts, formatMoney } from "@/lib/finance";
@@ -420,7 +420,7 @@ export default function TripPage() {
                 background: "linear-gradient(145deg, #19C76B, #073B30)",
               }}
             >
-              <Voyager size={36} expression="idle" color="#FFDA55" />
+              <Travis size={36} expression="idle" color="#FFDA55" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -927,7 +927,7 @@ export default function TripPage() {
       </nav>
 
       {me && (
-        <VoyagerFab
+        <TravisFab
           expression={assistantOpen ? "thinking" : "idle"}
           onClick={openAssistant}
         />
@@ -958,7 +958,7 @@ export default function TripPage() {
               style={{ touchAction: "none" }}
             >
               <div className="flex items-center gap-2">
-                <Voyager size={36} expression="idle" />
+                <Travis size={36} expression="idle" />
                 <div>
                   <p className="font-display font-bold">Travis</p>
                 </div>

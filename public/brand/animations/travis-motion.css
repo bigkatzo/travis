@@ -1,0 +1,153 @@
+/**
+ * Travis mascot motion — use on elements wrapping inline/object SVGs with #travis groups.
+ * Respects prefers-reduced-motion.
+ */
+
+:root {
+  --travis-bob-distance: 4px;
+  --travis-sway-angle: 4deg;
+  --travis-blink-scale-y: 0.12;
+  --travis-motion-duration: 2.8s;
+}
+
+.travis-motion {
+  display: inline-block;
+  transform-origin: 50% 55%;
+}
+
+.travis-motion .travis-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* Idle hover: gentle bob + sway */
+@media (prefers-reduced-motion: no-preference) {
+  .travis-motion--hover:hover,
+  .travis-motion--bob {
+    animation: travis-bob var(--travis-motion-duration) ease-in-out infinite;
+  }
+
+  .travis-motion--cruise {
+    animation: travis-cruise 3.2s ease-in-out infinite;
+  }
+
+  .travis-motion--bank {
+    animation: travis-bank 2.4s ease-in-out infinite;
+  }
+
+  .travis-motion--lift-off {
+    animation: travis-lift-off 2.6s ease-in-out infinite;
+  }
+
+  .travis-motion--blink #left-eye,
+  .travis-motion--blink #right-eye {
+    transform-origin: center;
+    animation: travis-blink 5s ease-in-out infinite;
+  }
+
+  .travis-motion--blink #right-eye {
+    animation-delay: 0.15s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .travis-motion--hover:hover,
+  .travis-motion--bob,
+  .travis-motion--cruise,
+  .travis-motion--bank,
+  .travis-motion--lift-off,
+  .travis-motion--blink #left-eye,
+  .travis-motion--blink #right-eye {
+    animation: none !important;
+  }
+}
+
+@keyframes travis-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-9deg);
+  }
+  50% {
+    transform: translateY(calc(-1 * var(--travis-bob-distance))) rotate(calc(-9deg - var(--travis-sway-angle)));
+  }
+}
+
+@keyframes travis-cruise {
+  0%,
+  100% {
+    transform: rotate(-9deg);
+  }
+  50% {
+    transform: rotate(-5deg) translateY(-2px);
+  }
+}
+
+@keyframes travis-bank {
+  0%,
+  100% {
+    transform: rotate(12deg);
+  }
+  50% {
+    transform: rotate(6deg) translateX(3px);
+  }
+}
+
+@keyframes travis-lift-off {
+  0%,
+  100% {
+    transform: rotate(-18deg) translateY(0);
+  }
+  40% {
+    transform: rotate(-22deg) translateY(-8px);
+  }
+  60% {
+    transform: rotate(-16deg) translateY(-4px);
+  }
+}
+
+@keyframes travis-blink {
+  0%,
+  46%,
+  50%,
+  100% {
+    transform: scaleY(1);
+  }
+  48% {
+    transform: scaleY(var(--travis-blink-scale-y));
+  }
+}
+
+/* Cross-fade between expression SVGs */
+.travis-expression-stack {
+  position: relative;
+  width: 128px;
+  height: 128px;
+}
+
+.travis-expression-stack img,
+.travis-expression-stack object {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.travis-expression-stack [data-expression]:not(.is-active) {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.96);
+}
+
+.travis-expression-stack [data-expression].is-active {
+  opacity: 1;
+  transform: scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .travis-expression-stack img,
+  .travis-expression-stack object {
+    transition: none;
+  }
+}

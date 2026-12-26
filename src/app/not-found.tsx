@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Voyager } from "@/components/voyager/Voyager";
+import { Travis } from "@/components/travis/Travis";
 
 export const metadata: Metadata = {
   title: "Not found",
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function NotFound() {
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-[#F6F5EF] px-5 text-center text-[#0B1215]">
-      <Voyager size={64} expression="idle" pose="hover" color="#19C76B" animate={false} />
+      <Travis size={64} expression="idle" pose="hover" color="#19C76B" animate={false} />
       <h1 className="font-[family-name:var(--font-display)] text-2xl font-extrabold tracking-tight">
         Page not found
       </h1>

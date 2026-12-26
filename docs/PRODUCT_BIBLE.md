@@ -173,7 +173,7 @@ Every shared trip link (`/t/<hash>`) and WhatsApp group invite is a growth surfa
 - **Transparent group voting:** Clear who-voted / leading-pick surfaces, shareable deep links (`/t/<code>?tab=votes`), and Captain coordination without dictatorship.
 - **Live day-by-day Plan:** Calendar overview plus clean day view; flexible free-date pre/post days; flight-adaptive ranges; multiple proposed options per slot with inline votes.
 - **Trip memory & live intelligence:** Intake answers, preferences, and votes persist so Travis never re-asks answered questions; smart refresh keeps prices and availability real while the group decides.
-- **App surfaces:** Overview (readiness snapshot), Explore, Plan, Votes, Tab, and Travis chat. Desktop: collapsible left rail + floating Travis drawer. Mobile: five-slot dock with centered Voyager icon. No Packages view; no wedding-only "Hosts" tab. Brand accent: Travis green `#19C76B`.
+- **App surfaces:** Overview (readiness snapshot), Explore, Plan, Votes, Tab, and Travis chat. Desktop: collapsible left rail + floating Travis drawer. Mobile: five-slot dock with centered Travis icon. No Packages view; no wedding-only "Hosts" tab. Brand accent: Travis green `#19C76B`.
 
 ### 5.2 Payments, Cent-Exact Splitting & Travis Vault
 

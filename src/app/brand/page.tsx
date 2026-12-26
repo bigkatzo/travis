@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 
 export const metadata: Metadata = {
   title: "Brand",
-  description: "Travis brand kit — Voyager mark, colors, and app icons.",
+  description: "Travis brand kit — Travis mark, colors, and app icons.",
   robots: { index: false, follow: false },
   alternates: { canonical: "/brand" },
 };

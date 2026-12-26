@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Regenerate every production favicon / app icon from the canonical Voyager mark.
+ * Regenerate every production favicon / app icon from the canonical Travis mark.
  *
- * Source: public/icon.svg (green #19C76B Voyager, #073B30 eyes, transparent bg)
- * Apple-touch: scripts/generate-apple-touch.mjs (white Voyager on #19C76B squircle)
+ * Source: public/icon.svg (green #19C76B Travis, #073B30 eyes, transparent bg)
+ * Apple-touch: scripts/generate-apple-touch.mjs (white Travis on #19C76B squircle)
  *
  * Usage: node scripts/generate-favicons.mjs
  * Requires: sharp, to-ico (npm install --no-save sharp to-ico)
@@ -109,7 +109,7 @@ async function main() {
   await writePng(sharp, svgBuf, 192, path.join(brandDir, "icon-192.png"));
   await writePng(sharp, svgBuf, 512, path.join(brandDir, "icon-512.png"));
 
-  // Maskable: #19C76B field with white Voyager inset in the safe zone
+  // Maskable: #19C76B field with white Travis inset in the safe zone
   // (green-on-green would hide the mark body; match apple-touch contrast)
   {
     const size = 512;

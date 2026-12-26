@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useInView, useReducedMotion } from "framer-motion";
-import { Voyager } from "@/components/voyager/Voyager";
+import { Travis } from "@/components/travis/Travis";
 import { cn } from "@/lib/utils";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -129,7 +129,7 @@ export function MockGroupChat({ className }: { className?: string }) {
       >
         <div className="overflow-hidden rounded-2xl border border-[var(--travis-green)]/25 bg-white p-3 shadow-[0_18px_40px_rgba(7,59,48,0.18)]">
           <div className="mb-2 flex items-center gap-2">
-            <Voyager size={28} expression="thinking" pose="cruise" animate={false} />
+            <Travis size={28} expression="thinking" pose="cruise" animate={false} />
             <div>
               <p className="text-[11px] font-bold text-[var(--deep-forest)]">Travis plan</p>
               <p className="text-[10px] text-[var(--muted-foreground)]">One plan. Everyone in.</p>
@@ -310,10 +310,10 @@ export function MeetTravisCard({ className }: { className?: string }) {
           aria-hidden
         />
         <span className="sm:hidden">
-          <Voyager size={220} expression="celebrating" pose="hover" color="#19C76B" />
+          <Travis size={220} expression="celebrating" pose="hover" color="#19C76B" />
         </span>
         <span className="hidden sm:inline-flex">
-          <Voyager size={252} expression="celebrating" pose="hover" color="#19C76B" />
+          <Travis size={252} expression="celebrating" pose="hover" color="#19C76B" />
         </span>
       </motion.div>
 
@@ -392,7 +392,7 @@ export function MockExplore({ className }: { className?: string }) {
             <p className="text-xs font-bold text-[var(--deep-forest)]">Explore</p>
             <p className="text-[10px] text-[var(--muted-foreground)]">Shared shortlist · vote fast</p>
           </div>
-          <Voyager size={32} expression="searching" pose="bank" animate={false} />
+          <Travis size={32} expression="searching" pose="bank" animate={false} />
         </div>
 
         <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--travis-green)]">
@@ -484,7 +484,7 @@ export function MockOrganize({ className }: { className?: string }) {
       <PhoneChrome>
         <div className="mb-3 flex items-center gap-2.5">
           <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#19C76B] shadow-[0_6px_16px_rgba(25,199,107,0.35)]">
-            <Voyager size={22} expression="idle" pose="hover" color="#FFFFFF" animate={false} />
+            <Travis size={22} expression="idle" pose="hover" color="#FFFFFF" animate={false} />
           </span>
           <div className="min-w-0">
             <p className="text-sm font-bold text-[var(--deep-forest)]">Travis</p>
@@ -546,7 +546,7 @@ export function MockOrganize({ className }: { className?: string }) {
           transition={{ duration: 0.5, delay: 0.28, ease: EASE }}
         >
           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold">
-            <Voyager size={18} expression="idle" pose="hover" color="#FFFFFF" animate={false} />
+            <Travis size={18} expression="idle" pose="hover" color="#FFFFFF" animate={false} />
             Live plan
           </span>
           <span className="text-[10px] font-semibold text-white/90">Fri set · in sync</span>
@@ -758,7 +758,7 @@ export function MockTabs({ className }: { className?: string }) {
         </svg>
       </div>
 
-      {/* 2 — Bare Voyager hub (no badge, no legend) */}
+      {/* 2 — Bare Travis hub (no badge, no legend) */}
       <motion.div
         className="relative z-10 flex justify-center"
         initial={reduce ? false : { opacity: 0, y: 10, scale: 0.94 }}
@@ -766,7 +766,7 @@ export function MockTabs({ className }: { className?: string }) {
         viewport={{ once: true, amount: 0.15 }}
         transition={{ duration: 0.55, delay: 0.18, ease: EASE }}
       >
-        <Voyager size={48} expression="found" pose="hover" animate={!reduce} />
+        <Travis size={48} expression="found" pose="hover" animate={!reduce} />
       </motion.div>
 
       {/* Connector: hub → settlements (tight) */}
@@ -867,7 +867,7 @@ export function MockVote({ className }: { className?: string }) {
     <div className={cn("relative", className)}>
       <PhoneChrome>
         <div className="mb-3 flex items-center gap-2">
-          <Voyager size={34} expression="celebrating" pose="lift-off" animate={false} />
+          <Travis size={34} expression="celebrating" pose="lift-off" animate={false} />
           <div>
             <p className="text-sm font-bold text-[var(--deep-forest)]">Flight vote</p>
             <p className="text-[10px] text-[var(--muted-foreground)]">Agree · then book</p>
@@ -953,7 +953,7 @@ export function HeroProductPreview({ className }: { className?: string }) {
               <p className="text-sm font-bold text-[var(--deep-forest)]">Weekend plan</p>
               <p className="text-[10px] text-[var(--muted-foreground)]">Invite friends · group votes</p>
             </div>
-            <Voyager size={36} expression="idle" pose="hover" animate={false} />
+            <Travis size={36} expression="idle" pose="hover" animate={false} />
           </div>
           <div className="space-y-2">
             {[
@@ -992,7 +992,7 @@ export function HeroProductPreview({ className }: { className?: string }) {
           className="rounded-2xl bg-[var(--travis-green)] px-3.5 py-3 shadow-[0_14px_36px_rgba(25,199,107,0.38)]"
         >
           <div className="flex items-center gap-2.5">
-            <Voyager size={28} expression="celebrating" pose="lift-off" color="#FFDA55" animate={false} />
+            <Travis size={28} expression="celebrating" pose="lift-off" color="#FFDA55" animate={false} />
             <div>
               <p className="text-[11px] font-bold leading-tight text-white">Everyone&apos;s in</p>
               <p className="text-[10px] leading-tight text-white/80">Ready to book</p>

@@ -29,7 +29,7 @@ When you connect Supabase:
 
 ## Brand assets
 
-High-quality SVG kit under [`public/brand/`](public/brand/) — logos, Voyager mascot (8 expressions + 3 poses), product/UI icons, favicons, OG image, motion CSS. Preview: [`public/brand/preview/index.html`](public/brand/preview/index.html) or `/brand` once the app is running.
+High-quality SVG kit under [`public/brand/`](public/brand/) — logos, Travis mascot (8 expressions + 3 poses), product/UI icons, favicons, OG image, motion CSS. Preview: [`public/brand/preview/index.html`](public/brand/preview/index.html) or `/brand` once the app is running.
 
 Regenerate: `node scripts/build-brand-assets.mjs`
 
@@ -37,7 +37,7 @@ Regenerate: `node scripts/build-brand-assets.mjs`
 
 - Next.js (App Router) + React + Tailwind
 - [Liquid Glass](https://liquidglass.onemorethink.dev/) (`bilalgursen/liquid-glass`)
-- Framer Motion (Voyager UFO motion; respects reduced motion)
+- Framer Motion (Travis UFO motion; respects reduced motion)
 - Supabase-ready schema + RLS (optional)
 
 ## Scripts

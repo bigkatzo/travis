@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
-import { Voyager } from "@/components/voyager/Voyager";
+import { Travis } from "@/components/travis/Travis";
 import {
   TravisChatBubble,
   TravisChatHero,
@@ -508,7 +508,7 @@ export default function CreateTripPage() {
 
         {step === "building" && (
           <div className="flex min-h-[50vh] flex-col items-center justify-center text-center">
-            <Voyager size={96} expression="thinking" pose="cruise" />
+            <Travis size={96} expression="thinking" pose="cruise" />
             <p className="mt-5 font-display text-xl font-bold tracking-tight">
               Putting it together
             </p>
