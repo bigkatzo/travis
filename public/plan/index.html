@@ -503,8 +503,7 @@
       min-width: 0;
     }
     /* Same neutral shell as .bell-btn; open/closed is icon contrast only */
-    .dates-toggle-btn,
-    .dates-edit-btn {
+    .dates-toggle-btn {
       position: relative;
       flex-shrink: 0;
       width: 36px; height: 36px;
@@ -517,10 +516,8 @@
       box-shadow: 0 1px 2px rgba(0,0,0,0.06);
       padding: 0;
     }
-    .dates-toggle-btn svg,
-    .dates-edit-btn svg { width: 18px; height: 18px; }
-    .dates-toggle-btn:active,
-    .dates-edit-btn:active { transform: scale(0.96); }
+    .dates-toggle-btn svg { width: 18px; height: 18px; }
+    .dates-toggle-btn:active { transform: scale(0.96); }
     .dates-toggle-btn[aria-pressed="true"] {
       /* Keep identical shell — no green ring/fill */
       border-color: var(--line);
@@ -551,27 +548,16 @@
       pointer-events: none;
     }
     .date-strip-inner {
-      display: flex;
-      align-items: center;
-      gap: 8px;
       max-width: 1200px;
       margin: 0 auto;
       padding: 2px 0 2px;
       min-width: 0;
     }
     .date-strip-inner .date-strip {
-      flex: 1 1 auto;
-      min-width: 0;
       margin: 0;
       max-width: none;
       padding: 0;
     }
-    .dates-edit-btn {
-      width: 34px;
-      height: 34px;
-      color: var(--text);
-    }
-    .dates-edit-btn svg { width: 16px; height: 16px; }
     /* Placement hosts — JS moves the shared toggle/strip between mobile Explore and desktop header */
     .dates-toggle-mobile-host {
       display: contents;
@@ -1138,6 +1124,11 @@
     }
     .date-chip:active { transform: scale(0.96); }
     .date-chip.active { background: var(--deep-forest); color: var(--cloud-white); border-color: var(--deep-forest); }
+    /* Inline “More” custom-dates control — scrolls with chips, never sticky/pinned */
+    .date-chip.date-chip-more {
+      flex-shrink: 0;
+      font-weight: 700;
+    }
 
     /* ---------- Main ---------- */
     .main {
@@ -2221,6 +2212,30 @@
       padding: 0;
       text-decoration: underline;
       text-underline-offset: 2px;
+    }
+    .dates-flex-note strong { font-weight: 800; }
+    .card-dates, .sheet-dates {
+      margin-top: 4px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--deep-forest);
+      letter-spacing: -0.01em;
+    }
+    [data-theme="dark"] .card-dates,
+    [data-theme="dark"] .sheet-dates { color: var(--travis-green); }
+    .pick-date-chip {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      color: var(--muted);
+    }
+    .pick-date-chip.in-window { color: var(--deep-forest); }
+    .pick-date-chip.anytime { color: var(--muted); font-weight: 700; }
+    [data-theme="dark"] .pick-date-chip.in-window { color: var(--travis-green); }
+    .pick-card--dated {
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--travis-green) 28%, transparent);
     }
 
     /* ---------- Sheet ---------- */
@@ -4373,8 +4388,8 @@
         max-width: min(118px, 30vw);
       }
       .trip-sw-chev { width: 13px; height: 13px; }
-      .bell-btn, .dates-toggle-btn, .dates-edit-btn, .dates-toggle-slot { width: 34px; height: 34px; }
-      .dates-toggle-btn svg, .dates-edit-btn svg { width: 16px; height: 16px; }
+      .bell-btn, .dates-toggle-btn, .dates-toggle-slot { width: 34px; height: 34px; }
+      .dates-toggle-btn svg { width: 16px; height: 16px; }
       /* True circle avatar control when the name label is hidden */
       .profile-btn #pName { display: none; }
       .profile-btn {
@@ -5173,7 +5188,7 @@
         .date-chip { background: var(--card); color: var(--text); border-color: var(--border); }
         .date-chip.active { background: #F3F5FA; color: #171921; border-color: #F3F5FA; }
         .explore-tab.active, .plan-tab.active { background: var(--travis-green); color: #04140c; box-shadow: none; }
-        .bell-btn, .dates-toggle-btn, .dates-edit-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
+        .bell-btn, .dates-toggle-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
           background: var(--card); color: var(--text); border-color: var(--border);
         }
         .bell-badge { background: #19C76B; color: #071A12; border-color: var(--bg); }
@@ -5184,7 +5199,7 @@
         .vbtn.no.active { background: #F87171; color: #1a0505; box-shadow: none; }
         .date-chip, .profile-btn { backdrop-filter: none; }
         .header, .header-pin, .pin-band { background: var(--bg); }
-        .dates-toggle-btn, .dates-edit-btn {
+        .dates-toggle-btn {
           background: var(--card); color: var(--muted); border-color: var(--border);
         }
         .dates-toggle-btn[aria-pressed="true"] {
@@ -5260,7 +5275,7 @@
       .date-chip { background: var(--card); color: var(--text); border-color: var(--border); }
       .date-chip.active { background: #F3F5FA; color: #171921; border-color: #F3F5FA; }
       .explore-tab.active, .plan-tab.active { background: var(--travis-green); color: #04140c; box-shadow: none; }
-      .bell-btn, .dates-toggle-btn, .dates-edit-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
+      .bell-btn, .dates-toggle-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
         background: var(--card); color: var(--text); border-color: var(--border);
       }
       .bell-badge { background: #19C76B; color: #071A12; border-color: var(--bg); }
@@ -5271,7 +5286,7 @@
       .vbtn.no.active { background: #F87171; color: #1a0505; box-shadow: none; }
       .date-chip, .profile-btn { backdrop-filter: none; }
       .header, .header-pin, .pin-band { background: var(--bg); }
-      .dates-toggle-btn, .dates-edit-btn {
+      .dates-toggle-btn {
         background: var(--card); color: var(--muted); border-color: var(--border);
       }
       .dates-toggle-btn[aria-pressed="true"] {
@@ -6440,9 +6455,6 @@
               <div class="date-strip-wrap" id="dateStripWrap">
                 <div class="date-strip-inner">
                   <div class="date-strip" id="dateStrip" role="group" aria-label="Trip dates"></div>
-                  <button id="datesEditBtn" class="dates-edit-btn" type="button" aria-label="Pick custom dates" title="Custom dates">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-                  </button>
                 </div>
               </div>
             </div>
