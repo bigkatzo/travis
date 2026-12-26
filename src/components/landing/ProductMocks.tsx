@@ -590,7 +590,7 @@ export function MockTabs({ className }: { className?: string }) {
   return (
     <div
       className={cn(
-        "relative mx-auto w-full max-w-[360px] overflow-visible px-1 sm:max-w-[400px]",
+        "relative mx-auto w-full max-w-[360px] overflow-visible px-3 sm:max-w-[400px] sm:px-4",
         className,
       )}
     >
@@ -602,7 +602,7 @@ export function MockTabs({ className }: { className?: string }) {
 
       {/* Floating currency chips */}
       <motion.div
-        className="pointer-events-none absolute -right-0.5 top-6 z-20 sm:-right-2 sm:top-8"
+        className="pointer-events-none absolute right-1 top-6 z-20 sm:right-2 sm:top-8"
         initial={reduce ? false : { opacity: 0, y: 10, scale: 0.9 }}
         whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
         viewport={{ once: true, amount: 0.15 }}
@@ -612,7 +612,7 @@ export function MockTabs({ className }: { className?: string }) {
         <CurrencyCoin symbol="€" tone="green" className="rotate-[8deg]" />
       </motion.div>
       <motion.div
-        className="pointer-events-none absolute -left-0.5 top-[46%] z-20 sm:-left-3"
+        className="pointer-events-none absolute left-1 top-[46%] z-20 sm:left-2"
         initial={reduce ? false : { opacity: 0, x: -8, scale: 0.9 }}
         whileInView={reduce ? undefined : { opacity: 1, x: 0, scale: 1 }}
         viewport={{ once: true, amount: 0.15 }}
@@ -622,7 +622,7 @@ export function MockTabs({ className }: { className?: string }) {
         <CurrencyCoin symbol="$" tone="forest" className="-rotate-[10deg]" />
       </motion.div>
       <motion.div
-        className="pointer-events-none absolute -right-0.5 bottom-[22%] z-20 sm:-right-2"
+        className="pointer-events-none absolute right-1 bottom-[22%] z-20 sm:right-2"
         initial={reduce ? false : { opacity: 0, y: 12, scale: 0.9 }}
         whileInView={reduce ? undefined : { opacity: 1, y: 0, scale: 1 }}
         viewport={{ once: true, amount: 0.15 }}
@@ -673,9 +673,9 @@ export function MockTabs({ className }: { className?: string }) {
 
           {/* Perforation + semicircular side notches */}
           <div className="relative h-0" aria-hidden>
-            <span className="absolute left-0 top-1/2 z-10 size-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--canvas)] shadow-[inset_0_0_0_1px_rgba(7,59,48,0.06)]" />
-            <span className="absolute right-0 top-1/2 z-10 size-[18px] -translate-y-1/2 translate-x-1/2 rounded-full bg-[var(--canvas)] shadow-[inset_0_0_0_1px_rgba(7,59,48,0.06)]" />
-            <div className="absolute inset-x-[14px] top-1/2 -translate-y-1/2 border-t border-dashed border-[var(--deep-forest)]/18" />
+            <span className="absolute left-0 top-1/2 z-10 size-[22px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--canvas)] ring-1 ring-[rgba(7,59,48,0.06)]" />
+            <span className="absolute right-0 top-1/2 z-10 size-[22px] -translate-y-1/2 translate-x-1/2 rounded-full bg-[var(--canvas)] ring-1 ring-[rgba(7,59,48,0.06)]" />
+            <div className="absolute inset-x-[16px] top-1/2 -translate-y-1/2 border-t border-dashed border-[var(--deep-forest)]/20" />
           </div>
 
           {/* Ticket stub — split */}
@@ -704,10 +704,10 @@ export function MockTabs({ className }: { className?: string }) {
       </motion.div>
 
       {/* Connector: booking → Travis hub (tight) */}
-      <div className="relative z-[5] mx-auto h-5 w-full max-w-[160px] sm:h-6" aria-hidden>
-        <svg className="h-full w-full" viewBox="0 0 160 24" fill="none" preserveAspectRatio="none">
+      <div className="relative z-[5] mx-auto h-4 w-full max-w-[140px] sm:h-5" aria-hidden>
+        <svg className="h-full w-full" viewBox="0 0 140 20" fill="none" preserveAspectRatio="none">
           <motion.path
-            d="M80 1 C80 8 80 14 80 23"
+            d="M70 1 C70 7 70 12 70 19"
             stroke="var(--travis-green)"
             strokeWidth="1.75"
             strokeLinecap="round"
@@ -733,10 +733,10 @@ export function MockTabs({ className }: { className?: string }) {
       </motion.div>
 
       {/* Connector: hub → settlements (tight) */}
-      <div className="relative z-[5] mx-auto h-6 w-full max-w-[280px] sm:h-7" aria-hidden>
-        <svg className="h-full w-full" viewBox="0 0 280 28" fill="none" preserveAspectRatio="none">
+      <div className="relative z-[5] mx-auto h-5 w-full max-w-[280px] sm:h-5" aria-hidden>
+        <svg className="h-full w-full" viewBox="0 0 280 20" fill="none" preserveAspectRatio="none">
           <motion.path
-            d="M140 1 C140 10 70 14 48 27"
+            d="M140 1 C140 8 72 11 48 19"
             stroke="var(--travis-green)"
             strokeWidth="1.75"
             strokeLinecap="round"
@@ -748,7 +748,7 @@ export function MockTabs({ className }: { className?: string }) {
             transition={{ duration: 0.65, delay: 0.28, ease: EASE }}
           />
           <motion.path
-            d="M140 1 C140 10 210 14 232 27"
+            d="M140 1 C140 8 208 11 232 19"
             stroke="var(--travis-green)"
             strokeWidth="1.75"
             strokeLinecap="round"
