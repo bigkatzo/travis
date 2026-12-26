@@ -414,6 +414,20 @@
       --plan-chrome-pad: 56px;
       --collapse-h: 52px;
       --chrome-top-h: 52px;
+      /* Sticky Plan day-strip offset. Matches full chrome while visible; when the
+         top bar scroll-hides, JS/CSS drops this by --collapse-h so the strip sits
+         flush with the remaining pin (or viewport top on Plan/Votes/Tab). */
+      --plan-sticky-top: var(--plan-chrome-pad);
+    }
+    /* Fallback when chrome is hidden (JS also writes --plan-sticky-top). */
+    html:has(#planChrome.is-chrome-hidden) {
+      --plan-sticky-top: max(0px, calc(var(--plan-chrome-pad) - var(--collapse-h)));
+    }
+    @media (min-width: 1024px) {
+      /* Desktop never scroll-hides chrome — keep sticky under the full shell. */
+      html:has(#planChrome.is-chrome-hidden) {
+        --plan-sticky-top: var(--plan-chrome-pad);
+      }
     }
     .header {
       position: fixed;
@@ -2598,8 +2612,10 @@
     .cal-day-view { padding-bottom: 28px; }
     .cal-day-sticky {
       position: sticky;
-      top: var(--plan-chrome-pad);
-      z-index: 30;
+      /* Tracks visible chrome: full pad while header shows; collapses flush when
+         top chrome scroll-hides so timeline cards never bleed above the strip. */
+      top: var(--plan-sticky-top);
+      z-index: 40;
       height: 64px;
       display: grid;
       grid-template-columns: 40px minmax(0, 1fr) 40px;
@@ -2608,7 +2624,14 @@
       margin: 0 0 10px;
       padding: 0;
       background: var(--bg);
+      border-bottom: 1px solid var(--glass-border);
+      /* Opaque upward paint covers subpixel/safe-area gaps; hairline below. */
+      box-shadow: 0 -12px 0 0 var(--bg);
       box-sizing: border-box;
+      transition: top 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .cal-day-sticky { transition: none; }
     }
     .cal-back-chev {
       width: 40px; height: 40px; border: 0; background: transparent; color: var(--text);
