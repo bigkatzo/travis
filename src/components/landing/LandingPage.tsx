@@ -109,7 +109,7 @@ const BENEFITS = [
   {
     id: "lock-in",
     title: "Lock it in. Go.",
-    body: "Once the group agrees, just pack your bags.",
+    body: "Travis books the winning picks. You just pack your bags.",
     step: "06",
     band: "forest" as const,
     destination: undefined as DestinationVariant | undefined,
@@ -337,6 +337,26 @@ function BenefitSection({
             >
               {item.title}
             </h2>
+            {item.id === "meet-travis" ? (
+              <div className="mt-6 flex flex-wrap gap-2.5">
+                {(
+                  [
+                    { label: "Plan", href: "#explore" },
+                    { label: "Book", href: "#lock-in" },
+                    { label: "Organize", href: "#organize" },
+                    { label: "Settle", href: "#tabs" },
+                  ] as const
+                ).map((pill) => (
+                  <Link
+                    key={pill.label}
+                    href={pill.href}
+                    className="rounded-full border border-white/25 bg-white/12 px-4 py-1.5 text-sm font-semibold tracking-tight text-white backdrop-blur-sm transition hover:bg-white/20"
+                  >
+                    {pill.label}
+                  </Link>
+                ))}
+              </div>
+            ) : null}
             {item.body ? (
               <p
                 className={`mt-4 max-w-md text-lg leading-relaxed sm:text-xl ${bodyColor} ${
