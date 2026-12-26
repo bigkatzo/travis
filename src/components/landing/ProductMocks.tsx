@@ -927,8 +927,8 @@ export function MockVote({ className }: { className?: string }) {
           viewport={{ once: true, amount: 0.15 }}
           transition={{ duration: 0.55, delay: 0.3, ease: EASE }}
         >
-          <p className="text-xs font-bold text-[#0B1215]">Book when everyone&apos;s in</p>
-          <p className="mt-0.5 text-[10px] text-[#0B1215]/70">Idea → boarding pass</p>
+          <p className="text-xs font-bold text-white">Book when everyone&apos;s in</p>
+          <p className="mt-0.5 text-[10px] text-white/85">Idea → boarding pass</p>
         </motion.div>
       </PhoneChrome>
     </div>
