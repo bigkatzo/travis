@@ -201,21 +201,24 @@
     .hidden { display: none !important; pointer-events: none !important; }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-    /* ---------- Profile picker (sleek black invite) ---------- */
+    /* ---------- Profile picker (theme-aware invite) ---------- */
     .picker-overlay {
       position: fixed; inset: 0; z-index: 1000;
-      color: #fff;
+      color: var(--text);
       display: flex; align-items: center; justify-content: center;
       padding: max(28px, env(safe-area-inset-top)) 18px max(28px, env(safe-area-inset-bottom));
       overflow-y: auto;
+      /* Light: warm cloud canvas. Dark: greyish/blue-purplish --bg (#171921), never #09090B. */
       background:
-        radial-gradient(120% 80% at 50% 0%, #1d1d1f 0%, #0e0e10 55%, #09090B 100%);
+        radial-gradient(120% 80% at 50% 0%, color-mix(in srgb, var(--surface) 70%, var(--canvas)) 0%, var(--canvas) 58%, var(--bg) 100%);
     }
+    .picker-overlay.hidden { display: none; }
     .picker-overlay::before {
       content: "";
-      position: absolute; inset: 0; pointer-events: none; opacity: 0.045;
+      position: absolute; inset: 0; pointer-events: none; opacity: 0.035;
       background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
     }
+    html[data-theme="dark"] .picker-overlay::before { opacity: 0.05; }
     .picker-inner {
       position: relative; z-index: 1;
       width: 100%; max-width: 560px; text-align: center;
@@ -224,8 +227,8 @@
       width: 96px; height: 96px; margin: 0 auto 18px;
       display: grid; place-items: center;
       border-radius: 50%;
-      background: radial-gradient(circle at 50% 40%, rgba(255,255,255,0.1), transparent 68%);
-      filter: drop-shadow(0 14px 28px rgba(0,0,0,0.55));
+      background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--travis-green) 18%, transparent), transparent 68%);
+      filter: drop-shadow(0 12px 24px color-mix(in srgb, var(--text) 16%, transparent));
     }
     .picker-voyager {
       width: 84px; height: 84px; display: block;
@@ -240,21 +243,22 @@
       display: inline-flex; align-items: center; gap: 6px;
       margin: 0 0 14px; padding: 6px 12px;
       border-radius: var(--pill);
-      background: rgba(255,255,255,0.06);
-      border: 1px solid rgba(255,255,255,0.1);
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
       backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
-      color: rgba(255,255,255,0.72);
+      color: var(--muted);
     }
     .picker-eyebrow::before {
       content: ""; width: 6px; height: 6px; border-radius: 50%;
-      background: rgba(255,255,255,0.85);
-      box-shadow: 0 0 0 3px rgba(255,255,255,0.12);
+      background: var(--travis-green);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--travis-green) 22%, transparent);
     }
     .picker-brand {
       font-size: clamp(28px, 7vw, 40px); font-weight: 800;
       letter-spacing: -0.04em; line-height: 1.1; margin: 0 0 8px;
-      color: #ffffff;
+      color: var(--text);
     }
     .picker-edition { display: none; }
     .picker-choose-row {
@@ -262,29 +266,32 @@
       margin: 0 0 28px; flex-wrap: wrap;
     }
     .picker-choose {
-      font-size: 15px; font-weight: 500; color: rgba(255,255,255,0.58);
+      font-size: 15px; font-weight: 500; color: var(--muted);
       margin: 0; letter-spacing: -0.01em;
     }
     .picker-share-btn {
       display: inline-flex; align-items: center; gap: 6px;
-      border: 1px solid rgba(255,255,255,0.14);
-      background: rgba(255,255,255,0.08);
-      color: #fff; font: inherit; font-size: 12.5px; font-weight: 700;
+      border: 1px solid var(--glass-border);
+      background: var(--glass);
+      color: var(--text); font: inherit; font-size: 12.5px; font-weight: 700;
       padding: 6px 12px 6px 10px; border-radius: var(--pill); cursor: pointer;
       backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
     }
     .picker-share-btn svg { width: 14px; height: 14px; }
-    .picker-share-btn:active { background: rgba(255,255,255,0.16); }
+    .picker-share-btn:active { background: color-mix(in srgb, var(--surface-2) 80%, transparent); }
     .profile-grid.hidden, .picker-skip.hidden, .picker-choose.hidden, .picker-choose-row.hidden, #pickerTravelerForm.hidden, #settingsTravelerForm.hidden, .r2-body.hidden { display: none; }
     .picker-glass {
       margin: 0 auto 22px;
       padding: 22px 16px 18px;
       border-radius: 28px;
-      background: rgba(255,255,255,0.04);
-      border: 1px solid rgba(255,255,255,0.08);
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
       backdrop-filter: blur(18px) saturate(120%);
       -webkit-backdrop-filter: blur(18px) saturate(120%);
-      box-shadow: 0 24px 64px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.06);
+      box-shadow: var(--shadow-float), inset 0 1px 0 color-mix(in srgb, white 55%, transparent);
+    }
+    html[data-theme="dark"] .picker-glass {
+      box-shadow: var(--shadow-float), inset 0 1px 0 rgba(255,255,255,0.06);
     }
     .profile-grid {
       display: flex; flex-wrap: wrap; justify-content: center;
@@ -294,7 +301,7 @@
     .profile-tile {
       width: calc(33.333% - 10px);
       background: none; border: 0; padding: 0;
-      color: #fff; cursor: pointer;
+      color: var(--text); cursor: pointer;
       display: flex; flex-direction: column; align-items: center; gap: 8px;
     }
     .profile-tile:nth-child(n+4) { width: calc(50% - 10px); }
@@ -312,8 +319,8 @@
       display: grid; place-items: center;
       font-weight: 800; font-size: 24px; color: #fff; letter-spacing: -0.03em;
       box-shadow:
-        inset 0 0 0 1px rgba(255,255,255,0.14),
-        0 12px 28px rgba(0,0,0,0.4);
+        inset 0 0 0 1px color-mix(in srgb, white 40%, transparent),
+        0 10px 24px color-mix(in srgb, var(--text) 14%, transparent);
       transition: box-shadow 0.22s var(--ease-out), transform 0.22s var(--ease-out);
       will-change: transform;
       -webkit-backface-visibility: hidden;
@@ -364,42 +371,45 @@
     .profile-tile:focus-visible .profile-avatar,
     .profile-tile:hover .profile-avatar {
       box-shadow:
-        inset 0 0 0 3px #fff,
-        0 14px 32px rgba(0,0,0,0.45);
+        inset 0 0 0 3px var(--card),
+        0 12px 28px color-mix(in srgb, var(--text) 18%, transparent);
     }
     .profile-tile.current .profile-avatar {
       box-shadow:
-        inset 0 0 0 3px #fff,
-        0 14px 32px rgba(0,0,0,0.45);
+        inset 0 0 0 3px var(--travis-green),
+        0 12px 28px color-mix(in srgb, var(--text) 18%, transparent);
     }
-    .profile-name { font-size: 13.5px; font-weight: 700; line-height: 1.2; color: rgba(255,255,255,0.92); }
-    .profile-tag { font-size: 11.5px; font-weight: 500; color: rgba(255,255,255,0.48); margin-top: -4px; }
+    .profile-name { font-size: 13.5px; font-weight: 700; line-height: 1.2; color: var(--text); }
+    .profile-tag { font-size: 11.5px; font-weight: 500; color: var(--muted); margin-top: -4px; }
     .profile-avatar.add-avatar {
-      background: rgba(255,255,255,0.04) !important;
-      border: 1.5px dashed rgba(255,255,255,0.34);
+      background: color-mix(in srgb, var(--surface) 88%, transparent) !important;
+      border: 1.5px dashed color-mix(in srgb, var(--text) 28%, transparent);
       box-shadow:
-        inset 0 1px 0 rgba(255,255,255,0.08),
-        0 8px 20px rgba(0,0,0,0.22) !important;
-      font-size: 28px; font-weight: 300; color: rgba(255,255,255,0.82);
+        inset 0 1px 0 color-mix(in srgb, white 40%, transparent),
+        0 8px 18px color-mix(in srgb, var(--text) 8%, transparent) !important;
+      font-size: 28px; font-weight: 300; color: var(--muted);
     }
     .add-tile:hover .profile-avatar.add-avatar,
     .add-tile:focus-visible .profile-avatar.add-avatar {
       border-style: solid;
-      border-color: rgba(255,255,255,0.55);
+      border-color: color-mix(in srgb, var(--text) 42%, transparent);
       box-shadow:
-        inset 0 0 0 3px #fff,
-        0 12px 28px rgba(0,0,0,0.4) !important;
+        inset 0 0 0 3px var(--card),
+        0 10px 24px color-mix(in srgb, var(--text) 14%, transparent) !important;
     }
-    .add-tile .profile-name { font-weight: 600; color: rgba(255,255,255,0.7); font-size: 12.5px; }
+    .add-tile .profile-name { font-weight: 600; color: var(--muted); font-size: 12.5px; }
     .add-tile .profile-tag { display: none; }
     .picker-skip {
       background: transparent; border: 0;
-      color: rgba(255,255,255,0.52);
+      color: var(--muted);
       font-size: 13px; font-weight: 600; cursor: pointer;
       padding: 4px 8px; text-decoration: underline; text-underline-offset: 3px;
-      text-decoration-color: rgba(255,255,255,0.22);
+      text-decoration-color: color-mix(in srgb, var(--muted) 45%, transparent);
     }
-    .picker-skip:hover, .picker-skip:active { color: rgba(255,255,255,0.9); text-decoration-color: rgba(255,255,255,0.55); }
+    .picker-skip:hover, .picker-skip:active {
+      color: var(--text);
+      text-decoration-color: color-mix(in srgb, var(--text) 55%, transparent);
+    }
     @media (min-width: 640px) {
       .picker-glass { padding: 28px 24px 22px; }
       .profile-grid { max-width: 640px; flex-wrap: nowrap; gap: 18px; }
@@ -3699,26 +3709,26 @@
     .picker-overlay { overflow-y: auto; align-items: safe center; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
     .picker-contact {
       margin: 18px auto 0; width: 100%; max-width: 420px; text-align: left;
-      border: 1px solid rgba(255,255,255,0.16); border-radius: var(--r-lg); background: rgba(255,255,255,0.07);
-      padding: 14px 15px; display: flex; flex-direction: column; gap: 8px; color: #fff;
+      border: 1px solid var(--glass-border); border-radius: var(--r-lg); background: var(--glass);
+      padding: 14px 15px; display: flex; flex-direction: column; gap: 8px; color: var(--text);
     }
     .picker-contact.hidden { display: none; }
     .picker-contact-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .picker-contact-title { font-size: 13.5px; font-weight: 800; color: #fff; }
-    .picker-contact-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: var(--pill); background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.75); }
-    .picker-contact-badge, .picker-contact-badge.saved { background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.65); }
-    .picker-contact .ios-group { border-color: rgba(255,255,255,0.16); background: rgba(255,255,255,0.06); }
-    .picker-contact .ios-row + .ios-row { border-top-color: rgba(255,255,255,0.12); }
-    .picker-contact-sub { font-size: 12px; color: rgba(255,255,255,0.68); line-height: 1.4; }
+    .picker-contact-title { font-size: 13.5px; font-weight: 800; color: var(--text); }
+    .picker-contact-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: var(--pill); background: var(--surface-2); color: var(--muted); }
+    .picker-contact-badge, .picker-contact-badge.saved { background: var(--surface-2); color: var(--muted); }
+    .picker-contact .ios-group { border-color: var(--border); background: var(--surface); }
+    .picker-contact .ios-row + .ios-row { border-top-color: var(--line); }
+    .picker-contact-sub { font-size: 12px; color: var(--muted); line-height: 1.4; }
     .picker-contact-fields { display: grid; grid-template-columns: 1fr; gap: 8px; }
-    .picker-contact-label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; font-weight: 700; color: rgba(255,255,255,0.78); }
-    .picker-contact .propose-input { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.18); color: #fff; }
-    .picker-contact .propose-input::placeholder { color: rgba(255,255,255,0.42); }
-    .picker-contact .propose-input:focus { border-color: #fff; }
+    .picker-contact-label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; font-weight: 700; color: var(--muted); }
+    .picker-contact .propose-input { background: var(--input-bg); border-color: var(--border); color: var(--text); }
+    .picker-contact .propose-input::placeholder { color: color-mix(in srgb, var(--muted) 72%, transparent); }
+    .picker-contact .propose-input:focus { border-color: var(--text); }
     .picker-contact .propose-submit { background: var(--travis-green); color: #04140c; }
-    .picker-contact .propose-cancel { background: transparent; border-color: rgba(255,255,255,0.24); color: rgba(255,255,255,0.85); }
+    .picker-contact .propose-cancel { background: transparent; border-color: var(--border); color: var(--text); }
     .picker-contact-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; flex-wrap: wrap; }
-    .picker-contact-note { font-size: 11px; color: rgba(255,255,255,0.55); }
+    .picker-contact-note { font-size: 11px; color: var(--muted); }
 
     /* ---------- Planning Rounds, Final Round & Locked Schedule ---------- */
     .round-bar {
@@ -5781,7 +5791,7 @@
   </button>
 
   <!-- Profile picker -->
-  <div id="pickerOverlay" class="picker-overlay" role="dialog" aria-modal="true" aria-label="Select profile">
+  <div id="pickerOverlay" class="picker-overlay hidden" role="dialog" aria-modal="true" aria-label="Select profile">
     <div class="picker-inner">
       <div class="picker-voyager-wrap">
         <img class="picker-voyager" src="/brand/mascot/expressions/idle.svg" width="84" height="84" alt="" />

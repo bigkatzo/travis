@@ -4662,16 +4662,17 @@ function flyAvatarToHeader(sourceEl, profile, onDone) {
 
 function showPicker() {
   const ov = document.getElementById("pickerOverlay");
-  ov.classList.remove("hidden");
-  ov.style.opacity = "";
-  ov.style.transform = "";
-  // Warm decode cache before (re)painting tiles so imgs never start grey.
+  // Warm decode + populate #profileGrid BEFORE revealing the overlay so the
+  // first paint never flashes an empty themed screen (or pure black).
   preloadAllProfileAvatars();
   renderPicker();
   document.querySelectorAll(".profile-tile").forEach(t => {
     t.classList.toggle("current", t.dataset.pick === state.profileId);
     t.style.opacity = ""; t.style.transform = "";
   });
+  ov.classList.remove("hidden");
+  ov.style.opacity = "";
+  ov.style.transform = "";
   if (!M) return;
   anim(ov, { opacity: [0, 1] }, { duration: 0.22 });
   anim(".picker-voyager-wrap, .picker-eyebrow, .picker-brand, .picker-choose-row, .picker-choose", { opacity: [0, 1], y: [-10, 0] }, { duration: 0.38, ease: "easeOut" });
@@ -9587,8 +9588,10 @@ renderDateStrip();
 loadCurrency(state.profileId);
 updateProfileBtn();
 wireSignInNudge();
-if (state.profileId) document.getElementById("pickerOverlay").classList.add("hidden");
-else showPicker();
+/* Overlay starts with .hidden in HTML. Returning users with a saved profile
+   never see it; first-time / Switch profile callers reveal via showPicker()
+   only after #profileGrid is populated. */
+if (!state.profileId) showPicker();
 playSplash();
 
 document.getElementById("pickerSkip").addEventListener("click", () => {
