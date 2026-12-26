@@ -4,29 +4,12 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AppSplash, TravisBrandSplash } from "@/components/app/AppSplash";
-import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app/DeskRail";
 import { JoinWithCode } from "@/components/app/JoinWithCode";
 import { Voyager } from "@/components/voyager/Voyager";
-import { GlassButton } from "@/components/liquid-glass";
 import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
 import { useDemoStore } from "@/lib/demo-store";
 import { resolveTripCover } from "@/lib/trip-covers";
 import type { Trip } from "@/lib/types";
-
-const APP_RAIL_ITEMS: DeskRailItem[] = [
-  { id: "explore", label: "Explore", href: "/plan/index.html", icon: "explore" },
-  { id: "plan", label: "Plan", href: "/plan/index.html", icon: "plan" },
-  { id: "votes", label: "Votes", href: "/plan/index.html", icon: "votes" },
-  { id: "tab", label: "Tab", href: "/plan/index.html", icon: "tab" },
-  { id: "trips", label: "My Trips", shortLabel: "Trips", href: "/app", icon: "trips" },
-];
-
-const APP_RAIL_LINKS: DeskRailLink[] = [
-  { id: "settings", label: "Settings", href: "/app/auth", icon: "settings" },
-  { id: "help", label: "Help", href: "/plan/index.html", icon: "help" },
-  { id: "terms", label: "Terms", href: "/terms", icon: "terms", external: true },
-  { id: "privacy", label: "Privacy", href: "/privacy", icon: "privacy", external: true },
-];
 
 function formatTripRange(startDate?: string, endDate?: string) {
   if (!startDate || !endDate) return "Dates TBD";
@@ -210,9 +193,19 @@ function AppHomePage() {
 
   if (!ready) {
     return (
-      <div className="travis-shell desk-rail-shell pb-24 pt-6 lg:pb-12 lg:pt-8">
-        <div className="app-desktop-frame px-4 sm:px-6 lg:px-8 xl:px-10">
-          <h1 className="mb-4 font-display text-xl font-bold lg:mb-8 lg:text-3xl">Trips</h1>
+      <div className="travis-shell flex min-h-dvh flex-col pb-8 pt-5 sm:pb-10 sm:pt-6">
+        <div className="flex flex-1 flex-col px-4 sm:px-6 lg:px-8 xl:px-10">
+          <div className="mb-6 flex h-11 items-center justify-between gap-3 sm:mb-8">
+            <div className="flex items-center gap-2.5">
+              <span className="h-9 w-9 animate-pulse rounded-full bg-[var(--muted)] sm:h-10 sm:w-10" />
+              <span className="h-5 w-16 animate-pulse rounded bg-[var(--muted)]" />
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="h-11 w-28 animate-pulse rounded-full bg-[var(--muted)]" />
+              <span className="h-11 w-24 animate-pulse rounded-full bg-[var(--muted)]" />
+            </div>
+          </div>
+          <h1 className="mb-4 font-display text-xl font-bold lg:mb-6 lg:text-3xl">Trips</h1>
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
             <TripCardSkeleton />
             <TripCardSkeleton />
@@ -234,44 +227,40 @@ function AppHomePage() {
   const trips = myTrips();
 
   return (
-    <div className="travis-shell desk-rail-shell pb-24 pt-6 lg:pb-12 lg:pt-8">
-      <DeskRail items={APP_RAIL_ITEMS} activeId="trips" links={APP_RAIL_LINKS} />
-      <div className="app-desktop-frame px-4 sm:px-6 lg:px-8 xl:px-10">
-        <JoinWithCode
-          hideTrigger
-          open={joinOpen}
-          onOpenChange={setJoinOpen}
-        />
-        <header className="mb-6 flex items-center justify-between gap-2 lg:hidden">
-          <div className="flex min-w-0 items-center gap-2">
-            <Voyager size={40} expression="idle" />
-            <p className="font-display text-lg font-bold leading-tight text-[var(--travis-green)]">
-              Travis
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {/* Empty state already has Join with code under New trip — avoid a duplicate. */}
-            {trips.length > 0 ? <JoinWithCode compact /> : null}
-            <GlassButton size="sm" surface="frosted" onClick={() => router.push("/app/auth")}>
-              Settings
-            </GlassButton>
-          </div>
-        </header>
+    <div className="travis-shell flex min-h-dvh flex-col pb-8 pt-5 sm:pb-10 sm:pt-6">
+      <div className="flex flex-1 flex-col px-4 sm:px-6 lg:px-8 xl:px-10">
+        <JoinWithCode hideTrigger open={joinOpen} onOpenChange={setJoinOpen} />
 
-        <header className="mb-8 hidden items-end justify-between gap-6 lg:flex">
-          <h1 className="font-display text-3xl font-bold tracking-tight xl:text-4xl">Trips</h1>
-          <div className="flex shrink-0 items-center gap-3">
-            {trips.length > 0 ? <JoinWithCode /> : null}
+        <header className="mb-6 flex items-center justify-between gap-3 sm:mb-8">
+          <Link
+            href="/app"
+            className="flex min-w-0 items-center gap-2.5 rounded-full outline-offset-4 transition hover:opacity-90"
+            aria-label="Travis — My Trips"
+          >
+            <Voyager size={40} expression="idle" className="shrink-0" />
+            <span className="font-display text-lg font-bold leading-none tracking-tight text-[var(--travis-green)] sm:text-xl">
+              Travis
+            </span>
+          </Link>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            {/* Empty state already has Join with code under New trip — avoid a duplicate. */}
+            {trips.length > 0 ? (
+              <JoinWithCode
+                label="Join"
+                className="[&_button]:h-10 [&_button]:px-3.5 [&_button]:text-sm sm:[&_button]:h-11 sm:[&_button]:px-5"
+              />
+            ) : null}
             <button
               type="button"
-              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-5 py-2.5 text-sm font-bold leading-none text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.25)] transition hover:brightness-105 active:scale-[0.985]"
+              className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-3.5 py-2 text-sm font-bold leading-none text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.25)] transition hover:brightness-105 active:scale-[0.985] sm:min-h-11 sm:px-5 sm:py-2.5"
               onClick={() => router.push("/app/create")}
             >
-              + New trip
+              <span className="sm:hidden">+ New</span>
+              <span className="hidden sm:inline">+ New trip</span>
             </button>
             <button
               type="button"
-              className="inline-flex h-11 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--card)] px-5 text-sm font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))]"
+              className="inline-flex h-10 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3.5 text-sm font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))] sm:h-11 sm:px-5"
               onClick={() => router.push("/app/auth")}
             >
               Settings
@@ -280,9 +269,9 @@ function AppHomePage() {
         </header>
 
         {trips.length === 0 ? (
-          <section className="mx-auto flex max-w-md flex-col items-center py-10 text-center lg:py-20">
+          <section className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-10 text-center lg:py-16">
             <Voyager size={96} expression="waiting" pose="hover" />
-            <h2 className="mt-5 font-display text-2xl font-bold tracking-tight">No trips yet</h2>
+            <h1 className="mt-5 font-display text-2xl font-bold tracking-tight">No trips yet</h1>
             {/*
               Avoid flex-1 in a column: it sets flex-basis:0% and can collapse h-12
               into a flat strip on iOS. Use w-full + min-h-12 + py for a solid 48px pill.
@@ -299,27 +288,34 @@ function AppHomePage() {
             </div>
           </section>
         ) : (
-          <>
-            <h2 className="mb-4 font-display text-xl font-bold lg:hidden">Trips</h2>
+          <section className="flex-1">
+            <h1 className="mb-4 font-display text-xl font-bold tracking-tight lg:mb-6 lg:text-3xl xl:text-4xl">
+              Trips
+            </h1>
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
               {trips.map((t) => (
                 <TripCard key={t.id} trip={t} members={getMembers(t.id)} />
               ))}
             </div>
-            <div className="mt-8 flex justify-center lg:hidden">
-              <GlassButton
-                asChild
-                size="lg"
-                className="w-full max-w-sm font-bold"
-                material="tinted"
-              >
-                <Link href="/app/create" className="bg-[var(--travis-green)] text-[#071A12]">
-                  + New trip
-                </Link>
-              </GlassButton>
-            </div>
-          </>
+          </section>
         )}
+
+        <footer className="mt-10 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-center text-xs text-[var(--muted-foreground)] sm:mt-12">
+          <a
+            href="/plan/index.html"
+            className="rounded px-1 py-0.5 transition hover:text-[var(--foreground)]"
+          >
+            Help
+          </a>
+          <span aria-hidden>·</span>
+          <Link href="/terms" className="rounded px-1 py-0.5 transition hover:text-[var(--foreground)]">
+            Terms
+          </Link>
+          <span aria-hidden>·</span>
+          <Link href="/privacy" className="rounded px-1 py-0.5 transition hover:text-[var(--foreground)]">
+            Privacy
+          </Link>
+        </footer>
       </div>
     </div>
   );
