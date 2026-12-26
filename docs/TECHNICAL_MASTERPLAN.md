@@ -18,19 +18,46 @@ Enterprise-grade architecture blueprint for **Path A** (backend, travel supply e
 - **Locked fintech guardrails:** 70%-80% Stripe + Bridge. No Stripe Treasury or Connect for consumer P2P pots, never absorb 3% card on-ramp fees, keep KYC out of the viral loop, and skip idle pot yield early (GENIUS Act / MiCA / tax risk).
 - **Messaging rollout order:** 1) Telegram Bot API 10.5 + Mini Apps ($0, instant Rick/Rose feel). 2) iMessage/RCS via Linq or Sendblue (US viral wedge). 3) WhatsApp Official Cloud Groups API (<=8 friends, LatAm/Israel/Europe). 4) Discord later.
 
-### UI craft guardrails (engineering)
+### Locked-In UI/UX & Anti-Slop Build Rules
 
-Product positioning and business strategy live only in `docs/PRODUCT_BIBLE.md`. Keep these short craft rules in the build path so consumer UI stays calm and high-craft:
+Product positioning and business strategy live only in `docs/PRODUCT_BIBLE.md`. All UI design decisions, anti-slop rules, and build specs live here so engineers ship against one locked craft path.
 
-1. Big visuals, simple UI, minimalist copy. No cluttered SaaS-dashboard energy.
-2. No colored left borders on cards or callouts. Badges are for exceptions only.
-3. Delete extra text when a visual, number, or label already says it.
-4. Never nest modals; never use native `window.prompt` / `window.confirm`.
-5. Plain human copy. Zero long em dashes in UI, marketing, or SEO copy.
-6. Zero layout shift when loading, filtering, or switching tabs. One clean skeleton style.
-7. Make the full row clickable wherever a row represents an item or action.
-8. Primary brand color: Travis green (`#19C76B`). Dark mode uses greyish/blue-purplish surfaces (never pure black). Marketing landing (`/`) stays light-mode only.
-9. Study real consumer apps (Airbnb, Splitwise, Apple Calendar, iOS grouped inputs) instead of inventing awkward patterns.
+#### Splash & Profile Picker Separation
+
+| Surface | When it shows | Job |
+| --- | --- | --- |
+| **App splash** | Login, general app loading, technical loads | Brand presence while the shell boots; never trip-immersive |
+| **Trip splash** | Opening a trip (`/t/<hash>` or trip workspace entry) | Excitement and immersion into upcoming plans (destination/cover energy) |
+| **Netflix-style profile picker** | Dark-only; hidden by default | Shown ONLY when the user must actually pick a profile. Never flash it as a loading state |
+
+#### Navigation Order (locked)
+
+- **Mobile bottom dock:** `Explore · Plan · [Travis] · Tab · Votes`. Center Travis is the icon-only Voyager mark (no label text, no circle chrome).
+- **Desktop rail:** `Overview · Explore · Plan · Tab · Votes`, plus a floating Travis drawer (not a fifth rail item).
+- No Packages view; no wedding-only Hosts tab.
+
+#### Anti-Slop & Minimalist Craft
+
+1. Big visuals, simple UI, minimal text. No cluttered SaaS-dashboard energy.
+2. No pure-black dark mode: use slate / blue-grey dark surfaces. No slop gradients. Marketing landing (`/`) stays light-mode only. Brand accent: Travis green (`#19C76B`).
+3. Zero long em dashes (Unicode U+2014) in UI, marketing, SEO, or this masterplan. Prefer commas, colons, parentheses, or short hyphens.
+4. Plain borderless text controls for inline disclosures (example: `Cheapest ⌄`, Add Expense `More ⌄` expanding pills inline). Do not use native `<select>` popups for these.
+5. Explore date toggle sits inline beside `Flights · Stays · Activities`, with Travis-curated date chips underneath and a pencil icon that opens the custom calendar (scout preview per §3; full curation only on confirm).
+6. No colored left borders on cards or callouts. Badges are for exceptions only.
+7. Delete extra text when a visual, number, or label already says it.
+8. Never nest modals; never use native `window.prompt` / `window.confirm`.
+9. Zero layout shift when loading, filtering, or switching tabs. One clean skeleton style.
+10. Make the full row clickable wherever a row represents an item or action.
+11. Study real consumer apps (Airbnb, Splitwise, Apple Calendar, iOS grouped inputs) instead of inventing awkward patterns.
+
+#### Mobile Chat UX (iOS Safari native feel)
+
+- Auto-focus the composer keyboard when Travis chat opens.
+- Keep the keyboard active after send (do not blur / collapse on submit).
+- Lock the chat container to `window.visualViewport` so the sheet tracks the keyboard without jump or clipped input.
+- Smooth progressive auto-scroll as streamed / arriving messages grow the thread.
+- **In-trip placeholder:** `Ask Travis anything`.
+- **Start Trip:** rotate 9 fun destination prompts, starting with Madrid.
 
 ---
 
