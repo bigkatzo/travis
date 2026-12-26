@@ -152,9 +152,30 @@ export function MockGroupChat({ className }: { className?: string }) {
   );
 }
 
-const MEET_TRAVIS_LINE = "Hello! Where are we heading?";
+const MEET_TRAVIS_HELLO = "Hello!";
+const MEET_TRAVIS_REST = "Where are we heading?";
+const MEET_TRAVIS_LINE = `${MEET_TRAVIS_HELLO} ${MEET_TRAVIS_REST}`;
 const MEET_TRAVIS_DOTS_MS = 450;
 const MEET_TRAVIS_CHAR_MS = 40;
+
+/**
+ * Prefer one line; on very narrow viewports break after "Hello!" so `w-max`
+ * shrink-wraps to the longer second line (no leftover right-side gap).
+ */
+function MeetTravisPhrase({ text }: { text: string }) {
+  if (text.length <= MEET_TRAVIS_HELLO.length) {
+    return <span className="whitespace-nowrap">{text}</span>;
+  }
+  const rest = text.slice(MEET_TRAVIS_HELLO.length).replace(/^\s/, "");
+  return (
+    <>
+      <span className="whitespace-nowrap">{MEET_TRAVIS_HELLO}</span>
+      <span className="whitespace-nowrap max-[300px]:hidden"> </span>
+      <br className="hidden max-[300px]:inline" />
+      <span className="whitespace-nowrap">{rest}</span>
+    </>
+  );
+}
 
 /**
  * Typewriter for Meet Travis bubble.
@@ -213,12 +234,14 @@ function MeetTravisTypewriter({ active, reduce }: { active: boolean; reduce: boo
 
   return (
     <p
-      className="relative min-h-[2.6em] w-full font-display text-base font-bold leading-snug tracking-tight text-[#0B1215] sm:min-h-[2.55em] sm:text-[17px]"
+      className="relative w-max font-display text-base font-bold leading-snug tracking-tight text-[#0B1215] sm:text-[17px]"
       aria-label={MEET_TRAVIS_LINE}
     >
       {/* Invisible full string reserves width/height so the bubble never jumps */}
-      <span className="invisible block select-none whitespace-pre-wrap" aria-hidden>
-        {MEET_TRAVIS_LINE}
+      <span className="invisible block select-none" aria-hidden>
+        <MeetTravisPhrase text={MEET_TRAVIS_LINE} />
+        {/* Match caret advance so the bubble stays snug when the caret is visible */}
+        <span className="ml-0.5 inline-block h-[1.05em] w-[2px] align-middle" />
       </span>
       <span className="absolute inset-0 flex items-center">
         {phase === "dots" || phase === "idle" ? (
@@ -238,8 +261,8 @@ function MeetTravisTypewriter({ active, reduce }: { active: boolean; reduce: boo
             ))}
           </span>
         ) : (
-          <span className="whitespace-pre-wrap">
-            {visible}
+          <span>
+            <MeetTravisPhrase text={visible} />
             {showCaret && (
               <motion.span
                 className="ml-0.5 inline-block h-[1.05em] w-[2px] translate-y-[0.12em] rounded-sm bg-[var(--travis-green)] align-middle"
@@ -296,7 +319,7 @@ export function MeetTravisCard({ className }: { className?: string }) {
 
       <motion.div
         ref={bubbleRef}
-        className="absolute left-1/2 top-0 z-20 w-[min(90%,256px)] -translate-x-1/2 sm:left-auto sm:right-0 sm:w-[268px] sm:translate-x-0"
+        className="absolute left-1/2 top-0 z-20 w-max -translate-x-1/2 sm:left-auto sm:right-0 sm:translate-x-0"
         initial={reduce ? false : { opacity: 0, y: 14, scale: 0.94 }}
         whileInView={{ opacity: 1, y: 0, scale: 1 }}
         viewport={{ once: true, amount: 0.15 }}
@@ -316,7 +339,7 @@ export function MeetTravisCard({ className }: { className?: string }) {
               }
         }
       >
-        <div className="relative min-h-[72px] min-w-[min(90%,256px)] rounded-[22px] bg-white px-5 py-4 shadow-[0_18px_44px_rgba(45,20,120,0.28)] sm:min-w-[268px]">
+        <div className="relative w-max rounded-[22px] bg-white px-4 py-3.5 shadow-[0_18px_44px_rgba(45,20,120,0.28)] sm:px-5 sm:py-4">
           {/* Curved iMessage-style chat tail — bottom-left, pointing down toward Travis */}
           <svg
             className="pointer-events-none absolute -bottom-[14px] left-6 h-[18px] w-[24px] drop-shadow-[0_6px_10px_rgba(45,20,120,0.12)] sm:left-8"
