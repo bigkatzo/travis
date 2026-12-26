@@ -615,7 +615,26 @@
       margin-top: 0;
     }
     .brand { display: flex; align-items: center; gap: 6px; min-width: 0; flex-shrink: 1; }
-    .brand-mark { width: 36px; height: 36px; flex-shrink: 0; display: block; }
+    .brand-mark-btn {
+      display: grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      border: 0;
+      border-radius: 11px;
+      background: transparent;
+      cursor: pointer;
+      flex-shrink: 0;
+      -webkit-tap-highlight-color: transparent;
+      transition: background 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+    }
+    .brand-mark-btn:active { transform: scale(0.94); }
+    .brand-mark-btn.is-home {
+      background: color-mix(in srgb, #19C76B 16%, transparent);
+      box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #19C76B 55%, transparent);
+    }
+    .brand-mark { width: 36px; height: 36px; flex-shrink: 0; display: block; pointer-events: none; }
     .brand-name {
       display: none;
       font-family: "Sora", var(--font-display);
@@ -4379,6 +4398,7 @@
       .header-actions { gap: 6px; }
       .header-top { gap: 6px; }
       .brand { gap: 5px; }
+      .brand-mark-btn { width: 30px; height: 30px; border-radius: 9px; }
       .brand-mark { width: 30px; height: 30px; }
       .tab-trigger span { display: none; }
       .trip-sw-pill {
@@ -5965,6 +5985,7 @@
       }
       .header-top { gap: 16px; }
       .brand-name { font-size: 19px; }
+      .brand-mark-btn { width: 38px; height: 38px; border-radius: 12px; }
       .brand-mark { width: 38px; height: 38px; }
       .header-actions { gap: 10px; }
       .pin-tabs-row { padding: 8px var(--gutter) 10px; }
@@ -6306,11 +6327,11 @@
         <button type="button" class="desk-rail-collapse" id="deskRailCollapse" aria-label="Collapse sidebar" title="Collapse">«</button>
       </div>
       <nav class="desk-rail-nav" aria-label="Primary">
-        <button type="button" class="desk-rail-item" data-nav="home" aria-label="Overview">
+        <button type="button" class="desk-rail-item active" data-nav="home" aria-label="Overview" aria-current="page">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1.5 1.5 0 0 1-1.5 1.5H5.5A1.5 1.5 0 0 1 4 20v-9.5Z"/><path d="M9.5 21.5v-6h5v6"/></svg>
           <span class="desk-rail-label">Overview</span>
         </button>
-        <button type="button" class="desk-rail-item active" data-nav="explore" aria-label="Explore" aria-current="page">
+        <button type="button" class="desk-rail-item" data-nav="explore" aria-label="Explore">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <span class="desk-rail-label">Explore</span>
         </button>
@@ -6388,7 +6409,9 @@
     <div class="header-collapse" id="planChromeCollapse">
       <div class="header-top">
         <div class="brand" id="brandHome">
-          <img class="brand-mark" src="/brand/mascot/expressions/idle.svg" width="36" height="36" alt="" />
+          <button type="button" class="brand-mark-btn is-home" id="brandHomeBtn" aria-label="Overview" aria-pressed="true" title="Overview">
+            <img class="brand-mark" src="/brand/mascot/expressions/idle.svg" width="36" height="36" alt="" />
+          </button>
           <button type="button" class="trip-sw-pill" id="tripSwPill" data-trip-sw-trigger aria-haspopup="dialog" aria-expanded="false" aria-label="Madrid">
             <span data-trip-sw-label>Madrid</span>
             <svg class="trip-sw-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
@@ -6396,7 +6419,7 @@
         </div>
 
         <nav class="desktop-nav" aria-label="Main navigation">
-          <button class="dnav-btn active" data-nav="explore" type="button">Explore</button>
+          <button class="dnav-btn" data-nav="explore" type="button">Explore</button>
           <button class="dnav-btn" data-nav="plan" type="button">Plan</button>
           <button class="dnav-btn dnav-travis" data-open-travis type="button" aria-label="Chat with Travis">
             <img src="/brand/logos/travis-mark.svg" width="26" height="26" alt="" />Travis
@@ -6540,12 +6563,12 @@
 
   <main class="main">
     <!-- HOME VIEW (visual trip summary) -->
-    <section id="view-home" class="view view-home hidden">
+    <section id="view-home" class="view view-home">
       <div id="homeSummary" class="home-shell"></div>
     </section>
 
     <!-- EXPLORE: Flights · Stays · Activities (tabs/filters live in fixed chrome; Food lives under Activities) -->
-    <section id="view-explore" class="view">
+    <section id="view-explore" class="view hidden">
       <div id="explore-flights" class="explore-panel">
         <div id="flightsList" class="flight-list"></div>
       </div>
@@ -6694,7 +6717,7 @@
 
   <!-- Mobile bottom navigation: Explore | Plan | Voyager | Tab | Votes -->
   <nav class="bottom-nav" aria-label="Mobile navigation">
-    <button class="bnav-btn active" data-nav="explore" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Explore</button>
+    <button class="bnav-btn" data-nav="explore" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Explore</button>
     <button class="bnav-btn" data-nav="plan" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m8.5 15 2.2 2.2 4.5-4.5"/></svg>Plan</button>
     <button class="bnav-btn bnav-travis" data-open-travis type="button" aria-label="Chat with Travis">
       <span class="voyager-dock"><img src="/brand/mascot/expressions/idle.svg" width="52" height="52" alt="" /></span>

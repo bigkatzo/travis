@@ -22,10 +22,10 @@ function boxKey(b) {
   return { x: b.x, y: b.y, w: b.width, h: b.height, cx: b.x + b.width / 2, cy: b.y + b.height / 2 };
 }
 
-async function boot(page, { profile = "Arik", tab = "explore", explore = "flights" } = {}) {
+async function boot(page, { profile = "Arik", explore = "flights" } = {}) {
   const qs = new URLSearchParams();
   qs.set("profile", profile);
-  qs.set("tab", tab);
+  // No ?tab= : load/refresh must land on Summary (Overview).
   if (explore) qs.set("explore", explore);
   await page.goto(`${base}?${qs.toString()}`, { waitUntil: "domcontentloaded" });
   await page.evaluate(({ profile }) => {
@@ -39,6 +39,29 @@ async function boot(page, { profile = "Arik", tab = "explore", explore = "flight
     document.getElementById("pickerOverlay")?.classList.add("hidden");
   }, { profile });
   await page.waitForTimeout(400);
+}
+
+async function assertOnSummary(page, label, failures) {
+  const m = await page.evaluate(() => {
+    const home = document.getElementById("view-home");
+    const brandBtn = document.getElementById("brandHomeBtn");
+    const railHome = document.querySelector('.desk-rail [data-nav="home"]');
+    return {
+      homeVisible: !!(home && !home.classList.contains("hidden")),
+      brandActive: brandBtn?.classList.contains("is-home") || brandBtn?.getAttribute("aria-pressed") === "true",
+      railActive: railHome?.classList.contains("active") || false,
+      nav: document.getElementById("planChrome")?.getAttribute("data-primary-nav") || null,
+    };
+  });
+  if (!m.homeVisible || m.nav !== "home") {
+    failures.push(`${label}: expected Summary on boot (nav=${m.nav}, homeVisible=${m.homeVisible})`);
+  }
+  return m;
+}
+
+async function openExplore(page) {
+  await clickNav(page, "explore");
+  await page.waitForSelector("#exploreTabs .explore-tab.active, #flightsList", { timeout: 15000 });
 }
 
 async function measureChrome(page, { expectDock = true } = {}) {
@@ -204,8 +227,33 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
     } catch {}
   });
 
-  await boot(page, { tab: "explore", explore: "flights" });
-  await page.waitForSelector("#exploreTabs .explore-tab.active, #flightsList", { timeout: 15000 });
+  await boot(page, { explore: "flights" });
+  await assertOnSummary(page, `${name} boot`, failures);
+
+  // Mobile Voyager mark opens Summary from Explore, and toggles back.
+  if (width <= 430) {
+    await openExplore(page);
+    await page.locator("#brandHomeBtn").click({ force: true });
+    await page.waitForTimeout(200);
+    const afterVoyager = await page.evaluate(() => ({
+      home: !document.getElementById("view-home")?.classList.contains("hidden"),
+      pressed: document.getElementById("brandHomeBtn")?.getAttribute("aria-pressed"),
+    }));
+    if (!afterVoyager.home || afterVoyager.pressed !== "true") {
+      failures.push(`${name}: Voyager mark did not open Summary`);
+    }
+    await page.locator("#brandHomeBtn").click({ force: true });
+    await page.waitForTimeout(200);
+    const toggled = await page.evaluate(() => ({
+      explore: !document.getElementById("view-explore")?.classList.contains("hidden"),
+      pressed: document.getElementById("brandHomeBtn")?.getAttribute("aria-pressed"),
+    }));
+    if (!toggled.explore || toggled.pressed !== "false") {
+      failures.push(`${name}: Voyager mark did not toggle back from Summary`);
+    }
+  }
+
+  await openExplore(page);
   await page.waitForTimeout(600);
 
   const steps = [

@@ -23,9 +23,10 @@ import { tripWorkspacePath } from "@/lib/trip-project";
 import type { TripOption, VoteValue } from "@/lib/types";
 import { guideBadgeFromOption } from "@/lib/guide-import";
 
-type Tab = "discover" | "plan" | "tab" | "crew";
+type Tab = "overview" | "discover" | "plan" | "tab" | "crew";
 
 const TAB_TO_RAIL: Record<Tab, string> = {
+  overview: "overview",
   discover: "explore",
   plan: "plan",
   tab: "tab",
@@ -172,7 +173,8 @@ export default function TripPage() {
   const expenses = api.getExpenses(id);
   const settlements = api.getSettlements(id);
   const invite = api.getInvite(id);
-  const [tab, setTab] = useState<Tab>("discover");
+  const [tab, setTab] = useState<Tab>("overview");
+  const [prevTab, setPrevTab] = useState<Tab>("discover");
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [filter, setFilter] = useState<"all" | "flight" | "stay" | "activity">("all");
   const [actSub, setActSub] = useState<"all" | "food" | "do" | "guides">("all");
@@ -340,30 +342,47 @@ export default function TripPage() {
   const leadFlight = leadingByType("flight");
   const leadStay = leadingByType("stay");
 
+  function goTab(next: Tab) {
+    if (tab !== "overview" && next === "overview") setPrevTab(tab);
+    else if (next !== "overview") setPrevTab(next);
+    setTab(next);
+  }
+
+  function toggleOverviewFromVoyager() {
+    if (tab === "overview") goTab(prevTab === "overview" ? "discover" : prevTab);
+    else goTab("overview");
+  }
+
   const railItems: DeskRailItem[] = [
+    {
+      id: "overview",
+      label: "Overview",
+      icon: "overview",
+      onClick: () => goTab("overview"),
+    },
     {
       id: "explore",
       label: "Explore",
       icon: "explore",
-      onClick: () => setTab("discover"),
+      onClick: () => goTab("discover"),
     },
     {
       id: "plan",
       label: "Plan",
       icon: "plan",
-      onClick: () => setTab("plan"),
+      onClick: () => goTab("plan"),
     },
     {
       id: "tab",
       label: "Tab",
       icon: "tab",
-      onClick: () => setTab("tab"),
+      onClick: () => goTab("tab"),
     },
     {
       id: "votes",
       label: "Votes",
       icon: "votes",
-      onClick: () => setTab("crew"),
+      onClick: () => goTab("crew"),
     },
     {
       id: "trips",
@@ -414,14 +433,22 @@ export default function TripPage() {
             ← Trips
           </Link>
           <div className="mt-2 flex items-start gap-3 lg:mt-0 lg:gap-4">
-            <div
-              className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl lg:hidden"
+            <button
+              type="button"
+              className={`grid h-14 w-14 shrink-0 place-items-center rounded-2xl lg:hidden transition ${
+                tab === "overview"
+                  ? "ring-2 ring-[color-mix(in_srgb,#19C76B_70%,transparent)] ring-offset-2 ring-offset-[var(--background)]"
+                  : ""
+              }`}
               style={{
                 background: "linear-gradient(145deg, #19C76B, #073B30)",
               }}
+              aria-label="Overview"
+              aria-pressed={tab === "overview"}
+              onClick={toggleOverviewFromVoyager}
             >
               <Voyager size={36} expression="idle" color="#FFDA55" />
-            </div>
+            </button>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                 <h1 className="font-display text-xl font-bold leading-tight lg:text-3xl">{trip.name}</h1>
@@ -492,13 +519,14 @@ export default function TripPage() {
         <GlassTabs
           aria-label="Trip sections"
           options={[
+            { value: "overview", label: "Overview" },
             { value: "discover", label: "Explore" },
             { value: "plan", label: "Plan" },
             { value: "tab", label: "Tab" },
             { value: "crew", label: "Members" },
           ]}
           value={tab}
-          onValueChange={(v) => setTab(v as Tab)}
+          onValueChange={(v) => goTab(v as Tab)}
           className="w-full"
         />
       </div>
@@ -623,11 +651,11 @@ export default function TripPage() {
           </div>
         )}
 
-        {tab === "plan" && (
+        {(tab === "overview" || tab === "plan") && (
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.85fr)_minmax(280px,0.95fr)] lg:items-start lg:gap-8">
             <div className="space-y-4">
               <GlassCard className="p-5" surface="frosted">
-                <h3 className="font-display font-bold">Plan</h3>
+                <h3 className="font-display font-bold">{tab === "overview" ? "Summary" : "Plan"}</h3>
                 <ul className="mt-4 space-y-1">
                   {options
                     .filter((o) => voteTally(o.id).yes > 0)
@@ -638,7 +666,7 @@ export default function TripPage() {
                         <button
                           type="button"
                           className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,transparent)]"
-                          onClick={() => setTab("discover")}
+                          onClick={() => goTab("discover")}
                         >
                           <span className="text-sm font-semibold">{o.title}</span>
                           <span className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
@@ -695,7 +723,7 @@ export default function TripPage() {
                     <button
                       type="button"
                       className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,transparent)]"
-                      onClick={() => setTab("discover")}
+                      onClick={() => goTab("discover")}
                     >
                       <span className="font-semibold">
                         Flight · {leadFlight && leadFlight.yes > 0 ? leadFlight.o.title : "No lead"}
@@ -710,7 +738,7 @@ export default function TripPage() {
                     <button
                       type="button"
                       className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,transparent)]"
-                      onClick={() => setTab("discover")}
+                      onClick={() => goTab("discover")}
                     >
                       <span className="font-semibold">
                         Stay · {leadStay && leadStay.yes > 0 ? leadStay.o.title : "No lead"}
@@ -733,7 +761,7 @@ export default function TripPage() {
                         <button
                           type="button"
                           className="flex w-full items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-left text-sm"
-                          onClick={() => setTab("discover")}
+                          onClick={() => goTab("discover")}
                         >
                           <span className="font-semibold">
                             {pendingVoters.length} traveler
@@ -748,7 +776,7 @@ export default function TripPage() {
                         <button
                           type="button"
                           className="flex w-full items-center justify-between rounded-xl bg-[var(--card)]/70 px-3 py-2 text-left text-sm"
-                          onClick={() => setTab("tab")}
+                          onClick={() => goTab("tab")}
                         >
                           <span className="font-semibold">
                             {debts.length} unsettled balance
@@ -918,7 +946,7 @@ export default function TripPage() {
               type="button"
               className="bnav-btn"
               data-active={tab === k}
-              onClick={() => setTab(k)}
+              onClick={() => goTab(k)}
             >
               {label}
             </button>
@@ -1019,7 +1047,7 @@ export default function TripPage() {
                           className="flex w-full min-w-0 items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--muted)]/40 px-2.5 py-2 text-left"
                           onClick={() => {
                             setAssistantOpen(false);
-                            setTab("discover");
+                            goTab("discover");
                             if (p.kind === "flight" || p.kind === "stay") {
                               setFilter(p.kind);
                             } else if (p.kind === "restaurant") {
