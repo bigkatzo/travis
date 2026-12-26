@@ -109,7 +109,7 @@ const BENEFITS = [
   {
     id: "lock-in",
     title: "Lock it in. Go.",
-    body: "Once the group agrees, everyone's ready to book and fly.",
+    body: "Once the group agrees, just pack your bags.",
     step: "06",
     band: "forest" as const,
     destination: undefined as DestinationVariant | undefined,
@@ -517,7 +517,7 @@ function Hero() {
             className="mt-9 flex flex-wrap items-center justify-center gap-3 lg:justify-start"
           >
             <CtaLink href="/app" variant="primary" className="min-w-[168px]">
-              Try Now
+              Start trip
             </CtaLink>
             <CtaLink href="#meet-travis" variant="secondary" className="min-w-[168px]">
               See how it works
