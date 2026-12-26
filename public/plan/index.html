@@ -2466,6 +2466,24 @@
       white-space: nowrap;
       box-sizing: border-box;
     }
+    /* Desktop-only monochrome icons (plane / bed / compass); mobile stays text-only */
+    .explore-tab-icon { display: none; }
+    @media (min-width: 1024px) {
+      .explore-tab {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 0 12px;
+      }
+      .explore-tab-icon {
+        display: block;
+        width: 15px;
+        height: 15px;
+        flex-shrink: 0;
+        stroke-width: 1.8;
+      }
+    }
     @media (max-width: 390px) {
       .explore-tabs-row { gap: 6px; }
       .explore-tab {
@@ -6216,9 +6234,18 @@
           <div class="pin-band" id="exploreTabsBand">
             <div class="explore-tabs-row" id="exploreTabsRow">
               <div class="explore-tabs" id="exploreTabs" role="tablist" aria-label="Explore">
-                <button class="explore-tab active" data-explore="flights" type="button" role="tab" aria-selected="true">Flights</button>
-                <button class="explore-tab" data-explore="stays" type="button" role="tab" aria-selected="false">Stays</button>
-                <button class="explore-tab" data-explore="activities" type="button" role="tab" aria-selected="false">Activities</button>
+                <button class="explore-tab active" data-explore="flights" type="button" role="tab" aria-selected="true">
+                  <svg class="explore-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>
+                  <span>Flights</span>
+                </button>
+                <button class="explore-tab" data-explore="stays" type="button" role="tab" aria-selected="false">
+                  <svg class="explore-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg>
+                  <span>Stays</span>
+                </button>
+                <button class="explore-tab" data-explore="activities" type="button" role="tab" aria-selected="false">
+                  <svg class="explore-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+                  <span>Activities</span>
+                </button>
               </div>
               <div class="dates-toggle-mobile-host" id="datesToggleMobileHost">
                 <button id="datesToggleBtn" class="dates-toggle-btn" type="button" aria-label="Show or hide trip dates" aria-pressed="true" aria-controls="dateStripWrap" title="Dates">

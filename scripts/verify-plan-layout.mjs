@@ -124,6 +124,15 @@ async function measureChrome(page, { expectDock = true } = {}) {
         // Pre-PR #102: tabs fill the pin-band content box (not a ~420px left pill)
         return tabsW > 600 && Math.abs(tabsW - inner) < 8;
       })(),
+      exploreTabIconsVisible: (() => {
+        const icons = [...document.querySelectorAll("#exploreTabs .explore-tab-icon")];
+        if (icons.length < 3) return false;
+        return icons.every((icon) => {
+          const r = icon.getBoundingClientRect();
+          const cs = getComputedStyle(icon);
+          return cs.display !== "none" && r.width >= 14 && r.width <= 16 && r.height >= 14 && r.height <= 16;
+        });
+      })(),
       dock: expectDock ? box(dock) : null,
       dockCenters: expectDock
         ? dockBtns.map((b) => {
@@ -275,10 +284,16 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
             `${step.label}: desktop Explore tabs should span pin band width (tabs=${m.exploreTabs?.width?.toFixed?.(1)}, band=${m.exploreTabsBand?.width?.toFixed?.(1)})`
           );
         }
+        if (!m.exploreTabIconsVisible) {
+          failures.push(`${step.label}: desktop Explore tabs should show 15px monochrome icons`);
+        }
       } else {
         if (!m.calInlineWithTabs) failures.push(`${step.label}: mobile calendar toggle should sit inline with Explore tabs`);
         if (m.calInHeader) failures.push(`${step.label}: mobile calendar must not live in the top header`);
         if (!m.stripUnderTabs) failures.push(`${step.label}: mobile date chips should sit under Explore tabs`);
+        if (m.exploreTabIconsVisible) {
+          failures.push(`${step.label}: mobile Explore tabs must stay text-only (hide tab icons)`);
+        }
       }
       if (step.label === "explore-flights" || step.label === "explore-again") {
         // dates open by default
