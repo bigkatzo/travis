@@ -71,18 +71,24 @@ async function measureChrome(page, { expectDock = true } = {}) {
     const datesCollapsed = header?.classList.contains("dates-collapsed") || false;
     const exploreBand = q("#exploreTabsBand");
     const exploreBandVisible = exploreBand && !exploreBand.classList.contains("hidden") && exploreBand.getBoundingClientRect().height > 2;
+    const desktop = window.innerWidth >= 1024;
+    const calInHeader = !!(cal && cal.closest(".header-actions, #datesToggleSlot"));
+    const calInlineWithTabs = !!(cal && exploreTabsRow && exploreTabsRow.contains(cal));
+    const stripInHeader = !!(datesWrap && datesWrap.closest("#dateStripDesktopHost, .header-collapse"));
+    const stripUnderTabs = !!(datesWrap && datesWrap.closest("#exploreTabsBand, #dateStripMobileHost"));
     const datesVisible =
       datesWrap &&
       !datesCollapsed &&
       primary === "explore" &&
-      exploreBandVisible &&
-      datesWrap.getBoundingClientRect().height > 2;
+      datesWrap.getBoundingClientRect().height > 2 &&
+      (desktop ? stripInHeader : exploreBandVisible && stripUnderTabs);
     const calVisible =
-      !!exploreBandVisible &&
+      primary === "explore" &&
       csCal &&
       csCal.visibility !== "hidden" &&
       csCal.display !== "none" &&
-      cal.getBoundingClientRect().height > 2;
+      cal.getBoundingClientRect().height > 2 &&
+      (desktop ? calInHeader : exploreBandVisible && calInlineWithTabs);
 
     return {
       scrollW: document.documentElement.scrollWidth,
@@ -90,9 +96,13 @@ async function measureChrome(page, { expectDock = true } = {}) {
       scrollY: window.scrollY || 0,
       chromeHidden: header?.classList.contains("is-chrome-hidden") || false,
       primary,
+      desktop,
       datesVisible: !!datesVisible,
       calVisible: !!calVisible,
-      calInlineWithTabs: !!(cal && exploreTabsRow && exploreTabsRow.contains(cal)),
+      calInlineWithTabs,
+      calInHeader,
+      stripInHeader,
+      stripUnderTabs,
       pencilVisible: !!(datesEdit && datesVisible && datesEdit.getBoundingClientRect().height > 2),
       header: box(header),
       top: box(top),
@@ -101,6 +111,7 @@ async function measureChrome(page, { expectDock = true } = {}) {
       bell: box(bell),
       curr: box(curr),
       cal: box(cal),
+      calSlot: box(q("#datesToggleSlot")),
       exploreTabs: box(exploreTabs),
       dock: expectDock ? box(dock) : null,
       dockCenters: expectDock
@@ -239,9 +250,19 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
     }
 
     const onExplore = step.label.startsWith("explore");
+    const desktop = width >= 1024;
     if (onExplore) {
       if (!m.calVisible) failures.push(`${step.label}: calendar toggle should be visible on Explore`);
-      if (!m.calInlineWithTabs) failures.push(`${step.label}: calendar toggle should sit inline with Explore tabs`);
+      if (desktop) {
+        if (!m.calInHeader) failures.push(`${step.label}: desktop calendar toggle should live in the top header`);
+        if (m.calInlineWithTabs) failures.push(`${step.label}: desktop must not show calendar inline with Explore tabs`);
+        if (m.stripUnderTabs) failures.push(`${step.label}: desktop must not show date chips under Explore tabs`);
+        if (!m.stripInHeader) failures.push(`${step.label}: desktop date chips should live in the top header`);
+      } else {
+        if (!m.calInlineWithTabs) failures.push(`${step.label}: mobile calendar toggle should sit inline with Explore tabs`);
+        if (m.calInHeader) failures.push(`${step.label}: mobile calendar must not live in the top header`);
+        if (!m.stripUnderTabs) failures.push(`${step.label}: mobile date chips should sit under Explore tabs`);
+      }
       if (step.label === "explore-flights" || step.label === "explore-again") {
         // dates open by default
         if (!m.datesVisible) failures.push(`${step.label}: dates strip should be visible on Explore (open)`);
@@ -253,8 +274,8 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
           failures.push(`${step.label}: avatar button should be circular (w=${m.avatar.width} h=${m.avatar.height})`);
         }
       }
-      // Tabs + calendar fit one row
-      if (m.cal && m.exploreTabs && Math.abs(m.cal.y - m.exploreTabs.y) > 8) {
+      // Mobile: tabs + calendar fit one row
+      if (!desktop && m.cal && m.exploreTabs && Math.abs(m.cal.y - m.exploreTabs.y) > 8) {
         failures.push(`${step.label}: calendar and Explore tabs should share one row`);
       }
     } else {
@@ -279,13 +300,40 @@ async function runViewport(browser, { width, height, name, dark = true, expectDo
           }
         }
       }
-      assertStable(
-        step.label,
-        baseline,
-        m,
-        ["top.x", "top.y", "top.width", "top.height", "brand.x", "brand.y", "avatar.x", "avatar.y", "bell.x", "bell.y", "curr.x", "curr.y"],
-        failures
-      );
+      if (desktop) {
+        // Explore folds date chips into the top row, so .header-top width/x change off Explore.
+        // Keep currency/avatar/bell horizontal anchors + slot size stable.
+        assertStable(
+          step.label,
+          baseline,
+          m,
+          ["brand.x", "brand.y", "avatar.x", "bell.x", "curr.x"],
+          failures
+        );
+        if (baseline.calSlot && m.calSlot) {
+          assertStable(step.label, baseline, m, ["calSlot.width", "calSlot.height"], failures);
+        }
+        // Within Explore-only or off-Explore-only steps, also keep top-row geometry stable
+        const baseExplore = baseline.primary === "explore";
+        const nextExplore = m.primary === "explore";
+        if (baseExplore === nextExplore) {
+          assertStable(
+            step.label,
+            baseline,
+            m,
+            ["top.x", "top.y", "top.width", "top.height", "avatar.y", "bell.y", "curr.y", "calSlot.x", "calSlot.y"],
+            failures
+          );
+        }
+      } else {
+        assertStable(
+          step.label,
+          baseline,
+          m,
+          ["top.x", "top.y", "top.width", "top.height", "brand.x", "brand.y", "avatar.x", "avatar.y", "bell.x", "bell.y", "curr.x", "curr.y"],
+          failures
+        );
+      }
     }
 
     // Within Explore sub-tabs, also keep dates strip vertical position stable when open

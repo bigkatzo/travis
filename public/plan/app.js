@@ -6239,24 +6239,55 @@ function renderPickerContact() {
   document.getElementById("contactDoneBtn")?.addEventListener("click", hidePicker);
 }
 
+/** Mobile (<1024): calendar + date strip under Explore tabs.
+ *  Desktop (≥1024): calendar in header actions, date strip folded beside utilities. */
+function syncDatesChromePlacement() {
+  const desktop = isDesktopLayout();
+  const toggleBtn = document.getElementById("datesToggleBtn");
+  const stripWrap = document.getElementById("dateStripWrap");
+  const toggleMobile = document.getElementById("datesToggleMobileHost");
+  const toggleDesktop = document.getElementById("datesToggleSlot");
+  const stripMobile = document.getElementById("dateStripMobileHost");
+  const stripDesktop = document.getElementById("dateStripDesktopHost");
+  if (!toggleBtn || !stripWrap || !toggleMobile || !toggleDesktop || !stripMobile || !stripDesktop) return;
+
+  const toggleHost = desktop ? toggleDesktop : toggleMobile;
+  const stripHost = desktop ? stripDesktop : stripMobile;
+  if (toggleBtn.parentElement !== toggleHost) toggleHost.appendChild(toggleBtn);
+  if (stripWrap.parentElement !== stripHost) stripHost.appendChild(stripWrap);
+
+  document.documentElement.dataset.datesChrome = desktop ? "desktop" : "mobile";
+  toggleDesktop.setAttribute("aria-hidden", String(!desktop));
+  toggleMobile.setAttribute("aria-hidden", String(desktop));
+  stripDesktop.setAttribute("aria-hidden", String(!desktop));
+  stripMobile.setAttribute("aria-hidden", String(desktop));
+}
+
 function syncDatesToggleBtn() {
   const btn = document.getElementById("datesToggleBtn");
   if (!btn) return;
   const explore = state.nav === "explore";
   const open = state.datesOpen !== false;
+  const desktop = isDesktopLayout();
   btn.setAttribute("aria-pressed", String(open));
   btn.classList.toggle("has-date-filter", explore && hasActiveDateFilter());
   btn.title = open ? "Hide dates" : "Show dates";
+  // Desktop: calendar stays in the header — hide icon off Explore but keep the slot.
+  // Mobile: calendar lives inside Explore band (already hidden off Explore).
+  btn.classList.toggle("is-off-explore", desktop && !explore);
   btn.tabIndex = explore ? 0 : -1;
   btn.setAttribute("aria-hidden", String(!explore));
   if (explore) btn.removeAttribute("aria-disabled");
   else btn.setAttribute("aria-disabled", "true");
+  const deskSlot = document.getElementById("datesToggleSlot");
+  if (deskSlot) deskSlot.setAttribute("aria-hidden", String(!(desktop && explore)));
 }
 
-/** Dates strip + calendar toggle live under Explore tabs (hidden with the Explore pin band). */
+/** Dates strip + calendar toggle: Explore-only; placement depends on viewport. */
 function syncDatesChromeForNav({ animate = false } = {}) {
   const header = document.getElementById("planChrome");
   if (!header) return;
+  syncDatesChromePlacement();
   const explore = state.nav === "explore";
   const primary = state.nav === "results" ? "votes" : state.nav;
   header.setAttribute("data-primary-nav", primary);
@@ -11602,7 +11633,17 @@ function flightEngineLinks(f) {
 
   window.__syncPlanChromeMetrics = measureSoon;
   window.addEventListener("scroll", onScroll, { passive: true });
-  window.addEventListener("resize", measureSoon, { passive: true });
+  function onChromeResize() {
+    syncDatesChromeForNav({ animate: false });
+    measureSoon();
+  }
+  window.addEventListener("resize", onChromeResize, { passive: true });
+  try {
+    const datesMq = window.matchMedia("(min-width: 1024px)");
+    const onDatesMq = () => onChromeResize();
+    if (typeof datesMq.addEventListener === "function") datesMq.addEventListener("change", onDatesMq);
+    else if (typeof datesMq.addListener === "function") datesMq.addListener(onDatesMq);
+  } catch {}
   if (typeof ResizeObserver !== "undefined") {
     const ro = new ResizeObserver(() => measureSoon());
     ro.observe(header);
@@ -11621,6 +11662,7 @@ function flightEngineLinks(f) {
   });
 
   // Restore dates open/collapsed from saved UI state (Explore-only strip/toggle)
+  syncDatesChromePlacement();
   setDatesOpen(state.datesOpen !== false, { persist: false });
   syncPlanChromePin();
   measureSoon();

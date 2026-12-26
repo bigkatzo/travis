@@ -541,6 +541,20 @@
       pointer-events: none;
     }
     .dates-toggle-btn.has-date-filter .dates-filter-dot { display: block; }
+    /* Desktop host: reserved slot so currency/avatar/bell never shift when calendar hides */
+    .dates-toggle-slot {
+      width: 36px;
+      height: 36px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+    }
+    /* Off Explore (desktop header placement): keep slot, hide icon */
+    .header[data-primary-nav]:not([data-primary-nav="explore"]) .dates-toggle-slot .dates-toggle-btn,
+    .dates-toggle-btn.is-off-explore {
+      visibility: hidden;
+      pointer-events: none;
+    }
     .date-strip-inner {
       display: flex;
       align-items: center;
@@ -563,6 +577,19 @@
       color: var(--text);
     }
     .dates-edit-btn svg { width: 16px; height: 16px; }
+    /* Placement hosts — JS moves the shared toggle/strip between mobile Explore and desktop header */
+    .dates-toggle-mobile-host {
+      display: contents;
+    }
+    .date-strip-mobile-host:empty,
+    .dates-toggle-mobile-host:empty {
+      display: none;
+    }
+    /* Mobile: don't reserve the empty desktop calendar slot */
+    @media (max-width: 1023px) {
+      .dates-toggle-slot:empty { display: none; }
+      .date-strip-desktop-host:empty { display: none; }
+    }
     .pin-band {
       box-sizing: border-box;
       width: 100%;
@@ -4133,7 +4160,7 @@
         max-width: min(118px, 30vw);
       }
       .trip-sw-chev { width: 13px; height: 13px; }
-      .bell-btn, .dates-toggle-btn, .dates-edit-btn { width: 34px; height: 34px; }
+      .bell-btn, .dates-toggle-btn, .dates-edit-btn, .dates-toggle-slot { width: 34px; height: 34px; }
       .dates-toggle-btn svg, .dates-edit-btn svg { width: 16px; height: 16px; }
       /* True circle avatar control when the name label is hidden */
       .profile-btn #pName { display: none; }
@@ -5537,8 +5564,12 @@
       }
       .desktop-nav { display: none !important; }
       .header .brand { display: none !important; }
-      /* Desktop: top utilities row (currency / avatar / bell) — date chips live under Explore tabs */
+      /* Fold utilities into the date-pills row — exact pre-PR #102 desktop header chrome */
       .header-collapse {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        column-gap: 10px;
         max-width: min(1440px, calc(100vw - var(--desk-offset, 100px) - 48px));
         width: 100%;
         margin-right: auto;
@@ -5547,27 +5578,63 @@
         padding-right: 40px;
       }
       .header-top {
+        grid-column: 2;
+        grid-row: 1;
         height: auto;
         min-height: 0;
         justify-content: flex-end;
-        padding: 6px 0 8px;
+        padding: 4px 0 8px;
         max-width: none !important;
-        width: 100%;
+        width: auto;
         margin: 0;
         padding-left: 0 !important;
         padding-right: 0 !important;
       }
       .header-actions { margin-left: 0; }
+      /* Host is transparent so .date-strip-wrap participates in the fold grid like before */
+      .date-strip-desktop-host {
+        display: contents;
+      }
+      .date-strip-wrap {
+        grid-column: 1;
+        grid-row: 1;
+        min-width: 0;
+      }
       .date-strip-inner {
         max-width: none;
         margin: 0;
-        padding: 6px 0 2px;
+        padding: 4px 0 8px;
       }
       .date-strip {
         max-width: none !important;
         width: auto;
         margin: 0;
-        padding: 0 0 4px !important;
+        padding: 0 !important;
+      }
+      /* Dates hidden (collapsed or off Explore): utilities take the full row */
+      .header.dates-collapsed .header-top,
+      .header[data-primary-nav]:not([data-primary-nav="explore"]) .header-top {
+        grid-column: 1 / -1;
+        padding: 6px 0 8px;
+      }
+      .header.dates-collapsed .date-strip-wrap,
+      .header[data-primary-nav]:not([data-primary-nav="explore"]) .date-strip-wrap {
+        display: none;
+      }
+      /* No inline calendar / below-tabs date strip on desktop Explore */
+      .explore-tabs-row .dates-toggle-mobile-host,
+      #exploreTabsBand > .date-strip-mobile-host {
+        display: none !important;
+      }
+      .explore-tabs-row .explore-tabs {
+        flex: 0 1 420px;
+        max-width: 420px;
+        width: 100%;
+      }
+      .dates-toggle-slot {
+        width: 36px;
+        height: 36px;
+        display: grid;
       }
 
       /* Floating Travis FAB (right edge) */
@@ -6110,6 +6177,7 @@
         </nav>
 
         <div class="header-actions">
+          <div class="dates-toggle-slot" id="datesToggleSlot" aria-hidden="true"></div>
           <div class="header-actions-cluster" id="headerActionsCluster">
             <div class="curr-switch" id="currSwitch" role="group" aria-label="Currency" data-count="3">
               <span class="curr-thumb" id="currThumb" aria-hidden="true"></span>
@@ -6125,6 +6193,7 @@
           </div>
         </div>
       </div>
+      <div class="date-strip-desktop-host" id="dateStripDesktopHost"></div>
     </div>
 
     <div class="header-pin" id="planChromePin">
@@ -6137,17 +6206,21 @@
                 <button class="explore-tab" data-explore="stays" type="button" role="tab" aria-selected="false">Stays</button>
                 <button class="explore-tab" data-explore="activities" type="button" role="tab" aria-selected="false">Activities</button>
               </div>
-              <button id="datesToggleBtn" class="dates-toggle-btn" type="button" aria-label="Show or hide trip dates" aria-pressed="true" aria-controls="dateStripWrap" title="Dates">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
-                <span class="dates-filter-dot" aria-hidden="true"></span>
-              </button>
-            </div>
-            <div class="date-strip-wrap" id="dateStripWrap">
-              <div class="date-strip-inner">
-                <div class="date-strip" id="dateStrip" role="group" aria-label="Trip dates"></div>
-                <button id="datesEditBtn" class="dates-edit-btn" type="button" aria-label="Pick custom dates" title="Custom dates">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <div class="dates-toggle-mobile-host" id="datesToggleMobileHost">
+                <button id="datesToggleBtn" class="dates-toggle-btn" type="button" aria-label="Show or hide trip dates" aria-pressed="true" aria-controls="dateStripWrap" title="Dates">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+                  <span class="dates-filter-dot" aria-hidden="true"></span>
                 </button>
+              </div>
+            </div>
+            <div class="date-strip-mobile-host" id="dateStripMobileHost">
+              <div class="date-strip-wrap" id="dateStripWrap">
+                <div class="date-strip-inner">
+                  <div class="date-strip" id="dateStrip" role="group" aria-label="Trip dates"></div>
+                  <button id="datesEditBtn" class="dates-edit-btn" type="button" aria-label="Pick custom dates" title="Custom dates">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
