@@ -1040,6 +1040,23 @@
     .exp-curr-pills { display: flex; flex-wrap: wrap; gap: 6px; }
     .exp-curr-pill { border: 1px solid var(--border); background: var(--card); border-radius: 999px; padding: 6px 10px; font-size: 12px; font-weight: 700; color: var(--text); cursor: pointer; }
     .exp-curr-pill.active { border-color: var(--travis-green); background: color-mix(in srgb, var(--travis-green) 12%, var(--card)); color: var(--text); }
+    .exp-curr-picker {
+      margin: 0 0 12px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      box-sizing: border-box;
+    }
+    .exp-curr-picker .curr-picker-search { margin-bottom: 6px; }
+    .exp-curr-picker .curr-edit-hint { margin-bottom: 8px; }
+    .exp-curr-chips {
+      max-height: min(28vh, 160px);
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+      margin: 0;
+    }
     .exp-payer-row, .exp-mode-seg { display: flex; flex-wrap: wrap; gap: 6px; }
     .exp-payer, .exp-mode { border: 1px solid var(--border); background: var(--card); border-radius: 999px; padding: 8px 12px; font-size: 13px; font-weight: 700; cursor: pointer; color: var(--text); }
     .exp-payer.active, .exp-mode.active { border-color: var(--text); background: var(--text); color: var(--bg); }
@@ -4698,8 +4715,8 @@
     }
     .curr-replace-sheet,
     .curr-picker-sheet {
-      /* Compact chip-only picker — search + chips, no tall catalog list */
-      max-height: min(70vh, 320px);
+      /* Chip-only full-catalog picker — search + scrollable chips, no row list */
+      max-height: min(78vh, 520px);
       width: min(100%, 560px);
       max-width: 100%;
       box-sizing: border-box;
@@ -4712,9 +4729,14 @@
     .curr-picker-search {
       width: 100%; max-width: 100%; margin: 0 0 8px; box-sizing: border-box;
     }
-    .curr-picker-chips {
+    .curr-picker-chips,
+    .curr-edit .curr-picker-chips {
       margin: 0;
       padding-bottom: 0;
+      max-height: min(46vh, 280px);
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
     }
     .curr-chip-row {
       display: flex; flex-wrap: wrap; gap: 8px;

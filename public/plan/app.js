@@ -3477,6 +3477,7 @@ function resetCurrencyOptions() {
   showToast("Currencies reset", "check");
 }
 
+/** Full ranked catalog codes matching query (empty query → entire CURRENCY_CATALOG). */
 function filterCurrencyCatalog(query) {
   const q = String(query || "").trim().toLowerCase();
   const catalogCodes = Object.keys(CURRENCY_CATALOG);
@@ -3493,24 +3494,97 @@ function filterCurrencyCatalog(query) {
   });
 }
 
-/** Default quick chips (USD · EUR · ILS · MXN · GBP · CAD · JPY · CHF). Search unlocks the full catalog. */
-const CURRENCY_PICKER_DEFAULT_CHIPS = 8;
+/**
+ * Shared chip order for every currency picker entry point.
+ * - Full CURRENCY_CATALOG (no 8/16 cap)
+ * - Selected / active currencies always pinned first so green chips match X/3
+ * - Search filters by code, symbol, or full name; pinned selected stay visible
+ */
+function currencyPickerChipCodes(query, pinnedOpts = []) {
+  const pinned = [...new Set((pinnedOpts || []).filter(c => CURRENCY_CATALOG[c]))];
+  const filtered = filterCurrencyCatalog(query);
+  const q = String(query || "").trim();
+  if (!q) {
+    const rest = filtered.filter(c => !pinned.includes(c));
+    return [...pinned, ...rest];
+  }
+  // Keep pinned selected visible even when they don't match the query,
+  // so the green-chip count always equals the header counter.
+  const matchRest = filtered.filter(c => !pinned.includes(c));
+  return [...pinned, ...matchRest];
+}
+
+/** Chip label: symbol + code, but skip code when it equals the symbol (CHF CHF → CHF). */
+function currencyChipInnerHtml(code) {
+  const meta = CURRENCY_CATALOG[code] || { symbol: code };
+  const sym = currencyButtonHtml(code);
+  if (String(meta.symbol || code) === String(code)) return sym;
+  return `${sym}<span class="curr-chip-code">${esc(code)}</span>`;
+}
 
 /**
- * Chip codes for the currency picker / settings editor.
- * Empty query → compact popular set, always including every header currency so green chips match the counter.
- * Non-empty query → live filter by code, symbol, or full name across the full catalog.
+ * Shared chip-only + Search currencies body used by:
+ * long-hold header sheet, Settings → Edit options, Add Expense, replace panel.
+ *
+ * mode:
+ *  - "toggle"  → multi-select header options (data-toggle-curr, .on)
+ *  - "single"  → single active currency (data-exp-curr / data-select-curr, .on)
+ *  - "replace" → replace one header slot (data-replace-curr, .on for slot)
  */
-function currencyPickerChipCodes(query, selectedOpts = []) {
-  const q = String(query || "").trim();
-  if (q) return filterCurrencyCatalog(q);
-  const popular = POPULAR_CURRENCIES.filter(c => CURRENCY_CATALOG[c]).slice(0, CURRENCY_PICKER_DEFAULT_CHIPS);
-  const extras = (selectedOpts || []).filter(c => CURRENCY_CATALOG[c] && !popular.includes(c));
-  return [...extras, ...popular];
+function renderCurrencyChipPickerBody({
+  query = "",
+  pinnedOpts = [],
+  searchId,
+  hintHtml = "",
+  ariaLabel = "Currencies",
+  mode = "toggle",
+  activeCode = null,
+  replaceFrom = null,
+  chipRowClass = "curr-chip-row curr-picker-chips",
+} = {}) {
+  const chips = currencyPickerChipCodes(query, pinnedOpts);
+  const buttons = chips.map(code => {
+    let on = false;
+    let attr = "";
+    if (mode === "toggle") {
+      on = pinnedOpts.includes(code);
+      attr = `data-toggle-curr="${esc(code)}"`;
+    } else if (mode === "replace") {
+      on = code === replaceFrom;
+      attr = `data-replace-curr="${esc(code)}"`;
+    } else {
+      on = code === activeCode;
+      attr = `data-exp-curr="${esc(code)}" data-select-curr="${esc(code)}"`;
+    }
+    return `<button type="button" class="curr-chip${on ? " on" : ""}" ${attr} aria-pressed="${on ? "true" : "false"}" aria-label="${esc((CURRENCY_CATALOG[code]?.name || code))}">${currencyChipInnerHtml(code)}</button>`;
+  }).join("");
+  return `
+    <input type="search" class="curr-edit-search curr-picker-search propose-input" id="${esc(searchId)}" placeholder="Search currencies" value="${esc(query)}" autocomplete="off" />
+    ${hintHtml}
+    <div class="${esc(chipRowClass)}" role="group" aria-label="${esc(ariaLabel)}">
+      ${buttons || `<div class="curr-edit-empty">No matching currencies</div>`}
+    </div>`;
+}
+
+function replaceCurrencySlot(from, to) {
+  if (!from || !to || !FX[to]) return;
+  const cur = [...(state.currencyOptions || [])];
+  const idx = cur.indexOf(from);
+  if (idx < 0) return;
+  if (cur.includes(to) && to !== from) {
+    // Swap positions when target is already in the header.
+    const other = cur.indexOf(to);
+    cur[idx] = to;
+    cur[other] = from;
+  } else {
+    cur[idx] = to;
+  }
+  replaceTarget = null;
+  replaceQuery = "";
+  setCurrencyOptions(cur, { select: to === state.currency || from === state.currency ? to : undefined });
 }
 
 function renderCurrencyReplacePanel(from) {
-  const filtered = filterCurrencyCatalog(replaceQuery);
   const opts = state.currencyOptions || [];
   return `
         <div class="curr-edit curr-replace-inline" id="currReplacePanel">
@@ -3518,19 +3592,15 @@ function renderCurrencyReplacePanel(from) {
             <div class="curr-replace-title">Replace ${esc(from)}</div>
             <button type="button" class="set-link-btn" id="currReplaceCancel">Cancel</button>
           </div>
-          <input type="search" class="curr-edit-search propose-input" id="currReplaceSearch" placeholder="Search currencies" value="${esc(replaceQuery)}" autocomplete="off" />
-          <div class="curr-edit-list curr-replace-list" role="listbox" aria-label="Replacement currency">
-            ${filtered.map(code => {
-              const selected = opts.includes(code);
-              const isSlot = code === from;
-              const rowMeta = CURRENCY_CATALOG[code];
-              return `<button type="button" class="curr-edit-row${selected ? " on" : ""}${isSlot ? " is-slot" : ""}" data-replace-curr="${esc(code)}" role="option" aria-selected="${isSlot ? "true" : "false"}">
-                <span class="curr-edit-sym">${currencyButtonHtml(code)}</span>
-                <span class="curr-edit-meta"><strong>${esc(code)}</strong><small>${esc(rowMeta.name)}${selected && !isSlot ? " · swap" : ""}</small></span>
-                <span class="curr-edit-check" aria-hidden="true">${isSlot ? "•" : selected ? "✓" : ""}</span>
-              </button>`;
-            }).join("") || `<div class="curr-edit-empty">No matches</div>`}
-          </div>
+          ${renderCurrencyChipPickerBody({
+            query: replaceQuery,
+            pinnedOpts: opts,
+            searchId: "currReplaceSearch",
+            hintHtml: `<div class="curr-edit-hint">Tap a currency to replace ${esc(from)}</div>`,
+            ariaLabel: "Replacement currency",
+            mode: "replace",
+            replaceFrom: from,
+          })}
         </div>`;
 }
 
@@ -3539,6 +3609,7 @@ function renderSettingsCurrencySection() {
   const edited = currencyOptionsEdited();
   const local = detectLocalCurrency();
   const dest = tripDestinationCurrency();
+  const onCount = opts.filter(c => CURRENCY_CATALOG[c]).length;
   return `
     <div class="set-sec" id="setCurrencySec">
       <div class="set-sec-head">
@@ -3560,14 +3631,14 @@ function renderSettingsCurrencySection() {
       ${replaceTarget ? renderCurrencyReplacePanel(replaceTarget) : ""}
       ${!replaceTarget && currencyEditOpen ? `
         <div class="curr-edit" id="currEditPanel">
-          <input type="search" class="curr-edit-search propose-input" id="currEditSearch" placeholder="Search currencies" value="${esc(currencyEditQuery)}" autocomplete="off" />
-          <div class="curr-edit-hint">${opts.length}/${MAX_CURRENCY_OPTIONS} in header · tap to toggle</div>
-          <div class="curr-chip-row" role="group" aria-label="Currency options">
-            ${currencyPickerChipCodes(currencyEditQuery, opts).map(code => {
-              const on = opts.includes(code);
-              return `<button type="button" class="curr-chip${on ? " on" : ""}" data-toggle-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}" aria-label="${esc((CURRENCY_CATALOG[code]?.name || code))}">${currencyChipInnerHtml(code)}</button>`;
-            }).join("") || `<div class="curr-edit-empty">No matching currencies</div>`}
-          </div>
+          ${renderCurrencyChipPickerBody({
+            query: currencyEditQuery,
+            pinnedOpts: opts,
+            searchId: "currEditSearch",
+            hintHtml: `<div class="curr-edit-hint">${onCount}/${MAX_CURRENCY_OPTIONS} in header · tap to toggle</div>`,
+            ariaLabel: "Currency options",
+            mode: "toggle",
+          })}
         </div>` : ""}
     </div>
   `;
@@ -3693,19 +3764,10 @@ function bindSettingsCurrency(root) {
   });
 }
 
-/** Chip label: symbol + code, but skip code when it equals the symbol (CHF CHF → CHF). */
-function currencyChipInnerHtml(code) {
-  const meta = CURRENCY_CATALOG[code] || { symbol: code };
-  const sym = currencyButtonHtml(code);
-  if (String(meta.symbol || code) === String(code)) return sym;
-  return `${sym}<span class="curr-chip-code">${esc(code)}</span>`;
-}
-
 function renderCurrencyPicker() {
   const sheet = document.getElementById("currReplaceSheet");
   if (!sheet || !currencyPickerOpen) return;
   const opts = state.currencyOptions || [];
-  const chips = currencyPickerChipCodes(replaceQuery, opts);
   const onCount = opts.filter(c => CURRENCY_CATALOG[c]).length;
   sheet.innerHTML = `
     <div class="sheet-grab" aria-hidden="true"></div>
@@ -3716,14 +3778,14 @@ function renderCurrencyPicker() {
       </div>
       <button class="sheet-close" id="currReplaceClose" type="button" aria-label="Done">${ICON.x}</button>
     </div>
-    <input type="search" class="curr-edit-search curr-picker-search propose-input" id="currPickerSearch" placeholder="Search currencies" value="${esc(replaceQuery)}" autocomplete="off" />
-    <p class="curr-picker-hint">${onCount}/${MAX_CURRENCY_OPTIONS} in header · tap to toggle</p>
-    <div class="curr-chip-row curr-picker-chips" role="group" aria-label="Currencies">
-      ${chips.map(code => {
-        const on = opts.includes(code);
-        return `<button type="button" class="curr-chip${on ? " on" : ""}" data-toggle-curr="${esc(code)}" aria-pressed="${on ? "true" : "false"}" aria-label="${esc((CURRENCY_CATALOG[code]?.name || code))}">${currencyChipInnerHtml(code)}</button>`;
-      }).join("") || `<div class="curr-edit-empty">No matching currencies</div>`}
-    </div>
+    ${renderCurrencyChipPickerBody({
+      query: replaceQuery,
+      pinnedOpts: opts,
+      searchId: "currPickerSearch",
+      hintHtml: `<p class="curr-picker-hint">${onCount}/${MAX_CURRENCY_OPTIONS} in header · tap to toggle</p>`,
+      ariaLabel: "Currencies",
+      mode: "toggle",
+    })}
   `;
   document.getElementById("currReplaceClose")?.addEventListener("click", closeCurrencyPicker);
   const search = document.getElementById("currPickerSearch");
@@ -7855,6 +7917,7 @@ function openTabExpenseSheet() {
     description: "",
     amountMajor: "",
     currency: initialCurrency,
+    currencyQuery: "",
     payerId: me,
     splitMode: "equal",
     splitIds: splitPool.map(p => p.id),
@@ -7953,9 +8016,12 @@ function openTabExpenseSheet() {
     const pct = percentTotal();
     const allSelected = draft.splitIds.length === splitPool.length && splitPool.every(p => draft.splitIds.includes(p.id));
     const sym = draftSym();
-    const currOpts = (state.currencyOptions || defaultCurrencyOptions()).map(code =>
-      `<button type="button" class="exp-curr-pill${code === draft.currency ? " active" : ""}" data-exp-curr="${esc(code)}" aria-pressed="${code === draft.currency ? "true" : "false"}">${esc((FX[code] || {}).symbol || code)} ${esc(code)}</button>`
-    ).join("");
+    // Same full catalog + Search currencies UI as header / Settings pickers.
+    // Pin active expense currency + header options so they stay visible & highlighted.
+    const expensePinned = [
+      draft.currency,
+      ...(state.currencyOptions || defaultCurrencyOptions()),
+    ].filter((c, i, arr) => CURRENCY_CATALOG[c] && arr.indexOf(c) === i);
 
     content.innerHTML = `
       ${SHEET_TOP}
@@ -7970,7 +8036,18 @@ function openTabExpenseSheet() {
         <label class="exp-label">Amount</label>
         <div class="exp-amount-row">
           <input id="tabAmount" class="tab-field exp-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${esc(String(draft.amountMajor))}" />
-          <div class="exp-curr-pills" role="group" aria-label="Currency">${currOpts}</div>
+        </div>
+        <div class="exp-curr-picker">
+          ${renderCurrencyChipPickerBody({
+            query: draft.currencyQuery,
+            pinnedOpts: expensePinned,
+            searchId: "expCurrSearch",
+            hintHtml: `<div class="curr-edit-hint">Currency · full catalog</div>`,
+            ariaLabel: "Expense currency",
+            mode: "single",
+            activeCode: draft.currency,
+            chipRowClass: "curr-chip-row curr-picker-chips exp-curr-chips",
+          })}
         </div>
 
         <label class="exp-label">Paid by</label>
@@ -8046,10 +8123,24 @@ function openTabExpenseSheet() {
       const a = document.getElementById("tabAmount");
       if (a) { a.focus(); try { a.setSelectionRange(a.value.length, a.value.length); } catch {} }
     });
+    const expSearch = document.getElementById("expCurrSearch");
+    if (expSearch) {
+      expSearch.addEventListener("input", () => {
+        draft.currencyQuery = expSearch.value || "";
+        const caret = expSearch.selectionStart ?? expSearch.value.length;
+        render();
+        const again = document.getElementById("expCurrSearch");
+        if (again) {
+          again.focus({ preventScroll: true });
+          try { again.setSelectionRange(caret, caret); } catch {}
+        }
+      });
+    }
     content.querySelectorAll("[data-exp-curr]").forEach(b => b.addEventListener("click", () => {
       const next = b.dataset.expCurr;
       if (!FX[next] || next === draft.currency) return;
       draft.currency = next;
+      draft.currencyQuery = "";
       render();
     }));
     content.querySelectorAll("[data-payer]").forEach(b => b.addEventListener("click", () => { draft.payerId = b.dataset.payer; render(); }));
