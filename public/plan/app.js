@@ -8680,6 +8680,86 @@ function formatExpenseListAmount(e) {
   return formatTabMoney(row.amountMinor, expenseCurrency(row));
 }
 
+/** Format integer minors in their own currency (no FX). */
+function formatExpenseNativeMoney(minor, currency) {
+  return formatTabMoneyFromMajor(minorToMajor(minor), FX[currency] ? currency : TAB_BASE_CURRENCY);
+}
+
+/** Exact major-unit string for expense form inputs (avoids float noise). */
+function minorToMajorInput(minor) {
+  const m = Math.trunc(Number(minor) || 0);
+  const neg = m < 0;
+  const abs = Math.abs(m);
+  const whole = Math.trunc(abs / 100);
+  const cents = abs % 100;
+  const body = cents === 0 ? String(whole) : `${whole}.${String(cents).padStart(2, "0")}`;
+  return neg ? `-${body}` : body;
+}
+
+const EXPENSE_CATEGORIES = [
+  { id: "food", label: "Food" },
+  { id: "stay", label: "Stay" },
+  { id: "activity", label: "Activity" },
+  { id: "transport", label: "Transport" },
+  { id: "general", label: "General" },
+];
+
+const EXPENSE_SPLIT_LABELS = {
+  equal: "Equal",
+  exact: "Exact",
+  shares: "Shares",
+  percent: "Percent",
+};
+
+function expenseCategoryLabel(cat) {
+  const id = String(cat || "general").toLowerCase();
+  return EXPENSE_CATEGORIES.find(c => c.id === id)?.label
+    || (id ? id.charAt(0).toUpperCase() + id.slice(1) : "General");
+}
+
+function formatExpenseDateLabel(iso) {
+  const raw = String(iso || "").trim();
+  if (!raw) return "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (!m) return raw;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  if (Number.isNaN(dt.getTime())) return raw;
+  return dt.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function todayExpenseDate() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function findTabExpense(id) {
+  return (tabExpenses || []).find(e => e && e.id === id) || null;
+}
+
+function persistTabExpenses(list) {
+  tabExpenses = list;
+  saveTabExpenses(tabExpenses);
+  try {
+    fetch("/api/trip-state?trip=" + encodeURIComponent(activeTripId()), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "expenses", tripId: activeTripId(), expenses: tabExpenses }),
+    }).catch(() => {});
+  } catch {}
+}
+
+function deleteTabExpense(id) {
+  if (!id) return false;
+  const next = (tabExpenses || []).filter(e => e && e.id !== id);
+  if (next.length === (tabExpenses || []).length) return false;
+  persistTabExpenses(next);
+  return true;
+}
+
 function submitTabExpenseFromDraft(draft) {
   const desc = String(draft.description || "").trim();
   const entryCurrency = FX[draft.currency] ? draft.currency : state.currency;
@@ -8687,6 +8767,12 @@ function submitTabExpenseFromDraft(draft) {
   const payerId = draft.payerId || activeProfiles()[0]?.id || PROFILES[0]?.id;
   const splitIds = (draft.splitIds || []).filter(id => getProfile(id) && !isTravelerDeclined(id));
   const splitMode = draft.splitMode || "equal";
+  const category = EXPENSE_CATEGORIES.some(c => c.id === draft.category)
+    ? draft.category
+    : "general";
+  const expenseDate = String(draft.expenseDate || "").trim() || todayExpenseDate();
+  const notes = String(draft.notes || "").trim();
+  const editId = draft.editId || null;
 
   if (!desc || !(nativeMinor > 0) || !splitIds.length) {
     showToast("Add a name, amount, and at least one person");
@@ -8742,9 +8828,9 @@ function submitTabExpenseFromDraft(draft) {
   );
 
   const row = {
-    id: "exp_local_" + Date.now(),
+    id: editId || ("exp_local_" + Date.now()),
     description: desc,
-    category: "general",
+    category,
     amountMinor: nativeMinor,
     currency: entryCurrency,
     entryCurrency,
@@ -8753,47 +8839,83 @@ function submitTabExpenseFromDraft(draft) {
     baseCurrency: TAB_BASE_CURRENCY,
     splitMinors: Object.fromEntries(nativeShares.map(s => [s.id, s.amountMinor])),
     splitBaseMinors: Object.fromEntries(baseShares.map(s => [s.id, s.amountMinor])),
-    expenseDate: new Date().toISOString().slice(0, 10),
+    expenseDate,
     payerId,
     splitIds,
     splitMode,
   };
+  if (notes) row.notes = notes;
   if (splitMode === "exact") row.exactMinors = exactMinors;
   if (splitMode === "shares") row.shareWeights = draft.shareWeights || {};
   if (splitMode === "percent") row.percents = draft.percents || {};
 
-  tabExpenses = [row, ...tabExpenses];
-  saveTabExpenses(tabExpenses);
-  try {
-    fetch("/api/trip-state?trip=" + encodeURIComponent(activeTripId()), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "expenses", tripId: activeTripId(), expenses: tabExpenses }),
-    }).catch(() => {});
-  } catch {}
+  if (editId) {
+    let found = false;
+    const next = (tabExpenses || []).map(e => {
+      if (!e || e.id !== editId) return e;
+      found = true;
+      return row;
+    });
+    if (!found) next.unshift(row);
+    persistTabExpenses(next);
+  } else {
+    persistTabExpenses([row, ...(tabExpenses || [])]);
+  }
   return true;
 }
 
-function openTabExpenseSheet() {
+function openTabExpenseSheet(expenseId) {
   const content = document.getElementById("sheetContent");
   if (!content) return;
+  const existing = expenseId ? findTabExpense(expenseId) : null;
+  const editing = existing ? normalizeTabExpense(existing) : null;
   const splitPool = activeProfiles();
   const me = state.profileId && !isTravelerDeclined(state.profileId)
     ? state.profileId
     : (splitPool[0]?.id || PROFILES[0]?.id);
-  const initialCurrency = FX[state.currency] ? state.currency : (state.currencyOptions || defaultCurrencyOptions())[0] || "USD";
+  const initialCurrency = editing
+    ? expenseCurrency(editing)
+    : (FX[state.currency] ? state.currency : (state.currencyOptions || defaultCurrencyOptions())[0] || "USD");
+  const initialSplitIds = editing?.splitIds?.length
+    ? editing.splitIds.filter(id => getProfile(id) && !isTravelerDeclined(id))
+    : splitPool.map(p => p.id);
+  const poolIds = new Set(splitPool.map(p => p.id));
+  // Keep historical participants who may no longer be "active" so edit stays faithful.
+  const editExtras = initialSplitIds
+    .filter(id => !poolIds.has(id) && getProfile(id))
+    .map(id => getProfile(id));
+  const formPool = [...splitPool, ...editExtras];
   const draft = {
-    description: "",
-    amountMajor: "",
-    currency: initialCurrency,
+    editId: editing?.id || null,
+    description: editing?.description || "",
+    amountMajor: editing ? minorToMajorInput(editing.amountMinor || 0) : "",
+    currency: FX[initialCurrency] ? initialCurrency : "USD",
     currencyExpanded: false,
-    payerId: me,
-    splitMode: "equal",
-    splitIds: splitPool.map(p => p.id),
-    exactMajors: {},
-    shareWeights: Object.fromEntries(splitPool.map(p => [p.id, travelerShareWeight(p)])),
-    percents: {},
+    payerId: (editing?.payerId && getProfile(editing.payerId)) ? editing.payerId : me,
+    splitMode: editing?.splitMode || "equal",
+    splitIds: initialSplitIds.length ? initialSplitIds : formPool.map(p => p.id),
+    exactMajors: Object.fromEntries(
+      (editing?.exactMinors
+        ? Object.entries(editing.exactMinors)
+        : Object.entries(editing?.splitMinors || {})
+      ).map(([id, minor]) => [id, minorToMajorInput(minor)])
+    ),
+    shareWeights: {
+      ...Object.fromEntries(formPool.map(p => [p.id, travelerShareWeight(p)])),
+      ...(editing?.shareWeights || {}),
+    },
+    percents: { ...(editing?.percents || {}) },
+    category: EXPENSE_CATEGORIES.some(c => c.id === editing?.category)
+      ? editing.category
+      : "general",
+    expenseDate: editing?.expenseDate || todayExpenseDate(),
+    notes: editing?.notes || "",
   };
+  if (editing?.splitMode === "exact" && !Object.keys(draft.exactMajors).length && editing.splitMinors) {
+    for (const [id, minor] of Object.entries(editing.splitMinors)) {
+      draft.exactMajors[id] = minorToMajorInput(minor);
+    }
+  }
 
   function draftSym() {
     return tabCurrencySym(draft.currency);
@@ -8883,7 +9005,6 @@ function openTabExpenseSheet() {
     const shareMap = Object.fromEntries(shares.map(s => [s.id, s.major]));
     const rem = remainingExact();
     const pct = percentTotal();
-    const allSelected = draft.splitIds.length === splitPool.length && splitPool.every(p => draft.splitIds.includes(p.id));
     const sym = draftSym();
     // Compact: 1–3 header chips + More ⌄ disclosure for the rest of CURRENCY_CATALOG.
     // Full chip+search stays in Settings / header sheet.
@@ -8906,10 +9027,12 @@ function openTabExpenseSheet() {
       return `<button type="button" class="curr-chip exp-curr-chip${on ? " on" : ""}" data-exp-curr="${esc(code)}" data-exp-curr-tray="1" aria-pressed="${on ? "true" : "false"}" aria-label="${esc((CURRENCY_CATALOG[code]?.name || code))}">${currencyChipInnerHtml(code)}</button>`;
     }).join("");
 
+    const isEdit = !!draft.editId;
+    const allFormSelected = draft.splitIds.length === formPool.length && formPool.every(p => draft.splitIds.includes(p.id));
     content.innerHTML = `
       ${SHEET_TOP}
       <div class="sheet-head tab-expense-sheet">
-        <div><div class="sheet-title">Add an expense</div></div>
+        <div><div class="sheet-title">${isEdit ? "Edit expense" : "Add an expense"}</div></div>
         ${CLOSE_BTN}
       </div>
       <div class="tab-expense-sheet exp-sheet" data-scroll-lock-scroll>
@@ -8933,9 +9056,20 @@ function openTabExpenseSheet() {
           </div>
         </div>
 
+        <label class="exp-label">Category</label>
+        <div class="exp-cat-row" role="group" aria-label="Category">
+          ${EXPENSE_CATEGORIES.map(c => {
+            const on = c.id === draft.category;
+            return `<button type="button" class="exp-cat${on ? " active" : ""}" data-exp-cat="${esc(c.id)}" aria-pressed="${on}">${esc(c.label)}</button>`;
+          }).join("")}
+        </div>
+
+        <label class="exp-label" for="tabExpenseDate">Date</label>
+        <input id="tabExpenseDate" class="tab-field" type="date" value="${esc(draft.expenseDate)}" />
+
         <label class="exp-label">Paid by</label>
         <div class="exp-payer-row" role="listbox" aria-label="Paid by">
-          ${splitPool.map(p => {
+          ${formPool.map(p => {
             const you = p.id === me;
             const on = p.id === draft.payerId;
             return `<button type="button" class="exp-payer${on ? " active" : ""}" data-payer="${esc(p.id)}" aria-pressed="${on}">${you ? "You" : esc(p.label.split(" ")[0])}</button>`;
@@ -8951,10 +9085,10 @@ function openTabExpenseSheet() {
 
         <div class="exp-divide-head">
           <span class="exp-label" style="margin:0">Divide among</span>
-          <button type="button" class="exp-select-all" id="expSelectAll">${allSelected ? "Clear all" : "Select all"}</button>
+          <button type="button" class="exp-select-all" id="expSelectAll">${allFormSelected ? "Clear all" : "Select all"}</button>
         </div>
         <div class="exp-people" role="group" aria-label="Divide among">
-          ${splitPool.map(p => {
+          ${formPool.map(p => {
             const on = draft.splitIds.includes(p.id);
             const couple = (p.people || 1) > 1;
             const share = shareMap[p.id];
@@ -8993,8 +9127,11 @@ function openTabExpenseSheet() {
           </div>
         ` : ""}
 
+        <label class="exp-label" for="tabExpenseNotes">Notes <span style="font-weight:600;opacity:0.7">(optional)</span></label>
+        <textarea id="tabExpenseNotes" class="exp-notes-field" maxlength="280" placeholder="Add a note" rows="2">${esc(draft.notes)}</textarea>
+
         <p class="exp-summary" id="expSummary">${summaryLine()}</p>
-        <button type="button" class="travis-btn exp-save" id="tabAddBtn" disabled>Save expense</button>
+        <button type="button" class="travis-btn exp-save" id="tabAddBtn" disabled>${isEdit ? "Save changes" : "Save expense"}</button>
       </div>
     `;
 
@@ -9006,6 +9143,17 @@ function openTabExpenseSheet() {
       const a = document.getElementById("tabAmount");
       if (a) { a.focus(); try { a.setSelectionRange(a.value.length, a.value.length); } catch {} }
     });
+    document.getElementById("tabExpenseDate")?.addEventListener("change", e => {
+      draft.expenseDate = e.target.value || todayExpenseDate();
+      syncSave();
+    });
+    document.getElementById("tabExpenseNotes")?.addEventListener("input", e => {
+      draft.notes = e.target.value;
+    });
+    content.querySelectorAll("[data-exp-cat]").forEach(b => b.addEventListener("click", () => {
+      draft.category = b.dataset.expCat || "general";
+      render();
+    }));
     content.querySelectorAll("[data-exp-curr]").forEach(b => b.addEventListener("click", () => {
       const next = b.dataset.expCurr;
       const fromTray = b.hasAttribute("data-exp-curr-tray");
@@ -9029,7 +9177,7 @@ function openTabExpenseSheet() {
     content.querySelectorAll("[data-payer]").forEach(b => b.addEventListener("click", () => { draft.payerId = b.dataset.payer; render(); }));
     content.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => { draft.splitMode = b.dataset.mode; render(); }));
     document.getElementById("expSelectAll")?.addEventListener("click", () => {
-      draft.splitIds = allSelected ? [] : splitPool.map(p => p.id);
+      draft.splitIds = allFormSelected ? [] : formPool.map(p => p.id);
       render();
     });
     content.querySelectorAll("[data-toggle-person]").forEach(bindPersonToggle);
@@ -9093,12 +9241,16 @@ function openTabExpenseSheet() {
     }));
     document.getElementById("tabAddBtn")?.addEventListener("click", () => {
       const ok = submitTabExpenseFromDraft({
+        editId: draft.editId,
         description: draft.description,
         amountMajor: draft.amountMajor,
         currency: draft.currency,
         payerId: draft.payerId,
         splitIds: draft.splitIds,
         splitMode: draft.splitMode,
+        category: draft.category,
+        expenseDate: draft.expenseDate,
+        notes: draft.notes,
         exactMinors: Object.fromEntries(
           Object.entries(draft.exactMajors).map(([id, maj]) => [id, majorToMinor(maj)])
         ),
@@ -9109,7 +9261,7 @@ function openTabExpenseSheet() {
       if (!ok) return;
       closeSheet();
       renderTab();
-      showToast("Expense saved", "check");
+      showToast(draft.editId ? "Expense updated" : "Expense saved", "check");
     });
     syncSave();
   }
@@ -9136,9 +9288,11 @@ function openTabExpenseSheet() {
     if (btn) btn.disabled = !canSave;
   }
 
-  showSheet();
+  const bd = document.getElementById("sheetBackdrop");
+  const alreadyOpen = !!(bd && !bd.classList.contains("hidden"));
   render();
   syncSave();
+  if (!alreadyOpen) showSheet();
   requestAnimationFrame(() => document.getElementById("tabDesc")?.focus());
 }
 
@@ -9191,18 +9345,153 @@ function renderTab() {
 
   if (addBtn && !addBtn.dataset.wired) {
     addBtn.dataset.wired = "1";
-    addBtn.addEventListener("click", openTabExpenseSheet);
+    addBtn.addEventListener("click", () => openTabExpenseSheet());
   }
 
-  listEl.innerHTML = tabExpenses.map(e => `
-    <div class="tab-expense-row">
+  listEl.innerHTML = tabExpenses.map(e => {
+    const row = normalizeTabExpense(e);
+    const dateLbl = formatExpenseDateLabel(row.expenseDate) || row.expenseDate || "";
+    return `
+    <button type="button" class="tab-expense-row" data-expense-id="${esc(row.id)}" aria-label="View ${esc(row.description || "expense")}">
       <div>
-        <div class="te-desc">${esc(e.description)}</div>
-        <div class="te-meta">${esc(profileLabel(e.payerId))} · ${esc(e.expenseDate)}</div>
+        <div class="te-desc">${esc(row.description)}</div>
+        <div class="te-meta">${esc(profileLabel(row.payerId))}${dateLbl ? ` · ${esc(dateLbl)}` : ""}</div>
       </div>
-      <div class="te-amt">${formatExpenseListAmount(e)}</div>
+      <div class="te-amt">${formatExpenseListAmount(row)}</div>
+    </button>`;
+  }).join("") || '<div class="empty">No expenses yet.</div>';
+
+  listEl.querySelectorAll("[data-expense-id]").forEach(btn => {
+    btn.addEventListener("click", () => openTabExpenseDetail(btn.dataset.expenseId));
+  });
+}
+
+function openTabExpenseDetail(expenseId) {
+  const content = document.getElementById("sheetContent");
+  if (!content || !expenseId) return;
+  const raw = findTabExpense(expenseId);
+  if (!raw) {
+    showToast("Expense not found");
+    return;
+  }
+  const row = normalizeTabExpense(raw);
+  const curr = expenseCurrency(row);
+  const displayCurr = FX[state.currency] ? state.currency : curr;
+  const nativeLabel = formatExpenseNativeMoney(row.amountMinor, curr);
+  const showConverted = displayCurr !== curr;
+  const convertedLabel = showConverted
+    ? formatExpenseNativeMoney(
+        convertMinor(row.amountMinor, curr, displayCurr, tabFxRates()),
+        displayCurr,
+      )
+    : "";
+  const splitMode = row.splitMode || "equal";
+  const splitLabel = EXPENSE_SPLIT_LABELS[splitMode] || "Equal";
+  const shares = computeExpenseShares(row);
+  const payer = getProfile(row.payerId);
+  const payerName = profileLabel(row.payerId);
+  const dateLbl = formatExpenseDateLabel(row.expenseDate) || row.expenseDate || "";
+  const notes = String(row.notes || "").trim();
+  let deleteArmed = false;
+
+  const peopleHtml = shares.length
+    ? shares.map(s => {
+        const p = getProfile(s.id);
+        const couple = (p?.people || 1) > 1 && splitMode === "equal";
+        const av = p
+          ? `<span class="exp-person-av" style="background:${p.color}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" />` : esc(p.initials)}</span>`
+          : `<span class="exp-person-av" style="background:var(--muted)">?</span>`;
+        return `<div class="exp-detail-person">
+          <span class="exp-detail-person-left">
+            ${av}
+            <span class="exp-detail-person-name">${esc(p?.label || s.id)}</span>
+          </span>
+          <span class="exp-detail-person-right">
+            ${couple ? `<span class="exp-couple">Couple · ${p.people}</span>` : ""}
+            <span class="exp-detail-share">${esc(formatExpenseNativeMoney(s.amountMinor, curr))}</span>
+          </span>
+        </div>`;
+      }).join("")
+    : `<div class="exp-detail-person"><span class="exp-detail-person-name" style="color:var(--muted)">No split participants</span></div>`;
+
+  content.innerHTML = `
+    ${SHEET_TOP}
+    <div class="sheet-head tab-expense-sheet">
+      <div>
+        <div class="sheet-title">${esc(row.description || "Expense")}</div>
+        <div class="sheet-sub">${esc(expenseCategoryLabel(row.category))}${dateLbl ? ` · ${esc(dateLbl)}` : ""}</div>
+      </div>
+      ${CLOSE_BTN}
     </div>
-  `).join("") || '<div class="empty">No expenses yet.</div>';
+    <div class="exp-detail" data-scroll-lock-scroll>
+      <div class="exp-detail-amount">${esc(nativeLabel)}</div>
+      ${showConverted ? `<p class="exp-detail-converted">${esc(convertedLabel)} trip display</p>` : ""}
+
+      <div class="exp-detail-meta">
+        <div class="exp-detail-meta-row">
+          <span class="exp-detail-meta-k">Category</span>
+          <span class="exp-detail-meta-v">${esc(expenseCategoryLabel(row.category))}</span>
+        </div>
+        <div class="exp-detail-meta-row">
+          <span class="exp-detail-meta-k">Date</span>
+          <span class="exp-detail-meta-v">${esc(dateLbl || "No date")}</span>
+        </div>
+        <div class="exp-detail-meta-row">
+          <span class="exp-detail-meta-k">Paid by</span>
+          <span class="exp-detail-meta-v">${esc(payerName)}${payer?.people > 1 ? " · Couple" : ""}</span>
+        </div>
+        <div class="exp-detail-meta-row">
+          <span class="exp-detail-meta-k">Split</span>
+          <span class="exp-detail-meta-v">${esc(splitLabel)}</span>
+        </div>
+      </div>
+
+      ${notes ? `<div><p class="exp-detail-notes-label">Notes</p><p class="exp-detail-notes">${esc(notes)}</p></div>` : ""}
+
+      <div>
+        <p class="exp-detail-split-label">Per person</p>
+        <div class="exp-detail-people">${peopleHtml}</div>
+      </div>
+
+      <div class="exp-detail-actions">
+        <button type="button" class="travis-btn" id="expDetailEdit">Edit</button>
+        <button type="button" class="exp-detail-delete" id="expDetailDelete">Delete</button>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("closeSheetBtn")?.addEventListener("click", closeSheet);
+  document.getElementById("expDetailEdit")?.addEventListener("click", () => {
+    openTabExpenseSheet(row.id);
+  });
+  document.getElementById("expDetailDelete")?.addEventListener("click", () => {
+    const btn = document.getElementById("expDetailDelete");
+    if (!btn) return;
+    if (!deleteArmed) {
+      deleteArmed = true;
+      btn.classList.add("is-confirm");
+      btn.textContent = "Tap again to delete";
+      window.setTimeout(() => {
+        if (!deleteArmed) return;
+        deleteArmed = false;
+        const again = document.getElementById("expDetailDelete");
+        if (again) {
+          again.classList.remove("is-confirm");
+          again.textContent = "Delete";
+        }
+      }, 3500);
+      return;
+    }
+    if (!deleteTabExpense(row.id)) {
+      showToast("Could not delete expense");
+      return;
+    }
+    closeSheet();
+    renderTab();
+    showToast("Expense deleted", "check");
+  });
+
+  showSheet();
 }
 
 /* Body scroll lock lives in /plan/scroll-lock.js (ref-counted + MutationObserver). */
