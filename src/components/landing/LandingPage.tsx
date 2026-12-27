@@ -13,6 +13,7 @@ import { Travis } from "@/components/travis/Travis";
 import { HeroTravis } from "@/components/landing/HeroTravis";
 import { LandingBotGathering } from "@/components/landing/LandingBotGathering";
 import { LandingChromeLock } from "@/components/landing/LandingChromeLock";
+import { FloatingStartTripCta } from "@/components/landing/FloatingStartTripCta";
 import { GetAppQrWidget } from "@/components/landing/GetAppQrWidget";
 import { ScrollTravis } from "@/components/landing/ScrollTravis";
 import { FlightTrail, HorizonGlow } from "@/components/landing/TravelMotifs";
@@ -587,6 +588,7 @@ export function LandingPage() {
       {/* Outside overflow-x-clip so fixed positioning is never trapped. */}
       <DesktopLandingHeader />
       <GetAppQrWidget />
+      <FloatingStartTripCta />
       <div className="landing-root relative overflow-x-clip bg-[var(--canvas)]">
       <GetAppBanner />
       <ScrollTravis />
