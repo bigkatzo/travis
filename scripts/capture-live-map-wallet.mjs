@@ -1,22 +1,22 @@
 /**
- * Capture mobile screenshots for Live Trip Map + Wallet Keys & Passes.
+ * Capture mobile screenshots for Live Map + Wallet rebuild (390×844).
  */
 import { chromium } from "playwright";
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
+import fs from "node:fs";
 
+const BASE = process.env.PLAN_URL || "http://127.0.0.1:3000/plan/index.html?profile=Arik&tab=home";
 const OUT = "/opt/cursor/artifacts";
-mkdirSync(OUT, { recursive: true });
-const base = process.env.PLAN_URL || "http://127.0.0.1:3000/plan/";
+fs.mkdirSync(OUT, { recursive: true });
 
 async function shot(page, name) {
-  const path = join(OUT, name);
-  await page.screenshot({ path, fullPage: false });
-  console.log("wrote", path);
+  const file = path.join(OUT, name);
+  await page.screenshot({ path: file, type: "png" });
+  console.log("wrote", file);
 }
 
 const browser = await chromium.launch({ headless: true });
-const ctx = await browser.newContext({
+const context = await browser.newContext({
   viewport: { width: 390, height: 844 },
   deviceScaleFactor: 2,
   isMobile: true,
@@ -24,51 +24,57 @@ const ctx = await browser.newContext({
   geolocation: { latitude: 40.4251, longitude: -3.6832 },
   permissions: ["geolocation"],
 });
-const page = await ctx.newPage();
+const page = await context.newPage();
+page.setDefaultTimeout(30000);
 
-await page.addInitScript(() => {
-  try {
-    localStorage.setItem("travis_profile", "Arik");
-    localStorage.removeItem("travis_ui_state");
-  } catch {}
-});
-
-await page.goto(`${base}?profile=Arik&tab=explore&explore=stays`, { waitUntil: "domcontentloaded" });
-await page.evaluate(() => {
-  document.getElementById("splash")?.classList.add("hidden");
-  document.getElementById("splash")?.remove();
-  document.getElementById("pickerOverlay")?.classList.add("hidden");
-  try { localStorage.setItem("travis_profile", "Arik"); } catch {}
-});
-await page.waitForTimeout(800);
-
-// Open stays map
-const fab = page.locator("#staysViewFab");
-await fab.waitFor({ timeout: 15000 });
-await fab.click();
-await page.waitForSelector("#tripMap", { timeout: 15000 });
-await page.waitForTimeout(1200);
-
-// Friends-first filter (default) + turn Live on via compact duration popover
-const friendsChip = page.locator('[data-live-filter="friends"]');
-if (await friendsChip.count()) await friendsChip.click();
-const share = page.locator("#liveShareToggle");
-await share.waitFor({ timeout: 10000 });
-await share.click();
-await page.waitForSelector("#liveDurPop:not([hidden])", { timeout: 5000 });
-await page.locator('#liveDurPop [data-live-dur="2h"]').click();
-await page.waitForTimeout(900);
-
-// Wait for friend pins with name badges / avatars; let toast fade
-await page.waitForSelector(".friend-pin-name", { timeout: 10000 });
+await page.goto(BASE, { waitUntil: "domcontentloaded" });
 await page.waitForTimeout(2200);
-await shot(page, "live-trip-map-mobile.png");
 
-// Open Wallet Keys & Passes from compact Keys chip
-await page.locator("#mapWalletBtn").click();
-await page.waitForSelector(".wallet-card", { timeout: 10000 });
-await page.waitForTimeout(700);
-await shot(page, "wallet-keys-passes-mobile.png");
+// Summary with Live Map card
+await page.waitForSelector(".home-live-card", { timeout: 20000 });
+await page.waitForTimeout(1200);
+await shot(page, "summary-live-map-card-mobile.png");
+
+// Open Travis hub menu from header brand
+await page.locator("#brandHomeBtn").click();
+await page.waitForSelector("#travisHub:not(.hidden)", { timeout: 8000 });
+await page.waitForTimeout(600);
+await shot(page, "travis-hub-menu-mobile.png");
+
+// Open Wallet from hub
+await page.locator('[data-hub="wallet"]').click();
+await page.waitForSelector(".wallet-hero", { timeout: 10000 });
+await page.waitForTimeout(800);
+await shot(page, "wallet-overview-bookings-mobile.png");
+
+// Vault tab
+await page.locator('[data-wallet-tab="vault"]').click();
+await page.waitForTimeout(600);
+await shot(page, "wallet-vault-mobile.png");
+
+// Apps tab
+await page.locator('[data-wallet-tab="apps"]').click();
+await page.waitForTimeout(600);
+await shot(page, "wallet-apps-mobile.png");
+
+// Send P2P sheet
+await page.locator('[data-wallet-mode="send"]').click();
+await page.waitForSelector("#walletMoneySubmit", { timeout: 8000 });
+await page.waitForTimeout(600);
+await shot(page, "wallet-send-p2p-mobile.png");
+
+// Back to Summary via hub, then expand Live Map
+await page.locator("#closeSheetBtn").click();
+await page.waitForTimeout(500);
+await page.locator("#brandHomeBtn").click();
+await page.waitForSelector("#travisHub:not(.hidden)", { timeout: 8000 });
+await page.locator('[data-hub="summary"]').click();
+await page.waitForSelector(".home-live-card", { timeout: 10000 });
+await page.waitForTimeout(800);
+await page.locator("#homeLiveExpand").click();
+await page.waitForSelector("#liveMapFullscreen:not(.hidden)", { timeout: 10000 });
+await page.waitForTimeout(1400);
+await shot(page, "live-trip-map-mobile.png");
 
 await browser.close();
 console.log("done");

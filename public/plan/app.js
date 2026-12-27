@@ -100,6 +100,23 @@ import {
   barcodeStubSvg,
   qrStubSvg,
 } from "/plan/live-map-wallet.js";
+import {
+  loadWalletBookings,
+  loadWalletBalance,
+  saveWalletBalance,
+  loadVaultSecrets,
+  saveVaultSecrets,
+  loadPaymentApps,
+  savePaymentApps,
+  loadSyncApps,
+  saveSyncApps,
+  loadWalletTx,
+  prependWalletTx,
+  connectedPaymentApps,
+  maskSecret,
+  formatSyncAgo,
+  bookingStageLabel,
+} from "/plan/trip-wallet.js";
 
 /* ------------------------------------------------------------------
    Motion libraries (vendored in /vendor so the static deploy is self-contained)
@@ -2483,7 +2500,7 @@ function renderMapShell() {
     }
     closeLiveDurPopover();
   });
-  document.getElementById("mapWalletBtn")?.addEventListener("click", () => openWalletSheet({ tab: "keys" }));
+  document.getElementById("mapWalletBtn")?.addEventListener("click", () => openWalletSheet({ tab: "bookings" }));
   document.getElementById("liveMapFilters")?.addEventListener("click", e => {
     const b = e.target.closest("[data-live-filter]");
     if (!b) return;
@@ -2735,6 +2752,254 @@ function activeFriendPresence() {
       return { ...row, profile, freshness: freshnessLabel(row.agoMin, row.area) };
     })
     .filter(Boolean);
+}
+
+/* ---------- Summary Live Map card + fullscreen stage ---------- */
+let homeLiveMap = null;
+let homeLiveLayer = null;
+let liveFsMap = null;
+let liveFsLayer = null;
+let liveFsOpen = false;
+
+function destroyLeafletMap(mapRef) {
+  try { mapRef?.remove(); } catch {}
+  return null;
+}
+
+function mountHomeLiveMapCard() {
+  const el = document.getElementById("homeLiveMap");
+  if (!el) return;
+  loadLeaflet().then(L => {
+    const node = document.getElementById("homeLiveMap");
+    if (!node || !L) return;
+    if (homeLiveMap) {
+      const stillMounted = homeLiveMap.getContainer?.() === node && node.isConnected;
+      if (stillMounted) {
+        try { homeLiveMap.invalidateSize(); } catch {}
+        paintHomeLivePins();
+        return;
+      }
+      homeLiveMap = destroyLeafletMap(homeLiveMap);
+      homeLiveLayer = null;
+    }
+    homeLiveMap = L.map(node, {
+      zoomControl: false,
+      attributionControl: false,
+      dragging: false,
+      scrollWheelZoom: false,
+      doubleClickZoom: false,
+      boxZoom: false,
+      keyboard: false,
+      tap: false,
+    }).setView([40.422, -3.695], 13);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18 }).addTo(homeLiveMap);
+    homeLiveLayer = L.layerGroup().addTo(homeLiveMap);
+    paintHomeLivePins();
+    setTimeout(() => { try { homeLiveMap.invalidateSize(); paintHomeLivePins(); } catch {} }, 120);
+  }).catch(() => {});
+}
+
+function paintHomeLivePins() {
+  if (!homeLiveMap || !homeLiveLayer || !window.L) return;
+  homeLiveLayer.clearLayers();
+  const friends = activeFriendPresence();
+  const bounds = [];
+  friends.forEach(f => {
+    const m = window.L.marker([f.lat, f.lng], {
+      icon: friendAvatarIcon(window.L, f.profile, f.freshness),
+      interactive: false,
+      keyboard: false,
+    });
+    homeLiveLayer.addLayer(m);
+    bounds.push([f.lat, f.lng]);
+  });
+  if (bounds.length) {
+    try { homeLiveMap.fitBounds(bounds, { padding: [28, 28], maxZoom: 14 }); } catch {}
+  }
+}
+
+function ensureLiveFsShell() {
+  let root = document.getElementById("liveMapFullscreen");
+  if (root) return root;
+  root = document.createElement("div");
+  root.id = "liveMapFullscreen";
+  root.className = "live-fs hidden";
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-modal", "true");
+  root.setAttribute("aria-label", "Live Trip Map");
+  root.innerHTML =
+    '<div class="live-fs-chrome">' +
+      '<div class="live-map-float live-fs-float" id="liveFsFloat">' +
+        '<button type="button" class="live-share-pill" id="liveFsShare" aria-pressed="false" aria-haspopup="true" aria-expanded="false">' +
+          '<span class="live-share-dot" aria-hidden="true"></span>' +
+          '<span class="live-share-label" id="liveFsShareLabel">Share</span>' +
+        "</button>" +
+        '<div class="live-filter-chips" id="liveFsFilters" role="tablist" aria-label="Map filters">' +
+          LIVE_MAP_FILTERS.map(f =>
+            '<button type="button" class="live-filter-chip' + ((state.liveMapFilter || "friends") === f.id ? " active" : "") + '" role="tab" data-live-filter="' + f.id + '">' + esc(f.label) + "</button>"
+          ).join("") +
+        "</div>" +
+        '<button type="button" class="live-keys-chip" id="liveFsWallet">Keys</button>' +
+        '<div class="live-dur-pop" id="liveFsDurPop" hidden role="menu">' +
+          '<button type="button" class="live-dur-chip" data-live-dur="off">Off</button>' +
+          LIVE_SHARE_DURATIONS.map(d =>
+            '<button type="button" class="live-dur-chip" data-live-dur="' + d.id + '">' + esc(d.label === "Trip only" ? "Trip" : d.label) + "</button>"
+          ).join("") +
+        "</div>" +
+      "</div>" +
+      '<button type="button" class="sheet-close live-fs-close" id="liveFsClose" aria-label="Close">' + ICON.x + "</button>" +
+    "</div>" +
+    '<div id="liveFsMap" class="live-fs-map"></div>' +
+    '<div class="friend-meet-card" id="liveFsMeetCard" hidden></div>';
+  document.body.appendChild(root);
+  document.getElementById("liveFsClose")?.addEventListener("click", closeLiveMapFullscreen);
+  document.getElementById("liveFsShare")?.addEventListener("click", e => {
+    e.stopPropagation();
+    const pop = document.getElementById("liveFsDurPop");
+    if (!pop) return;
+    pop.hidden = !pop.hidden;
+  });
+  document.getElementById("liveFsDurPop")?.addEventListener("click", e => {
+    const b = e.target.closest("[data-live-dur]");
+    if (!b) return;
+    e.stopPropagation();
+    const id = b.dataset.liveDur;
+    if (id === "off") stopLiveShare();
+    else {
+      if (!state.liveShare?.on) startLiveShareTracking();
+      setLiveShareDuration(id);
+    }
+    document.getElementById("liveFsDurPop").hidden = true;
+    syncLiveFsChrome();
+    paintLiveFsPins();
+  });
+  document.getElementById("liveFsFilters")?.addEventListener("click", e => {
+    const b = e.target.closest("[data-live-filter]");
+    if (!b) return;
+    state.liveMapFilter = b.dataset.liveFilter;
+    syncLiveFsChrome();
+    paintLiveFsPins();
+  });
+  document.getElementById("liveFsWallet")?.addEventListener("click", () => {
+    closeLiveMapFullscreen();
+    openWalletSheet({ tab: "bookings" });
+  });
+  document.getElementById("liveFsMeetCard")?.addEventListener("click", e => {
+    const close = e.target.closest("[data-close-friend]");
+    if (close) { document.getElementById("liveFsMeetCard").hidden = true; return; }
+    const meet = e.target.closest("[data-meet-here]");
+    if (meet) { dropMeetPin(meet.dataset.meetHere); return; }
+    const dir = e.target.closest("[data-friend-dirs]");
+    if (dir) {
+      const [lat, lng, label] = dir.dataset.friendDirs.split("|");
+      openDirections(+lat, +lng, label);
+    }
+  });
+  return root;
+}
+
+function syncLiveFsChrome() {
+  const on = !!state.liveShare?.on;
+  const btn = document.getElementById("liveFsShare");
+  const label = document.getElementById("liveFsShareLabel");
+  btn?.classList.toggle("is-live", on);
+  btn?.setAttribute("aria-pressed", on ? "true" : "false");
+  if (label) label.textContent = on ? "Live" : "Share";
+  document.querySelectorAll("#liveFsFilters [data-live-filter]").forEach(b => {
+    const active = b.dataset.liveFilter === state.liveMapFilter;
+    b.classList.toggle("active", active);
+  });
+  const pop = document.getElementById("liveFsDurPop");
+  pop?.querySelectorAll("[data-live-dur]").forEach(b => {
+    const id = b.dataset.liveDur;
+    b.classList.toggle("active", on ? id === (state.liveShare?.duration || "2h") : id === "off");
+  });
+}
+
+function paintLiveFsPins() {
+  if (!liveFsMap || !liveFsLayer || !window.L) return;
+  liveFsLayer.clearLayers();
+  const f = state.liveMapFilter || "friends";
+  const showFriends = f === "all" || f === "friends";
+  const showPlan = f === "all" || f === "plan";
+  const showStays = f === "all" || f === "stays";
+  if (showFriends) {
+    activeFriendPresence().forEach(row => {
+      const m = window.L.marker([row.lat, row.lng], { icon: friendAvatarIcon(window.L, row.profile, row.freshness) });
+      m.on("click", () => openFriendCard(row));
+      liveFsLayer.addLayer(m);
+    });
+    if (state.liveShare?.on && state.liveShare.lat != null) {
+      liveFsLayer.addLayer(window.L.marker([state.liveShare.lat, state.liveShare.lng], {
+        icon: selfLiveIcon(window.L, !!state.liveShare.demo),
+        zIndexOffset: 400,
+      }));
+    }
+  }
+  if (showPlan) {
+    LIVE_PLAN_POIS.forEach(poi => {
+      liveFsLayer.addLayer(window.L.marker([poi.lat, poi.lng], { icon: planPoiIcon(window.L, poi) }));
+    });
+  }
+  if (showStays && typeof STAYS !== "undefined") {
+    STAYS.filter(s => s.lat != null && stayPassesFilters(s)).slice(0, 24).forEach(st => {
+      liveFsLayer.addLayer(window.L.marker([st.lat, st.lng], {
+        icon: bubbleIcon(window.L, st, getSelectedNights(), false),
+      }));
+    });
+  }
+}
+
+function openLiveMapFullscreen({ startShare = false } = {}) {
+  const root = ensureLiveFsShell();
+  root.classList.remove("hidden");
+  document.body.classList.add("live-fs-open");
+  liveFsOpen = true;
+  hydrateLiveShareFromStorage();
+  if (startShare && !state.liveShare?.on) startLiveShareTracking();
+  syncLiveFsChrome();
+  requestAnimationFrame(() => {
+    if (!liveFsMap && window.L) {
+      liveFsMap = window.L.map("liveFsMap", {
+        zoomControl: true,
+        attributionControl: true,
+      }).setView([40.422, -3.695], 13);
+      window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap",
+      }).addTo(liveFsMap);
+      liveFsLayer = window.L.layerGroup().addTo(liveFsMap);
+      liveFsMap.on("click", () => {
+        const pop = document.getElementById("liveFsDurPop");
+        if (pop) pop.hidden = true;
+        const card = document.getElementById("liveFsMeetCard");
+        if (card) card.hidden = true;
+      });
+    }
+    paintLiveFsPins();
+    try {
+      const pts = activeFriendPresence().map(f => [f.lat, f.lng]);
+      if (pts.length) liveFsMap.fitBounds(pts, { padding: [48, 48], maxZoom: 14 });
+      liveFsMap.invalidateSize();
+    } catch {}
+  });
+}
+
+function closeLiveMapFullscreen() {
+  const root = document.getElementById("liveMapFullscreen");
+  root?.classList.add("hidden");
+  document.body.classList.remove("live-fs-open");
+  liveFsOpen = false;
+  const pop = document.getElementById("liveFsDurPop");
+  if (pop) pop.hidden = true;
+  paintHomeLivePins();
+  const share = document.getElementById("homeLiveShare");
+  if (share) {
+    const on = !!state.liveShare?.on;
+    share.classList.toggle("is-live", on);
+    share.setAttribute("aria-pressed", on ? "true" : "false");
+    share.innerHTML = '<span class="live-share-dot" aria-hidden="true"></span>' + (on ? "Live" : "Share");
+  }
 }
 function refreshMapData(refit) {
   if (!tripMap || !window.L) return;
@@ -3019,10 +3284,14 @@ function myReferencePoint() {
   }
   return DEMO_SELF_PINS[0];
 }
+function friendMeetCardEl() {
+  if (liveFsOpen) return document.getElementById("liveFsMeetCard") || document.getElementById("friendMeetCard");
+  return document.getElementById("friendMeetCard");
+}
 function openFriendCard(friend) {
   selectedFriendId = friend.id;
   closePreview();
-  const card = document.getElementById("friendMeetCard");
+  const card = friendMeetCardEl();
   if (!card) return;
   const me = myReferencePoint();
   const km = haversineKm(me, friend);
@@ -3047,8 +3316,10 @@ function openFriendCard(friend) {
 }
 function closeFriendCard() {
   selectedFriendId = null;
-  const card = document.getElementById("friendMeetCard");
-  if (card) { card.hidden = true; card.innerHTML = ""; }
+  ["friendMeetCard", "liveFsMeetCard"].forEach(id => {
+    const card = document.getElementById(id);
+    if (card) { card.hidden = true; card.innerHTML = ""; }
+  });
 }
 function dropMeetPin(friendId) {
   const friend = activeFriendPresence().find(f => f.id === friendId) || LIVE_FRIEND_PRESENCE.find(f => f.id === friendId);
@@ -4845,10 +5116,10 @@ function homePendingActions() {
   }
   actions.push({
     id: "wallet-keys",
-    ico: "K",
+    ico: "W",
     icoCls: "plan",
-    title: "Keys & Passes",
-    sub: "Check-in PIN, Wi-Fi, flight PNR",
+    title: "Open Trip Wallet",
+    sub: "Balance, bookings, Vault, Apps",
     go: "wallet"
   });
   if (events.length) {
@@ -4975,7 +5246,7 @@ function shortActionTitle(a) {
   if (a.id === "lead-stay") return "Pick a stay";
   if (a.id === "tab-settle") return "Settle Tab";
   if (a.id === "tab-empty") return "Add expense";
-  if (a.id === "wallet-keys") return "Keys & Passes";
+  if (a.id === "wallet-keys") return "Open Wallet";
   if (a.id === "start-voting") return "Start voting";
   if (String(a.id || "").startsWith("event-")) return a.title;
   return String(a.title || "Open").split(/[·:—-]/)[0].trim().slice(0, 28) || "Open";
@@ -5116,7 +5387,8 @@ function wireHomeSummary(root) {
     e.stopPropagation();
     const go = b.dataset.homeJump;
     if (go === "picker") showPicker();
-    else if (go === "wallet") openWalletSheet({ tab: "keys" });
+    else if (go === "wallet") openWalletSheet({ tab: "bookings" });
+    else if (go === "live-map") openLiveMapFullscreen();
     else if (go === "flights" || go === "stays" || go === "food" || go === "activities") setExploreTab(go);
     else if (go === "plan") { setNav("plan"); setPlanTab("calendar"); }
     else if (go) setNav(go);
@@ -5126,11 +5398,22 @@ function wireHomeSummary(root) {
     if (!first) { setNav("results"); return; }
     const go = first.go;
     if (go === "picker") showPicker();
-    else if (go === "wallet") openWalletSheet({ tab: "keys" });
+    else if (go === "wallet") openWalletSheet({ tab: "bookings" });
     else if (go === "flights" || go === "stays" || go === "food" || go === "activities") setExploreTab(go);
     else if (go === "plan") { setNav("plan"); setPlanTab("calendar"); }
     else setNav(go || "results");
   }));
+  root.querySelector("#homeLiveExpand")?.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    openLiveMapFullscreen();
+  });
+  root.querySelector("#homeLiveShare")?.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    openLiveMapFullscreen({ startShare: true });
+  });
+  requestAnimationFrame(() => mountHomeLiveMapCard());
 }
 /** Last painted Summary markup — skip identical rebuilds so scroll/vote refresh never recreates images. */
 let lastHomeSummaryHtml = "";
@@ -5177,10 +5460,34 @@ function buildHomeSummaryHtml() {
         '<span class="home-tile-value">' + todoCount + "</span>" +
       "</button>" +
     "</div>" +
+    homeLiveMapCardHtml() +
     homePeopleHtml() +
     homePicksHtml(picks) +
     homeNextHtml(events, actions, personal) +
     myTripControlsHtml()
+  );
+}
+
+function homeLiveMapCardHtml() {
+  const liveCount = LIVE_FRIEND_PRESENCE.filter(p => p.id !== state.profileId).length;
+  const shareOn = !!state.liveShare?.on;
+  return (
+    '<section class="home-live-card" aria-label="Live trip map">' +
+      '<div class="home-live-head">' +
+        "<div>" +
+          '<div class="home-live-title">Live now</div>' +
+          '<div class="home-live-sub">' + liveCount + " friends sharing nearby</div>" +
+        "</div>" +
+        '<button type="button" class="home-live-share' + (shareOn ? " is-live" : "") + '" id="homeLiveShare" aria-pressed="' + shareOn + '">' +
+          '<span class="live-share-dot" aria-hidden="true"></span>' +
+          (shareOn ? "Live" : "Share") +
+        "</button>" +
+      "</div>" +
+      '<div class="home-live-map-wrap">' +
+        '<div id="homeLiveMap" class="home-live-map" role="img" aria-label="Friends on the Madrid map"></div>' +
+        '<button type="button" class="home-live-expand" id="homeLiveExpand" aria-label="Open full Live Map">Expand</button>' +
+      "</div>" +
+    "</section>"
   );
 }
 function renderSummaries({ force = false } = {}) {
@@ -7568,6 +7875,105 @@ function toggleHomeFromBrand() {
   }
   homeReturnNav = state.nav;
   setNav("home");
+}
+
+/* ---------- Uber-style Travis hub (header brand menu) ---------- */
+let travisHubOpen = false;
+
+function ensureTravisHub() {
+  let root = document.getElementById("travisHub");
+  if (root) return root;
+  root = document.createElement("div");
+  root.id = "travisHub";
+  root.className = "travis-hub hidden";
+  root.setAttribute("aria-hidden", "true");
+  root.innerHTML =
+    '<button type="button" class="travis-hub-scrim" id="travisHubScrim" aria-label="Close menu"></button>' +
+    '<aside class="travis-hub-panel" role="dialog" aria-modal="true" aria-label="Travis menu">' +
+      '<div class="travis-hub-head">' +
+        '<div class="travis-hub-brand">' +
+          '<img src="/brand/mascot/expressions/idle.svg" width="36" height="36" alt=""/>' +
+          "<div><strong>Travis</strong><span>Trip tools</span></div>" +
+        "</div>" +
+        '<button type="button" class="sheet-close" id="travisHubClose" aria-label="Close">' + ICON.x + "</button>" +
+      "</div>" +
+      '<nav class="travis-hub-nav" aria-label="Trip tools">' +
+        '<button type="button" class="travis-hub-item featured" data-hub="wallet">' +
+          '<span class="travis-hub-ico" data-ico="wallet"></span>' +
+          "<div><strong>Wallet</strong><span>Balance, bookings, Vault, Apps</span></div>" +
+        "</button>" +
+        '<button type="button" class="travis-hub-item" data-hub="vault">' +
+          '<span class="travis-hub-ico" data-ico="vault"></span>' +
+          "<div><strong>Vault Secrets</strong><span>Passport, KTN, traveler info</span></div>" +
+        "</button>" +
+        '<button type="button" class="travis-hub-item" data-hub="apps">' +
+          '<span class="travis-hub-ico" data-ico="apps"></span>' +
+          "<div><strong>Linked Apps</strong><span>Payments and syncing</span></div>" +
+        "</button>" +
+        '<button type="button" class="travis-hub-item" data-hub="summary">' +
+          '<span class="travis-hub-ico" data-ico="home"></span>' +
+          "<div><strong>Summary</strong><span>Trip overview and Live Map</span></div>" +
+        "</button>" +
+        '<button type="button" class="travis-hub-item" data-hub="settings">' +
+          '<span class="travis-hub-ico" data-ico="settings"></span>' +
+          "<div><strong>Trip Settings</strong><span>Profile, roster, currency</span></div>" +
+        "</button>" +
+        '<div class="travis-hub-appear">' +
+          '<div class="travis-hub-appear-label">Appearance</div>' +
+          '<div class="appear-seg" id="hubAppearSeg" role="group" aria-label="Appearance">' +
+            '<button type="button" data-theme-pref="system">System</button>' +
+            '<button type="button" data-theme-pref="light">Light</button>' +
+            '<button type="button" data-theme-pref="dark">Dark</button>' +
+          "</div>" +
+        "</div>" +
+        '<a class="travis-hub-item" data-hub="trips" href="/app">' +
+          '<span class="travis-hub-ico" data-ico="trips"></span>' +
+          "<div><strong>All Trips</strong><span>Open My Trips</span></div>" +
+        "</a>" +
+      "</nav>" +
+    "</aside>";
+  document.body.appendChild(root);
+  document.getElementById("travisHubClose")?.addEventListener("click", closeTravisHub);
+  document.getElementById("travisHubScrim")?.addEventListener("click", closeTravisHub);
+  root.querySelectorAll("[data-hub]").forEach(el => {
+    el.addEventListener("click", e => {
+      const hub = el.getAttribute("data-hub");
+      if (hub === "trips") return; // navigate via href
+      e.preventDefault();
+      closeTravisHub();
+      if (hub === "wallet") openWalletSheet({ tab: "bookings" });
+      else if (hub === "vault") openWalletSheet({ tab: "vault" });
+      else if (hub === "apps") openWalletSheet({ tab: "apps" });
+      else if (hub === "summary") setNav("home");
+      else if (hub === "settings") openSettings();
+    });
+  });
+  bindAppearanceSeg(root.querySelector("#hubAppearSeg"));
+  return root;
+}
+
+function openTravisHub() {
+  const root = ensureTravisHub();
+  travisHubOpen = true;
+  root.classList.remove("hidden");
+  root.setAttribute("aria-hidden", "false");
+  document.body.classList.add("travis-hub-open");
+  bindAppearanceSeg(root.querySelector("#hubAppearSeg"));
+}
+
+function closeTravisHub() {
+  const root = document.getElementById("travisHub");
+  travisHubOpen = false;
+  root?.classList.add("hidden");
+  root?.setAttribute("aria-hidden", "true");
+  document.body.classList.remove("travis-hub-open");
+}
+
+function onBrandMarkClick(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  if (travisHubOpen) closeTravisHub();
+  else openTravisHub();
 }
 
 function wireVotes(root, attr) {
@@ -11455,11 +11861,9 @@ document.querySelectorAll("[data-nav]").forEach(btn => {
   });
 });
 
-document.getElementById("brandHomeBtn")?.addEventListener("click", (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  toggleHomeFromBrand();
-});
+document.getElementById("brandHomeBtn")?.addEventListener("click", onBrandMarkClick);
+document.getElementById("brandHomeBtn")?.setAttribute("aria-label", "Open Travis menu");
+document.getElementById("brandHomeBtn")?.setAttribute("title", "Travis menu");
 
 /* ================= Desktop left rail (Store.fun) ================= */
 (function initDeskRail() {
@@ -12740,18 +13144,32 @@ function setTravelerType(id, type) {
   renderSettings();
 }
 
-/* ================= Trip Wallet: Keys & Passes ================= */
-let walletTab = "keys";
+/* ================= Trip Wallet (Payments + Bookings + Vault + Apps + Activity) ================= */
+const WALLET_TABS = ["bookings", "vault", "apps", "activity"];
+let walletTab = "bookings";
+let walletMode = null; // null | fund | withdraw | send | booking | vault-edit
+let walletBookingId = null;
+let walletMoneyDraft = { amount: 50, appId: null, note: "", toId: null };
 
 async function copySecret(value, label) {
   const ok = await copyText(value);
   showToast(ok ? (label || "Copied") : "Could not copy", ok ? "check" : null);
 }
 
-function openWalletSheet({ tab = "keys" } = {}) {
+function tripWalletId() {
+  return state.tripId || TRIP?.id || "rafa-maia-madrid-2027";
+}
+
+function openWalletSheet({ tab = "bookings" } = {}) {
   settingsOpen = false;
+  closeTravisHub();
   walletSheetOpen = true;
-  walletTab = tab === "keys" ? "keys" : "wallet";
+  walletMode = null;
+  walletBookingId = null;
+  const t = String(tab || "bookings");
+  if (t === "keys") walletTab = "bookings";
+  else if (WALLET_TABS.includes(t)) walletTab = t;
+  else walletTab = "bookings";
   revealedSecrets = new Set();
   renderWalletSheet();
   showSheet();
@@ -12760,18 +13178,24 @@ function openWalletSheet({ tab = "keys" } = {}) {
 function closeWalletSheet() {
   walletSheetOpen = false;
   driverCardOpen = false;
+  walletMode = null;
+  walletBookingId = null;
   revealedSecrets = new Set();
   closeSheet();
 }
 
-function secretRowHtml(id, label, value) {
+function walletMoneyHtml(usd) {
+  return '<span class="amt" data-usd="' + Number(usd || 0) + '">' + money(usd) + "</span>";
+}
+
+function secretRowHtml(id, label, value, { demo = false } = {}) {
   const shown = revealedSecrets.has(id);
   return (
     '<div class="wallet-secret-row">' +
       '<div class="wallet-secret-meta">' +
-        '<span class="wallet-secret-label">' + esc(label) + "</span>" +
+        '<span class="wallet-secret-label">' + esc(label) + (demo ? ' <em class="wallet-demo-tag">Demo</em>' : "") + "</span>" +
         '<button type="button" class="wallet-secret-value" data-reveal="' + esc(id) + '" aria-label="' + (shown ? "Hide " : "Reveal ") + esc(label) + '">' +
-          (shown ? esc(value) : "••••") +
+          (shown ? esc(value) : esc(maskSecret(value))) +
         "</button>" +
       "</div>" +
       '<button type="button" class="wallet-copy" data-copy="' + esc(value) + '" data-copy-label="' + esc(label + " copied") + '">Copy</button>' +
@@ -12779,102 +13203,335 @@ function secretRowHtml(id, label, value) {
   );
 }
 
-function renderWalletStayCard(pass) {
+function renderWalletBalanceHero() {
+  const bal = loadWalletBalance(tripWalletId());
   return (
-    '<article class="wallet-card" data-pass="' + esc(pass.id) + '">' +
-      '<div class="wallet-card-kicker">Stay Check-in &amp; Smart Key</div>' +
-      '<div class="wallet-card-title">' + esc(pass.property) + "</div>" +
-      '<div class="wallet-card-sub">' + esc(pass.address) + "</div>" +
-      '<div class="wallet-card-meta">' + esc(pass.checkIn) + " · out " + esc(String(pass.checkOut || "").replace(/^.*·\s*/, "")) + "</div>" +
-      secretRowHtml(pass.id + "-door", "Door / Lockbox PIN", pass.doorPin) +
-      secretRowHtml(pass.id + "-wifi", "Wi-Fi · " + pass.wifiSsid, pass.wifiPass) +
-      '<button type="button" class="wallet-driver-btn" data-show-driver="' + esc(pass.id) + '">Show to Driver</button>' +
-    "</article>"
-  );
-}
-
-function renderWalletFlightCard(pass) {
-  return (
-    '<article class="wallet-card" data-pass="' + esc(pass.id) + '">' +
-      '<div class="wallet-card-kicker">Flight Pass</div>' +
-      '<div class="wallet-card-title">' + esc(pass.code) + " · " + esc(pass.route) + "</div>" +
-      '<div class="wallet-card-sub">' + esc(pass.airline) + " · " + esc(pass.terminal) + "</div>" +
-      '<div class="wallet-card-meta">' + esc(pass.depart) + "</div>" +
-      secretRowHtml(pass.id + "-pnr", "PNR", pass.pnr) +
-      '<div class="wallet-pass-visual" aria-hidden="true">' +
-        barcodeStubSvg(pass.pnr) +
-        qrStubSvg(pass.pnr) +
+    '<div class="wallet-hero">' +
+      '<div class="wallet-hero-top">' +
+        '<div class="wallet-hero-label">Trip Wallet</div>' +
+        '<span class="wallet-secure" title="Vault-backed">Secured</span>' +
       "</div>" +
-      '<div class="wallet-card-note">' + esc(pass.note || "") + "</div>" +
-    "</article>"
+      '<div class="wallet-balance" id="walletBalance">' + walletMoneyHtml(bal) + "</div>" +
+      '<div class="wallet-actions">' +
+        '<button type="button" class="wallet-action" data-wallet-mode="fund">Fund</button>' +
+        '<button type="button" class="wallet-action" data-wallet-mode="withdraw">Withdraw</button>' +
+        '<button type="button" class="wallet-action primary" data-wallet-mode="send">Send</button>' +
+      "</div>" +
+    "</div>"
   );
 }
 
-function renderWalletEventCard(pass) {
+function renderWalletTabs() {
+  const labels = { bookings: "Bookings", vault: "Vault", apps: "Apps", activity: "Activity" };
   return (
-    '<article class="wallet-card" data-pass="' + esc(pass.id) + '">' +
-      '<div class="wallet-card-kicker">Wedding &amp; Event Access</div>' +
-      '<div class="wallet-card-title">' + esc(pass.title) + "</div>" +
-      '<div class="wallet-card-sub">' + esc(pass.subtitle) + "</div>" +
-      (pass.events || []).map((ev, i) =>
-        '<div class="wallet-event-block">' +
-          '<div class="wallet-event-name">' + esc(ev.name) + "</div>" +
-          '<div class="wallet-card-meta">' + esc(ev.when) + "</div>" +
-          '<div class="wallet-card-note">' + esc(ev.detail || "") + "</div>" +
-          secretRowHtml(pass.id + "-ev-" + i, "Access code", ev.code) +
+    '<div class="wallet-tabs" role="tablist" aria-label="Wallet">' +
+      WALLET_TABS.map(id =>
+        '<button type="button" class="wallet-tab' + (walletTab === id ? " active" : "") + '" data-wallet-tab="' + id + '" role="tab" aria-selected="' + (walletTab === id) + '">' + labels[id] + "</button>"
+      ).join("") +
+    "</div>"
+  );
+}
+
+function renderBookingTile(b) {
+  return (
+    '<button type="button" class="wallet-booking" data-open-booking="' + esc(b.id) + '" style="--book-accent:' + esc(b.accent || "#19C76B") + '">' +
+      '<span class="wallet-booking-stage" aria-hidden="true" data-stage="' + esc(b.stage || b.kind) + '"></span>' +
+      '<span class="wallet-booking-body">' +
+        '<span class="wallet-booking-kicker">' + esc(bookingStageLabel(b.kind)) + "</span>" +
+        '<span class="wallet-booking-title">' + esc(b.title) + "</span>" +
+        '<span class="wallet-booking-sub">' + esc(b.subtitle) + "</span>" +
+        '<span class="wallet-booking-meta">' + esc(b.meta) + " · " + esc(b.status) + "</span>" +
+      "</span>" +
+    "</button>"
+  );
+}
+
+function renderWalletBookingsPanel() {
+  const bookings = loadWalletBookings(tripWalletId());
+  return (
+    '<div class="wallet-panel">' +
+      '<div class="wallet-booking-grid">' + bookings.map(renderBookingTile).join("") + "</div>" +
+      '<p class="wallet-stage-note">Physical-feel cards. 3D collectibles drop in after backend.</p>' +
+    "</div>"
+  );
+}
+
+function renderBookingDetail(booking) {
+  const d = booking.detail || {};
+  let body = "";
+  if (booking.kind === "flight") {
+    body =
+      '<div class="wallet-card-sub">' + esc(d.airline) + " · " + esc(d.terminal) + "</div>" +
+      '<div class="wallet-card-meta">' + esc(d.depart) + " → " + esc(d.arrive) + "</div>" +
+      secretRowHtml(booking.id + "-pnr", "PNR", d.pnr) +
+      '<div class="wallet-pass-visual" aria-hidden="true">' + barcodeStubSvg(d.pnr) + qrStubSvg(d.pnr) + "</div>";
+  } else if (booking.kind === "stay") {
+    body =
+      '<div class="wallet-card-sub">' + esc(d.address) + "</div>" +
+      '<div class="wallet-card-meta">' + esc(d.checkIn) + " · out " + esc(String(d.checkOut || "").replace(/^.*·\s*/, "")) + "</div>" +
+      secretRowHtml(booking.id + "-door", "Door / Lockbox PIN", d.doorPin) +
+      secretRowHtml(booking.id + "-wifi", "Wi-Fi · " + d.wifiSsid, d.wifiPass) +
+      '<button type="button" class="wallet-driver-btn" data-show-driver="' + esc(booking.id) + '">Show to Driver</button>';
+  } else if (booking.kind === "transfer") {
+    body =
+      '<div class="wallet-card-sub">' + esc(d.provider) + " · " + esc(d.plate) + "</div>" +
+      '<div class="wallet-card-meta">' + esc(d.pickup) + " → " + esc(d.dropoff) + "</div>" +
+      secretRowHtml(booking.id + "-code", "Pickup code", d.code) +
+      '<button type="button" class="wallet-driver-btn" data-show-driver="' + esc(booking.id) + '">Show to Driver</button>';
+  } else if (booking.kind === "event") {
+    body = (d.events || []).map((ev, i) =>
+      '<div class="wallet-event-block">' +
+        '<div class="wallet-event-name">' + esc(ev.name) + "</div>" +
+        '<div class="wallet-card-meta">' + esc(ev.when) + "</div>" +
+        '<div class="wallet-card-note">' + esc(ev.detail || "") + "</div>" +
+        secretRowHtml(booking.id + "-ev-" + i, "Access code", ev.code) +
+      "</div>"
+    ).join("");
+  }
+  return (
+    '<div class="wallet-detail">' +
+      '<button type="button" class="wallet-back" data-wallet-back>Back</button>' +
+      '<div class="wallet-card-kicker">' + esc(bookingStageLabel(booking.kind)) + " · " + esc(booking.status) + "</div>" +
+      '<div class="wallet-card-title">' + esc(booking.title) + "</div>" +
+      '<div class="wallet-card-sub">' + esc(booking.subtitle) + "</div>" +
+      body +
+    "</div>"
+  );
+}
+
+function renderWalletVaultPanel() {
+  const v = loadVaultSecrets(tripWalletId());
+  return (
+    '<div class="wallet-panel">' +
+      '<p class="wallet-lead">Private traveler vault. Masked by default. Demo Vault values for Madrid.</p>' +
+      secretRowHtml("pass-num", "Passport number", v.passport.number, { demo: true }) +
+      secretRowHtml("pass-country", "Passport country", v.passport.country, { demo: true }) +
+      secretRowHtml("pass-exp", "Passport expiry", v.passport.expiry, { demo: true }) +
+      secretRowHtml("ktn", "Known Traveler Number", v.ktn, { demo: true }) +
+      (v.frequentFlyer || []).map((ff, i) =>
+        secretRowHtml("ff-" + i, ff.airline + " frequent flyer", ff.number, { demo: true })
+      ).join("") +
+      secretRowHtml("card", "Saved card", (v.card.brand || "Card") + " · " + (v.card.last4 || "0000"), { demo: true }) +
+      secretRowHtml("diet", "Dietary notes", v.dietary, { demo: true }) +
+      secretRowHtml("med", "Medical notes", v.medical, { demo: true }) +
+      secretRowHtml("em-name", "Emergency contact", v.emergency.name + " · " + v.emergency.phone, { demo: true }) +
+      '<button type="button" class="wallet-secondary-btn" data-wallet-mode="vault-edit">Edit / Add</button>' +
+    "</div>"
+  );
+}
+
+function renderVaultEdit() {
+  const v = loadVaultSecrets(tripWalletId());
+  return (
+    '<div class="wallet-detail">' +
+      '<button type="button" class="wallet-back" data-wallet-back>Back</button>' +
+      '<div class="sheet-title" style="margin-bottom:8px">Edit Vault</div>' +
+      '<p class="wallet-lead">Demo Vault fields. Changes stay on this device.</p>' +
+      '<form class="wallet-form" id="vaultEditForm">' +
+        '<label class="wallet-field">Passport number<input name="passNum" value="' + esc(v.passport.number) + '" maxlength="32"/></label>' +
+        '<label class="wallet-field">Country<input name="passCountry" value="' + esc(v.passport.country) + '" maxlength="40"/></label>' +
+        '<label class="wallet-field">Expiry<input name="passExp" value="' + esc(v.passport.expiry) + '" maxlength="16"/></label>' +
+        '<label class="wallet-field">KTN / TSA PreCheck<input name="ktn" value="' + esc(v.ktn) + '" maxlength="40"/></label>' +
+        '<label class="wallet-field">Dietary notes<textarea name="dietary" rows="2" maxlength="160">' + esc(v.dietary) + "</textarea></label>" +
+        '<label class="wallet-field">Medical notes<textarea name="medical" rows="2" maxlength="160">' + esc(v.medical) + "</textarea></label>" +
+        '<label class="wallet-field">Emergency name<input name="emName" value="' + esc(v.emergency.name) + '" maxlength="60"/></label>' +
+        '<label class="wallet-field">Emergency phone<input name="emPhone" value="' + esc(v.emergency.phone) + '" maxlength="40"/></label>' +
+        '<button type="submit" class="wallet-driver-btn">Save Vault</button>' +
+      "</form>" +
+    "</div>"
+  );
+}
+
+function renderWalletAppsPanel() {
+  const pay = loadPaymentApps(tripWalletId());
+  const sync = loadSyncApps(tripWalletId());
+  return (
+    '<div class="wallet-panel">' +
+      '<div class="wallet-sec-label">Payment Apps</div>' +
+      pay.map(a =>
+        '<div class="wallet-app-row">' +
+          '<div class="wallet-app-meta"><strong>' + esc(a.label) + "</strong></div>" +
+          '<button type="button" class="wallet-app-btn' + (a.connected ? " connected" : "") + '" data-toggle-pay="' + esc(a.id) + '">' +
+            (a.connected ? "Connected" : "Connect") +
+          "</button>" +
         "</div>"
       ).join("") +
-    "</article>"
+      '<div class="wallet-sec-label">Syncing Apps</div>' +
+      sync.map(a =>
+        '<div class="wallet-app-row">' +
+          '<div class="wallet-app-meta"><strong>' + esc(a.label) + "</strong><span>" + esc(a.hint || "") + (a.connected ? " · " + formatSyncAgo(a.lastSynced) : "") + "</span></div>" +
+          '<button type="button" class="wallet-app-btn' + (a.connected ? " connected" : "") + '" data-toggle-sync="' + esc(a.id) + '">' +
+            (a.connected ? "Connected" : "Sync") +
+          "</button>" +
+        "</div>"
+      ).join("") +
+    "</div>"
   );
 }
 
-function renderWalletKeysPanel() {
-  const passes = loadWalletPasses(state.tripId || TRIP.id);
+function renderWalletActivityPanel() {
+  const tx = loadWalletTx(tripWalletId());
+  if (!tx.length) return '<div class="wallet-panel"><p class="wallet-lead">No activity yet.</p></div>';
   return (
-    '<div class="wallet-keys-panel">' +
-      '<p class="wallet-lead">Check-in keys, codes, and passes for this trip. Cached on this device for offline use.</p>' +
-      passes.map(p => {
-        if (p.kind === "stay") return renderWalletStayCard(p);
-        if (p.kind === "flight") return renderWalletFlightCard(p);
-        if (p.kind === "event") return renderWalletEventCard(p);
-        return "";
+    '<div class="wallet-panel">' +
+      tx.map(t => {
+        const pos = t.amountUsd >= 0;
+        const who = t.toId ? getProfile(t.toId) : null;
+        const av = who
+          ? (who.avatar
+            ? '<img class="wallet-tx-av" src="' + esc(who.avatar) + '" alt=""/>'
+            : '<span class="wallet-tx-av initials" style="background:' + esc(who.color || "#19C76B") + '">' + esc(who.initials || "?") + "</span>")
+          : '<span class="wallet-tx-av icon" data-ico="' + esc(t.icon || t.type) + '"></span>';
+        return (
+          '<div class="wallet-tx-row">' +
+            av +
+            '<div class="wallet-tx-meta">' +
+              "<strong>" + esc(t.title) + "</strong>" +
+              "<span>" + esc(t.subtitle || "") + "</span>" +
+            "</div>" +
+            '<div class="wallet-tx-right">' +
+              '<span class="wallet-tx-amt ' + (pos ? "pos" : "neg") + '">' + (pos ? "+" : "") + walletMoneyHtml(t.amountUsd) + "</span>" +
+              '<span class="wallet-tx-status">' + esc(t.status === "pending" ? "Pending" : "Settled") + "</span>" +
+            "</div>" +
+          "</div>"
+        );
       }).join("") +
     "</div>"
   );
 }
 
-function renderWalletSheet() {
-  if (!walletSheetOpen) return;
-  const content = document.getElementById("sheetContent");
-  if (!content) return;
-  openSheetStayId = null;
-  if (driverCardOpen) {
-    renderDriverCard(content);
-    return;
-  }
-  content.innerHTML =
-    SHEET_TOP +
-    '<div class="sheet-head">' +
-      "<div>" +
-        '<div class="sheet-title">Wallet</div>' +
-        '<div class="sheet-sub">Keys &amp; Passes · ' + esc(TRIP.location || "Madrid") + "</div>" +
+function renderMoneySheet(mode) {
+  const apps = connectedPaymentApps(tripWalletId());
+  const bal = loadWalletBalance(tripWalletId());
+  if (!walletMoneyDraft.appId && apps[0]) walletMoneyDraft.appId = apps[0].id;
+  const title = mode === "fund" ? "Fund" : mode === "withdraw" ? "Withdraw" : "Send";
+  const presets = [25, 50, 100, 200];
+  const peers = PROFILES.filter(p => p.id !== state.profileId);
+  if (mode === "send" && !walletMoneyDraft.toId && peers[0]) walletMoneyDraft.toId = peers[0].id;
+  return (
+    '<div class="wallet-detail">' +
+      '<button type="button" class="wallet-back" data-wallet-back>Back</button>' +
+      '<div class="sheet-title" style="margin-bottom:4px">' + title + "</div>" +
+      '<div class="sheet-sub" style="margin-bottom:14px">Balance ' + walletMoneyHtml(bal) + "</div>" +
+      '<div class="wallet-presets">' +
+        presets.map(n =>
+          '<button type="button" class="wallet-preset' + (walletMoneyDraft.amount === n ? " active" : "") + '" data-amt="' + n + '">' + moneyText(n) + "</button>"
+        ).join("") +
       "</div>" +
-      CLOSE_BTN +
-    "</div>" +
-    '<div class="wallet-tabs" role="tablist" aria-label="Wallet">' +
-      '<button type="button" class="wallet-tab' + (walletTab === "keys" ? " active" : "") + '" data-wallet-tab="keys" role="tab" aria-selected="' + (walletTab === "keys") + '">Keys &amp; Passes</button>' +
-      '<button type="button" class="wallet-tab' + (walletTab === "wallet" ? " active" : "") + '" data-wallet-tab="wallet" role="tab" aria-selected="' + (walletTab === "wallet") + '">Overview</button>' +
-    "</div>" +
-    (walletTab === "keys"
-      ? renderWalletKeysPanel()
-      : '<div class="wallet-overview">' +
-          '<p class="wallet-lead">Boarding passes, stay keys, and event codes live here once bookings lock. Tap Keys &amp; Passes for the Madrid demo set.</p>' +
-          '<button type="button" class="wallet-driver-btn" data-wallet-tab="keys">Open Keys &amp; Passes</button>' +
-        "</div>");
+      '<label class="wallet-field">Amount (USD)<input id="walletAmtInput" type="number" min="1" step="1" value="' + esc(String(walletMoneyDraft.amount || "")) + '"/></label>' +
+      (mode === "send"
+        ? '<div class="wallet-sec-label">Send to</div><div class="wallet-peer-row">' +
+            peers.map(p =>
+              '<button type="button" class="wallet-peer' + (walletMoneyDraft.toId === p.id ? " active" : "") + '" data-peer="' + esc(p.id) + '" aria-label="' + esc(p.label) + '">' +
+                (p.avatar ? '<img src="' + esc(p.avatar) + '" alt=""/>' : '<span style="background:' + esc(p.color) + '">' + esc(p.initials) + "</span>") +
+                "<em>" + esc(p.label.split(" ")[0]) + "</em>" +
+              "</button>"
+            ).join("") +
+          "</div>" +
+          '<label class="wallet-field">Note (optional)<input id="walletNoteInput" maxlength="80" value="' + esc(walletMoneyDraft.note || "") + '" placeholder="Dinner, taxi…"/></label>'
+        : '<div class="wallet-sec-label">' + (mode === "fund" ? "From" : "To") + "</div>" +
+          (apps.length
+            ? apps.map(a =>
+                '<button type="button" class="wallet-app-pick' + (walletMoneyDraft.appId === a.id ? " active" : "") + '" data-app="' + esc(a.id) + '">' + esc(a.label) + "</button>"
+              ).join("")
+            : '<p class="wallet-lead">Connect a payment app in the Apps tab first.</p>')) +
+      '<button type="button" class="wallet-driver-btn" id="walletMoneySubmit" ' + (!apps.length && mode !== "send" ? "disabled" : "") + ">Confirm " + title + "</button>" +
+    "</div>"
+  );
+}
+
+function applyWalletMoney(mode) {
+  const tripId = tripWalletId();
+  const amt = Math.max(0, Number(walletMoneyDraft.amount) || 0);
+  if (!amt) { showToast("Enter an amount"); return; }
+  let bal = loadWalletBalance(tripId);
+  const apps = connectedPaymentApps(tripId);
+  const app = apps.find(a => a.id === walletMoneyDraft.appId) || apps[0];
+  if (mode === "fund") {
+    bal += amt;
+    saveWalletBalance(tripId, bal);
+    prependWalletTx(tripId, {
+      id: "tx-" + Date.now(),
+      type: "fund",
+      title: "Funded Trip Wallet",
+      subtitle: "From " + (app?.label || "linked app"),
+      amountUsd: amt,
+      status: "settled",
+      at: Date.now(),
+      icon: "fund",
+      appId: app?.id,
+    });
+    showToast("Funded " + moneyText(amt), "check");
+  } else if (mode === "withdraw") {
+    if (amt > bal) { showToast("Not enough balance"); return; }
+    bal -= amt;
+    saveWalletBalance(tripId, bal);
+    prependWalletTx(tripId, {
+      id: "tx-" + Date.now(),
+      type: "withdraw",
+      title: "Withdrew to " + (app?.label || "bank"),
+      subtitle: "Trip Wallet",
+      amountUsd: -amt,
+      status: "settled",
+      at: Date.now(),
+      icon: "withdraw",
+      appId: app?.id,
+    });
+    showToast("Withdrew " + moneyText(amt), "check");
+  } else if (mode === "send") {
+    if (amt > bal) { showToast("Not enough balance"); return; }
+    const peer = getProfile(walletMoneyDraft.toId);
+    if (!peer) { showToast("Pick a traveler"); return; }
+    bal -= amt;
+    saveWalletBalance(tripId, bal);
+    prependWalletTx(tripId, {
+      id: "tx-" + Date.now(),
+      type: "p2p",
+      title: "Sent to " + peer.label,
+      subtitle: walletMoneyDraft.note || "P2P",
+      amountUsd: -amt,
+      status: "settled",
+      at: Date.now(),
+      icon: "p2p",
+      toId: peer.id,
+    });
+    showToast("Sent " + moneyText(amt) + " to " + peer.label, "check");
+  }
+  walletMode = null;
+  walletTab = "activity";
+  renderWalletSheet();
+  rollPrices(state.currency);
+}
+
+function bindWalletSheetHandlers(content) {
   document.getElementById("closeSheetBtn")?.addEventListener("click", closeWalletSheet);
   content.querySelectorAll("[data-wallet-tab]").forEach(b => {
     b.addEventListener("click", () => {
-      walletTab = b.dataset.walletTab === "wallet" ? "wallet" : "keys";
+      walletTab = b.dataset.walletTab;
+      walletMode = null;
+      walletBookingId = null;
+      renderWalletSheet();
+    });
+  });
+  content.querySelectorAll("[data-wallet-mode]").forEach(b => {
+    b.addEventListener("click", () => {
+      walletMode = b.dataset.walletMode;
+      walletMoneyDraft = { amount: 50, appId: connectedPaymentApps(tripWalletId())[0]?.id || null, note: "", toId: null };
+      renderWalletSheet();
+    });
+  });
+  content.querySelectorAll("[data-wallet-back]").forEach(b => {
+    b.addEventListener("click", () => {
+      walletMode = null;
+      walletBookingId = null;
+      driverCardOpen = false;
+      renderWalletSheet();
+    });
+  });
+  content.querySelectorAll("[data-open-booking]").forEach(b => {
+    b.addEventListener("click", () => {
+      walletBookingId = b.dataset.openBooking;
+      walletMode = "booking";
       renderWalletSheet();
     });
   });
@@ -12892,22 +13549,134 @@ function renderWalletSheet() {
   content.querySelectorAll("[data-show-driver]").forEach(b => {
     b.addEventListener("click", () => {
       driverCardOpen = true;
+      walletBookingId = b.dataset.showDriver;
       renderWalletSheet();
     });
   });
+  content.querySelectorAll("[data-toggle-pay]").forEach(b => {
+    b.addEventListener("click", () => {
+      const apps = loadPaymentApps(tripWalletId());
+      const a = apps.find(x => x.id === b.dataset.togglePay);
+      if (!a) return;
+      a.connected = !a.connected;
+      savePaymentApps(tripWalletId(), apps);
+      showToast(a.connected ? a.label + " connected" : a.label + " unlinked", "check");
+      renderWalletSheet();
+    });
+  });
+  content.querySelectorAll("[data-toggle-sync]").forEach(b => {
+    b.addEventListener("click", () => {
+      const apps = loadSyncApps(tripWalletId());
+      const a = apps.find(x => x.id === b.dataset.toggleSync);
+      if (!a) return;
+      a.connected = !a.connected;
+      a.lastSynced = a.connected ? Date.now() : a.lastSynced;
+      saveSyncApps(tripWalletId(), apps);
+      showToast(a.connected ? a.label + " synced" : a.label + " paused", "check");
+      renderWalletSheet();
+    });
+  });
+  content.querySelectorAll("[data-amt]").forEach(b => {
+    b.addEventListener("click", () => {
+      walletMoneyDraft.amount = Number(b.dataset.amt);
+      renderWalletSheet();
+    });
+  });
+  content.querySelectorAll("[data-app]").forEach(b => {
+    b.addEventListener("click", () => {
+      walletMoneyDraft.appId = b.dataset.app;
+      renderWalletSheet();
+    });
+  });
+  content.querySelectorAll("[data-peer]").forEach(b => {
+    b.addEventListener("click", () => {
+      walletMoneyDraft.toId = b.dataset.peer;
+      renderWalletSheet();
+    });
+  });
+  content.querySelector("#walletAmtInput")?.addEventListener("input", e => {
+    walletMoneyDraft.amount = Number(e.target.value);
+  });
+  content.querySelector("#walletNoteInput")?.addEventListener("input", e => {
+    walletMoneyDraft.note = e.target.value;
+  });
+  content.querySelector("#walletMoneySubmit")?.addEventListener("click", () => applyWalletMoney(walletMode));
+  content.querySelector("#vaultEditForm")?.addEventListener("submit", e => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const cur = loadVaultSecrets(tripWalletId());
+    cur.passport = {
+      number: String(fd.get("passNum") || "").trim(),
+      country: String(fd.get("passCountry") || "").trim(),
+      expiry: String(fd.get("passExp") || "").trim(),
+    };
+    cur.ktn = String(fd.get("ktn") || "").trim();
+    cur.dietary = String(fd.get("dietary") || "").trim();
+    cur.medical = String(fd.get("medical") || "").trim();
+    cur.emergency = {
+      name: String(fd.get("emName") || "").trim(),
+      phone: String(fd.get("emPhone") || "").trim(),
+    };
+    saveVaultSecrets(tripWalletId(), cur);
+    showToast("Vault saved", "check");
+    walletMode = null;
+    walletTab = "vault";
+    renderWalletSheet();
+  });
+}
+
+function renderWalletSheet() {
+  if (!walletSheetOpen) return;
+  const content = document.getElementById("sheetContent");
+  if (!content) return;
+  openSheetStayId = null;
+  if (driverCardOpen) {
+    renderDriverCard(content);
+    return;
+  }
+  let body = "";
+  if (walletMode === "fund" || walletMode === "withdraw" || walletMode === "send") {
+    body = renderMoneySheet(walletMode);
+  } else if (walletMode === "vault-edit") {
+    body = renderVaultEdit();
+  } else if (walletMode === "booking" && walletBookingId) {
+    const booking = loadWalletBookings(tripWalletId()).find(b => b.id === walletBookingId);
+    body = booking ? renderBookingDetail(booking) : renderWalletBookingsPanel();
+  } else {
+    body =
+      renderWalletBalanceHero() +
+      renderWalletTabs() +
+      (walletTab === "vault" ? renderWalletVaultPanel()
+        : walletTab === "apps" ? renderWalletAppsPanel()
+        : walletTab === "activity" ? renderWalletActivityPanel()
+        : renderWalletBookingsPanel());
+  }
+  content.innerHTML =
+    SHEET_TOP +
+    '<div class="sheet-head">' +
+      "<div>" +
+        '<div class="sheet-title">Wallet</div>' +
+        '<div class="sheet-sub">' + esc(TRIP.location || "Madrid") + " · Payments, Vault, Bookings</div>" +
+      "</div>" +
+      CLOSE_BTN +
+    "</div>" +
+    body;
+  bindWalletSheetHandlers(content);
   resetSheetScroll();
+  rollPrices(state.currency);
 }
 
 function renderDriverCard(content) {
-  const passes = loadWalletPasses(state.tripId || TRIP.id);
-  const stay = passes.find(p => p.kind === "stay") || passes[0];
-  const lines = String(stay?.addressEs || stay?.address || "Madrid").split("\n");
+  const bookings = loadWalletBookings(tripWalletId());
+  const booking = bookings.find(b => b.id === walletBookingId) || bookings.find(b => b.kind === "stay") || bookings[0];
+  const d = booking?.detail || {};
+  const lines = String(d.addressEs || d.address || d.driverHint || d.dropoff || "Madrid").split("\n");
   content.innerHTML =
     '<div class="driver-card">' +
       '<button type="button" class="sheet-close driver-close" id="closeDriverBtn" aria-label="Close">' + ICON.x + "</button>" +
       '<div class="driver-kicker">Mostrar al conductor</div>' +
       '<div class="driver-address">' + lines.map(l => "<div>" + esc(l) + "</div>").join("") + "</div>" +
-      '<div class="driver-hood">' + esc(stay?.hood || "Salamanca") + "</div>" +
+      '<div class="driver-hood">' + esc(d.hood || d.code || booking?.subtitle || "") + "</div>" +
       '<button type="button" class="wallet-copy driver-copy" data-copy="' + esc(lines.join(", ")) + '" data-copy-label="Address copied">Copy address</button>' +
     "</div>";
   document.getElementById("closeDriverBtn")?.addEventListener("click", () => {
@@ -13076,8 +13845,8 @@ function renderSettings() {
 
     <div class="set-sec">
       <h4>Wallet</h4>
-      <p class="set-note">Check-in keys, door codes, Wi-Fi, flight PNRs, and event passes for this trip.</p>
-      <button type="button" class="empty-btn" id="setOpenWallet">Keys &amp; Passes</button>
+      <p class="set-note">Trip balance, bookings, Vault Secrets, linked apps, and activity.</p>
+      <button type="button" class="empty-btn" id="setOpenWallet">Open Wallet</button>
     </div>
 
     <div class="set-sec">
@@ -13121,7 +13890,7 @@ function renderSettings() {
   });
   document.getElementById("setOpenWallet")?.addEventListener("click", () => {
     settingsOpen = false;
-    openWalletSheet({ tab: "keys" });
+    openWalletSheet({ tab: "bookings" });
   });
   document.getElementById("setEditMe").addEventListener("click", () => openTravelerForm("edit", p.id, "settings"));
   bindSettingsProfilePhoto(p);

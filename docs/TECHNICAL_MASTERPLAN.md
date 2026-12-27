@@ -299,7 +299,7 @@ Passes regenerate when PNR, gate, room, or ticket QR changes; cancelled bookings
 
 ### Live Location Presence (Interactive Live Trip Map)
 
-Opt-in ephemeral location for in-city friend meetups. Product intent: `docs/PRODUCT_BIBLE.md` §5.6.
+Opt-in ephemeral location for in-city friend meetups. Product intent: `docs/PRODUCT_BIBLE.md` §5.6. **UI home:** Summary Live Map card + fullscreen Live Map stage (not a dock tab).
 
 | Concern | Spec |
 | --- | --- |
@@ -307,24 +307,26 @@ Opt-in ephemeral location for in-city friend meetups. Product intent: `docs/PROD
 | **Opt-in windows** | Per-traveler sharing TTL: `2h`, `today` (local midnight), `trip` (through trip end date). Toggle Off by default. |
 | **Expiry** | Server and client drop presence after the chosen window and **always** after trip `end_date`. Kill Switch / leave-trip revoke immediately. |
 | **History** | **Zero persistent location history by default.** No append-only breadcrumb table unless a traveler explicitly enables a future "trip track" export. Ephemeral Presence state only. |
-| **Battery** | Adaptive polling / watch: coarse `watchPosition` while Live, pause in background, back off to ~45s label refresh when the map tab is hidden. Prefer Presence heartbeats over continuous high-accuracy GPS. |
+| **Battery** | Adaptive polling / watch: coarse `watchPosition` while Live, pause in background, back off to ~45s label refresh when the map is hidden. Prefer Presence heartbeats over continuous high-accuracy GPS. |
 | **Demo fallback** | If Geolocation API is unavailable or denied, UI may place a clearly labeled demo city pin (Salamanca / Retiro) so craft can be tested on any device without faking production peers. |
 | **RLS** | Only confirmed `trip_members` for that `trip_id` may subscribe or broadcast on the live channel. |
 
-Map UI layers stay client-filterable (`All · Friends · Stays · Plan`) over Leaflet with existing 1-finger pan / 2-finger pinch-zoom (no two-finger overlay). Meet pins are local quick-meet markers (copy / drop), not durable Plan items unless the traveler adds them.
+Map UI layers stay client-filterable (`All · Friends · Stays · Plan`) over Leaflet with existing 1-finger pan / 2-finger pinch-zoom (no two-finger overlay). Meet pins are local quick-meet markers, not durable Plan items unless the traveler adds them.
 
-### Trip Wallet Keys & Passes
+### Trip Wallet (Payments, Vault, Apps, Bookings, Activity)
 
-Encrypted per-trip pass and key records for check-in PINs, lockbox codes, Wi-Fi, flight PNRs, and event access. Product intent: `docs/PRODUCT_BIBLE.md` §5.7.
+Cohesive per-trip Wallet surface. Product intent: `docs/PRODUCT_BIBLE.md` §5.7. **UI entry:** top-left Travis header hub menu (also shortcuts Settings / Appearance / All Trips). Bottom dock stays free of Wallet/Map tabs.
 
 | Concern | Spec |
 | --- | --- |
-| **Storage** | `trip_wallet_passes` rows keyed by `(trip_id, pass_id)` with kind (`stay` / `flight` / `event` / `wifi`). Sensitive fields (door PIN, lockbox, Wi-Fi password, PNR, gate codes) stored ciphertext only. |
-| **Trust boundary** | Sensitive access codes sit behind the same **Vault** isolation as identity/passport secrets (`docs/SECURITY_VAULT_ARCHITECTURE.md`). Application servers and LLMs receive aliases / reveal tokens, never raw codes in prompts or logs. |
-| **RLS** | Confirmed trip members only (`trip_members` for `trip_id`). Captains may mint/rotate; leavers lose read immediately. |
-| **Offline-first** | Sync a sealed cache to **IndexedDB** (and Service Worker shell) for weak roaming. Day-1 Madrid demo seeds `localStorage` (`travis_trip_{id}_wallet_passes_v1`) for offline-feel without a backend. |
-| **UI contract** | Tap-to-reveal for every sensitive field + 1-tap Copy toast. Show-to-Driver is a full-screen big-text local-language address view. No plaintext dump of the whole Wallet on screen. |
-| **Apple / Google Wallet** | Confirmed passes can still mint `.pkpass` / Google Wallet objects per the Wallet pass generation table above; in-app Keys & Passes remains the source of truth while roaming. |
+| **Payments ledger** | Client demo balance + `trip_wallet_tx` style rows for Fund / Withdraw / P2P Send. Production posts to Tab-compatible ledger with currency FX via existing trip currency selector. |
+| **Vault Secrets** | Identity fields (passport, KTN, FF numbers, dietary/medical, emergency) behind the Identity & Booking PII Vault (`docs/SECURITY_VAULT_ARCHITECTURE.md`). Demo seeds localStorage only; production uses aliases + Passkey step-up on reveal. |
+| **Linked & Synced Apps** | Payment method connections (Apple Pay, Venmo, Wise, Mercado Pago, bank/debit, USDC/Solana via Privy) plus sync connectors (email parse, Apple/Google Wallet, Google Calendar, loyalty). Connection state is per traveler; Fund/Withdraw sheets only list connected payment apps. |
+| **Bookings / Keys** | `trip_wallet_bookings` (kinds: `flight` / `stay` / `transfer` / `event`). Sensitive fields ciphertext only. UI uses tactile preview cards with a clean Three.js stage hook for later holographic tickets / 3D keys / event passes (no Three.js in day-1). |
+| **Trust boundary** | Sensitive access codes and traveler PII stay Vault-isolated. Application servers and LLMs receive aliases / reveal tokens, never raw codes in prompts or logs. |
+| **RLS** | Confirmed trip members only. Captains may mint/rotate bookings; leavers lose read immediately. |
+| **Offline-first** | Sealed cache to IndexedDB (and Service Worker). Day-1 Madrid demo seeds `localStorage` keys under `travis_trip_{id}_wallet_*_v1`. |
+| **UI contract** | Balance hero + Fund/Withdraw/Send; segmented tabs Bookings / Vault / Apps / Activity; tap-to-reveal + Copy; Show-to-Driver full-screen address. Unified 36px circular SVG close on every sheet/hub. |
 
 ---
 
