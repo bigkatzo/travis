@@ -8543,10 +8543,10 @@ function renderActivityFeed() {
   const el = document.getElementById("activityFeed");
   if (!el) return;
   const seen = feedSeenAt();
+  const readKeys = loadFeedReadKeys();
   const allEntries = getActivityFeedEntries().map(ev => ({ ev, info: resolveItem(ev.itemId) }));
-  const unreadCount = allEntries.filter(x => x.ev.at && Date.parse(x.ev.at) > seen).length;
-  const markAllBtn = document.getElementById("notiMarkAllBtn");
-  if (markAllBtn) markAllBtn.classList.toggle("hidden", unreadCount === 0);
+  const unreadCount = allEntries.filter(x => isFeedEntryUnread(x.ev, seen, readKeys)).length;
+  syncNotiMarkAllBtn(unreadCount);
 
   const rows = allEntries.length ? allEntries.slice(0, 40).map(({ ev, info }) => {
     const p = getProfile(ev.voter);
@@ -8582,11 +8582,12 @@ function renderActivityFeed() {
     }
 
     const snippet = feedSnippetText(ev.comment);
-    const unread = Boolean(ev.at && Date.parse(ev.at) > seen);
+    const unread = isFeedEntryUnread(ev, seen, readKeys);
+    const entryKey = feedEntryKey(ev);
     const clickable = Boolean(info.open) || info.kind === "flight" || info.kind === "activity" || info.kind === "stay";
     const time = feedRelTime(ev.at);
     return `
-      <div class="feed-row${clickable ? " clickable" : ""}${unread ? " is-unread" : ""}"${clickable ? ` data-feed-open="${esc(ev.itemId)}"` : ""}${unread ? ' data-unread="1"' : ""}>
+      <div class="feed-row${clickable ? " clickable" : ""}${unread ? " is-unread" : ""}"${clickable ? ` data-feed-open="${esc(ev.itemId)}"` : ""} data-feed-key="${esc(entryKey)}"${unread ? ' data-unread="1"' : ""}>
         ${av}
         <div class="feed-body">
           <div class="feed-line">${line}</div>
@@ -8603,7 +8604,16 @@ function renderActivityFeed() {
   el.innerHTML = `<div class="feed-list">${rows}</div>`;
 
   el.querySelectorAll("[data-feed-open]").forEach(node => {
-    node.addEventListener("click", () => { closeNotiPanel(); openOption(node.dataset.feedOpen); });
+    node.addEventListener("click", () => {
+      const key = node.dataset.feedKey || "";
+      if (key) markFeedEntryReadByKey(key);
+      updateBellBadge();
+      node.classList.remove("is-unread");
+      node.removeAttribute("data-unread");
+      node.querySelector(".feed-dot")?.remove();
+      closeNotiPanel();
+      openOption(node.dataset.feedOpen);
+    });
   });
   updateBellBadge();
 }
@@ -11931,18 +11941,65 @@ function rankThumb(item) {
 
 /* ================= Notification bell + drawer ================= */
 function feedSeenAt() { try { return Date.parse(localStorage.getItem("travis_feed_seen_at") || "") || 0; } catch { return 0; } }
+function feedEntryKey(ev) {
+  if (!ev) return "";
+  return [ev.voter || "", ev.itemId || "", ev.at || "", ev.action || "", ev.vote || ""].join("|");
+}
+function feedReadKeysStorageKey() {
+  return tripStorageKey("feed_read_" + (state.profileId || "guest"));
+}
+function loadFeedReadKeys() {
+  try {
+    const raw = localStorage.getItem(feedReadKeysStorageKey());
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr.map(String).filter(Boolean) : []);
+  } catch {
+    return new Set();
+  }
+}
+function saveFeedReadKeys(keys) {
+  try {
+    const list = [...(keys || [])].slice(0, 200);
+    localStorage.setItem(feedReadKeysStorageKey(), JSON.stringify(list));
+  } catch {}
+}
+function clearFeedReadKeys() {
+  try { localStorage.removeItem(feedReadKeysStorageKey()); } catch {}
+}
+function isFeedEntryUnread(ev, seen = feedSeenAt(), readKeys = loadFeedReadKeys()) {
+  if (!ev?.at) return false;
+  const ts = Date.parse(ev.at);
+  if (!Number.isFinite(ts) || ts <= seen) return false;
+  return !readKeys.has(feedEntryKey(ev));
+}
+function countUnreadFeed() {
+  const seen = feedSeenAt();
+  const readKeys = loadFeedReadKeys();
+  return getActivityFeedEntries().filter(e => isFeedEntryUnread(e, seen, readKeys)).length;
+}
+function markFeedEntryReadByKey(key) {
+  if (!key) return;
+  const keys = loadFeedReadKeys();
+  if (keys.has(key)) return;
+  keys.add(key);
+  saveFeedReadKeys(keys);
+}
 function markAllFeedRead() {
   try { localStorage.setItem("travis_feed_seen_at", new Date().toISOString()); } catch {}
+  clearFeedReadKeys();
   renderActivityFeed();
   updateBellBadge();
+}
+function syncNotiMarkAllBtn(unreadCount = countUnreadFeed()) {
+  document.getElementById("notiMarkAllBtn")?.classList.toggle("hidden", unreadCount === 0);
 }
 function updateBellBadge() {
   const badge = document.getElementById("notiBadge");
   if (!badge) return;
-  const seen = feedSeenAt();
-  const n = getActivityFeedEntries().filter(e => e.at && Date.parse(e.at) > seen).length;
+  const n = countUnreadFeed();
   badge.textContent = n > 99 ? "99+" : String(n);
   badge.classList.toggle("hidden", n === 0);
+  syncNotiMarkAllBtn(n);
 }
 function openNotiPanel() {
   const panel = document.getElementById("notiPanel");
