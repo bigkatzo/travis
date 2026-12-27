@@ -4697,12 +4697,14 @@
 
     /* Mobile chrome: expand header controls to ≥44×44 without changing the visual chrome. */
     @media (max-width: 1023px) {
+      /* Tighten gaps instead of negative margins so 44px hit boxes never overlap. */
+      .brand { gap: 2px; }
+      .header-actions { gap: 6px; }
       .brand-mark-btn {
         width: 44px;
         height: 44px;
         min-width: 44px;
         min-height: 44px;
-        margin-inline: -4px;
       }
       .brand-mark {
         width: 36px;
@@ -4712,6 +4714,8 @@
         height: 44px;
         min-height: 44px;
         background: transparent;
+        isolation: isolate;
+        z-index: 0;
       }
       /* Paint the original 32px pill so the control looks unchanged while the hit box is 44px. */
       .trip-sw-pill::before {
@@ -4725,7 +4729,12 @@
         border-radius: 999px;
         background: color-mix(in srgb, var(--surface-2) 88%, transparent);
         pointer-events: none;
-        z-index: -1;
+        z-index: 0;
+      }
+      .trip-sw-pill [data-trip-sw-label],
+      .trip-sw-pill .trip-sw-chev {
+        position: relative;
+        z-index: 1;
       }
       .bell-btn {
         width: 44px;
@@ -4735,7 +4744,8 @@
         border-color: transparent;
         background: transparent;
         box-shadow: none;
-        margin-inline: -4px;
+        isolation: isolate;
+        z-index: 0;
       }
       .bell-btn::before {
         content: "";
@@ -4760,6 +4770,8 @@
         padding: 5px 3px;
         background: transparent;
         background-clip: border-box;
+        isolation: isolate;
+        z-index: 0;
       }
       .curr-switch::before {
         content: "";
@@ -4787,11 +4799,11 @@
     }
 
     @media (max-width: 420px) {
-      .header-actions { gap: 6px; }
+      .header-actions { gap: 4px; }
       .header-top { gap: 6px; }
-      .brand { gap: 5px; }
+      .brand { gap: 2px; }
       /* Keep ≥44px hit targets; shrink only the visible icon artwork. */
-      .brand-mark-btn { border-radius: 9px; margin-inline: -7px; }
+      .brand-mark-btn { border-radius: 9px; }
       .brand-mark { width: 30px; height: 30px; }
       .tab-trigger span { display: none; }
       .trip-sw-pill {
@@ -4803,7 +4815,6 @@
         height: 30px;
       }
       .trip-sw-chev { width: 13px; height: 13px; }
-      .bell-btn { margin-inline: -5px; }
       .bell-btn::before {
         width: 34px; height: 34px;
       }

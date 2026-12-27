@@ -1,7 +1,8 @@
 /**
  * Verify mobile pinned dock + header touch targets at 375 and 390 CSS px.
- * Checks ≥44×44 hit boxes, zero dead gaps between dock slots, no z-index
- * blockers over the dock, and mid-scroll tap registration.
+ * Checks ≥44×44 hit boxes, zero dead gaps between dock slots, no overlapping
+ * header hit boxes, no horizontal overflow, and native click/tap registration
+ * (no synthetic pointerup hijacking).
  */
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
@@ -131,13 +132,14 @@ async function auditViewport(browser, { width, height }) {
       }
     }
 
-    // Header controls
+    // Header controls — size, overlap, and horizontal overflow
     const headerCtrls = [
       ["brand", document.getElementById("brandHomeBtn")],
       ["trip", document.getElementById("tripSwPill")],
       ["curr", document.getElementById("currSwitch")],
       ["bell", document.getElementById("notiBellBtn")],
     ];
+    const headerBoxes = [];
     for (const [name, el] of headerCtrls) {
       if (!el) {
         issues.push(`header ${name} missing`);
@@ -149,7 +151,33 @@ async function auditViewport(browser, { width, height }) {
       }
       const pe = getComputedStyle(el).pointerEvents;
       if (pe === "none") issues.push(`header ${name} pointer-events:none`);
+      // No negative-margin bleed past the viewport edges
+      if (r.x < -0.5) issues.push(`header ${name} left edge ${r.x.toFixed(1)} < 0`);
+      if (r.right > window.innerWidth + 0.5) {
+        issues.push(`header ${name} right edge ${r.right.toFixed(1)} > innerWidth ${window.innerWidth}`);
+      }
       notes.push(`header ${name} ${Math.round(r.w)}×${Math.round(r.h)}`);
+      headerBoxes.push({ name, ...r });
+    }
+    for (let i = 0; i < headerBoxes.length; i++) {
+      for (let j = i + 1; j < headerBoxes.length; j++) {
+        const a = headerBoxes[i];
+        const b = headerBoxes[j];
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.x, b.x);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y);
+        if (overlapX > 0.5 && overlapY > 0.5) {
+          issues.push(
+            `header ${a.name}/${b.name} hit boxes overlap by ${overlapX.toFixed(1)}×${overlapY.toFixed(1)}`,
+          );
+        }
+      }
+    }
+    const scrollW = document.documentElement.scrollWidth;
+    const innerW = window.innerWidth;
+    if (scrollW > innerW + 1) {
+      issues.push(`horizontal overflow scrollWidth=${scrollW} > innerWidth=${innerW}`);
+    } else {
+      notes.push(`no horizontal overflow (${scrollW}≤${innerW})`);
     }
 
     return { issues, notes, slots, dockBox };
@@ -158,8 +186,7 @@ async function auditViewport(browser, { width, height }) {
   for (const n of audit.notes || []) ok(`${label}: ${n}`);
   for (const issue of audit.issues || []) fail(`${label}: ${issue}`);
 
-  // Ensure tall content, scroll, then tap dock via pointer events while "scrolling"
-  // (simulates iOS momentum: first contact must still switch tabs).
+  // Native dock taps after scroll (no pointerup hijacking — rely on click handlers).
   await page.evaluate(() => {
     const main = document.querySelector(".main");
     if (main && !document.getElementById("__touchAuditPad")) {
@@ -172,79 +199,28 @@ async function auditViewport(browser, { width, height }) {
   });
   await page.waitForTimeout(80);
 
-  const midScroll = await page.evaluate(() => {
-    const btn = document.querySelector('.bottom-nav .bnav-btn[data-nav="plan"]');
-    if (!btn) return { ok: false, reason: "no plan btn" };
-    const r = btn.getBoundingClientRect();
-    const cx = r.x + r.width / 2;
-    const cy = r.y + r.height / 2;
-    // Keep scrolling while we synthesize a touch pointer tap on the dock.
-    window.scrollTo({ top: 1400, behavior: "smooth" });
-    const down = new PointerEvent("pointerdown", {
-      bubbles: true,
-      cancelable: true,
-      pointerType: "touch",
-      pointerId: 1,
-      clientX: cx,
-      clientY: cy,
-      isPrimary: true,
-    });
-    const up = new PointerEvent("pointerup", {
-      bubbles: true,
-      cancelable: true,
-      pointerType: "touch",
-      pointerId: 1,
-      clientX: cx,
-      clientY: cy,
-      isPrimary: true,
-    });
-    btn.dispatchEvent(down);
-    btn.dispatchEvent(up);
-    return {
-      ok: true,
-      primary: document.getElementById("planChrome")?.getAttribute("data-primary-nav"),
-      planVisible: !document.getElementById("view-plan")?.classList.contains("hidden"),
-      planActive: !!document.querySelector('.bnav-btn[data-nav="plan"].active'),
-      scrollY: window.scrollY || 0,
-    };
-  });
-  await page.waitForTimeout(200);
+  await page.locator('.bottom-nav .bnav-btn[data-nav="plan"]').click({ force: true });
+  await page.waitForTimeout(250);
   const midAfter = await page.evaluate(() => ({
     primary: document.getElementById("planChrome")?.getAttribute("data-primary-nav"),
     planVisible: !document.getElementById("view-plan")?.classList.contains("hidden"),
   }));
-  if (!midScroll.ok) fail(`${label}: mid-scroll setup failed (${midScroll.reason})`);
-  else if (!midAfter.planVisible && midAfter.primary !== "plan") {
-    fail(`${label}: mid-scroll tap did not switch to Plan (nav=${midAfter.primary}, visible=${midAfter.planVisible})`);
+  if (!midAfter.planVisible && midAfter.primary !== "plan") {
+    fail(`${label}: native Plan tap after scroll failed (nav=${midAfter.primary}, visible=${midAfter.planVisible})`);
   } else {
-    ok(`${label}: mid-scroll tap → Plan`);
+    ok(`${label}: native Plan tap after scroll → Plan`);
   }
 
-  // Votes tap (pointer) without waiting for scroll settle
-  await page.evaluate(() => {
-    const btn = document.querySelector('.bottom-nav .bnav-btn[data-nav="results"]');
-    if (!btn) return;
-    const r = btn.getBoundingClientRect();
-    const cx = r.x + r.width / 2;
-    const cy = r.y + r.height / 2;
-    btn.dispatchEvent(new PointerEvent("pointerdown", {
-      bubbles: true, cancelable: true, pointerType: "touch", pointerId: 2,
-      clientX: cx, clientY: cy, isPrimary: true,
-    }));
-    btn.dispatchEvent(new PointerEvent("pointerup", {
-      bubbles: true, cancelable: true, pointerType: "touch", pointerId: 2,
-      clientX: cx, clientY: cy, isPrimary: true,
-    }));
-  });
+  await page.locator('.bottom-nav .bnav-btn[data-nav="results"]').click({ force: true });
   await page.waitForTimeout(250);
   const votes = await page.evaluate(() => ({
     primary: document.getElementById("planChrome")?.getAttribute("data-primary-nav"),
     visible: !document.getElementById("view-results")?.classList.contains("hidden"),
   }));
   if (!votes.visible && votes.primary !== "results") {
-    fail(`${label}: Votes tap failed (nav=${votes.primary})`);
+    fail(`${label}: native Votes tap failed (nav=${votes.primary})`);
   } else {
-    ok(`${label}: Votes tap ok`);
+    ok(`${label}: native Votes tap ok`);
   }
 
   // Current trip in switcher → Summary (scroll to top), not a no-op close.
