@@ -196,6 +196,8 @@ html[data-theme="light"] {
   html {
     @apply font-sans;
     overflow-x: clip;
+    /* Keep layout width stable when overlays lock body scroll (scrollbar appears/disappears). */
+    scrollbar-gutter: stable;
   }
   body {
     @apply bg-background text-foreground antialiased;
@@ -203,6 +205,11 @@ html[data-theme="light"] {
     background-image: none;
     min-height: 100dvh;
     overflow-x: clip;
+  }
+  /* Fixed chrome can opt into lock compensation via --scrollbar-compensation. */
+  body[data-body-scroll-locked="true"] .bottom-nav,
+  body[data-body-scroll-locked="true"] .desk-rail {
+    padding-right: var(--scrollbar-compensation, 0px);
   }
   h1,
   h2,

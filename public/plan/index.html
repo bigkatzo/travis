@@ -439,6 +439,8 @@
       backdrop-filter: none;
       border-bottom: 1px solid var(--glass-border);
       padding-top: env(safe-area-inset-top, 0px);
+      /* Mirror body lock padding so chrome doesn't jump when the scrollbar disappears. */
+      padding-right: var(--scrollbar-compensation, 0px);
       transform: translate3d(0, 0, 0);
       transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
       will-change: transform;
@@ -1129,6 +1131,8 @@
       display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
       scroll-snap-type: x proximity; scroll-padding-inline: 0;
       -webkit-overflow-scrolling: touch;
+      overscroll-behavior-x: contain;
+      touch-action: pan-x;
     }
     .date-strip::-webkit-scrollbar { display: none; }
     .date-chip {
@@ -1228,7 +1232,14 @@
     .tab-expense-row .te-amt { font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
     /* Expense detail sheet */
-    .exp-detail { display: flex; flex-direction: column; gap: 14px; padding-bottom: 8px; }
+    .exp-detail { display: flex; flex-direction: column; gap: 14px; padding-bottom: 4px; }
+    /* Sticky Edit/Delete foot — always clears the home indicator on mobile. */
+    .sheet-foot.exp-detail-foot {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+    }
+    .sheet-foot.exp-detail-foot .travis-btn { width: 100%; }
     .exp-detail-amount {
       font-size: 32px; font-weight: 800; letter-spacing: -0.04em;
       font-variant-numeric: tabular-nums; line-height: 1.1;
@@ -1325,6 +1336,8 @@
       overflow-x: auto;
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none;
+      overscroll-behavior-x: contain;
+      touch-action: pan-x;
     }
     .exp-curr-compact::-webkit-scrollbar { display: none; }
     .exp-curr-compact .exp-curr-chip,
@@ -2091,7 +2104,7 @@
       cursor: pointer; flex-shrink: 0; box-shadow: none;
     }
     .share-btn:active { background: var(--surface-2); }
-    .part-strip { display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gutter)) 14px; padding: 4px var(--gutter) 6px; }
+    .part-strip { display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gutter)) 14px; padding: 4px var(--gutter) 6px; overscroll-behavior-x: contain; touch-action: pan-x; }
     .part-strip::-webkit-scrollbar { display: none; }
     .part { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 56px; flex-shrink: 0; }
     /* Outer wrapper stays overflow:visible so the voted check badge can sit on the rim. */
@@ -2544,7 +2557,8 @@
       position: fixed; z-index: 120;
       left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
       transform: translate3d(-50%, 0, 0);
-      width: min(358px, calc(100vw - 24px));
+      /* Prefer 100% of the clipped root over 100vw (avoids rare horizontal overflow with scrollbars). */
+      width: min(358px, calc(100% - 24px));
       box-sizing: border-box;
       background: var(--glass);
       -webkit-backdrop-filter: saturate(180%) blur(22px);
@@ -2614,7 +2628,7 @@
       bottom: calc(78px + env(safe-area-inset-bottom));
       left: 50%;
       transform: translateX(-50%);
-      max-width: calc(100vw - 32px);
+      max-width: calc(100% - 32px);
       width: max-content;
       box-sizing: border-box;
       background: var(--deep-forest); color: var(--cloud-white); padding: 11px 18px; border-radius: var(--pill);
@@ -2635,7 +2649,7 @@
       left: 50%;
       bottom: calc(78px + env(safe-area-inset-bottom, 0px));
       transform: translate3d(-50%, 8px, 0);
-      width: min(358px, calc(100vw - 24px));
+      width: min(358px, calc(100% - 24px));
       box-sizing: border-box;
       display: none;
       align-items: center;
@@ -2706,7 +2720,7 @@
     @media (min-width: 1024px) {
       .signin-nudge {
         bottom: calc(24px + env(safe-area-inset-bottom, 0px));
-        width: min(420px, calc(100vw - 32px));
+        width: min(420px, calc(100% - 32px));
       }
     }
 
@@ -2986,6 +3000,7 @@
       .sheet:has(> .sheet-foot) {
         max-width: 560px;
         max-height: 88vh;
+        max-height: 88dvh;
         padding-top: 20px;
         border-radius: 22px;
       }
@@ -3339,6 +3354,7 @@
     .cal-day-strip {
       display: flex; flex-direction: row; align-items: center; gap: 2px;
       overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+      overscroll-behavior-x: contain; touch-action: pan-x;
       scroll-snap-type: x proximity; min-width: 0; height: 64px;
       mask-image: linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 8px), transparent);
     }
@@ -3725,7 +3741,7 @@
 
     .cal-sheet-section { margin: 4px 0 14px; }
     .cal-sheet-label { font-size: 12px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 8px; }
-    .cal-chip-row { display: flex; flex-wrap: nowrap; gap: 7px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+    .cal-chip-row { display: flex; flex-wrap: nowrap; gap: 7px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; overscroll-behavior-x: contain; touch-action: pan-x; }
     .cal-chip-row::-webkit-scrollbar { display: none; }
     .cal-chip {
       flex: 0 0 auto; border: 1px solid var(--border); background: var(--card); color: var(--text);
@@ -3758,7 +3774,7 @@
       padding: 9px 10px; border-radius: 11px; cursor: pointer;
     }
     .cal-mode-tab.active { background: var(--card); color: var(--text); box-shadow: var(--shadow-card); }
-    .cal-pick-panel { max-height: 42vh; overflow-y: auto; margin-bottom: 8px; }
+    .cal-pick-panel { max-height: 42vh; max-height: 42dvh; overflow-y: auto; overscroll-behavior: contain; margin-bottom: 8px; }
     .cal-pick-list { display: flex; flex-direction: column; gap: 6px; }
     .cal-pick-row {
       display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
@@ -3809,7 +3825,7 @@
     .route-card .rec-num { color: #b8892f; }
 
     /* Map */
-    #tripMap { height: min(62vh, 560px); min-height: 380px; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); z-index: 1; }
+    #tripMap { height: min(62vh, 560px); height: min(62dvh, 560px); min-height: 380px; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); z-index: 1; }
     .map-legend {
       display: flex; flex-wrap: nowrap; gap: 6px; margin: 0 0 10px;
       overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
@@ -3951,7 +3967,7 @@
 
     .map-preview { position: absolute; left: 0; right: 0; bottom: 10px; z-index: 700; pointer-events: none; }
     .map-preview[hidden] { display: none; }
-    .map-preview-track { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 0 16px 4px; scrollbar-width: none; pointer-events: auto; -webkit-overflow-scrolling: touch; }
+    .map-preview-track { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 0 16px 4px; scrollbar-width: none; pointer-events: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; touch-action: pan-x; }
     .map-preview-track::-webkit-scrollbar { display: none; }
     .mpc { position: relative; flex: 0 0 calc(100% - 44px); scroll-snap-align: center; background: var(--card); border-radius: 16px; box-shadow: 0 4px 18px rgba(0,0,0,0.22); overflow: hidden; }
     @media (min-width: 700px) { .mpc { flex-basis: 380px; } }
@@ -3977,7 +3993,7 @@
     @media (max-width: 859px) {
       #explore-stays.map-mode .pick-toolbar, #explore-stays.map-mode .hood-row { display: none; }
       #explore-stays.map-mode .filter-row { margin-bottom: 8px; }
-      #explore-stays.map-mode .stays-map .map-areas, #explore-stays.map-mode .stays-map .map-legend { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); padding: 0 var(--gutter) 2px; }
+      #explore-stays.map-mode .stays-map .map-areas, #explore-stays.map-mode .stays-map .map-legend { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); padding: 0 var(--gutter) 2px; overscroll-behavior-x: contain; touch-action: pan-x; }
       #explore-stays.map-mode .stays-map .map-areas::-webkit-scrollbar, #explore-stays.map-mode .stays-map .map-legend::-webkit-scrollbar { display: none; }
       #explore-stays.map-mode .stays-map .map-areas .cat-pill, #explore-stays.map-mode .stays-map .map-legend button { flex: 0 0 auto; white-space: nowrap; }
       #explore-stays.map-mode .stays-map { padding: 0; }
@@ -4114,6 +4130,7 @@
       display: flex; flex-wrap: nowrap; gap: 6px;
       margin: 10px 20px 14px; padding: 4px; background: var(--surface-2); border-radius: 14px;
       overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+      overscroll-behavior-x: contain; touch-action: pan-x;
     }
     .choices-tabs::-webkit-scrollbar { display: none; }
     .choices-tab {
@@ -4842,6 +4859,8 @@
       display: flex; gap: 14px; overflow-x: auto; scrollbar-width: none;
       padding: 2px 2px 4px; margin: 0 -2px;
       scroll-snap-type: x proximity;
+      overscroll-behavior-x: contain; touch-action: pan-x;
+      -webkit-overflow-scrolling: touch;
     }
     .home-people::-webkit-scrollbar { display: none; }
     .home-person {
@@ -4884,6 +4903,7 @@
       display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none;
       padding: 2px 2px 6px; margin: 0 -2px;
       scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch;
+      overscroll-behavior-x: contain; touch-action: pan-x;
     }
     .home-picks::-webkit-scrollbar { display: none; }
     .home-pick {
@@ -5602,7 +5622,7 @@
     .curr-edit-hint { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
     .curr-edit-list {
       display: flex; flex-direction: column; gap: 4px;
-      max-height: min(240px, 42vh); overflow: auto; -webkit-overflow-scrolling: touch;
+      max-height: min(240px, 42vh); max-height: min(240px, 42dvh); overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
       overscroll-behavior: contain;
     }
     .curr-edit-row {
@@ -5642,6 +5662,7 @@
     .curr-picker-sheet {
       /* Chip-only full-catalog picker — search + scrollable chips, no row list */
       max-height: min(78vh, 520px);
+      max-height: min(78dvh, 520px);
       width: min(100%, 560px);
       max-width: 100%;
       box-sizing: border-box;
@@ -5649,7 +5670,7 @@
       padding-bottom: calc(16px + env(safe-area-inset-bottom));
     }
     .curr-replace-list,
-    .curr-picker-list { max-height: min(48vh, 380px); }
+    .curr-picker-list { max-height: min(48vh, 380px); max-height: min(48dvh, 380px); }
     .curr-edit-row.is-slot { outline: 1px solid var(--travis-green, #19C76B); }
     .curr-picker-search {
       width: 100%; max-width: 100%; margin: 0 0 8px; box-sizing: border-box;
@@ -5659,6 +5680,7 @@
       margin: 0;
       padding-bottom: 0;
       max-height: min(46vh, 280px);
+      max-height: min(46dvh, 280px);
       overflow: auto;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior: contain;
@@ -6107,6 +6129,8 @@
         flex-wrap: nowrap;
         overflow-x: auto;
         overflow-y: hidden;
+        overscroll-behavior-x: contain;
+        touch-action: pan-x;
         padding: 0 16px 10px !important;
         gap: 8px !important;
         background: transparent !important;
