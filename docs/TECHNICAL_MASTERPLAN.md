@@ -81,6 +81,82 @@ Apply for enterprise contracts (Expedia Rapid, Booking.com, Amadeus, Cover Geniu
 2. **Lane 2 (Native Bookable Group Villas):** Expedia Rapid API unlocks Vrbo vacation homes under one commercial contract (flat 12% rental fee model, Vrbo MoR). Layer Plum Guide, Holidu, AvantStay, and Guesty / Hostaway PMS partners for curated large-group villas capturing 8%-12% commission.
 3. **Group Flight Reality (NDC vs. GDS):** Airlines restrict single PNR bookings to 9 passengers max. Start on Duffel Managed Content (uses Duffel's 5 global IATA numbers, zero upfront fees) and split >9-person groups into linked PNRs. Pitch Amadeus Enterprise early for deeper global NDC and net-fare consolidators (Mystifly / PKFARE).
 
+### Multi-Layer Booking Orchestration Engine
+
+Travis never binds UI or core booking logic to a single supplier. Product strategy ("Never Marry One Partner") lives in `docs/PRODUCT_BIBLE.md`. This section locks the architecture that makes multi-layer search, quote comparison, failover, and booking work per vertical (`stays`, `flights`, `experiences`, `addons`).
+
+#### Unified Provider Adapter Layer (`BookingProvider` interface)
+
+Every partner implements one normalized contract. Adding or swapping a partner requires **zero** UI or core business-logic changes.
+
+| Method | Contract |
+| --- | --- |
+| `search()` | Fan-in inventory / offers for a trip constraint set |
+| `quote()` | Live reprice + cancellation terms for a selected offer |
+| `hold()` | Speculative free-cancellation or short-TTL hold where supported |
+| `book()` | Confirm reservation (Mode B prepaid API or Mode A handoff payload) |
+| `cancel()` | Cancel hold / confirm per supplier rules |
+| `status()` | Poll or webhook-reconcile booking state |
+| `health()` | Latency, error rate, and circuit status for routing |
+
+Adapters map partner-specific payloads into Travis canonical offer / reservation shapes used by Explore, Votes, Plan, Tab, and Dual-Mode Checkout.
+
+#### Multi-Layer Routing & Comparison Engine
+
+| Layer | Role | Examples |
+| --- | --- | --- |
+| **Layer 1: Primary Direct APIs (Mode B path)** | First-class live search / hold / book when wholesale or managed APIs are active | Stays: LiteAPI (Nuitée Connect). Flights: Duffel Managed Content. Direct booking APIs as unlocked (Expedia Rapid, Hotelbeds / RateHawk, Viator / GetYourGuide APIs) |
+| **Layer 2: Secondary Direct / Wholesale Fallbacks** | Parallel live rate comparison + automatic failover when Layer 1 lacks inventory, has worse net rates or cancellation terms, or hits downtime / card declines | Alternate EPS / HBX / consolidator / B2B tier adapters per vertical |
+| **Layer 3: Affiliate & Deep-Link Network (Mode A safety net)** | Always-on fulfillment before wholesale contracts land, and after direct APIs fail | Travelpayouts, Stay22, direct Viator / GetYourGuide / Civitatis / Tiqets / Saily / Airalo / DiscoverCars / Welcome Pickups links |
+
+Layer 3 must always be able to fulfill a trip. Layers 1-2 raise margin and Mode B autonomy; they never become a single point of failure for traveler completion.
+
+#### Scoring & Selection Policy
+
+1. **Parallel quote fan-out** across eligible providers for the vertical, with per-provider timeouts (slow providers do not block the response).
+2. **Deduplicate** by property / flight / activity key so the same inventory does not appear as competing cards from multiple adapters.
+3. **Deterministic routing score** balances, in locked priority order for the trip policy:
+   - traveler total price (all-in minor units),
+   - cancellation flexibility,
+   - Travis net margin,
+   - provider conversion rate + uptime health from `health()`.
+4. Selected provider + rejected alternatives are written to the booking-intent audit trail before `hold()` / `book()`.
+
+#### Resilience & Safety
+
+- **Per-provider circuit breakers:** open on sustained errors / latency; route around until half-open probe succeeds.
+- **Idempotency keys per booking intent:** one intent id across failover hops so a Layer 1 decline → Layer 2 retry cannot double-book.
+- **Full audit trail:** quotes compared, score inputs, supplier selected, Mode A vs Mode B path, and final confirmation refs.
+- **Vault + Dual-Mode compatibility:** Mode B prepaid paths use Travis Vault credentials (SPT / Issuing Travel VC) only on eligible Layer 1-2 prepaid APIs; Mode A emits partner handoff / deep-link payloads (including Layer 3) with signed `/pay/<token>` where Travis collects traveler share. Pay-at-property and incidental-hold flows stay Mode A per `docs/SECURITY_VAULT_ARCHITECTURE.md`.
+
+#### Crypto-Native Settlement Rail
+
+Optional settlement adapters under the same `BookingProvider` / Dual-Mode contracts. Never a default path; never a single-rail dependency.
+
+| Path | Role | Economics / notes |
+| --- | --- | --- |
+| **Travala affiliate (Mode A)** | Deep-link / handoff fulfillment for crypto-native travelers | About **4% to 5.5%** affiliate take |
+| **Travala Travel MCP v2.0** | Remote MCP server for AI-driven hotel bookings settled in **USDC on Base via x402** | **10% cbBTC rebate** on completed stays; agent tools still receive vault aliases only |
+
+**Refund guardrails:** crypto-paid Travala refunds return as **Travala Travel Credits** (not an automatic USDC clawback). Booking-intent audit must record settlement rail, rebate eligibility, and refund credit path.
+
+**Trip Pot funding bridge:** when a Solana Trip Pot funds a Travala / USDC booking, convert through **Bridge** (licensed fiat/stablecoin partner) and **Privy** embedded wallet controls. Travis never holds customer funds on its balance sheet; same-rail / partner-credit refund rules still apply. Product framing for travelers lives in `docs/PRODUCT_BIBLE.md` (Phase 3 R&D).
+
+#### Phase 3 R&D: Programmable Group Treasury / Vote-to-Execute Escrow
+
+High-level blueprint for optional invisible Trip Pots. Consumer UX stays pool → vote → unlock → settle; crypto mechanics stay under the hood.
+
+| Layer | Spec |
+| --- | --- |
+| **Wallets** | Privy embedded wallets per traveler / pot (no seed-phrase UX) |
+| **Rails** | Bridge stablecoin rails for deposit, FX, and off-ramp; USDC (and corridor-approved stables) as pot units |
+| **Authorization** | Quorum-triggered spend authorization mapped to existing Travis Vault spend policies, Trust Ladder levels, and synchronous issuer **Kill Switch** |
+| **Execution** | On quorum + policy pass, mint Mode B prepaid credential or Mode A `/pay/<token>` / partner handoff for the selected booking intent; bind the same booking-intent idempotency key |
+| **Ledger** | Pot deposits, unlocks, and settlements post into the cent-exact Tab in integer minor units; `sum(balances) === 0` still holds across fiat and stablecoin representations |
+| **Compliance** | Opt-in only; KYC/AML owned by Bridge / licensed partners; Travis does not become a consumer bank or unlicensed multi-merchant crypto router |
+
+Ship only after Mode A/B orchestration, Vault, and Kill Switch are production-hardened. Treat as R&D until Wave 1 enterprise + Stripe/Bridge paths are stable.
+
 ---
 
 ## 3. Two-Stage Curated Date Refetch & Prefetching Pipeline
@@ -374,3 +450,13 @@ User maps preference (`Google Maps` / `Apple Maps` / `Waze`) is a single Setting
 - **Phase 1 (Weeks 2-4):** Wire Supabase Postgres (`trip_id`-indexed schema + RLS), Better Auth (creator auth + atomic guest claim + Passkeys + WhatsApp/Prelude OTP), Resend outbound + inbound booking email parser (Trigger.dev), and Vercel AI SDK + AI Gateway + Langfuse.
 - **Phase 2 (Weeks 5-8):** Connect Duffel flights, LiteAPI stays, Apify/Firecrawl villa & social link parser, Google Places + Mapbox, Viator/GYG experiences, Stripe Checkout headless payment links + idempotent webhooks, Stripe Billing Group Pass, and Telegram Bot + Mini App.
 - **Phase 3 (Weeks 9-14):** Ship Expo / React Native iOS & Android app (Share Sheet, Universal Links, Apple Pay, Live Activities, RevenueCat/web Group Pass). Graduate hotels/villas onto Expedia Rapid (Vrbo) + Booking.com, flights onto Amadeus Enterprise, add Cover Genius insurance + Airalo eSIMs, launch WhatsApp Official Groups API + Linq iMessage, and activate Bridge + Wise + Stripe Issuing cards.
+
+---
+
+## Other Sources
+
+- Product & Business Bible: `docs/PRODUCT_BIBLE.md`
+- Security & Vault Architecture: `docs/SECURITY_VAULT_ARCHITECTURE.md`
+- Domain & Data Schema: `docs/architecture-schema.md`
+- Live Booking Engines & Partner Programs Research: https://cursor.com/canvas/store-b91b1ff7-ac67-42ab-9f45-97006ddcde75/cbcf77b6-2ff3-4046-ac99-1a1c3a1967b2
+- Live Brand Sheet: https://travis.run/brand
