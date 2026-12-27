@@ -40,7 +40,7 @@ function TripCard({
   return (
     <a
       href={tripWorkspacePath(trip)}
-      className="group flex flex-col overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)] transition hover:-translate-y-0.5 hover:bg-[color-mix(in_srgb,var(--muted)_22%,var(--card))] hover:shadow-[var(--shadow-float)]"
+      className="group flex flex-col overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)] transition-[transform,background-color,box-shadow] active:scale-[0.99] [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--muted)_22%,var(--card))] [@media(hover:hover)]:hover:shadow-[var(--shadow-float)]"
     >
       <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -49,7 +49,7 @@ function TripCard({
           alt=""
           width={640}
           height={400}
-          className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+          className="h-full w-full object-cover transition-transform duration-500 [@media(hover:hover)]:group-hover:scale-[1.03]"
         />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/65 via-black/25 to-transparent" />
         <p className="absolute bottom-3 left-4 right-4 truncate font-display text-lg font-bold text-white drop-shadow">

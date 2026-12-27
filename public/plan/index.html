@@ -316,7 +316,6 @@
         inset 0 0 0 1px rgba(255,255,255,0.14),
         0 12px 28px rgba(0,0,0,0.4);
       transition: box-shadow 0.22s var(--ease-out), transform 0.22s var(--ease-out);
-      will-change: transform;
       -webkit-backface-visibility: hidden;
       backface-visibility: hidden;
     }
@@ -363,10 +362,12 @@
     }
     .profile-tile:active .profile-avatar { transform: scale(0.94); }
     .profile-tile:focus-visible .profile-avatar,
-    .profile-tile:hover .profile-avatar {
-      box-shadow:
-        inset 0 0 0 3px #fff,
-        0 14px 32px rgba(0,0,0,0.45);
+    @media (hover: hover) and (pointer: fine) {
+      .profile-tile:hover .profile-avatar {
+        box-shadow:
+          inset 0 0 0 3px #fff,
+          0 14px 32px rgba(0,0,0,0.45);
+      }
     }
     .profile-tile.current .profile-avatar {
       box-shadow:
@@ -383,13 +384,21 @@
         0 8px 20px rgba(0,0,0,0.22) !important;
       font-size: 28px; font-weight: 300; color: rgba(255,255,255,0.82);
     }
-    .add-tile:hover .profile-avatar.add-avatar,
     .add-tile:focus-visible .profile-avatar.add-avatar {
       border-style: solid;
       border-color: rgba(255,255,255,0.55);
       box-shadow:
         inset 0 0 0 3px #fff,
         0 12px 28px rgba(0,0,0,0.4) !important;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .add-tile:hover .profile-avatar.add-avatar {
+        border-style: solid;
+        border-color: rgba(255,255,255,0.55);
+        box-shadow:
+          inset 0 0 0 3px #fff,
+          0 12px 28px rgba(0,0,0,0.4) !important;
+      }
     }
     .add-tile .profile-name { font-weight: 600; color: rgba(255,255,255,0.7); font-size: 12.5px; }
     .add-tile .profile-tag { display: none; }
@@ -443,7 +452,7 @@
       padding-right: var(--scrollbar-compensation, 0px);
       transform: translate3d(0, 0, 0);
       transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-      will-change: transform;
+      /* translate3d already promotes the layer — permanent will-change evicts image tiles on iOS. */
       /* Opaque shell — cards never bleed behind status bar or chrome */
       box-shadow: none;
     }
@@ -723,10 +732,12 @@
       border-radius: 16px;
       cursor: pointer;
     }
+    @media (hover: hover) and (pointer: fine) {
     .trip-sw-row:hover,
     .trip-sw-row:focus-visible {
       background: color-mix(in srgb, var(--travis-green) 8%, transparent);
       outline: none;
+    }
     }
     .trip-sw-row.is-active {
       background: color-mix(in srgb, var(--travis-green) 12%, transparent);
@@ -966,7 +977,9 @@
       cursor: pointer;
       letter-spacing: -0.01em;
     }
+    @media (hover: hover) and (pointer: fine) {
     .join-code-submit:hover { filter: brightness(1.05); }
+    }
     .join-code-submit:active { transform: scale(0.985); }
     .trip-sw-rail {
       display: none;
@@ -974,7 +987,9 @@
     .desktop-nav { display: none; align-items: center; gap: 2px; }
     @media (min-width: 1024px) { .desktop-nav { display: none; } }
     .dnav-btn { border: none; background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; padding: 8px 14px; border-radius: var(--pill); cursor: pointer; transition: background 0.18s, color 0.18s; }
+    @media (hover: hover) and (pointer: fine) {
     .dnav-btn:hover { color: var(--text); background: rgba(25, 199, 107, 0.08); }
+    }
     .dnav-btn.active { color: var(--text); background: rgba(25, 199, 107, 0.14); }
     .dnav-btn.dnav-travis {
       display: inline-flex; align-items: center; gap: 7px;
@@ -1046,7 +1061,6 @@
       pointer-events: none;
       z-index: 0;
       opacity: 0;
-      will-change: transform;
     }
     .curr-switch.is-ready .curr-thumb { opacity: 1; transition: opacity 0.12s ease; }
     .curr-btn {
@@ -1199,7 +1213,9 @@
     .tab-expense-row:first-child { border-radius: 12px 12px 0 0; }
     .tab-expense-row:last-child { border-radius: 0 0 12px 12px; }
     .tab-expense-row:only-child { border-radius: 12px; }
+    @media (hover: hover) and (pointer: fine) {
     .tab-expense-row:hover { background: color-mix(in srgb, var(--travis-green) 7%, transparent); }
+    }
     .tab-expense-row:active { background: color-mix(in srgb, var(--travis-green) 12%, transparent); transform: scale(0.995); }
     .tab-expense-row:focus { outline: none; }
     .tab-expense-row:focus-visible {
@@ -1269,7 +1285,9 @@
       font: inherit; font-size: 13px; font-weight: 700; padding: 10px 12px;
       border-radius: 12px; cursor: pointer; transition: color 0.14s, background 0.14s;
     }
+    @media (hover: hover) and (pointer: fine) {
     .exp-detail-delete:hover { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
+    }
     .exp-detail-delete:focus-visible {
       outline: 2px solid color-mix(in srgb, var(--travis-green) 55%, transparent);
       outline-offset: 1px;
@@ -1449,8 +1467,10 @@
       cursor: pointer; font: inherit; font-weight: 800; line-height: 1; color: var(--text);
       flex: 0 0 auto;
     }
+    @media (hover: hover) and (pointer: fine) {
     .exp-stepper .exp-step-btn:hover,
     .exp-stepper button:hover { background: color-mix(in srgb, var(--travis-green) 12%, transparent); }
+    }
     .exp-stepper .exp-step-btn:active,
     .exp-stepper button:active { transform: scale(0.96); }
     .exp-step-val {
@@ -1936,12 +1956,16 @@
     .travis-select-check { width: 18px; height: 18px; display: block; }
     .travis-select-option.is-selected .travis-select-option-check { opacity: 1; }
     .travis-select-option.is-active,
+    @media (hover: hover) and (pointer: fine) {
     .travis-select-option:hover {
       background: color-mix(in srgb, var(--travis-green) 10%, var(--surface-2, #f0efe8));
     }
+    }
     html[data-theme="dark"] .travis-select-option.is-active,
+    @media (hover: hover) and (pointer: fine) {
     html[data-theme="dark"] .travis-select-option:hover {
       background: color-mix(in srgb, var(--travis-green) 14%, var(--surface-2, #2C3040));
+    }
     }
     @media (prefers-color-scheme: dark) {
       html:not([data-theme="light"]) .travis-select-option.is-active,
@@ -2103,7 +2127,7 @@
     .seg-thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 4); border-radius: 11px; background: var(--seg-thumb); box-shadow: 0 1px 3px rgba(0,0,0,0.12); pointer-events: none; }
     .seg .cat-pill { position: relative; z-index: 1; border: 0; background: transparent; color: var(--muted); padding: 9px 4px; border-radius: 11px; font-size: 12.5px; }
     /* Transparent so the sliding thumb is the surface; never inherit .cat-pill.active fill. */
-    .seg .cat-pill.active { color: var(--text); background: transparent !important; font-weight: 700; }
+    .seg .cat-pill.active { color: var(--text); background: transparent !important; }
     .votes-inline-filters {
       display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 10px;
       margin: 0 0 14px; min-width: 0;
@@ -2593,7 +2617,10 @@
       overflow: visible;
       height: 54px;
       min-height: 54px;
-      will-change: transform;
+      /* Isolate dock blur from Summary image tiles scrolling underneath (iOS Safari flicker). */
+      isolation: isolate;
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
     }
     @media (min-width: 1024px) { .bottom-nav { display: none; } }
     .bnav-btn {
@@ -2609,7 +2636,7 @@
     }
     .bnav-btn svg { width: 19px; height: 19px; stroke-width: 1.9; flex-shrink: 0; }
     .bnav-btn.active { color: var(--deep-forest); font-weight: 700; }
-    .bnav-btn.active svg { stroke-width: 2.2; color: var(--travis-green); }
+    .bnav-btn.active svg { color: var(--travis-green); }
     .bnav-travis {
       position: relative;
       margin-top: -22px;
@@ -4062,7 +4089,9 @@
     .gal-mpc .gal-dots { display: none; }
     .gal-mpc .gal-count { right: 5px; bottom: 5px; font-size: 10px; padding: 2px 6px; }
     .listing-btn { display: inline-flex; align-items: center; gap: 4px; justify-content: center; background: #222; color: #fff !important; text-decoration: none !important; font-weight: 700; font-size: 13px; padding: 9px 14px; border-radius: 999px; white-space: nowrap; border: none; cursor: pointer; }
+    @media (hover: hover) and (pointer: fine) {
     .listing-btn:hover { background: #000; }
+    }
     .listing-btn-card { align-self: flex-start; margin-top: 8px; }
     .listing-btn-sm { font-size: 12px; padding: 7px 11px; margin-left: auto; flex-shrink: 0; }
     .mpc-votes { display: flex; align-items: center; gap: 8px; }
@@ -4798,33 +4827,52 @@
     .tsum-hint { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
     /* ---------- Home · visual trip summary ---------- */
     .view-home { padding-top: 4px; }
-    .home-shell { display: flex; flex-direction: column; gap: 18px; max-width: 720px; margin: 0 auto; }
+    .home-shell {
+      display: flex; flex-direction: column; gap: 18px; max-width: 720px; margin: 0 auto;
+      /* Keep Summary media in a stable stacking context away from the frosted dock. */
+      isolation: isolate;
+    }
     .home-hero {
       position: relative; isolation: isolate; overflow: hidden;
       border-radius: 28px; min-height: 260px; height: min(58vw, 300px);
       box-shadow: var(--shadow-card); cursor: default; color: #fff;
       background: #1a2230;
+      /* iOS Safari: radius + overflow + scrolling imgs need their own compositor layer. */
+      -webkit-transform: translateZ(0);
+      transform: translateZ(0);
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
     }
     @media (min-width: 860px) { .home-hero { height: 360px; border-radius: 32px; } }
     .home-hero-img {
       position: absolute; inset: 0; width: 100%; height: 100%;
       object-fit: cover; object-position: center 40%;
-      transform: scale(1.02);
+      /* scale bleed on a promoted layer — bare scale() without translateZ flickers under scroll on iOS. */
+      -webkit-transform: translateZ(0) scale(1.02);
+      transform: translateZ(0) scale(1.02);
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
     }
     .home-hero-scrim {
       position: absolute; inset: 0;
       background: linear-gradient(180deg, rgba(8,12,20,0.18) 0%, rgba(8,12,20,0.08) 38%, rgba(8,12,20,0.78) 100%);
       pointer-events: none;
+      -webkit-transform: translateZ(0);
+      transform: translateZ(0);
     }
     .home-hero-body {
       position: absolute; left: 0; right: 0; bottom: 0;
       padding: 22px 22px 24px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+      -webkit-transform: translateZ(0);
+      transform: translateZ(0);
     }
     .home-countdown {
       display: inline-flex; align-items: center; gap: 6px;
       font-size: 12px; font-weight: 700; letter-spacing: 0.01em;
       padding: 6px 11px; border-radius: var(--pill);
-      background: rgba(255,255,255,0.16); backdrop-filter: blur(10px);
+      background: rgba(255,255,255,0.16);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
       border: 1px solid rgba(255,255,255,0.22); color: #fff;
     }
     .home-countdown::before {
@@ -4905,8 +4953,16 @@
       overflow: hidden; display: grid; place-items: center;
       color: #fff; font-weight: 800; font-size: 15px;
       box-shadow: 0 0 0 2px var(--card), 0 0 0 3px var(--border);
+      -webkit-transform: translateZ(0);
+      transform: translateZ(0);
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
     }
-    .home-person-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .home-person-av img {
+      width: 100%; height: 100%; object-fit: cover; display: block;
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
+    }
     .home-person.is-canceled .home-person-av { filter: grayscale(0.85); opacity: 0.55; }
     .home-person.is-canceled .home-person-name { color: var(--muted); }
     .home-person-dot {
@@ -4943,6 +4999,11 @@
       height: 260px; border-radius: 22px; overflow: hidden; position: relative;
       background: #222531; scroll-snap-align: start;
       box-shadow: var(--shadow-card); text-align: left;
+      isolation: isolate;
+      -webkit-transform: translateZ(0);
+      transform: translateZ(0);
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
     }
     @media (min-width: 860px) {
       .home-pick { flex-basis: 240px; width: 240px; height: 280px; }
@@ -4950,14 +5011,22 @@
     .home-pick-img {
       position: absolute; inset: 0; width: 100%; height: 100%;
       object-fit: cover;
+      -webkit-transform: translateZ(0);
+      transform: translateZ(0);
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
     }
     .home-pick-scrim {
       position: absolute; inset: 0;
       background: linear-gradient(180deg, rgba(8,12,20,0.05) 20%, rgba(8,12,20,0.78) 100%);
+      -webkit-transform: translateZ(0);
+      transform: translateZ(0);
     }
     .home-pick-body {
       position: absolute; left: 0; right: 0; bottom: 0;
       padding: 14px 14px 16px; display: flex; flex-direction: column; gap: 8px;
+      -webkit-transform: translateZ(0);
+      transform: translateZ(0);
     }
     .home-pick-kicker {
       font-size: 11px; font-weight: 800; letter-spacing: 0.06em;
@@ -4974,7 +5043,9 @@
       font-size: 12px; font-weight: 800; padding: 5px 9px;
       border-radius: var(--pill);
       background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.2);
-      font-variant-numeric: tabular-nums; backdrop-filter: blur(8px);
+      font-variant-numeric: tabular-nums;
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
     }
 
     .home-next {
@@ -6119,7 +6190,9 @@
         filter: drop-shadow(0 10px 22px rgba(7,59,48,0.22));
         transition: transform 0.2s var(--ease-out);
       }
-      .travis-fab:hover { transform: scale(1.05); }
+      @media (hover: hover) and (pointer: fine) {
+        .travis-fab:hover { transform: scale(1.05); }
+      }
       .travis-fab img { width: 64px; height: 64px; display: block; }
       .travis-fab[aria-pressed="true"] {
         opacity: 0;
@@ -6342,7 +6415,9 @@
         border-radius: 20px;
         transition: transform 0.2s var(--ease-out);
       }
-      .pick-card:hover { transform: translateY(-2px); }
+      @media (hover: hover) and (pointer: fine) {
+        .pick-card:hover { transform: translateY(-2px); }
+      }
       .act-groups { gap: 28px; }
       .act-group-head { margin-bottom: 12px; }
       .act-group-title { font-size: 20px; }
@@ -6519,7 +6594,15 @@
         bottom: 28px;
       }
     }
-</style>
+
+
+    /* Crisp press + no grey flash on iOS */
+    .vbtn:active { transform: scale(0.97); }
+    .cat-pill, .date-chip, .explore-tab, .bnav-btn, .desk-rail-item, .vbtn {
+      -webkit-tap-highlight-color: transparent;
+    }
+
+  </style>
   <link rel="stylesheet" href="/plan/vendor/leaflet.css" />
   </head>
 <body>
