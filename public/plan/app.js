@@ -10814,6 +10814,14 @@ const tripSwitcher = createTripSwitcherController(TRIP || {
   city: "Madrid",
   dateLabel: "May 2027",
   splash: { poster: "/plan/splash/madrid-group.jpg" },
+}, {
+  // Tapping the current trip in the switcher → Summary (not a no-op close).
+  onSelectActive: () => {
+    if (state.nav !== "home") homeReturnNav = state.nav;
+    setNav("home");
+    // Always scroll/reveal chrome even when Summary was already open.
+    resetChromeForTabSwitch();
+  },
 });
 
 /* ---------------- boot ---------------- */

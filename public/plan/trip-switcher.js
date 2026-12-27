@@ -239,10 +239,12 @@ function panelHtml(trips) {
     </div>`;
 }
 
-export function createTripSwitcherController(activeTrip) {
+export function createTripSwitcherController(activeTrip, opts = {}) {
   let closing = false;
   let trips = buildTripList(activeTrip);
   let anchorEl = null;
+  const onSelectActive =
+    typeof opts?.onSelectActive === "function" ? opts.onSelectActive : null;
 
   function shortName() {
     return shortLabel(trips.find((t) => t.active) || trips[0] || { shortName: "Madrid" });
@@ -327,11 +329,24 @@ export function createTripSwitcherController(activeTrip) {
     panel.querySelectorAll("[data-trip-id]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const href = btn.getAttribute("data-trip-href");
-        const isActive = btn.getAttribute("aria-current") === "true";
-        if (href && !isActive) {
+        const isActive =
+          btn.getAttribute("aria-current") === "true" ||
+          btn.classList.contains("is-active");
+        // Already on this trip: close the switcher and jump to Summary
+        // (same destination as the header Travis mark — scroll to top).
+        // Run after close finishes so overlay scroll-lock restore cannot
+        // re-apply the pre-sheet scrollY on top of Summary.
+        if (isActive) {
+          close(() => {
+            if (onSelectActive) onSelectActive();
+          });
+          return;
+        }
+        if (href) {
           const tripId = btn.getAttribute("data-trip-id");
           const next = trips.find((t) => t.id === tripId);
           if (next?.shortName) syncDocumentTitle(next.shortName);
+          // Different trip → canonical workspace URL (lands on Summary).
           navigateTop(href);
           return;
         }
@@ -374,10 +389,13 @@ export function createTripSwitcherController(activeTrip) {
     }
   }
 
-  function close() {
+  function close(after) {
     const bd = document.getElementById("tripSwBackdrop");
     const panel = document.getElementById("tripSwPanel");
-    if (!bd || bd.classList.contains("hidden") || closing) return;
+    if (!bd || bd.classList.contains("hidden") || closing) {
+      if (typeof after === "function") after();
+      return;
+    }
     const done = () => {
       closing = false;
       bd.classList.add("hidden");
@@ -397,6 +415,10 @@ export function createTripSwitcherController(activeTrip) {
         el.setAttribute("aria-expanded", "false");
       });
       anchorEl = null;
+      if (typeof after === "function") {
+        // Two frames past unlock so restored scrollY settles before Summary scroll.
+        requestAnimationFrame(() => requestAnimationFrame(after));
+      }
     };
     const M = window.Motion;
     const anim = M?.animate;
