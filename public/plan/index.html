@@ -4150,6 +4150,241 @@
     @media (min-width: 860px) { #tripMap { height: 620px; } }
     .leaflet-marker-icon.map-covered { visibility: hidden; }
 
+    /* ---------- Live map chrome (share + filters + friend pins) ---------- */
+    .live-map-chrome {
+      display: flex; flex-direction: column; gap: 8px;
+      margin: 0 0 10px;
+    }
+    .live-map-toprow {
+      display: flex; align-items: center; gap: 8px;
+      flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+      overscroll-behavior-x: contain; touch-action: pan-x pan-y;
+      -webkit-overflow-scrolling: touch;
+    }
+    .live-map-toprow::-webkit-scrollbar { display: none; }
+    .live-share-pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      flex-shrink: 0; border: 1px solid var(--line); background: var(--card);
+      color: var(--text); border-radius: 999px; padding: 7px 12px;
+      font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+      -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    }
+    .live-share-pill .live-share-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: #9aa3af; flex-shrink: 0;
+    }
+    .live-share-pill.is-live {
+      border-color: rgba(25, 199, 107, 0.45);
+      background: color-mix(in srgb, #19C76B 10%, var(--card));
+    }
+    .live-share-pill.is-live .live-share-dot {
+      background: #19C76B;
+      box-shadow: 0 0 0 0 rgba(25, 199, 107, 0.55);
+      animation: live-pulse 1.6s ease-out infinite;
+    }
+    .live-share-state { color: var(--muted); font-weight: 700; }
+    .live-share-pill.is-live .live-share-state { color: #19C76B; }
+    @keyframes live-pulse {
+      0% { box-shadow: 0 0 0 0 rgba(25, 199, 107, 0.5); }
+      70% { box-shadow: 0 0 0 8px rgba(25, 199, 107, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(25, 199, 107, 0); }
+    }
+    .live-share-durs {
+      display: flex; align-items: center; gap: 4px;
+      overflow-x: auto; scrollbar-width: none;
+      overscroll-behavior-x: contain; touch-action: pan-x pan-y;
+    }
+    .live-share-durs[hidden] { display: none; }
+    .live-share-durs::-webkit-scrollbar { display: none; }
+    .live-dur-chip, .live-wallet-chip, .live-filter-chip {
+      flex-shrink: 0; border: 1px solid var(--line); background: var(--card);
+      color: var(--text); border-radius: 999px; padding: 7px 11px;
+      font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+      -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+      white-space: nowrap;
+    }
+    .live-dur-chip.active, .live-filter-chip.active {
+      background: var(--text); color: var(--bg); border-color: var(--text);
+    }
+    .live-wallet-chip { margin-left: auto; }
+    .live-filter-chips {
+      display: flex; flex-wrap: nowrap; gap: 6px;
+      overflow-x: auto; scrollbar-width: none;
+      overscroll-behavior-x: contain; touch-action: pan-x pan-y;
+      -webkit-overflow-scrolling: touch;
+    }
+    .live-filter-chips::-webkit-scrollbar { display: none; }
+    .friend-pin-wrap, .self-live-wrap, .meet-pin-wrap, .plan-poi-wrap {
+      background: none !important; border: none !important;
+    }
+    .friend-pin {
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      border: 0; background: transparent; padding: 0; cursor: pointer;
+      color: var(--text); font: inherit;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .friend-pin-av {
+      width: 40px; height: 40px; border-radius: 50%; overflow: hidden;
+      border: 2.5px solid #fff; box-shadow: 0 0 0 2px var(--friend-ring, #19C76B), 0 2px 8px rgba(0,0,0,0.22);
+      background: var(--friend-ring, #19C76B); color: #fff;
+      display: grid; place-items: center; font-size: 11px; font-weight: 800;
+    }
+    .friend-pin-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .friend-pin-fresh {
+      max-width: 92px; padding: 2px 6px; border-radius: 999px;
+      background: var(--card); border: 1px solid var(--line);
+      font-size: 10px; font-weight: 700; line-height: 1.2;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.12);
+    }
+    .self-live-pin {
+      width: 22px; height: 22px; position: relative;
+      display: grid; place-items: center;
+    }
+    .self-live-core {
+      width: 12px; height: 12px; border-radius: 50%;
+      background: #19C76B; border: 2px solid #fff;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.25); position: relative; z-index: 1;
+    }
+    .self-live-pulse {
+      position: absolute; inset: 0; border-radius: 50%;
+      background: rgba(25, 199, 107, 0.35);
+      animation: live-pulse 1.6s ease-out infinite;
+    }
+    .self-live-pin.is-demo .self-live-core { background: #3b82f6; }
+    .self-live-pin.is-demo .self-live-pulse { background: rgba(59, 130, 246, 0.35); }
+    .meet-pin {
+      background: #111; color: #fff; border-radius: 999px;
+      padding: 5px 10px; font-size: 11px; font-weight: 800;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.28); white-space: nowrap;
+    }
+    .plan-poi {
+      transform: translate(-50%, -50%);
+      background: var(--card); color: var(--text);
+      border: 1px solid var(--line); border-radius: 999px;
+      padding: 5px 9px; font-size: 11.5px; font-weight: 800;
+      white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,0.18);
+    }
+    .plan-poi.wedding {
+      background: #b8892f; color: #fff; border-color: #fff;
+    }
+    .friend-meet-card {
+      position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 760;
+      background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+      padding: 14px 14px 12px; box-shadow: 0 8px 28px rgba(0,0,0,0.22);
+    }
+    .friend-meet-card[hidden] { display: none; }
+    .friend-meet-close {
+      position: absolute; top: 10px; right: 10px;
+    }
+    .friend-meet-row { display: flex; align-items: center; gap: 12px; padding-right: 40px; }
+    .friend-meet-av {
+      width: 44px; height: 44px; border-radius: 50%; overflow: hidden;
+      display: grid; place-items: center; color: #fff; font-weight: 800; flex-shrink: 0;
+    }
+    .friend-meet-av img { width: 100%; height: 100%; object-fit: cover; }
+    .friend-meet-name { font-size: 15px; font-weight: 800; letter-spacing: -0.02em; }
+    .friend-meet-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+    .friend-meet-actions {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px;
+    }
+    .friend-meet-btn {
+      border: 1px solid var(--line); background: var(--surface-2); color: var(--text);
+      border-radius: 12px; padding: 11px 12px; font: inherit; font-size: 13.5px; font-weight: 750;
+      cursor: pointer; -webkit-tap-highlight-color: transparent;
+    }
+    .friend-meet-btn.primary {
+      background: var(--text); color: var(--bg); border-color: var(--text);
+    }
+
+    /* ---------- Trip Wallet: Keys & Passes ---------- */
+    .wallet-tabs {
+      display: flex; gap: 6px; margin: 0 0 14px;
+      overflow-x: auto; scrollbar-width: none;
+      touch-action: pan-x pan-y;
+    }
+    .wallet-tabs::-webkit-scrollbar { display: none; }
+    .wallet-tab {
+      flex-shrink: 0; border: 1px solid var(--line); background: var(--card);
+      color: var(--muted); border-radius: 999px; padding: 7px 12px;
+      font: inherit; font-size: 13px; font-weight: 750; cursor: pointer;
+    }
+    .wallet-tab.active { background: var(--text); color: var(--bg); border-color: var(--text); }
+    .wallet-lead {
+      margin: 0 0 12px; font-size: 13px; color: var(--muted); line-height: 1.4;
+    }
+    .wallet-keys-panel, .wallet-overview { display: grid; gap: 12px; }
+    .wallet-card {
+      border: 1px solid var(--line); border-radius: 16px;
+      background: var(--card); padding: 14px;
+      display: grid; gap: 8px;
+    }
+    .wallet-card-kicker {
+      font-size: 11px; font-weight: 800; letter-spacing: 0.04em;
+      text-transform: uppercase; color: var(--muted);
+    }
+    .wallet-card-title {
+      font-size: 17px; font-weight: 800; letter-spacing: -0.025em; line-height: 1.25;
+    }
+    .wallet-card-sub, .wallet-card-meta, .wallet-card-note, .wallet-event-name {
+      font-size: 13px; color: var(--muted); line-height: 1.35;
+    }
+    .wallet-event-name { color: var(--text); font-weight: 750; margin-top: 4px; }
+    .wallet-event-block + .wallet-event-block {
+      border-top: 1px solid var(--border); padding-top: 10px; margin-top: 4px;
+    }
+    .wallet-secret-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 0; border-top: 1px solid var(--border);
+    }
+    .wallet-secret-meta { min-width: 0; display: grid; gap: 2px; }
+    .wallet-secret-label { font-size: 11.5px; font-weight: 700; color: var(--muted); }
+    .wallet-secret-value {
+      border: 0; background: transparent; padding: 0; text-align: left;
+      font: inherit; font-size: 18px; font-weight: 800; letter-spacing: 0.08em;
+      color: var(--text); cursor: pointer;
+    }
+    .wallet-copy {
+      flex-shrink: 0; border: 1px solid var(--line); background: var(--surface-2);
+      color: var(--text); border-radius: 999px; padding: 7px 12px;
+      font: inherit; font-size: 12.5px; font-weight: 750; cursor: pointer;
+    }
+    .wallet-driver-btn {
+      width: 100%; margin-top: 4px; border: 0; border-radius: 12px;
+      background: var(--text); color: var(--bg); padding: 12px 14px;
+      font: inherit; font-size: 14px; font-weight: 800; cursor: pointer;
+    }
+    .wallet-pass-visual {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 8px 0 2px; color: var(--text);
+    }
+    .wallet-barcode { width: 120px; height: 44px; }
+    .wallet-qr {
+      width: 52px; height: 52px; padding: 4px;
+      border: 1px solid var(--line); border-radius: 8px;
+    }
+    .driver-card {
+      min-height: min(72vh, 560px); display: flex; flex-direction: column;
+      align-items: center; justify-content: center; text-align: center;
+      gap: 14px; padding: 28px 18px 36px; position: relative;
+      background: #0f1720; color: #f7f8fa; border-radius: 18px;
+    }
+    .driver-close { position: absolute; top: 10px; right: 10px; background: rgba(255,255,255,0.12); color: #fff; }
+    .driver-kicker { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.7; }
+    .driver-address { font-size: clamp(28px, 8vw, 42px); font-weight: 850; letter-spacing: -0.03em; line-height: 1.15; }
+    .driver-hood { font-size: 16px; font-weight: 700; opacity: 0.75; }
+    .driver-copy { background: rgba(255,255,255,0.12); color: #fff; border-color: transparent; }
+    @media (prefers-color-scheme: dark) {
+      .live-share-pill.is-live { background: rgba(25, 199, 107, 0.14); }
+    }
+    html.dark .live-share-pill.is-live,
+    html[data-theme="dark"] .live-share-pill.is-live {
+      background: rgba(25, 199, 107, 0.14);
+    }
+    html.dark .driver-card,
+    html[data-theme="dark"] .driver-card {
+      background: #0b1220;
+    }
+
     /* ---------- Airbnb-style stays map ---------- */
     .map-area-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 var(--gutter) 14px; padding: 9px 12px; border-radius: 12px; background: #f6f1e7; font-size: 13px; color: var(--text); }
     @media (min-width: 700px) { .map-area-note { margin-left: 0; margin-right: 0; } }

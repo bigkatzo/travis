@@ -297,6 +297,28 @@ Travis should feel native next to the calendars, wallets, maps, chats, and settl
 
 Engineering protocols and feed formats live in `docs/TECHNICAL_MASTERPLAN.md`.
 
+### 5.6 Interactive Live Trip Map
+
+Privacy-first, opt-in live friend meetups on the shared city map (Madrid demo first).
+
+- **Share location (Off by default):** A compact pill on the map lets a traveler turn sharing `Live` for a short window (`2h` / `Today` / `Trip only`). Location is never on by default and never persisted as a history trail for the product experience.
+- **Live friend avatar pins:** Active sharing group members appear as crisp circular avatar pins with a freshness label (example: `2m ago · Retiro`, `Just now · Chueca`). Tap a pin for distance/area plus 1-tap **Meet here** and **Directions**.
+- **Clean filter chips:** A single-row filter (`All · Friends · Stays · Plan`) keeps live friends alongside booked stays and Plan POIs (wedding venues such as Castillo de Viñuelas, Toledo, La Previa, voted Explore spots) without cluttering the map.
+- **Visual-first craft:** 1-finger pan / 2-finger pinch-zoom Leaflet map with no "Use two fingers to move the map" overlay, horizontal-scroll chips, and unified 36px circular close controls on sheets.
+
+Value: travelers already in the city can find each other and meet without dumping pins into the group chat.
+
+### 5.7 Trip Wallet: Check-in Keys, Codes & Passes
+
+One offline-ready Wallet surface for every door code, PNR, and pass the group needs during the trip.
+
+- **Keys & Passes tab:** Stay check-in / smart key cards, door and lockbox PINs, Wi-Fi passwords, flight PNRs, and wedding/event access codes live inside Travis Wallet (reachable in 1 tap from Overview, Settings, or the map via `Keys & Passes`).
+- **Tap-to-reveal + 1-tap Copy:** Sensitive PINs and codes stay hidden until tapped, then copy with a clean toast. No walls of text.
+- **Show to Driver:** Full-screen, big-text local-language address card for taxis and rideshares.
+- **Offline-first feel:** Passes cache on-device so weak roaming still shows the door code at the lockbox.
+
+Value: the Captain stops screenshotting lockbox codes into WhatsApp; every traveler has the same trusted Wallet for the trip.
+
 ---
 
 ## 6. Expansion Roadmap Across Industries
