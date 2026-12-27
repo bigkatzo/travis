@@ -2679,15 +2679,85 @@
       width: max-content;
       box-sizing: border-box;
       background: var(--deep-forest); color: var(--cloud-white); padding: 11px 18px; border-radius: var(--pill);
-      font-size: 13.5px; font-weight: 600; z-index: 2000; opacity: 0; pointer-events: none;
+      border: 1px solid transparent;
+      font-size: 13.5px; font-weight: 700; z-index: 2000; opacity: 0; pointer-events: none;
       white-space: normal; text-align: center;
       box-shadow: var(--shadow-float);
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      letter-spacing: -0.01em;
       /* Keep Motion y/scale from dropping the horizontal center (left: 50%). */
       --toast-x: -50%;
     }
-    .toast svg { width: 15px; height: 15px; flex-shrink: 0; }
+    .toast svg { width: 15px; height: 15px; flex-shrink: 0; stroke-width: 2.6; }
     .toast > span { min-width: 0; }
+    /* Vote toasts: solid semantic pills (match Yes / Maybe / No controls) */
+    .toast.tone-yes {
+      background: #19C76B;
+      color: #04140c;
+      border-color: transparent;
+      box-shadow: 0 10px 28px rgba(25, 199, 107, 0.32);
+    }
+    .toast.tone-maybe {
+      background: #f0a500;
+      color: #1a1400;
+      border-color: transparent;
+      box-shadow: 0 10px 28px rgba(240, 165, 0, 0.3);
+    }
+    .toast.tone-no {
+      background: #c13515;
+      color: #fff;
+      border-color: transparent;
+      box-shadow: 0 10px 28px rgba(193, 53, 21, 0.3);
+    }
+    .toast.tone-neutral {
+      background: var(--deep-forest);
+      color: var(--cloud-white);
+      border-color: transparent;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .toast.tone-yes {
+        background: #19C76B;
+        color: #04140c;
+        box-shadow: 0 10px 28px rgba(25, 199, 107, 0.28);
+      }
+      :root:not([data-theme="light"]) .toast.tone-maybe {
+        background: #FBBF24;
+        color: #1a1400;
+        box-shadow: 0 10px 28px rgba(251, 191, 36, 0.26);
+      }
+      :root:not([data-theme="light"]) .toast.tone-no {
+        background: #F87171;
+        color: #1a0505;
+        box-shadow: 0 10px 28px rgba(248, 113, 113, 0.26);
+      }
+      :root:not([data-theme="light"]) .toast.tone-neutral {
+        background: var(--card-elevated);
+        color: var(--text);
+        border-color: var(--border);
+        box-shadow: var(--shadow-float);
+      }
+    }
+    html[data-theme="dark"] .toast.tone-yes {
+      background: #19C76B;
+      color: #04140c;
+      box-shadow: 0 10px 28px rgba(25, 199, 107, 0.28);
+    }
+    html[data-theme="dark"] .toast.tone-maybe {
+      background: #FBBF24;
+      color: #1a1400;
+      box-shadow: 0 10px 28px rgba(251, 191, 36, 0.26);
+    }
+    html[data-theme="dark"] .toast.tone-no {
+      background: #F87171;
+      color: #1a0505;
+      box-shadow: 0 10px 28px rgba(248, 113, 113, 0.26);
+    }
+    html[data-theme="dark"] .toast.tone-neutral {
+      background: var(--card-elevated);
+      color: var(--text);
+      border-color: var(--border);
+      box-shadow: var(--shadow-float);
+    }
 
     /* Soft post-vote sign-in nudge (floats above the dock; no layout shift) */
     .signin-nudge {
@@ -5553,7 +5623,7 @@
         .ch-tab-link { background: var(--card-elevated); color: var(--text); border-color: var(--border); }
         .pbubble, .mcluster.picks, .pin.sight { background: var(--card-elevated); color: var(--text); border-color: var(--border); }
         .gal-dots span.on { background: #fff; }
-                .toast { background: var(--card-elevated); color: var(--text); border: 1px solid var(--border); }
+                .toast:not(.tone-yes):not(.tone-maybe):not(.tone-no) { background: var(--card-elevated); color: var(--text); border: 1px solid var(--border); }
         .map-area-note { background: #252936; color: var(--text); }
         .f-logo-fallback { background: var(--surface-2); border-color: var(--border); color: var(--muted); }
         .photo-badge, .photo-tally { background: rgba(34, 37, 49, 0.94); color: var(--text); }
@@ -5638,7 +5708,7 @@
       .ch-tab-link { background: var(--card-elevated); color: var(--text); border-color: var(--border); }
       .pbubble, .mcluster.picks, .pin.sight { background: var(--card-elevated); color: var(--text); border-color: var(--border); }
       .gal-dots span.on { background: #fff; }
-            .toast { background: var(--card-elevated); color: var(--text); border: 1px solid var(--border); }
+            .toast:not(.tone-yes):not(.tone-maybe):not(.tone-no) { background: var(--card-elevated); color: var(--text); border: 1px solid var(--border); }
       .map-area-note { background: #252936; color: var(--text); }
       .f-logo-fallback { background: var(--surface-2); border-color: var(--border); color: var(--muted); }
       .photo-badge, .photo-tally { background: rgba(34, 37, 49, 0.94); color: var(--text); }
