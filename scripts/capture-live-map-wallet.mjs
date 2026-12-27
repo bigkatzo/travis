@@ -47,25 +47,24 @@ const fab = page.locator("#staysViewFab");
 await fab.waitFor({ timeout: 15000 });
 await fab.click();
 await page.waitForSelector("#tripMap", { timeout: 15000 });
-await page.waitForTimeout(1500);
+await page.waitForTimeout(1200);
 
-// Turn on live share (demo/geolocation)
+// Friends-first filter (default) + turn Live on via compact duration popover
+const friendsChip = page.locator('[data-live-filter="friends"]');
+if (await friendsChip.count()) await friendsChip.click();
 const share = page.locator("#liveShareToggle");
 await share.waitFor({ timeout: 10000 });
 await share.click();
-await page.waitForTimeout(1200);
+await page.waitForSelector("#liveDurPop:not([hidden])", { timeout: 5000 });
+await page.locator('#liveDurPop [data-live-dur="2h"]').click();
+await page.waitForTimeout(900);
 
-// Ensure All filter so friends + stays show
-const allChip = page.locator('[data-live-filter="all"]');
-if (await allChip.count()) await allChip.click();
-await page.waitForTimeout(800);
-
-// Wait for friend pins
-await page.waitForSelector(".friend-pin", { timeout: 10000 }).catch(() => {});
-await page.waitForTimeout(600);
+// Wait for friend pins with name badges / avatars; let toast fade
+await page.waitForSelector(".friend-pin-name", { timeout: 10000 });
+await page.waitForTimeout(2200);
 await shot(page, "live-trip-map-mobile.png");
 
-// Open Wallet Keys & Passes from map shortcut
+// Open Wallet Keys & Passes from compact Keys chip
 await page.locator("#mapWalletBtn").click();
 await page.waitForSelector(".wallet-card", { timeout: 10000 });
 await page.waitForTimeout(700);

@@ -2442,36 +2442,46 @@ function renderMapShell() {
   }
   hydrateLiveShareFromStorage();
   el.innerHTML =
-    '<div class="live-map-chrome">' +
-      '<div class="live-map-toprow">' +
-        '<button type="button" class="live-share-pill" id="liveShareToggle" aria-pressed="false">' +
+    '<div class="map-box">' +
+      '<div class="live-map-float" id="liveMapFloat">' +
+        '<button type="button" class="live-share-pill" id="liveShareToggle" aria-pressed="false" aria-haspopup="true" aria-expanded="false">' +
           '<span class="live-share-dot" aria-hidden="true"></span>' +
-          '<span class="live-share-label">Share location</span>' +
-          '<span class="live-share-state">Off</span>' +
+          '<span class="live-share-label" id="liveShareLabel">Share</span>' +
         "</button>" +
-        '<button type="button" class="live-wallet-chip" id="mapWalletBtn" aria-label="Open Keys and Passes">Keys &amp; Passes</button>' +
+        '<div class="live-filter-chips" id="liveMapFilters" role="tablist" aria-label="Map filters">' +
+          LIVE_MAP_FILTERS.map(f =>
+            '<button type="button" class="live-filter-chip' + (state.liveMapFilter === f.id ? " active" : "") + '" role="tab" aria-selected="' + (state.liveMapFilter === f.id) + '" data-live-filter="' + f.id + '">' + esc(f.label) + "</button>"
+          ).join("") +
+        "</div>" +
+        '<button type="button" class="live-keys-chip" id="mapWalletBtn" aria-label="Open Keys and Passes">Keys</button>' +
+        '<div class="live-dur-pop" id="liveDurPop" hidden role="menu" aria-label="Share duration">' +
+          '<button type="button" class="live-dur-chip" data-live-dur="off" role="menuitem">Off</button>' +
+          LIVE_SHARE_DURATIONS.map(d =>
+            '<button type="button" class="live-dur-chip" data-live-dur="' + d.id + '" role="menuitem">' + esc(d.label === "Trip only" ? "Trip" : d.label) + "</button>"
+          ).join("") +
+        "</div>" +
       "</div>" +
-      '<div class="live-share-durs" id="liveShareDurs" hidden role="group" aria-label="Share duration">' +
-        LIVE_SHARE_DURATIONS.map(d =>
-          '<button type="button" class="live-dur-chip" data-live-dur="' + d.id + '">' + esc(d.label) + "</button>"
-        ).join("") +
-      "</div>" +
-      '<div class="live-filter-chips" id="liveMapFilters" role="tablist" aria-label="Map filters">' +
-        LIVE_MAP_FILTERS.map(f =>
-          '<button type="button" class="live-filter-chip' + (state.liveMapFilter === f.id ? " active" : "") + '" role="tab" aria-selected="' + (state.liveMapFilter === f.id) + '" data-live-filter="' + f.id + '">' + esc(f.label) + "</button>"
-        ).join("") +
-      "</div>" +
+      '<div id="tripMap"></div>' +
+      '<div class="friend-meet-card" id="friendMeetCard" hidden></div>' +
+      '<div class="map-preview" id="mapPreview" hidden><div class="map-preview-track" id="mapPreviewTrack"></div></div>' +
     "</div>" +
-    '<div class="map-areas" id="mapAreaChips" role="group" aria-label="Areas"></div>' +
-    '<div class="map-box"><div id="tripMap"></div>' +
-    '<div class="friend-meet-card" id="friendMeetCard" hidden></div>' +
-    '<div class="map-preview" id="mapPreview" hidden><div class="map-preview-track" id="mapPreviewTrack"></div></div></div>' +
+    '<div class="map-areas" id="mapAreaChips" hidden role="group" aria-label="Areas"></div>' +
     '<div class="map-area-foot" id="mapAreaFoot"></div>';
-  document.getElementById("liveShareToggle")?.addEventListener("click", () => toggleLiveShare());
-  document.getElementById("liveShareDurs")?.addEventListener("click", e => {
+  document.getElementById("liveShareToggle")?.addEventListener("click", e => {
+    e.stopPropagation();
+    toggleLiveDurPopover();
+  });
+  document.getElementById("liveDurPop")?.addEventListener("click", e => {
     const b = e.target.closest("[data-live-dur]");
     if (!b) return;
-    setLiveShareDuration(b.dataset.liveDur);
+    e.stopPropagation();
+    const id = b.dataset.liveDur;
+    if (id === "off") stopLiveShare();
+    else {
+      if (!state.liveShare?.on) startLiveShareTracking();
+      setLiveShareDuration(id);
+    }
+    closeLiveDurPopover();
   });
   document.getElementById("mapWalletBtn")?.addEventListener("click", () => openWalletSheet({ tab: "keys" }));
   document.getElementById("liveMapFilters")?.addEventListener("click", e => {
@@ -2480,18 +2490,6 @@ function renderMapShell() {
     state.liveMapFilter = b.dataset.liveFilter;
     syncLiveFilterChips();
     applyLiveMapFilter();
-  });
-  document.getElementById("mapAreaChips").addEventListener("click", e => {
-    const b = e.target.closest("[data-hood]");
-    if (!b) return;
-    toggleArea(b.dataset.hood);
-    state.mapArea = false;
-    closePreview();
-    closeFriendCard();
-    renderAreaPills();
-    refreshMapData(false);
-    fitSelectedAreas(true);
-    renderStaysListOnly();
   });
   const track = document.getElementById("mapPreviewTrack");
   track.addEventListener("click", e => {
@@ -2532,6 +2530,7 @@ function renderMapShell() {
     }
   });
   syncLiveSharePill();
+  syncLiveFilterChips();
 }
 function syncLiveFilterChips() {
   document.querySelectorAll("#liveMapFilters [data-live-filter]").forEach(b => {
@@ -2539,24 +2538,38 @@ function syncLiveFilterChips() {
     b.classList.toggle("active", on);
     b.setAttribute("aria-selected", on ? "true" : "false");
   });
-  const areas = document.getElementById("mapAreaChips");
-  if (areas) areas.hidden = state.liveMapFilter === "friends";
 }
 function syncLiveSharePill() {
   const btn = document.getElementById("liveShareToggle");
-  const durs = document.getElementById("liveShareDurs");
+  const label = document.getElementById("liveShareLabel");
+  const pop = document.getElementById("liveDurPop");
   if (!btn) return;
   const on = !!state.liveShare?.on;
   btn.classList.toggle("is-live", on);
   btn.setAttribute("aria-pressed", on ? "true" : "false");
-  const stateEl = btn.querySelector(".live-share-state");
-  if (stateEl) stateEl.textContent = on ? "Live" : "Off";
-  if (durs) {
-    durs.hidden = !on;
-    durs.querySelectorAll("[data-live-dur]").forEach(b => {
-      b.classList.toggle("active", b.dataset.liveDur === (state.liveShare?.duration || "2h"));
+  if (label) label.textContent = on ? "Live" : "Share";
+  if (pop) {
+    pop.querySelectorAll("[data-live-dur]").forEach(b => {
+      const id = b.dataset.liveDur;
+      const active = on ? id === (state.liveShare?.duration || "2h") : id === "off";
+      b.classList.toggle("active", active);
     });
   }
+}
+function toggleLiveDurPopover() {
+  const pop = document.getElementById("liveDurPop");
+  const btn = document.getElementById("liveShareToggle");
+  if (!pop) return;
+  const open = pop.hidden;
+  pop.hidden = !open;
+  btn?.setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) syncLiveSharePill();
+}
+function closeLiveDurPopover() {
+  const pop = document.getElementById("liveDurPop");
+  const btn = document.getElementById("liveShareToggle");
+  if (pop) pop.hidden = true;
+  btn?.setAttribute("aria-expanded", "false");
 }
 function applyLiveMapFilter() {
   if (!tripMap) return;
@@ -2670,20 +2683,28 @@ function updateSelectedStyles() {
   document.querySelectorAll("#tripMap .pbubble[data-stay]").forEach(el => el.classList.toggle("selected", el.dataset.stay === selectedStayId));
 }
 
+function friendShortName(profile) {
+  return String(profile?.label || profile?.id || "Friend").trim() || "Friend";
+}
 function friendAvatarIcon(L, profile, freshness) {
-  const src = profile?.avatar
-    ? '<img src="' + esc(profile.avatar) + '" alt="" loading="eager" decoding="async" />'
-    : '<span>' + esc(profile?.initials || "?") + "</span>";
+  const name = friendShortName(profile);
+  const initials = esc(profile?.initials || name.slice(0, 2).toUpperCase());
   const ring = profile?.color || "#19C76B";
+  const img = profile?.avatar
+    ? '<img src="' + esc(profile.avatar) + '" alt="" loading="eager" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()" />'
+    : "";
   return L.divIcon({
     className: "friend-pin-wrap",
     html:
-      '<button type="button" class="friend-pin" style="--friend-ring:' + ring + '" data-friend="' + esc(profile?.id || "") + '" aria-label="' + esc((profile?.label || "Friend") + " · " + freshness) + '">' +
-        '<span class="friend-pin-av">' + src + "</span>" +
-        '<span class="friend-pin-fresh">' + esc(freshness) + "</span>" +
+      '<button type="button" class="friend-pin" style="--friend-ring:' + ring + '" data-friend="' + esc(profile?.id || "") + '" aria-label="' + esc(name + " · " + freshness) + '">' +
+        '<span class="friend-pin-av">' +
+          '<span class="friend-pin-initials" aria-hidden="true">' + initials + "</span>" +
+          img +
+        "</span>" +
+        '<span class="friend-pin-name">' + esc(name) + "</span>" +
       "</button>",
-    iconSize: [56, 64],
-    iconAnchor: [28, 58],
+    iconSize: null,
+    iconAnchor: [28, 52],
   });
 }
 function planPoiIcon(L, poi) {
@@ -2977,7 +2998,7 @@ function renderMap() {
     L.control.zoom({ position: "topright" }).addTo(tripMap);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(tripMap);
     tripMap.setView(CITY_CENTER, defaultZoom());
-    tripMap.on("click", () => { closePreview(); closeFriendCard(); });
+    tripMap.on("click", () => { closePreview(); closeFriendCard(); closeLiveDurPopover(); });
     tripMap.on("moveend zoomend", onMapMoved);
     refreshMapData(false);
     setTimeout(() => {
@@ -3199,6 +3220,9 @@ let mapFocusAreas = false;
 function isDesktopLayout() {
   try { return window.matchMedia("(min-width: 1024px)").matches; } catch { return false; }
 }
+function isStaysMapImmersive() {
+  return state.nav === "explore" && state.exploreTab === "stays" && state.staysView === "map";
+}
 function setStaysView(mode) {
   state.staysView = mode === "map" ? "map" : "list";
   const mapOn = state.staysView === "map";
@@ -3207,17 +3231,22 @@ function setStaysView(mode) {
   document.getElementById("staysGrid").classList.toggle("hidden", mapOn && !split);
   document.getElementById("stayDeck").classList.toggle("map-hidden", mapOn);
   document.getElementById("explore-stays")?.classList.toggle("map-mode", mapOn);
+  document.body.classList.toggle("map-immersive", isStaysMapImmersive());
+  document.getElementById("planChrome")?.classList.toggle("map-immersive", isStaysMapImmersive());
   const fab = document.getElementById("staysViewFab");
   if (fab) fab.innerHTML = mapOn ? LIST_SVG + "List" : MAP_SVG + "Map";
+  syncPlanChromePin();
   if (mapOn) {
     if (!split) {
-      const pad = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--plan-chrome-pad")) || 148;
-      const top = (document.getElementById("explore-stays") || document.getElementById("view-explore")).getBoundingClientRect().top + window.scrollY - pad - 8;
-      window.scrollTo({ top: Math.max(0, top), behavior: "auto" });
+      window.scrollTo({ top: 0, behavior: "auto" });
+      if (typeof window.__syncPlanChromeMetrics === "function") window.__syncPlanChromeMetrics();
     }
     renderStays();
     renderMap();
-  } else renderStays();
+  } else {
+    closeLiveDurPopover();
+    renderStays();
+  }
 }
 
 function setPlanTab(tab) {
@@ -3696,7 +3725,7 @@ const state = {
   foodFilter: "all",
   guideImports: { version: 1, food: [], activities: [], stays: [] },
   mapLayers: { stays: true, picks: false, sights: false },
-  liveMapFilter: "all",
+  liveMapFilter: "friends",
   liveShare: { on: false, duration: "2h", expiresAt: null, demo: false },
   meetPin: null,
   staysView: "list",
@@ -7162,7 +7191,8 @@ function syncDatesChromeForNav({ animate = false } = {}) {
   header.setAttribute("data-primary-nav", primary);
   if (!animate) header.classList.add("chrome-nav-sync");
   // Off Explore always collapse the strip; on Explore respect datesOpen.
-  const showStrip = explore && state.datesOpen !== false;
+  // Map immersive mode also collapses list-only date chips so the map dominates.
+  const showStrip = explore && state.datesOpen !== false && !isStaysMapImmersive();
   header.classList.toggle("dates-collapsed", !showStrip);
   syncDatesToggleBtn();
   if (typeof window.__syncPlanChromeMetrics === "function") window.__syncPlanChromeMetrics();
@@ -7402,10 +7432,14 @@ function syncPlanChromePin() {
   // Explore is the only primary tab that needs sub-tabs + filter bands in sticky chrome.
   // Plan / Votes / Tab keep a clean top app bar so content starts ~12–16px below it
   // (no dead blank gap from leftover pin rows).
+  const mapImmersive = isStaysMapImmersive();
+  document.body.classList.toggle("map-immersive", mapImmersive);
+  document.getElementById("planChrome")?.classList.toggle("map-immersive", mapImmersive);
   document.getElementById("exploreTabsBand")?.classList.toggle("hidden", !explore);
   document.getElementById("planTabsBand")?.classList.add("hidden");
   document.getElementById("pinFiltersFlights")?.classList.toggle("hidden", !(explore && state.exploreTab === "flights"));
-  document.getElementById("pinFiltersStays")?.classList.toggle("hidden", !(explore && state.exploreTab === "stays"));
+  // Map mode hides list-only stay filters so the interactive map owns the viewport.
+  document.getElementById("pinFiltersStays")?.classList.toggle("hidden", !(explore && state.exploreTab === "stays") || mapImmersive);
   document.getElementById("pinFiltersActivities")?.classList.toggle("hidden", !(explore && state.exploreTab === "activities"));
   document.getElementById("actFoodSubFilters")?.classList.toggle("hidden", !(explore && state.exploreTab === "activities" && state.actSection === "food"));
   document.getElementById("pinFiltersVotes")?.classList.add("hidden");
