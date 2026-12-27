@@ -90,7 +90,7 @@ export function JoinTripModal({ open, onClose, onJoin }: Props) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full max-w-none rounded-t-[20px] border border-b-0 border-[var(--border)] bg-[var(--card)] px-4 pt-4 pb-[calc(24px+env(safe-area-inset-bottom,0px))] shadow-[var(--shadow-float)] sm:max-w-[360px] sm:rounded-[20px] sm:border-b sm:p-5"
+        className="w-full max-w-none overflow-x-clip overscroll-x-none touch-pan-y rounded-t-[20px] border border-b-0 border-[var(--border)] bg-[var(--card)] px-4 pt-4 pb-[calc(24px+env(safe-area-inset-bottom,0px))] shadow-[var(--shadow-float)] sm:max-w-[360px] sm:rounded-[20px] sm:border-b sm:p-5"
       >
         <div className="flex items-start justify-between gap-3">
           <p
