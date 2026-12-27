@@ -13,31 +13,31 @@ const FAQS = [
     id: "free",
     question: "Is Travis free?",
     answer:
-      "Yes. Planning, voting, and splitting expenses in the same currency are free for the whole group. We earn partner commissions when your group books, so the trip itself stays free.",
+      "Yes. Planning, voting, and splitting trip costs are free for your whole group. Paid upgrades and optional booking or payment features are always shown clearly up front.",
   },
   {
     id: "download",
     question: "Does everyone need to download the app?",
     answer:
-      "Not at all. Travis works in the app, on the web from one shared trip link, and right inside WhatsApp, Discord, Telegram, and SMS. Friends can jump in and vote without signing up.",
+      "No. Use Travis on the web, in the app, or right inside WhatsApp, Discord, Telegram, and SMS. Send one trip link and friends can jump in and vote with no sign-up.",
   },
   {
     id: "book",
     question: "Can Travis actually book flights and hotels?",
     answer:
-      "Yes. Travis finds live flights, stays, and experiences and can book them for you through travel partners, either with a ready-to-pay checkout link or opt-in Travis Vault checkout. Every booking lands straight in your group's Tab.",
+      "Yes. Travis finds live flights, stays, and experiences and can book them for you through travel partners, either with a ready-to-pay link or automatic checkout through your Travis Vault. Every booking lands straight in your group's Tab.",
   },
   {
     id: "prices",
     question: "Where does it get its prices?",
     answer:
-      "Straight from major airlines, hotels, villas, and experience partners. Prices refresh as your group decides and show up per person in everyone's currency.",
+      "Live rates straight from major airlines, hotels, villas, and experience partners. Prices stay fresh while your group decides and convert per person into everyone's currency.",
   },
   {
     id: "approval",
     question: "Does it require my approval before spending money?",
     answer:
-      "You choose how much control Travis gets. By default nothing is ever charged without your go-ahead, and you can set spend caps, Passkey approvals, or hit a one-tap Kill Switch anytime in Travis Vault.",
+      "You decide how much control Travis has. Nothing is ever charged without your approval by default, and you can set spend limits, require Passkey confirmation, or freeze everything in one tap.",
   },
 ] as const;
 
