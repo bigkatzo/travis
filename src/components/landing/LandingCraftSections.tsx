@@ -701,7 +701,7 @@ export function DarkFooter() {
   return (
     <footer
       data-header-theme="dark"
-      className="scroll-mt-[3.75rem] bg-[#0B1215] px-5 pb-10 pt-12 text-white sm:px-8 sm:pb-12 sm:pt-14 md:scroll-mt-[4.75rem]"
+      className="scroll-mt-[3.75rem] bg-[#0B1215] px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-12 text-white sm:px-8 sm:pb-[calc(3rem+env(safe-area-inset-bottom))] sm:pt-14 md:scroll-mt-[4.75rem]"
     >
       <div className="mx-auto max-w-6xl">
         <div className="flex flex-col gap-9 sm:gap-10 lg:flex-row lg:items-start lg:justify-between lg:gap-16">
