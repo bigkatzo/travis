@@ -31,6 +31,7 @@ import {
   GroupChatSection,
   TellTravisSection,
 } from "@/components/landing/LandingCraftSections";
+import { FaqSection } from "@/components/landing/FaqSection";
 import {
   DestinationWash,
   SHOW_DESTINATION_SILHOUETTES,
@@ -626,6 +627,7 @@ export function LandingPage() {
       <BenefitSection item={BENEFITS[3]} index={3} />
       <BenefitSection item={BENEFITS[4]} index={4} />
       <BenefitSection item={BENEFITS[5]} index={5} />
+      <FaqSection />
 
       <section
         id="start"
