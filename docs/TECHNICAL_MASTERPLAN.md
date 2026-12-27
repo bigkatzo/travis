@@ -299,7 +299,7 @@ Passes regenerate when PNR, gate, room, or ticket QR changes; cancelled bookings
 
 ### Live Location Presence (Interactive Live Trip Map)
 
-Opt-in ephemeral location for in-city friend meetups. Product intent: `docs/PRODUCT_BIBLE.md` §5.6. **UI home:** Summary Live Map card + fullscreen Live Map stage (not a dock tab).
+Opt-in ephemeral location for in-city friend meetups. Product intent: `docs/PRODUCT_BIBLE.md` §5.6. **UI home (day-1):** standalone Next.js route `/map`. No Summary card, dock tab, or header wiring on `/plan` or `/t/*` yet.
 
 | Concern | Spec |
 | --- | --- |
@@ -315,18 +315,18 @@ Map UI layers stay client-filterable (`All · Friends · Stays · Plan`) over Le
 
 ### Trip Wallet (Payments, Vault, Apps, Bookings, Activity)
 
-Cohesive per-trip Wallet surface. Product intent: `docs/PRODUCT_BIBLE.md` §5.7. **UI entry:** top-left Travis header hub menu (also shortcuts Settings / Appearance / All Trips). Bottom dock stays free of Wallet/Map tabs.
+Cohesive per-trip Wallet surface. Product intent: `docs/PRODUCT_BIBLE.md` §5.7. **UI home (day-1):** standalone Next.js routes `/wallet` (full Wallet) and `/keys` (booking codes and confirmations). Existing trip chrome (Summary, header, dock) stays free of Wallet/Map entry points until a later wiring pass.
 
 | Concern | Spec |
 | --- | --- |
 | **Payments ledger** | Client demo balance + `trip_wallet_tx` style rows for Fund / Withdraw / P2P Send. Production posts to Tab-compatible ledger with currency FX via existing trip currency selector. |
 | **Vault Secrets** | Identity fields (passport, KTN, FF numbers, dietary/medical, emergency) behind the Identity & Booking PII Vault (`docs/SECURITY_VAULT_ARCHITECTURE.md`). Demo seeds localStorage only; production uses aliases + Passkey step-up on reveal. |
 | **Linked & Synced Apps** | Payment method connections (Apple Pay, Venmo, Wise, Mercado Pago, bank/debit, USDC/Solana via Privy) plus sync connectors (email parse, Apple/Google Wallet, Google Calendar, loyalty). Connection state is per traveler; Fund/Withdraw sheets only list connected payment apps. |
-| **Bookings / Keys** | `trip_wallet_bookings` (kinds: `flight` / `stay` / `transfer` / `event`). Sensitive fields ciphertext only. UI uses tactile preview cards with a clean Three.js stage hook for later holographic tickets / 3D keys / event passes (no Three.js in day-1). |
+| **Bookings / Keys** | `trip_wallet_bookings` (kinds: `flight` / `stay` / `transfer` / `event`). Sensitive fields ciphertext only. `/keys` renders physical-feel preview cards with a clean Three.js stage hook for later holographic tickets / 3D keys / event passes (no Three.js and no placeholder footer in day-1). |
 | **Trust boundary** | Sensitive access codes and traveler PII stay Vault-isolated. Application servers and LLMs receive aliases / reveal tokens, never raw codes in prompts or logs. |
 | **RLS** | Confirmed trip members only. Captains may mint/rotate bookings; leavers lose read immediately. |
 | **Offline-first** | Sealed cache to IndexedDB (and Service Worker). Day-1 Madrid demo seeds `localStorage` keys under `travis_trip_{id}_wallet_*_v1`. |
-| **UI contract** | Balance hero + Fund/Withdraw/Send; segmented tabs Bookings / Vault / Apps / Activity; tap-to-reveal + Copy; Show-to-Driver full-screen address. Unified 36px circular SVG close on every sheet/hub. |
+| **UI contract** | Balance hero + Fund/Withdraw/Send; segmented tabs Bookings / Vault / Apps / Activity; tap-to-reveal + Copy; Show-to-Driver full-screen address. Unified 36px circular SVG close on every sheet. |
 
 ---
 

@@ -6,11 +6,14 @@ import { Travis } from "@/components/travis/Travis";
 
 const CTA_HREF = "/app/create";
 const SHOW_THRESHOLD = 0.35;
+const CLOSING_CTA_THRESHOLD = 0.85;
+const FOOTER_HIDE_OFFSET_PX = 24;
 const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
 
 /**
  * Mobile-only floating bottom CTA. Hidden through the hero and purple
  * Meet Travis band; fades in once that section scrolls past ~35% of the viewport.
+ * Hides again when the closing CTA or footer enters view so links stay tappable.
  */
 export function FloatingStartTripCta() {
   const [visible, setVisible] = useState(false);
@@ -18,10 +21,44 @@ export function FloatingStartTripCta() {
   useEffect(() => {
     let raf = 0;
     let meetEl: HTMLElement | null = null;
+    let closingEl: HTMLElement | null = null;
+    let footerEl: HTMLElement | null = null;
 
     const resolveMeet = () => {
       meetEl = document.getElementById("meet-travis");
       return meetEl;
+    };
+
+    const resolveClosing = () => {
+      closingEl =
+        document.getElementById("start") ??
+        document.querySelector<HTMLElement>('[data-benefit="closing"]');
+      return closingEl;
+    };
+
+    const resolveFooter = () => {
+      footerEl = document.querySelector("footer");
+      return footerEl;
+    };
+
+    const nearClosingOrFooter = () => {
+      const footer = footerEl ?? resolveFooter();
+      if (footer) {
+        const footerTop = footer.getBoundingClientRect().top;
+        if (footerTop <= window.innerHeight - FOOTER_HIDE_OFFSET_PX) {
+          return true;
+        }
+      }
+
+      const closing = closingEl ?? resolveClosing();
+      if (closing) {
+        const closingTop = closing.getBoundingClientRect().top;
+        if (closingTop <= window.innerHeight * CLOSING_CTA_THRESHOLD) {
+          return true;
+        }
+      }
+
+      return false;
     };
 
     const sync = () => {
@@ -31,8 +68,9 @@ export function FloatingStartTripCta() {
         setVisible(false);
         return;
       }
-      const past = el.getBoundingClientRect().bottom <= window.innerHeight * SHOW_THRESHOLD;
-      setVisible(past);
+      const pastMeet =
+        el.getBoundingClientRect().bottom <= window.innerHeight * SHOW_THRESHOLD;
+      setVisible(pastMeet && !nearClosingOrFooter());
     };
 
     const onScrollOrResize = () => {
@@ -41,6 +79,8 @@ export function FloatingStartTripCta() {
     };
 
     resolveMeet();
+    resolveClosing();
+    resolveFooter();
     sync();
     window.addEventListener("scroll", onScrollOrResize, { passive: true });
     window.addEventListener("resize", onScrollOrResize);
