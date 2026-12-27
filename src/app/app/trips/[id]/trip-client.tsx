@@ -993,10 +993,14 @@ export default function TripPage() {
               </div>
               <button
                 type="button"
-                className="text-sm font-semibold touch-manipulation"
+                aria-label="Close"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--surface-2)] text-[var(--foreground)] transition hover:bg-[var(--surface)] active:scale-95 touch-manipulation"
                 onClick={() => setAssistantOpen(false)}
               >
-                Close
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
               </button>
             </div>
             <div
