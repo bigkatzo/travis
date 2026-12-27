@@ -1,7 +1,9 @@
 import { Suspense } from "react";
+import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { NOINDEX_ROBOTS, SITE_URL } from "@/lib/seo";
+import { isValidShareCodeFormat } from "@/lib/share-code";
 import {
   invitePosterDescription,
   invitePosterTitle,
@@ -14,6 +16,9 @@ type Props = { params: Promise<{ code: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { code } = await params;
+  if (!isValidShareCodeFormat(code)) {
+    return { title: "Not found", robots: NOINDEX_ROBOTS };
+  }
   const poster = resolveTripInvitePoster(code);
   const normalized = poster.code || "trip";
   const tabTitle = inviteTabTitle(poster);
@@ -54,6 +59,7 @@ function Fallback() {
 
 async function JoinByCodeGate({ params }: Props) {
   const { code } = await params;
+  if (!isValidShareCodeFormat(code)) notFound();
   return <JoinByCodePage code={code} />;
 }
 

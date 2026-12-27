@@ -317,10 +317,17 @@ function JoinArrivalScreen({
   );
 }
 
-export default function JoinByCodePage({ code: rawCode }: { code: string }) {
+export default function JoinByCodePage({
+  code: rawCode,
+  initialTab,
+}: {
+  code: string;
+  /** Path section from `/t/<code>/<section>` soft-nav fallback. */
+  initialTab?: string | null;
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const tab = searchParams.get("tab");
+  const tab = initialTab || searchParams.get("tab");
   const {
     ready,
     currentUser,

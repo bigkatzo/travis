@@ -1,5 +1,3 @@
-"use client";
-
 /**
  * Full-viewport plan workspace while the address bar stays on `/t/<code>`.
  * Loads `/plan/index.html` (not `/plan`) so legacy `/plan?trip=` → `/t/<code>`

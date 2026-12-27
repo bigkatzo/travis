@@ -81,6 +81,17 @@ import {
   simplifyDebts,
   computeBalances,
 } from "/plan/tab-math.js";
+import {
+  dismissOverlayViaHistory,
+  installNavHistory,
+  isApplyingHistory,
+  noteOverlayClosed,
+  onHistoryChange,
+  parseWorkspaceLocation,
+  pushOverlayHistory,
+  syncViewHistory,
+  workspacePathname,
+} from "/plan/nav-history.js";
 
 /* ------------------------------------------------------------------
    Motion libraries (vendored in /vendor so the static deploy is self-contained)
@@ -3010,16 +3021,18 @@ function applySavedUiState() {
     state[k] = saved[k];
   }
   migrateLegacyNav();
-  const exploreParam = params.get("explore");
+  const exploreParam = params.get("explore") || params.get("sub") || exploreTabFromWorkspaceLocation();
   if (exploreParam === "food") {
     state.exploreTab = "activities";
     state.actSection = "food";
   } else if (EXPLORE_TABS.includes(exploreParam)) {
     state.exploreTab = exploreParam;
   }
-  // Load/refresh always opens Summary unless an explicit ?tab= deep link is present.
+  // Path section wins; else legacy ?tab=; else Summary on bare `/t/<code>` or `/plan`.
+  const pathNav = navFromWorkspaceLocation();
   const tabParam = params.get("tab");
-  if (tabParam === "votes") state.nav = "results";
+  if (pathNav && pathNav !== "home") state.nav = pathNav;
+  else if (tabParam === "votes") state.nav = "results";
   else if (tabParam && VIEWS.includes(tabParam)) state.nav = tabParam;
   else state.nav = "home";
   if (!VIEWS.includes(state.nav)) state.nav = "home";
@@ -3157,17 +3170,25 @@ function redirectLegacyPlanQueryToSharePath() {
     if (!code) return;
     const next = new URL(`/t/${code}`, location.origin);
     const tab = params.get("tab");
-    if (tab) next.searchParams.set("tab", tab);
+    // Prefer path sections over legacy ?tab= when we already know the mapping.
+    if (tab === "votes") next.pathname = `/t/${code}/votes`;
+    else if (tab === "explore" || tab === "plan" || tab === "tab") next.pathname = `/t/${code}/${tab}`;
+    else if (tab) next.searchParams.set("tab", tab);
+    const explore = params.get("explore") || params.get("sub");
+    if (explore && (tab === "explore" || !tab)) {
+      next.pathname = `/t/${code}/explore`;
+      if (explore !== "flights") next.searchParams.set("sub", explore === "food" ? "activities" : explore);
+    }
     next.hash = location.hash;
     location.replace(next.pathname + next.search + next.hash);
   } catch {}
 }
 redirectLegacyPlanQueryToSharePath();
 
-/** Active trip id from `/t/<code>` path or legacy `?trip=`. */
+/** Active trip id from `/t/<code>` path (optional section) or legacy `?trip=`. */
 function activeTripIdFromPath() {
   try {
-    const m = location.pathname.match(/^\/t\/([A-Za-z0-9_-]+)\/?$/i);
+    const m = workspacePathname().match(/^\/t\/([A-Za-z0-9_-]+)(?:\/(?:explore|plan|tab|votes))?\/?$/i);
     if (!m?.[1]) return null;
     const code = canonicalizeShareCodeLocal(m[1]);
     if (!code) return null;
@@ -3212,7 +3233,7 @@ function activeTripId() {
 
 function activeShareCode() {
   try {
-    const fromPath = location.pathname.match(/^\/t\/([A-Za-z0-9_-]+)\/?$/i);
+    const fromPath = workspacePathname().match(/^\/t\/([A-Za-z0-9_-]+)(?:\/(?:explore|plan|tab|votes))?\/?$/i);
     if (fromPath?.[1]) {
       const code = canonicalizeShareCodeLocal(fromPath[1]);
       if (code) return code;
@@ -3224,6 +3245,49 @@ function activeShareCode() {
   const hit = trips.find((t) => t && t.id === id);
   if (hit?.shareCode) return canonicalizeShareCodeLocal(hit.shareCode);
   return MADRID_SHARE_CODE;
+}
+
+function navFromWorkspaceLocation() {
+  const parsed = parseWorkspaceLocation(canonicalizeShareCodeLocal);
+  return parsed.nav || "home";
+}
+
+function exploreTabFromWorkspaceLocation() {
+  const parsed = parseWorkspaceLocation(canonicalizeShareCodeLocal);
+  return parsed.exploreTab;
+}
+
+function pushTripViewHistory(mode = "push") {
+  if (isApplyingHistory()) return;
+  syncViewHistory({
+    nav: state.nav,
+    exploreTab: state.exploreTab,
+    mode,
+    canonicalizeCode: canonicalizeShareCodeLocal,
+  });
+}
+
+function pushTripOverlay(overlayId) {
+  if (isApplyingHistory()) return;
+  pushOverlayHistory(overlayId, {
+    nav: state.nav,
+    exploreTab: state.exploreTab,
+    canonicalizeCode: canonicalizeShareCodeLocal,
+  });
+}
+
+function closeTripOverlay(overlayId, closeImpl) {
+  if (isApplyingHistory()) {
+    noteOverlayClosed(overlayId);
+    closeImpl();
+    return;
+  }
+  if (dismissOverlayViaHistory(overlayId)) {
+    // popstate runs closeImpl via the history listener.
+    return;
+  }
+  noteOverlayClosed(overlayId);
+  closeImpl();
 }
 
 try {
@@ -3282,6 +3346,8 @@ const state = {
   currency: "USD",
   currencyOptions: null,
   nav: (() => {
+    const pathNav = navFromWorkspaceLocation();
+    if (pathNav && pathNav !== "home") return pathNav;
     const tab = new URLSearchParams(location.search).get("tab");
     if (tab === "votes") return "results";
     if (tab && ["home", "explore", "plan", "tab", "results"].includes(tab)) return tab;
@@ -4167,14 +4233,16 @@ function renderCurrencyPicker() {
 }
 
 function openCurrencyPicker() {
+  const bd = document.getElementById("currReplaceBackdrop");
+  const wasHidden = !bd || bd.classList.contains("hidden");
   currencyPickerOpen = true;
   replaceQuery = "";
   renderCurrencyPicker();
-  const bd = document.getElementById("currReplaceBackdrop");
   if (!bd) return;
   bd.classList.remove("hidden");
   bd.setAttribute("aria-hidden", "false");
   bd.setAttribute("aria-label", "Choose currencies");
+  if (wasHidden) pushTripOverlay("currency");
   requestAnimationFrame(() => {
     document.getElementById("currPickerSearch")?.focus({ preventScroll: true });
   });
@@ -4183,9 +4251,13 @@ function openCurrencyPicker() {
 window.openCurrencyPicker = openCurrencyPicker;
 window.__travisPlanState = state;
 
-function closeCurrencyPicker() {
+function closeCurrencyPicker(opts = {}) {
   const bd = document.getElementById("currReplaceBackdrop");
-  if (bd) {
+  if (bd && !bd.classList.contains("hidden")) {
+    if (!opts.fromPopstate && !isApplyingHistory()) {
+      if (dismissOverlayViaHistory("currency")) return;
+    }
+    noteOverlayClosed("currency");
     bd.classList.add("hidden");
     bd.setAttribute("aria-hidden", "true");
   }
@@ -5080,6 +5152,7 @@ function showPicker() {
   const ov = document.getElementById("pickerOverlay");
   // Warm decode + populate #profileGrid BEFORE revealing the overlay so the
   // first paint never flashes an empty black Netflix screen.
+  const wasHidden = ov.classList.contains("hidden");
   preloadAllProfileAvatars();
   renderPicker();
   document.querySelectorAll(".profile-tile").forEach(t => {
@@ -5089,6 +5162,7 @@ function showPicker() {
   ov.classList.remove("hidden");
   ov.style.opacity = "";
   ov.style.transform = "";
+  if (wasHidden) pushTripOverlay("picker");
   if (!M) return;
   anim(ov, { opacity: [0, 1] }, { duration: 0.22 });
   anim(".picker-travis-wrap, .picker-eyebrow, .picker-brand, .picker-choose-row, .picker-choose", { opacity: [0, 1], y: [-10, 0] }, { duration: 0.38, ease: "easeOut" });
@@ -5098,8 +5172,13 @@ function showPicker() {
   anim("#pickerSkip", { opacity: [0, 1] }, { duration: 0.3, delay: 0.32 });
 }
 
-function hidePicker() {
+function hidePicker(opts = {}) {
   const ov = document.getElementById("pickerOverlay");
+  if (!ov || ov.classList.contains("hidden")) return;
+  if (!opts.fromPopstate && !isApplyingHistory()) {
+    if (dismissOverlayViaHistory("picker")) return;
+  }
+  noteOverlayClosed("picker");
   const done = () => { ov.classList.add("hidden"); ov.style.opacity = ""; ov.style.transform = ""; };
   if (!M) return done();
   const a = anim(ov, { opacity: [1, 0], scale: [1, 1.04] }, { duration: 0.26, ease: [0.4, 0, 0.2, 1] });
@@ -5941,9 +6020,13 @@ function choicesLoadingSkeleton() {
   "</div>";
 }
 
-function closeChoicesView() {
+function closeChoicesView(opts = {}) {
   const bd = document.getElementById("choicesBackdrop");
   if (!bd || bd.classList.contains("hidden")) return;
+  if (!opts.fromPopstate && !isApplyingHistory()) {
+    if (dismissOverlayViaHistory("choices")) return;
+  }
+  noteOverlayClosed("choices");
   bd.classList.add("hidden");
   choicesOpenFor = null;
   choicesItemsCache = null;
@@ -5960,6 +6043,7 @@ async function openChoicesView(voterId) {
   const body = document.getElementById("choicesBody");
   if (!bd || !who || !body) return;
 
+  const wasHidden = bd.classList.contains("hidden");
   // Never route through the Netflix picker — viewing choices must not change who votes.
   choicesOpenFor = id;
   choicesTab = "yes";
@@ -5972,6 +6056,7 @@ async function openChoicesView(voterId) {
     '<div class="choices-sub">Choices</div></div>';
   body.innerHTML = choicesLoadingSkeleton();
   bd.classList.remove("hidden");
+  if (wasHidden) pushTripOverlay("choices");
 
   const result = await loadTravelerChoices(id);
   if (choicesOpenFor !== id) return;
@@ -7049,14 +7134,15 @@ function resetChromeForTabSwitch() {
   if (typeof window.__syncPlanChromeMetrics === "function") window.__syncPlanChromeMetrics();
 }
 
-function setExploreTab(tab, { scroll = true, actSection } = {}) {
+function setExploreTab(tab, { scroll = true, actSection, historyMode = "push" } = {}) {
   // Legacy deep links / home jumps: Food now lives under Activities.
   if (tab === "food") {
     tab = "activities";
     if (actSection == null) actSection = "food";
   }
   if (!EXPLORE_TABS.includes(tab)) tab = "flights";
-  const changed = tab !== state.exploreTab;
+  const navChanged = state.nav !== "explore";
+  const changed = tab !== state.exploreTab || navChanged;
   state.exploreTab = tab;
   if (actSection != null && ACTIVITY_SECTIONS.includes(actSection)) state.actSection = actSection;
   if (state.nav !== "explore") state.nav = "explore";
@@ -7072,6 +7158,7 @@ function setExploreTab(tab, { scroll = true, actSection } = {}) {
   else if (typeof window.__syncPlanChromeMetrics === "function") window.__syncPlanChromeMetrics();
   renderAll();
   if (changed) enterList(currentList(), 10, 0);
+  if (changed && historyMode !== "none") pushTripViewHistory(historyMode);
 }
 
 function setActSection(section, { scroll = false } = {}) {
@@ -7087,9 +7174,9 @@ function setActSection(section, { scroll = false } = {}) {
   if (changed && scroll) enterList(currentList(), 10, 0);
 }
 
-function setNav(nav, dir = 0) {
+function setNav(nav, dir = 0, { historyMode = "push" } = {}) {
   if (nav === "flights" || nav === "stays" || nav === "food" || nav === "activities") {
-    setExploreTab(nav);
+    setExploreTab(nav, { historyMode });
     return;
   }
   if (!VIEWS.includes(nav)) nav = "home";
@@ -7112,6 +7199,7 @@ function setNav(nav, dir = 0) {
     enterList(currentList(), dir ? 0 : 12, 0);
   }
   if (changed) requestAnimationFrame(() => warmVisiblePlanImages());
+  if (changed && historyMode !== "none") pushTripViewHistory(historyMode);
 }
 
 function syncBrandHomeActive(on) {
@@ -7470,6 +7558,7 @@ function resetSheetScroll() {
 function showSheet() {
   const bd = document.getElementById("sheetBackdrop");
   const sheet = document.getElementById("sheetContent");
+  const wasHidden = bd.classList.contains("hidden");
   bd.classList.remove("hidden");
   resetSheetScroll();
   if (M) {
@@ -7477,6 +7566,7 @@ function showSheet() {
     if (window.innerWidth < 640) anim(sheet, { y: ["100%", "0%"] }, { type: "spring", stiffness: 380, damping: 38 });
     else anim(sheet, { opacity: [0, 1], scale: [0.96, 1], y: [12, 0] }, SPRING);
   }
+  if (wasHidden) pushTripOverlay("sheet");
 }
 
 let sheetClosing = false;
@@ -7503,9 +7593,13 @@ function prepDetailSheet(extraClass) {
   content.classList.add("sheet-with-foot");
   return content;
 }
-function closeSheet() {
+function closeSheet(opts = {}) {
   const bd = document.getElementById("sheetBackdrop");
   if (bd.classList.contains("hidden") || sheetClosing) return;
+  if (!opts.fromPopstate && !isApplyingHistory()) {
+    if (dismissOverlayViaHistory("sheet")) return;
+  }
+  noteOverlayClosed("sheet");
   const sheet = document.getElementById("sheetContent");
   const done = () => {
     resetSheetChrome();
@@ -9947,10 +10041,15 @@ function openTravisAssistant() {
   startTravisViewportPin();
   // Synchronous focus in the tap/click gesture opens the keyboard immediately
   focusTravisInput();
+  pushTripOverlay("travis");
 }
-function closeTravisAssistant() {
+function closeTravisAssistant(opts = {}) {
   if (!travisOpen) return;
+  if (!opts.fromPopstate && !isApplyingHistory()) {
+    if (dismissOverlayViaHistory("travis")) return;
+  }
   travisOpen = false;
+  noteOverlayClosed("travis");
   stopTravisViewportPin();
   document.getElementById("travisSheet")?.classList.add("hidden");
   document.getElementById("travisBackdrop")?.classList.add("hidden");
@@ -10891,6 +10990,115 @@ const tripSwitcher = createTripSwitcherController(TRIP || {
   },
 });
 
+/* History-backed overlay wrappers (share + trip switcher live in modules). */
+(function wireOverlayHistoryControllers() {
+  const shareOpen = shareTrip.open.bind(shareTrip);
+  const shareClose = shareTrip.close.bind(shareTrip);
+  shareTrip.open = (...args) => {
+    const wasOpen = shareTrip.isOpen();
+    shareOpen(...args);
+    if (!wasOpen && shareTrip.isOpen()) pushTripOverlay("share");
+  };
+  shareTrip.close = (...args) => {
+    if (!shareTrip.isOpen()) return;
+    if (!isApplyingHistory() && dismissOverlayViaHistory("share")) return;
+    noteOverlayClosed("share");
+    shareClose(...args);
+  };
+
+  let pendingTripSwAfter = null;
+  const swOpen = tripSwitcher.open.bind(tripSwitcher);
+  const swClose = tripSwitcher.close.bind(tripSwitcher);
+  tripSwitcher.open = (...args) => {
+    const wasOpen = tripSwitcher.isOpen();
+    swOpen(...args);
+    if (!wasOpen && tripSwitcher.isOpen()) pushTripOverlay("trip-switcher");
+  };
+  tripSwitcher.close = (after) => {
+    if (typeof after === "function") pendingTripSwAfter = after;
+    if (!tripSwitcher.isOpen()) {
+      const cb = pendingTripSwAfter;
+      pendingTripSwAfter = null;
+      if (cb) cb();
+      return;
+    }
+    if (!isApplyingHistory() && dismissOverlayViaHistory("trip-switcher")) return;
+    noteOverlayClosed("trip-switcher");
+    const cb = pendingTripSwAfter;
+    pendingTripSwAfter = null;
+    swClose(cb);
+  };
+})();
+
+function applyWorkspaceLocationFromHistory(travis) {
+  // Close overlays that are no longer on the restored history entry.
+  const wantOverlay = travis?.overlay || null;
+  const overlayClosers = [
+    ["travis", () => travisOpen && closeTravisAssistant({ fromPopstate: true })],
+    ["sheet", () => {
+      const bd = document.getElementById("sheetBackdrop");
+      if (bd && !bd.classList.contains("hidden")) {
+        settingsOpen = false;
+        travelerDraft = null;
+        currencyEditOpen = false;
+        currencyEditQuery = "";
+        closeSheet({ fromPopstate: true });
+      }
+    }],
+    ["noti", () => closeNotiPanel({ fromPopstate: true })],
+    ["picker", () => {
+      const ov = document.getElementById("pickerOverlay");
+      if (ov && !ov.classList.contains("hidden")) hidePicker({ fromPopstate: true });
+    }],
+    ["choices", () => closeChoicesView({ fromPopstate: true })],
+    ["currency", () => {
+      if (currencyPickerOpen) closeCurrencyPicker({ fromPopstate: true });
+    }],
+    ["share", () => {
+      if (shareTrip.isOpen()) {
+        noteOverlayClosed("share");
+        shareTrip.close();
+      }
+    }],
+    ["trip-switcher", () => {
+      if (tripSwitcher.isOpen()) {
+        noteOverlayClosed("trip-switcher");
+        tripSwitcher.close();
+      }
+    }],
+    ["join-code", () => {
+      if (isJoinCodeOpen()) {
+        noteOverlayClosed("join-code");
+        closeJoinCodeModal();
+      }
+    }],
+  ];
+  for (const [id, close] of overlayClosers) {
+    if (wantOverlay === id) continue;
+    try { close(); } catch { /* ignore */ }
+  }
+
+  const parsed = parseWorkspaceLocation(canonicalizeShareCodeLocal);
+  const nextNav = (travis && travis.nav && VIEWS.includes(travis.nav))
+    ? travis.nav
+    : parsed.nav;
+  let nextExplore = travis?.exploreTab || parsed.exploreTab || state.exploreTab;
+  if (!EXPLORE_TABS.includes(nextExplore)) nextExplore = "flights";
+
+  if (nextNav === "explore") {
+    if (state.nav !== "explore" || state.exploreTab !== nextExplore) {
+      setExploreTab(nextExplore, { historyMode: "none" });
+    }
+  } else if (nextNav !== state.nav) {
+    setNav(nextNav, 0, { historyMode: "none" });
+  }
+}
+
+installNavHistory();
+onHistoryChange(({ travis }) => {
+  applyWorkspaceLocationFromHistory(travis);
+});
+
 /* ---------------- boot ---------------- */
 applyTripChrome();
 preloadAllProfileAvatars();
@@ -11215,7 +11423,9 @@ if (state.foodFilter === "hosts") state.foodFilter = "guides";
 if (state.recFilter === "couple") state.recFilter = "guides";
 if (state.calDay && typeof state.calDay === "string" && !/^\d{4}-\d{2}-\d{2}$/.test(state.calDay)) state.calDay = null;
 syncFilterControls();
-setNav(state.nav);
+setNav(state.nav, 0, { historyMode: "none" });
+// Seed the landing entry (Summary or deep-linked section) without pushing.
+pushTripViewHistory("replace");
 requestAnimationFrame(() => warmVisiblePlanImages());
 saveUiState();
 document.addEventListener("click", () => { setTimeout(saveUiState, 0); });
@@ -12028,13 +12238,21 @@ function openNotiPanel() {
   const panel = document.getElementById("notiPanel");
   const bd = document.getElementById("notiBackdrop");
   if (!panel) return;
+  const wasHidden = panel.classList.contains("hidden");
   renderActivityFeed();
   panel.classList.remove("hidden");
   bd?.classList.remove("hidden");
   document.getElementById("notiBellBtn")?.setAttribute("aria-expanded", "true");
+  if (wasHidden) pushTripOverlay("noti");
 }
-function closeNotiPanel() {
-  document.getElementById("notiPanel")?.classList.add("hidden");
+function closeNotiPanel(opts = {}) {
+  const panel = document.getElementById("notiPanel");
+  if (!panel || panel.classList.contains("hidden")) return;
+  if (!opts.fromPopstate && !isApplyingHistory()) {
+    if (dismissOverlayViaHistory("noti")) return;
+  }
+  noteOverlayClosed("noti");
+  panel.classList.add("hidden");
   document.getElementById("notiBackdrop")?.classList.add("hidden");
   document.getElementById("notiBellBtn")?.setAttribute("aria-expanded", "false");
 }
