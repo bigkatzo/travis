@@ -16,7 +16,8 @@
     "verify:tab-expense-split": "node scripts/verify-tab-expense-split.mjs",
     "verify:join-trip-modal": "node scripts/verify-join-trip-modal.mjs",
     "verify:scroll-cls-chrome": "node scripts/verify-scroll-cls-chrome.mjs",
-    "verify:summary-scroll": "node scripts/verify-summary-scroll-flicker.mjs"
+    "verify:summary-scroll": "node scripts/verify-summary-scroll-flicker.mjs",
+    "verify:mobile-touch": "node scripts/verify-mobile-touch-targets.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

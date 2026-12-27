@@ -27,6 +27,15 @@ const IGNORE_CLOSEST =
     ".travis-chips",
     ".noti-panel",
     ".picker-overlay",
+    /* Fixed chrome — never steal dock/header taps for pull-to-refresh. */
+    ".bottom-nav",
+    ".bnav-btn",
+    "#planChrome",
+    ".header",
+    ".brand-mark-btn",
+    ".trip-sw-pill",
+    ".curr-switch",
+    ".bell-btn",
     "[data-ptr-ignore]",
   ].join(",");
 
