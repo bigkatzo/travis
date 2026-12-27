@@ -9434,7 +9434,7 @@ function openTabExpenseDetail(expenseId) {
       </div>
       <div class="exp-detail" data-scroll-lock-scroll>
         <div class="exp-detail-amount">${esc(nativeLabel)}</div>
-        ${showConverted ? `<p class="exp-detail-converted">${esc(convertedLabel)} trip display</p>` : ""}
+        ${showConverted ? `<p class="exp-detail-converted">≈ ${esc(convertedLabel)} ${esc(displayCurr)}</p>` : ""}
 
         <div class="exp-detail-meta">
           <div class="exp-detail-meta-row">
