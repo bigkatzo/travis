@@ -7460,13 +7460,18 @@ function renderStaysInner() {
   warmVisiblePlanImages();
 }
 /* ---------------- sheets ---------------- */
+function resetSheetScroll() {
+  const sheet = document.getElementById("sheetContent");
+  if (!sheet) return;
+  sheet.scrollTop = 0;
+  const scroll = sheet.querySelector(".sheet-body, .pick-sheet-scroll");
+  if (scroll) scroll.scrollTop = 0;
+}
 function showSheet() {
   const bd = document.getElementById("sheetBackdrop");
   const sheet = document.getElementById("sheetContent");
   bd.classList.remove("hidden");
-  sheet.scrollTop = 0;
-  const scroll = sheet.querySelector(".sheet-body, .pick-sheet-scroll");
-  if (scroll) scroll.scrollTop = 0;
+  resetSheetScroll();
   if (M) {
     anim(bd, { backgroundColor: ["rgba(0,0,0,0)", "rgba(0,0,0,0.45)"] }, { duration: 0.25 });
     if (window.innerWidth < 640) anim(sheet, { y: ["100%", "0%"] }, { type: "spring", stiffness: 380, damping: 38 });
@@ -10892,6 +10897,7 @@ document.getElementById("travisCompose")?.addEventListener("submit", e => {
 document.getElementById("sheetBackdrop").addEventListener("click", e => {
   if (e.target.id === "sheetBackdrop") {
     settingsOpen = false;
+    travelerDraft = null;
     currencyEditOpen = false;
     currencyEditQuery = "";
     closeSheet();
@@ -10910,12 +10916,15 @@ document.addEventListener("keydown", e => {
   if (shareTrip.isOpen()) { shareTrip.close(); return; }
   if (!document.getElementById("travisSheet")?.classList.contains("hidden")) closeTravisAssistant();
   else if (!document.getElementById("choicesBackdrop")?.classList.contains("hidden")) closeChoicesView();
-  else if (settingsOpen && currencyEditOpen) {
+  else if (settingsOpen && travelerDraft?.host === "settings") {
+    closeTravelerForm();
+  } else if (settingsOpen && currencyEditOpen) {
     currencyEditOpen = false;
     currencyEditQuery = "";
     renderSettings();
   } else {
     settingsOpen = false;
+    travelerDraft = null;
     currencyEditOpen = false;
     currencyEditQuery = "";
     closeSheet();
@@ -12017,11 +12026,11 @@ var travelerDraft = null; // { mode, id, name, type, avatar, busy, host }
 function travelerFormHtml() {
   const d = travelerDraft;
   const types = [["solo", "Solo", "1 person"], ["shared", "Shared", "shares a room"], ["couple", "Couple", "counts as 2"]];
-  const backBtn = d.host === "settings" ? '<button type="button" class="propose-cancel" id="tfBack" style="align-self:flex-start;margin-bottom:2px">Back</button>' : "";
+  const settingsStep = d.host === "settings";
+  const title = settingsStep ? "" : `<h3>${d.mode === "add" ? "Add traveler" : "Edit traveler"}</h3>`;
   return `
-    <form class="traveler-form" id="travelerFormEl">
-      ${backBtn}
-      <h3>${d.mode === "add" ? "Add traveler" : "Edit traveler"}</h3>
+    <form class="traveler-form${settingsStep ? " traveler-form-step" : ""}" id="travelerFormEl">
+      ${title}
       <div class="tf-photo">
         <div class="tf-preview" id="tfPreview">${d.busy ? "Processing photo…" : (d.avatar ? `<img src="${esc(d.avatar)}" alt="Avatar preview" />` : "Photo<br>avatar")}</div>
         <div class="tf-photo-actions">
@@ -12030,7 +12039,7 @@ function travelerFormHtml() {
         </div>
       </div>
       <label class="set-label">Name
-        <input class="propose-input" name="name" maxlength="32" placeholder="Name" value="${esc(d.name)}" />
+        <input class="propose-input" name="name" maxlength="32" placeholder="Name" value="${esc(d.name)}" autocomplete="name" />
       </label>
       <div>
         <div class="set-label" style="margin-bottom:6px">Type</div>
@@ -12052,14 +12061,8 @@ function travelerHostEl() {
   return travelerDraft?.host === "settings" ? document.getElementById("settingsTravelerForm") : document.getElementById("pickerTravelerForm");
 }
 
-function renderTravelerForm() {
-  const host = travelerHostEl();
+function bindTravelerFormControls(host) {
   if (!host) return;
-  if (!travelerDraft) { host.innerHTML = ""; host.classList.add("hidden"); return; }
-  host.classList.remove("hidden");
-  const prevName = host.querySelector('[name="name"]')?.value;
-  if (prevName != null) travelerDraft.name = prevName;
-  host.innerHTML = travelerFormHtml();
   host.querySelectorAll("[data-tf-type]").forEach(b => b.addEventListener("click", () => {
     travelerDraft.name = host.querySelector('[name="name"]').value;
     travelerDraft.type = b.dataset.tfType;
@@ -12080,12 +12083,22 @@ function renderTravelerForm() {
     travelerDraft.busy = false;
     renderTravelerForm();
   });
-  host.querySelector("#tfBack")?.addEventListener("click", closeTravelerForm);
   host.querySelector("#tfCancel")?.addEventListener("click", closeTravelerForm);
   host.querySelector("#travelerFormEl")?.addEventListener("submit", e => {
     e.preventDefault();
     saveTravelerDraft(String(new FormData(e.currentTarget).get("name") || "").trim());
   });
+}
+
+function renderTravelerForm() {
+  const host = travelerHostEl();
+  if (!host) return;
+  if (!travelerDraft) { host.innerHTML = ""; host.classList.add("hidden"); return; }
+  host.classList.remove("hidden");
+  const prevName = host.querySelector('[name="name"]')?.value;
+  if (prevName != null) travelerDraft.name = prevName;
+  host.innerHTML = travelerFormHtml();
+  bindTravelerFormControls(host);
 }
 
 function openTravelerForm(mode, id, host) {
@@ -12111,7 +12124,21 @@ function closeTravelerForm() {
   document.getElementById("pickerSkip")?.classList.remove("hidden");
   document.querySelector("#pickerOverlay .picker-choose-row")?.classList.remove("hidden");
   document.querySelector("#pickerOverlay .picker-choose")?.classList.remove("hidden");
-  if (wasSettings) renderSettings();
+  if (wasSettings) {
+    renderSettings();
+    requestAnimationFrame(() => {
+      resetSheetScroll();
+      document.getElementById("setTravelersSec")?.scrollIntoView({ block: "nearest", behavior: "auto" });
+    });
+  }
+}
+
+function closeSettingsSheet() {
+  settingsOpen = false;
+  travelerDraft = null;
+  currencyEditOpen = false;
+  currencyEditQuery = "";
+  closeSheet();
 }
 
 function initialsOf(name) {
@@ -12148,7 +12175,6 @@ function saveTravelerDraft(name) {
   renderPicker();
   renderAll();
   updateProfileBtn();
-  if (settingsOpen) renderSettings();
   showToast(mode === "add" ? "Traveler added on this device" : "Traveler updated on this device", "check");
 }
 
@@ -12238,6 +12264,27 @@ async function openSettings() {
   renderSettings();
   showSheet();
 }
+function renderSettingsTravelerStep(content) {
+  const d = travelerDraft;
+  if (!d) return;
+  const title = d.mode === "add" ? "Add traveler" : (String(d.name || "").trim() || "Edit traveler");
+  content.innerHTML = `
+    ${SHEET_TOP}
+    <div class="sheet-head sheet-head-step">
+      <div class="set-step-head">
+        <button type="button" class="set-step-back" id="tfBack" aria-label="Back to travelers">← Back</button>
+        <div class="sheet-title" id="tfStepTitle">${esc(title)}</div>
+      </div>
+      ${CLOSE_BTN}
+    </div>
+    <div id="settingsTravelerForm" class="settings-traveler-host"></div>
+  `;
+  document.getElementById("closeSheetBtn")?.addEventListener("click", closeSettingsSheet);
+  document.getElementById("tfBack")?.addEventListener("click", closeTravelerForm);
+  renderTravelerForm();
+  resetSheetScroll();
+}
+
 function renderSettings() {
   if (!settingsOpen) return;
   const p = getProfile(state.profileId);
@@ -12245,6 +12292,13 @@ function renderSettings() {
   if (p.avatar) preloadAvatar(p.avatar);
   const content = document.getElementById("sheetContent");
   openSheetStayId = null;
+
+  // Dedicated Add / Edit traveler step inside the settings sheet.
+  if (travelerDraft?.host === "settings") {
+    renderSettingsTravelerStep(content);
+    return;
+  }
+
   const c = state.myContact || { email: "", whatsapp: "" };
   const headAv = p.avatar ? avatarImgHtml(p.avatar) : esc(p.initials);
   const pfpAv = p.avatar ? avatarImgHtml(p.avatar) : esc(p.initials);
@@ -12311,7 +12365,7 @@ function renderSettings() {
       </form>
     </div>
 
-    <div class="set-sec">
+    <div class="set-sec" id="setTravelersSec">
       <h4>Travelers</h4>
       <div class="roster-list">
         ${PROFILES.map(x => `
@@ -12321,21 +12375,12 @@ function renderSettings() {
             <button type="button" class="roster-edit" data-roster-edit="${esc(x.id)}" aria-label="Edit ${esc(x.label)}">${PENCIL_SVG}</button>
           </div>`).join("")}
       </div>
-      <div id="settingsTravelerForm" class="hidden"></div>
       <button type="button" class="empty-btn" id="setAddTraveler">+ Add traveler</button>
     </div>
   `;
-  document.getElementById("closeSheetBtn").addEventListener("click", () => {
-    settingsOpen = false;
-    currencyEditOpen = false;
-    currencyEditQuery = "";
-    closeSheet();
-  });
+  document.getElementById("closeSheetBtn").addEventListener("click", closeSettingsSheet);
   document.getElementById("setSwitch").addEventListener("click", () => {
-    settingsOpen = false;
-    currencyEditOpen = false;
-    currencyEditQuery = "";
-    closeSheet();
+    closeSettingsSheet();
     setTimeout(showPicker, 260);
   });
   document.getElementById("setEditMe").addEventListener("click", () => openTravelerForm("edit", p.id, "settings"));
@@ -12353,7 +12398,6 @@ function renderSettings() {
   }));
   content.querySelectorAll("[data-roster-edit]").forEach(b => b.addEventListener("click", () => openTravelerForm("edit", b.dataset.rosterEdit, "settings")));
   document.getElementById("setAddTraveler").addEventListener("click", () => openTravelerForm("add", null, "settings"));
-  if (travelerDraft?.host === "settings") renderTravelerForm();
 }
 
 function readThemePref() {
