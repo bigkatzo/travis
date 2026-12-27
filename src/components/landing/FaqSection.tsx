@@ -1,0 +1,158 @@
+"use client";
+
+import { useId, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+
+const EASE = [0.16, 1, 0.3, 1] as const;
+const REVEAL_VIEWPORT = { once: true, amount: 0.08, margin: "0px 0px -8% 0px" } as const;
+const BAND_PAD =
+  "scroll-mt-[3.75rem] px-5 py-14 sm:px-8 sm:py-16 md:scroll-mt-[4.75rem] lg:py-20";
+
+const FAQS = [
+  {
+    id: "free",
+    question: "Is Travis free?",
+    answer:
+      "Yes. Planning, voting, and splitting trip costs are free for your whole group. Paid upgrades and optional booking or payment features are always shown clearly up front.",
+  },
+  {
+    id: "download",
+    question: "Does everyone need to download the app?",
+    answer:
+      "No. Use Travis on the web, in the app, or right inside WhatsApp, Discord, Telegram, and SMS. Send one trip link and friends can jump in and vote with no sign-up.",
+  },
+  {
+    id: "book",
+    question: "Can Travis actually book flights and hotels?",
+    answer:
+      "Yes. Travis finds live flights, stays, and experiences and can book them for you through travel partners, either with a ready-to-pay link or automatic checkout through your Travis Vault. Every booking lands straight in your group's Tab.",
+  },
+  {
+    id: "prices",
+    question: "Where does it get its prices?",
+    answer:
+      "Live rates straight from major airlines, hotels, villas, and experience partners. Prices stay fresh while your group decides and convert per person into everyone's currency.",
+  },
+  {
+    id: "approval",
+    question: "Does it require my approval before spending money?",
+    answer:
+      "You decide how much control Travis has. Nothing is ever charged without your approval by default, and you can set spend limits, require Passkey confirmation, or freeze everything in one tap.",
+  },
+] as const;
+
+function PlusIcon({ open }: { open: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={`inline-flex size-5 shrink-0 items-center justify-center transition-[transform,color] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] sm:size-6 ${
+        open ? "rotate-45 text-[#19C76B]" : "rotate-0 text-[#0B1215]/55"
+      }`}
+    >
+      <svg viewBox="0 0 16 16" fill="none" className="size-full">
+        <path
+          d="M8 2.5v11M2.5 8h11"
+          stroke="currentColor"
+          strokeWidth="2.25"
+          strokeLinecap="round"
+        />
+      </svg>
+    </span>
+  );
+}
+
+/**
+ * Marketing FAQ accordion. Lands after Lock it in, before the closing CTA.
+ * One item open at a time; all start collapsed. Single unified card + hairlines.
+ */
+export function FaqSection() {
+  const reduce = useReducedMotion();
+  const baseId = useId();
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  return (
+    <section
+      id="faq"
+      data-benefit="faq"
+      data-header-theme="light"
+      className={`relative overflow-hidden ${BAND_PAD}`}
+      style={{
+        background:
+          "radial-gradient(ellipse 70% 45% at 50% 0%, rgba(232,247,238,0.7), transparent 58%), #F6F5EF",
+      }}
+    >
+      <div className="relative z-10 mx-auto w-full max-w-3xl">
+        <motion.div
+          initial={reduce ? false : { opacity: 0, y: 16 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={REVEAL_VIEWPORT}
+          transition={{ duration: 0.55, ease: EASE }}
+          className="text-center"
+        >
+          <p className="mb-3 font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--travis-green)]">
+            FAQ
+          </p>
+          <h2 className="font-display text-[clamp(2.35rem,5.2vw,3.5rem)] font-bold leading-[1.05] tracking-tight text-[var(--deep-forest)]">
+            Good questions.
+          </h2>
+        </motion.div>
+
+        <motion.div
+          initial={reduce ? false : { opacity: 0, y: 16 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={REVEAL_VIEWPORT}
+          transition={{ duration: 0.5, delay: reduce ? 0 : 0.06, ease: EASE }}
+          className="mt-8 overflow-hidden rounded-[24px] border border-black/[0.06] bg-white shadow-[0_12px_36px_rgba(15,23,42,0.07)] sm:mt-10 sm:rounded-[28px]"
+        >
+          {FAQS.map((item, index) => {
+            const open = openId === item.id;
+            const panelId = `${baseId}-panel-${item.id}`;
+            const buttonId = `${baseId}-button-${item.id}`;
+            const isLast = index === FAQS.length - 1;
+
+            return (
+              <div
+                key={item.id}
+                className={isLast ? undefined : "border-b border-black/[0.08]"}
+              >
+                <h3 className="m-0">
+                  <button
+                    type="button"
+                    id={buttonId}
+                    aria-expanded={open}
+                    aria-controls={panelId}
+                    onClick={() => setOpenId(open ? null : item.id)}
+                    className="flex min-h-14 w-full items-center gap-3.5 px-4 py-4 text-left outline-none transition-[background-color] hover:bg-black/[0.015] focus-visible:bg-[#E8F7EE]/55 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--travis-green)] sm:min-h-[3.75rem] sm:gap-4 sm:px-6 sm:py-[1.125rem]"
+                  >
+                    <span className="min-w-0 flex-1 font-display text-[15px] font-bold leading-snug tracking-tight text-[#0B1215] sm:text-lg">
+                      {item.question}
+                    </span>
+                    <PlusIcon open={open} />
+                  </button>
+                </h3>
+
+                <div
+                  id={panelId}
+                  role="region"
+                  aria-labelledby={buttonId}
+                  className="grid transition-[grid-template-rows] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
+                  style={{ gridTemplateRows: open ? "1fr" : "0fr" }}
+                >
+                  <div className="min-h-0 overflow-hidden">
+                    <p
+                      className={`px-4 pb-4 text-[14px] leading-relaxed tracking-tight text-[#4B5563] transition-opacity duration-200 sm:px-6 sm:pb-5 sm:text-[15px] sm:leading-relaxed ${
+                        open ? "opacity-100" : "opacity-0"
+                      }`}
+                    >
+                      {item.answer}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </motion.div>
+      </div>
+    </section>
+  );
+}
