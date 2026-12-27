@@ -16,6 +16,10 @@ const IGNORE_CLOSEST =
     ".hood-row",
     ".gal-track",
     ".currency-row",
+    ".card-grid",
+    ".home-people",
+    ".home-picks",
+    ".part-strip",
     "#tripMap",
     ".leaflet-container",
     ".sheet",
@@ -168,28 +172,34 @@ export function installPullToRefresh(opts) {
     const dy = t.clientY - startY;
     const dx = t.clientX - startX;
 
+    // Never stall native vertical scroll (finger moving up → page scrolls down).
+    if (dy < 0) {
+      softReset();
+      return;
+    }
+
     if (!armed) {
-      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+      // Horizontal or ambiguous swipe → leave the gesture to the browser.
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 0.85) {
         ignored = true;
         softReset();
         return;
       }
       if (dy > 8 && atTop()) armed = true;
-      else if (dy < -4) {
-        softReset();
-        return;
-      }
+      else return;
     }
 
     if (ignored || !armed) return;
-    if (!atTop() && dy <= 0) {
+    if (!atTop()) {
       softReset();
       return;
     }
 
     const next = Math.max(0, dy * RESISTANCE);
     setPull(next);
-    if (pull > 0 && e.cancelable) e.preventDefault();
+    // Only claim the gesture once PTR intent is unambiguous (Airbnb/Kayak style).
+    const engaged = dy > threshold && dy > Math.abs(dx) * 1.5;
+    if (engaged && pull > 0 && e.cancelable) e.preventDefault();
   }
 
   function onTouchEnd(e) {
