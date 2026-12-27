@@ -81,6 +81,54 @@ Apply for enterprise contracts (Expedia Rapid, Booking.com, Amadeus, Cover Geniu
 2. **Lane 2 (Native Bookable Group Villas):** Expedia Rapid API unlocks Vrbo vacation homes under one commercial contract (flat 12% rental fee model, Vrbo MoR). Layer Plum Guide, Holidu, AvantStay, and Guesty / Hostaway PMS partners for curated large-group villas capturing 8%-12% commission.
 3. **Group Flight Reality (NDC vs. GDS):** Airlines restrict single PNR bookings to 9 passengers max. Start on Duffel Managed Content (uses Duffel's 5 global IATA numbers, zero upfront fees) and split >9-person groups into linked PNRs. Pitch Amadeus Enterprise early for deeper global NDC and net-fare consolidators (Mystifly / PKFARE).
 
+### Multi-Layer Booking Orchestration Engine
+
+Travis never binds UI or core booking logic to a single supplier. Product strategy ("Never Marry One Partner") lives in `docs/PRODUCT_BIBLE.md`. This section locks the architecture that makes multi-layer search, quote comparison, failover, and booking work per vertical (`stays`, `flights`, `experiences`, `addons`).
+
+#### Unified Provider Adapter Layer (`BookingProvider` interface)
+
+Every partner implements one normalized contract. Adding or swapping a partner requires **zero** UI or core business-logic changes.
+
+| Method | Contract |
+| --- | --- |
+| `search()` | Fan-in inventory / offers for a trip constraint set |
+| `quote()` | Live reprice + cancellation terms for a selected offer |
+| `hold()` | Speculative free-cancellation or short-TTL hold where supported |
+| `book()` | Confirm reservation (Mode B prepaid API or Mode A handoff payload) |
+| `cancel()` | Cancel hold / confirm per supplier rules |
+| `status()` | Poll or webhook-reconcile booking state |
+| `health()` | Latency, error rate, and circuit status for routing |
+
+Adapters map partner-specific payloads into Travis canonical offer / reservation shapes used by Explore, Votes, Plan, Tab, and Dual-Mode Checkout.
+
+#### Multi-Layer Routing & Comparison Engine
+
+| Layer | Role | Examples |
+| --- | --- | --- |
+| **Layer 1: Primary Direct APIs (Mode B path)** | First-class live search / hold / book when wholesale or managed APIs are active | Stays: LiteAPI (Nuitée Connect). Flights: Duffel Managed Content. Direct booking APIs as unlocked (Expedia Rapid, Hotelbeds / RateHawk, Viator / GetYourGuide APIs) |
+| **Layer 2: Secondary Direct / Wholesale Fallbacks** | Parallel live rate comparison + automatic failover when Layer 1 lacks inventory, has worse net rates or cancellation terms, or hits downtime / card declines | Alternate EPS / HBX / consolidator / B2B tier adapters per vertical |
+| **Layer 3: Affiliate & Deep-Link Network (Mode A safety net)** | Always-on fulfillment before wholesale contracts land, and after direct APIs fail | Travelpayouts, Stay22, direct Viator / GetYourGuide / Civitatis / Tiqets / Saily / Airalo / DiscoverCars / Welcome Pickups links |
+
+Layer 3 must always be able to fulfill a trip. Layers 1-2 raise margin and Mode B autonomy; they never become a single point of failure for traveler completion.
+
+#### Scoring & Selection Policy
+
+1. **Parallel quote fan-out** across eligible providers for the vertical, with per-provider timeouts (slow providers do not block the response).
+2. **Deduplicate** by property / flight / activity key so the same inventory does not appear as competing cards from multiple adapters.
+3. **Deterministic routing score** balances, in locked priority order for the trip policy:
+   - traveler total price (all-in minor units),
+   - cancellation flexibility,
+   - Travis net margin,
+   - provider conversion rate + uptime health from `health()`.
+4. Selected provider + rejected alternatives are written to the booking-intent audit trail before `hold()` / `book()`.
+
+#### Resilience & Safety
+
+- **Per-provider circuit breakers:** open on sustained errors / latency; route around until half-open probe succeeds.
+- **Idempotency keys per booking intent:** one intent id across failover hops so a Layer 1 decline → Layer 2 retry cannot double-book.
+- **Full audit trail:** quotes compared, score inputs, supplier selected, Mode A vs Mode B path, and final confirmation refs.
+- **Vault + Dual-Mode compatibility:** Mode B prepaid paths use Travis Vault credentials (SPT / Issuing Travel VC) only on eligible Layer 1-2 prepaid APIs; Mode A emits partner handoff / deep-link payloads (including Layer 3) with signed `/pay/<token>` where Travis collects traveler share. Pay-at-property and incidental-hold flows stay Mode A per `docs/SECURITY_VAULT_ARCHITECTURE.md`.
+
 ---
 
 ## 3. Two-Stage Curated Date Refetch & Prefetching Pipeline

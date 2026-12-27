@@ -133,6 +133,27 @@ Travis monetizes the loop from **group decision → booking → payment → sett
 4. **General group finance & concierge:** Weddings, bachelor/bachelorette weekends, ski/yacht/festival clusters, then everyday dinners and gifts.
 5. **Travis for Teams:** Self-serve B2B offsites and team travel tabs.
 
+### Multi-Layer Booking Orchestration ("Never Marry One Partner")
+
+**Core decision (Dec 27, 2026):** Travis does **not** marry a single booking partner.
+
+Just as modern payment orchestrators (Fun, Whop, and peers) route transactions across multiple processors, Travis orchestrates travel search and bookings across a **multi-layer network of suppliers per vertical**: stays, flights, experiences, and add-ons. Every search and every booking has live points of comparison and multiple fallbacks.
+
+**What travelers get**
+
+- Better prices and terms: the group sees (and books against) live comparison across sources, not a single partner's shelf.
+- Zero dead-end inventory: if one supplier is sold out, slow, or weak on cancellation, Travis routes to the next layer instead of stranding the trip.
+- Higher booking completion: the path from winning vote to funded stay / flight / experience stays open even when a partner fails mid-checkout.
+
+**What Travis gets**
+
+- No single-supplier dependency: partners compete for Travis volume; Travis never bets the product on one commercial or uptime relationship.
+- Dynamic margin optimization: route toward the quote that balances traveler total price, cancellation flexibility, and Travis net take.
+- Negotiating leverage as volume scales: multi-layer presence is the stick; volume concentration is the carrot.
+- Seamless Day-1 → Phase-2 progression: start on affiliate and deep-link rails, then graduate into net-rate / wholesale APIs without rewriting the traveler experience or locking the roadmap to whoever onboarded first.
+
+Never marry one partner. Orchestrate the network.
+
 ---
 
 ## 4. Distribution Strategy (Agentic-First & Taste-First)
