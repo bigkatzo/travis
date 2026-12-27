@@ -129,6 +129,34 @@ Layer 3 must always be able to fulfill a trip. Layers 1-2 raise margin and Mode 
 - **Full audit trail:** quotes compared, score inputs, supplier selected, Mode A vs Mode B path, and final confirmation refs.
 - **Vault + Dual-Mode compatibility:** Mode B prepaid paths use Travis Vault credentials (SPT / Issuing Travel VC) only on eligible Layer 1-2 prepaid APIs; Mode A emits partner handoff / deep-link payloads (including Layer 3) with signed `/pay/<token>` where Travis collects traveler share. Pay-at-property and incidental-hold flows stay Mode A per `docs/SECURITY_VAULT_ARCHITECTURE.md`.
 
+#### Crypto-Native Settlement Rail
+
+Optional settlement adapters under the same `BookingProvider` / Dual-Mode contracts. Never a default path; never a single-rail dependency.
+
+| Path | Role | Economics / notes |
+| --- | --- | --- |
+| **Travala affiliate (Mode A)** | Deep-link / handoff fulfillment for crypto-native travelers | About **4% to 5.5%** affiliate take |
+| **Travala Travel MCP v2.0** | Remote MCP server for AI-driven hotel bookings settled in **USDC on Base via x402** | **10% cbBTC rebate** on completed stays; agent tools still receive vault aliases only |
+
+**Refund guardrails:** crypto-paid Travala refunds return as **Travala Travel Credits** (not an automatic USDC clawback). Booking-intent audit must record settlement rail, rebate eligibility, and refund credit path.
+
+**Trip Pot funding bridge:** when a Solana Trip Pot funds a Travala / USDC booking, convert through **Bridge** (licensed fiat/stablecoin partner) and **Privy** embedded wallet controls. Travis never holds customer funds on its balance sheet; same-rail / partner-credit refund rules still apply. Product framing for travelers lives in `docs/PRODUCT_BIBLE.md` (Phase 3 R&D).
+
+#### Phase 3 R&D: Programmable Group Treasury / Vote-to-Execute Escrow
+
+High-level blueprint for optional invisible Trip Pots. Consumer UX stays pool → vote → unlock → settle; crypto mechanics stay under the hood.
+
+| Layer | Spec |
+| --- | --- |
+| **Wallets** | Privy embedded wallets per traveler / pot (no seed-phrase UX) |
+| **Rails** | Bridge stablecoin rails for deposit, FX, and off-ramp; USDC (and corridor-approved stables) as pot units |
+| **Authorization** | Quorum-triggered spend authorization mapped to existing Travis Vault spend policies, Trust Ladder levels, and synchronous issuer **Kill Switch** |
+| **Execution** | On quorum + policy pass, mint Mode B prepaid credential or Mode A `/pay/<token>` / partner handoff for the selected booking intent; bind the same booking-intent idempotency key |
+| **Ledger** | Pot deposits, unlocks, and settlements post into the cent-exact Tab in integer minor units; `sum(balances) === 0` still holds across fiat and stablecoin representations |
+| **Compliance** | Opt-in only; KYC/AML owned by Bridge / licensed partners; Travis does not become a consumer bank or unlicensed multi-merchant crypto router |
+
+Ship only after Mode A/B orchestration, Vault, and Kill Switch are production-hardened. Treat as R&D until Wave 1 enterprise + Stripe/Bridge paths are stable.
+
 ---
 
 ## 3. Two-Stage Curated Date Refetch & Prefetching Pipeline
@@ -422,3 +450,13 @@ User maps preference (`Google Maps` / `Apple Maps` / `Waze`) is a single Setting
 - **Phase 1 (Weeks 2-4):** Wire Supabase Postgres (`trip_id`-indexed schema + RLS), Better Auth (creator auth + atomic guest claim + Passkeys + WhatsApp/Prelude OTP), Resend outbound + inbound booking email parser (Trigger.dev), and Vercel AI SDK + AI Gateway + Langfuse.
 - **Phase 2 (Weeks 5-8):** Connect Duffel flights, LiteAPI stays, Apify/Firecrawl villa & social link parser, Google Places + Mapbox, Viator/GYG experiences, Stripe Checkout headless payment links + idempotent webhooks, Stripe Billing Group Pass, and Telegram Bot + Mini App.
 - **Phase 3 (Weeks 9-14):** Ship Expo / React Native iOS & Android app (Share Sheet, Universal Links, Apple Pay, Live Activities, RevenueCat/web Group Pass). Graduate hotels/villas onto Expedia Rapid (Vrbo) + Booking.com, flights onto Amadeus Enterprise, add Cover Genius insurance + Airalo eSIMs, launch WhatsApp Official Groups API + Linq iMessage, and activate Bridge + Wise + Stripe Issuing cards.
+
+---
+
+## Other Sources
+
+- Product & Business Bible: `docs/PRODUCT_BIBLE.md`
+- Security & Vault Architecture: `docs/SECURITY_VAULT_ARCHITECTURE.md`
+- Domain & Data Schema: `docs/architecture-schema.md`
+- Live Booking Engines & Partner Programs Research: https://cursor.com/canvas/store-b91b1ff7-ac67-42ab-9f45-97006ddcde75/cbcf77b6-2ff3-4046-ac99-1a1c3a1967b2
+- Live Brand Sheet: https://travis.run/brand

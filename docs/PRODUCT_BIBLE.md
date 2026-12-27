@@ -39,6 +39,18 @@ Travis collapses planning, voting, booking, splitting, and settlement into one m
 
 Every product bet passes one test: does it make a group easier to coordinate, book, split, or settle inside one shared trip? If it adds clutter or manual busywork, cut it.
 
+### Why Now & Why Incumbents Can't Copy This
+
+The wedge is open now: group spend is already online, chat is where decisions happen, and travelers want agentic booking but will not hand over a black-box autopilot. Incumbents each own a slice. None own the full loop.
+
+| Incumbent class | What they own | What they miss | Why they cannot casually copy Travis |
+| --- | --- | --- | --- |
+| **OTAs** (Airbnb, Expedia, Booking) | Inventory, retail checkout, large catalogs | Live group chat membership, multiplayer consensus, shared Tab, Captain float relief | Their product is a search → book funnel for one shopper, not a persistent group OS inside WhatsApp / iMessage |
+| **Bill-splitters** (Splitwise, Venmo) | After-the-fact ledgers and P2P rails | Planning, votes, booking orchestration, funded checkout before the spend | They sit *after* the money leaves. Zero Explore / Plan / partner booking loop |
+| **Generic AI chats** (ChatGPT, Claude) | Fast language and one-shot tool calls | Persistent multiplayer trip state, group votes, Vault Dual-Mode Checkout, cent-exact Tab across a shared trip | A chat transcript is not a trip container with roles, invites, Kill Switch, and supplier failover |
+
+**Travis** owns **Chat → Vote → Book → Split → Settle** in one multiplayer surface: chat membership + shared trip state + multi-layer booking orchestration + Vault checkout + cent-exact Tab. That stack is the moat. Inventory partners and LLM models are interchangeable layers underneath it.
+
 ### Product shape locked in
 
 - **Canonical domain:** https://travis.run (`bigkatzo/travis`).
@@ -94,6 +106,17 @@ These are **internal modeled targets**, not third-party market statistics:
 | Cross-border settlement | User-facing Bridge-class FX around **0.8%–1.2%**, targeting ~**30–50 bps** net after rail costs on USD/EUR/MXN corridors |
 | Travis for Teams | Self-serve **US$99–$299/mo** or per-offsite tier for 15–150 person startups / remote teams |
 | Viral invite loop | Design assumption: each shared `/t/<hash>` or WhatsApp group invite brings roughly **5 to 15** new travelers into the product organically |
+
+### Illustrative Single-Trip Unit Economics
+
+**Illustrative only** (internal planning sketch, not a forecast or audited result). Scenario: a **7-person Madrid** friend trip with roughly **EUR 8,090** assumed group spend across villa/stay, 7 flights, activities, eSIMs, and insurance.
+
+| Path | What Travis captures on this one trip | Rough gross revenue |
+| --- | --- | --- |
+| **Day-1 Mode A** (affiliate / deep-link safety net) | Retail commissions and affiliate take across stays, experiences, eSIMs, insurance; flights mostly utility | **~EUR 480 to 490** |
+| **Mode B direct orchestrated** (multi-layer wholesale / managed APIs) | Higher net take on stays and attach products via direct APIs, after Duffel-class flight fees | **~EUR 715 to 725** |
+
+Paired with the viral `/t/<hash>` invite loop (**~5 to 15** new travelers per active trip), CAC on the beachhead stays near zero while each completed trip funds both revenue and organic distribution. Multi-layer orchestration is how Travis climbs from Mode A Day-1 economics toward Mode B margin without marrying one partner.
 
 ---
 
@@ -153,6 +176,15 @@ Just as modern payment orchestrators (Fun, Whop, and peers) route transactions a
 - Seamless Day-1 → Phase-2 progression: start on affiliate and deep-link rails, then graduate into net-rate / wholesale APIs without rewriting the traveler experience or locking the roadmap to whoever onboarded first.
 
 Never marry one partner. Orchestrate the network.
+
+### Programmable Group Finance & Crypto-Native Upside (Phase 3 R&D)
+
+Multi-layer booking orchestration extends naturally into optional settlement rails beyond cards.
+
+- **Crypto-native booking rails (optional):** Partner paths such as Travala / USDC let crypto-native travelers fund eligible stays and travel products without forcing that rail on every group. Same orchestration idea: another settlement layer, never a single-rail marriage.
+- **Invisible Trip Pots (vote-to-execute group treasuries):** Groups can pool funds into a plain-language "Trip Pot," vote to unlock spend on a winning stay or activity, and auto-settle instantly. Under the hood this is micro-DAO mechanics. In the product it stays consumer UX: pool → vote → unlock → settle, with **zero crypto jargon** for travelers who do not care.
+
+This stays Phase 3 R&D and opt-in. Day-1 beachhead remains free same-currency Tab, Stripe Mode A checkout, and affiliate / deep-link booking. Vault, Kill Switch, and spend ceilings still apply whenever programmable rails turn on.
 
 ---
 
@@ -289,4 +321,35 @@ Self-serve company offsites, executive retreats, conference squads, and team tra
 
 ---
 
-*Companion docs:* technical architecture and UI craft for engineers live in `docs/TECHNICAL_MASTERPLAN.md`. Vault, Trust Ladder enforcement, and PCI/AML hardenings live in `docs/SECURITY_VAULT_ARCHITECTURE.md`.
+## 7. Brand & Identity Guide
+
+### Positioning line
+
+**Travel, made multiplayer. For booking, splitting, and keeping tabs.**
+
+### Mascot
+
+**Travis**: friendly green `#19C76B` ringed planet mascot. Appears inline without heavy boxes or borders. Live brand sheet: https://travis.run/brand
+
+### Visual system
+
+- Minimalist, visual-first UI: big photography, low text density.
+- Brand accent: Travis green `#19C76B`.
+- Deep forest ink `#0F2A1D` for strong type and dark accents.
+- Clean light-mode marketing surface on `/`.
+- Refined blue-grey dark mode in-app (no pure black, no slop gradients).
+
+### Voice & copy
+
+Warm, sharp, excited for the trip. Plain words, contractions, concise. Never corporate, robotic, or cluttered. Zero long em dashes.
+
+---
+
+## Other Sources
+
+- Technical & Infrastructure Masterplan: `docs/TECHNICAL_MASTERPLAN.md`
+- Security & Vault Architecture: `docs/SECURITY_VAULT_ARCHITECTURE.md`
+- Domain & Data Schema: `docs/architecture-schema.md`
+- Live Booking Engines & Partner Programs Research: https://cursor.com/canvas/store-b91b1ff7-ac67-42ab-9f45-97006ddcde75/cbcf77b6-2ff3-4046-ac99-1a1c3a1967b2
+- Live Brand Sheet: https://travis.run/brand
+- Live Product: https://travis.run
