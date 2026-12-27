@@ -2622,7 +2622,7 @@ function previewCardHtml(st) {
   const myVote = state.profileId ? state.votes[state.profileId]?.[st.id]?.vote : null;
   const rating = String(st.rating || "").split("/")[0];
   return '<article class="mpc" data-card="' + esc(st.id) + '">' +
-    '<button class="mpc-close" type="button" data-close-preview aria-label="Close">×</button>' +
+    '<button class="mpc-close" type="button" data-close-preview aria-label="Close">' + ICON.x + "</button>" +
     '<div class="mpc-main" data-open-stay="' + esc(st.id) + '">' +
     galleryHtml(st, "mpc") +
     '<div class="mpc-body">' +
@@ -3364,7 +3364,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const ICON = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
   maybe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.2 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.6 2.4-2.6 3.8"/><path d="M12 17.5h.01"/></svg>',
-  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
   star: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 2.6 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9L12 2.6Z"/></svg>',
   thumb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v11"/><path d="M15 5.9 14 10h5.8a2 2 0 0 1 2 2.3l-1.4 7a2 2 0 0 1-2 1.7H7V10l4-8a2.5 2.5 0 0 1 2.5 2.5Z"/></svg>',
   calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg>',
@@ -4064,7 +4064,7 @@ function renderCurrencyPicker() {
         <div class="sheet-title">Currencies</div>
         <div class="sheet-sub">Choose up to ${MAX_CURRENCY_OPTIONS} currencies</div>
       </div>
-      <button class="sheet-close" id="currReplaceClose" type="button" aria-label="Done">${ICON.x}</button>
+      <button class="sheet-close" id="currReplaceClose" type="button" aria-label="Close">${ICON.x}</button>
     </div>
     ${renderCurrencyChipPickerBody({
       query: replaceQuery,
@@ -7542,10 +7542,10 @@ async function saveNote(id) {
 
 const SHEET_TOP = '<div class="sheet-grab" aria-hidden="true"></div>';
 const CLOSE_BTN = `<button class="sheet-close" id="closeSheetBtn" type="button" aria-label="Close">${ICON.x}</button>`;
-/** Frosted × overlaid on photo-hero detail sheets (stays, restaurants/activities). */
+/** Frosted × pinned to the sheet chrome (outside the scrolling body) on photo-hero details. */
 const HERO_CLOSE_BTN = `<button class="sheet-close sheet-close-hero" id="closeSheetBtn" type="button" aria-label="Close">${ICON.x}</button>`;
 function sheetHeroHtml(galleryMarkup) {
-  return `<div class="sheet-hero">${galleryMarkup}${HERO_CLOSE_BTN}</div>`;
+  return `<div class="sheet-hero">${galleryMarkup}</div>`;
 }
 
 function wireSheetClose(id) {
@@ -7631,6 +7631,7 @@ function openStaySheet(stayId) {
 
   const content = prepDetailSheet();
   content.innerHTML = `
+    ${HERO_CLOSE_BTN}
     <div class="sheet-body">
       ${SHEET_TOP}
       ${sheetHeroHtml(galleryHtml(stay, "sheet"))}
@@ -11178,6 +11179,7 @@ function openExplorePickSheet(item) {
   ].filter(Boolean);
   const ctaLabel = defTime ? `Add ${defTime} to Plan` : "Add to Plan";
   content.innerHTML = `
+    ${HERO_CLOSE_BTN}
     <div class="sheet-body">
       ${SHEET_TOP}
       ${sheetHeroHtml(pickGalleryHtml(item, photos))}

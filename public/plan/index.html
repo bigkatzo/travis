@@ -891,24 +891,7 @@
       line-height: 1.35;
       color: var(--muted);
     }
-    .join-code-close {
-      width: 32px;
-      height: 32px;
-      border: 0;
-      border-radius: 999px;
-      background: transparent;
-      color: var(--muted);
-      cursor: pointer;
-      display: grid;
-      place-items: center;
-      flex-shrink: 0;
-    }
-    .join-code-close:hover,
-    .join-code-close:focus-visible {
-      background: var(--surface-2);
-      color: var(--text);
-      outline: none;
-    }
+    /* .join-code-close styles unified with .sheet-close */
     .join-code-field {
       position: relative;
       margin-top: 12px;
@@ -1482,9 +1465,12 @@
     .exp-save { width: 100%; margin-top: 4px; }
 
     /* ---------- Travis Assistant drawer ---------- */
+    /* Mobile: opaque layout-viewport underlay so the trip page never peeks through
+       under the soft keyboard / Safari chrome while the sheet pins to visualViewport. */
     .travis-backdrop {
-      position: fixed; inset: 0; z-index: 900; background: rgba(7, 59, 48, 0.28);
-      -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+      position: fixed; inset: 0; z-index: 900;
+      background: var(--sheet-bg);
+      -webkit-backdrop-filter: none; backdrop-filter: none;
       overscroll-behavior: none;
       touch-action: none;
     }
@@ -1493,31 +1479,29 @@
       /* Mobile: full visual viewport (JS pins top/height to visualViewport) */
       position: fixed; z-index: 910; left: 0; right: 0; top: 0;
       width: 100%; height: 100dvh; max-height: none; transform: none;
-      background: var(--glass);
-      -webkit-backdrop-filter: saturate(180%) blur(24px);
-      backdrop-filter: saturate(180%) blur(24px);
-      border: 1px solid var(--glass-border);
+      background: var(--sheet-bg);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      border: 0;
       border-radius: 0;
-      box-shadow: var(--shadow-float);
+      box-shadow: none;
       display: flex; flex-direction: column;
-      padding-bottom: env(safe-area-inset-bottom);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
       overscroll-behavior: none;
     }
     /* Desktop Travis drawer styles live with .desk-rail (lg+) below */
-    .travis-sheet-grab { width: 40px; height: 4px; border-radius: 4px; background: rgba(7,59,48,0.18); margin: 10px auto 0; flex-shrink: 0; }
+    .travis-sheet-grab { display: none; }
     .travis-sheet-head {
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      padding: 12px 16px 10px; border-bottom: 1px solid var(--glass-border);
+      padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 10px;
+      border-bottom: 1px solid var(--border);
       flex-shrink: 0; touch-action: none;
+      background: var(--sheet-bg);
     }
     .travis-sheet-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .travis-sheet-who img { width: 40px; height: 40px; flex-shrink: 0; }
     .travis-sheet-who strong { display: block; font-size: 16px; font-weight: 800; letter-spacing: -0.02em; }
     .travis-sheet-who span { font-size: 12px; color: var(--muted); }
-    .travis-close {
-      width: 34px; height: 34px; border-radius: 50%; border: 0;
-      background: var(--surface-2); color: var(--text); font-size: 15px; cursor: pointer;
-    }
     .travis-msgs {
       flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
       overscroll-behavior: contain;
@@ -1633,8 +1617,9 @@
       max-width: calc(100% - 20px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .travis-compose {
-      display: flex; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--glass-border);
+      display: flex; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--border);
       flex-shrink: 0; touch-action: none;
+      background: var(--sheet-bg);
     }
     .travis-compose input {
       flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 14px;
@@ -2360,25 +2345,63 @@
     .sheet-backdrop { position: fixed; inset: 0; z-index: 900; background: rgba(0,0,0,0.45); display: flex; align-items: flex-end; justify-content: center; }
     @media (min-width: 640px) { .sheet-backdrop { align-items: center; padding: 20px; } }
     .sheet {
+      position: relative;
       background: var(--sheet-bg); width: 100%; max-width: 560px; max-height: 92vh; max-height: 92dvh; overflow-y: auto;
       border-radius: 22px 22px 0 0; padding: 8px 20px calc(28px + env(safe-area-inset-bottom));
       box-shadow: var(--shadow-float); overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
     }
     @media (min-width: 640px) { .sheet { border-radius: 22px; padding-top: 20px; } .sheet-grab { display: none; } }
     .sheet-grab { width: 38px; height: 5px; border-radius: 3px; background: #d6d6d6; margin: 4px auto 12px; }
-    .sheet-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+    .sheet-head {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px;
+      position: sticky; top: 0; z-index: 5;
+      background: var(--sheet-bg);
+      padding-top: 2px;
+    }
     .sheet-title { font-size: 20px; font-weight: 800; letter-spacing: -0.025em; line-height: 1.25; }
     .sheet-sub { font-size: 13.5px; color: var(--muted); margin-top: 3px; }
-    .sheet-close { width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--surface-2); color: var(--text); cursor: pointer; flex-shrink: 0; display: grid; place-items: center; }
-    .sheet-close svg { width: 16px; height: 16px; }
-    /* Photo-hero detail sheets: frosted × overlaid on the gallery */
+    /* Unified modal close × — circular surface, crisp SVG, top-right of headers */
+    .sheet-close,
+    .travis-close,
+    .noti-close,
+    .join-code-close {
+      width: 36px; height: 36px; border-radius: 50%; border: 0;
+      background: var(--surface-2); color: var(--text); cursor: pointer;
+      flex-shrink: 0; display: grid; place-items: center; padding: 0;
+      transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+    }
+    .sheet-close:hover,
+    .sheet-close:focus-visible,
+    .travis-close:hover,
+    .travis-close:focus-visible,
+    .noti-close:hover,
+    .noti-close:focus-visible,
+    .join-code-close:hover,
+    .join-code-close:focus-visible {
+      background: var(--surface);
+      color: var(--text);
+      outline: none;
+    }
+    .sheet-close:active,
+    .travis-close:active,
+    .noti-close:active,
+    .join-code-close:active { transform: scale(0.96); }
+    .sheet-close svg,
+    .travis-close svg,
+    .noti-close svg,
+    .join-code-close svg {
+      width: 16px; height: 16px; stroke-width: 2.4; display: block;
+    }
+    /* Photo-hero detail sheets: frosted × pinned to the sheet (not the scrolling body) */
     .sheet-hero { position: relative; margin: 0 0 10px; }
     .sheet-hero .gal-sheet { margin-bottom: 0; }
-    .sheet-close-hero {
+    .sheet > .sheet-close-hero {
       position: absolute;
       top: 12px;
       right: 12px;
-      z-index: 5;
+      z-index: 6;
+    }
+    .sheet-close-hero {
       width: 36px;
       height: 36px;
       border: 1px solid rgba(255, 255, 255, 0.28);
@@ -2388,9 +2411,10 @@
       -webkit-backdrop-filter: blur(12px) saturate(1.2);
       box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
     }
-    .sheet-close-hero:hover { background: rgba(15, 18, 28, 0.62); }
+    .sheet-close-hero:hover,
+    .sheet-close-hero:focus-visible { background: rgba(15, 18, 28, 0.62); color: #fff; }
     .sheet-close-hero:active { background: rgba(15, 18, 28, 0.72); }
-    .sheet-close-hero svg { width: 15px; height: 15px; stroke-width: 2.6; }
+    .sheet-close-hero svg { width: 16px; height: 16px; stroke-width: 2.4; }
     .split-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 4px 0 6px; }
     .split-box { background: var(--surface); border-radius: 14px; padding: 11px 13px; }
     .split-box.me { background: var(--card); box-shadow: inset 0 0 0 2px var(--text); }
@@ -3967,7 +3991,14 @@
     .map-preview-track::-webkit-scrollbar { display: none; }
     .mpc { position: relative; flex: 0 0 calc(100% - 44px); scroll-snap-align: center; background: var(--card); border-radius: 16px; box-shadow: 0 4px 18px rgba(0,0,0,0.22); overflow: hidden; }
     @media (min-width: 700px) { .mpc { flex-basis: 380px; } }
-    .mpc-close { position: absolute; top: 6px; right: 6px; z-index: 2; width: 26px; height: 26px; border-radius: 50%; border: none; background: rgba(255,255,255,0.92); color: #222; font-size: 18px; line-height: 1; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+    .mpc-close {
+      position: absolute; top: 8px; right: 8px; z-index: 2;
+      width: 32px; height: 32px; border-radius: 50%; border: 0; padding: 0;
+      background: rgba(255,255,255,0.94); color: #222;
+      cursor: pointer; display: grid; place-items: center;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    }
+    .mpc-close svg { width: 14px; height: 14px; stroke-width: 2.4; display: block; }
     .mpc-main { display: flex; gap: 10px; padding: 10px; cursor: pointer; }
     .mpc-photo { width: 92px; height: 92px; object-fit: cover; border-radius: 12px; flex-shrink: 0; background: #eee; }
     .mpc-body { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding-right: 18px; }
@@ -4085,6 +4116,7 @@
     .choices-head {
       display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
       padding: 0 20px 4px;
+      position: sticky; top: 0; z-index: 5; background: var(--sheet-bg);
     }
     .choices-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
     .choices-av {
@@ -4568,9 +4600,12 @@
     .noti-backdrop { position: fixed; inset: 0; z-index: 800; background: rgba(0,0,0,0.35); }
     .noti-backdrop.hidden, .noti-panel.hidden { display: none; }
     .noti-panel { position: fixed; z-index: 810; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); background: var(--sheet-bg); box-shadow: -8px 0 30px rgba(0,0,0,0.14); display: flex; flex-direction: column; padding: calc(12px + env(safe-area-inset-top)) 18px 18px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
-    .noti-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 6px; }
+    .noti-panel-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 6px;
+      position: sticky; top: 0; z-index: 2; background: var(--sheet-bg);
+    }
     .noti-panel-head h3 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.02em; }
-    .noti-close { width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--surface-2); color: var(--text); font-size: 14px; cursor: pointer; }
+    /* .noti-close styles unified with .sheet-close */
     .noti-panel .feed-sec { margin-top: 4px; padding-top: 8px; border-top: 0; }
     .noti-panel .feed-filters { margin: 0 0 12px; padding: 0; }
       @media (max-width: 420px) {
@@ -5052,6 +5087,8 @@
     .share-sheet-head {
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
       margin-bottom: 14px;
+      position: sticky; top: 0; z-index: 5; background: var(--sheet-bg);
+      padding-top: 2px;
     }
     .share-sheet-title {
       margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.03em;
@@ -5381,8 +5418,6 @@
         .travis-msg.bot { background: var(--card-elevated); color: var(--text); }
         .travis-chip { background: var(--card-elevated); color: var(--text); }
         .travis-compose input { background: var(--input-bg); color: var(--text); border-color: var(--border); }
-        .travis-sheet-grab { background: rgba(255,255,255,0.18); }
-        .travis-close { background: var(--surface-2); color: var(--text); }
         .cat-pill { background: var(--surface-2); color: var(--text); border-color: transparent; }
         /* Standalone filter chips: light ink pill on dark canvas */
         .cat-pill.active { background: #F3F5FA; color: #171921; }
@@ -5468,8 +5503,6 @@
       .travis-msg.bot { background: var(--card-elevated); color: var(--text); }
       .travis-chip { background: var(--card-elevated); color: var(--text); }
       .travis-compose input { background: var(--input-bg); color: var(--text); border-color: var(--border); }
-      .travis-sheet-grab { background: rgba(255,255,255,0.18); }
-      .travis-close { background: var(--surface-2); color: var(--text); }
       .cat-pill { background: var(--surface-2); color: var(--text); border-color: transparent; }
       /* Standalone filter chips: light ink pill on dark canvas */
       .cat-pill.active { background: #F3F5FA; color: #171921; }
@@ -6106,15 +6139,25 @@
         max-height: min(82dvh, 720px) !important;
         transform: translateY(-50%) !important;
         border-radius: 24px !important;
+        border: 1px solid var(--glass-border) !important;
+        background: var(--glass) !important;
+        -webkit-backdrop-filter: saturate(180%) blur(24px) !important;
+        backdrop-filter: saturate(180%) blur(24px) !important;
+        box-shadow: var(--shadow-float) !important;
         display: flex !important;
         flex-direction: column !important;
         grid-template-columns: none !important;
         grid-template-rows: none !important;
         grid-template-areas: none !important;
+        padding-bottom: 0 !important;
       }
       .travis-sheet.hidden { display: none !important; }
       .travis-sheet-grab { display: none; }
-      .travis-sheet-head { border-bottom: 1px solid var(--glass-border); }
+      .travis-sheet-head {
+        border-bottom: 1px solid var(--glass-border);
+        padding-top: 12px;
+        background: transparent;
+      }
       .travis-msgs {
         flex: 1; min-height: 0;
         border-right: none !important;
@@ -6140,10 +6183,14 @@
       }
       .travis-compose {
         border-right: none !important;
+        border-top-color: var(--glass-border);
         padding: 10px 16px 14px;
+        background: transparent;
       }
       .travis-backdrop {
         background: rgba(7, 59, 48, 0.18);
+        -webkit-backdrop-filter: blur(4px);
+        backdrop-filter: blur(4px);
       }
     }
 
@@ -6873,7 +6920,7 @@
       <div class="join-code-head">
         <p class="join-code-title" id="joinCodeTitle">Paste a code or link</p>
         <button type="button" class="join-code-close" id="joinCodeClose" aria-label="Close">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         </button>
       </div>
       <div class="join-code-field">
@@ -6915,7 +6962,6 @@
   <!-- Travis Assistant chat drawer -->
   <div id="travisBackdrop" class="travis-backdrop hidden" aria-hidden="true"></div>
   <aside id="travisSheet" class="travis-sheet hidden" role="dialog" aria-modal="true" aria-label="Travis Assistant">
-    <div class="travis-sheet-grab" aria-hidden="true"></div>
     <div class="travis-sheet-head">
       <div class="travis-sheet-who">
         <img src="/brand/mascot/expressions/idle.svg" width="40" height="40" alt="" />
@@ -6924,7 +6970,9 @@
           <span id="travisAssistSub">Your private trip assistant</span>
         </div>
       </div>
-      <button type="button" class="travis-close" id="travisCloseBtn" aria-label="Close Travis">✕</button>
+      <button type="button" class="travis-close" id="travisCloseBtn" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
     </div>
     <div id="travisMsgs" class="travis-msgs" aria-live="polite"></div>
     <div class="travis-chips" id="travisChips" role="group" aria-label="Quick prompts"></div>
@@ -6939,7 +6987,9 @@
   <aside id="notiPanel" class="noti-panel hidden" role="dialog" aria-modal="true" aria-label="Notifications and activity">
     <div class="noti-panel-head">
       <h3>Notifications &amp; activity</h3>
-      <button type="button" class="noti-close" id="notiCloseBtn" aria-label="Close notifications">✕</button>
+      <button type="button" class="noti-close" id="notiCloseBtn" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
     </div>
     <section id="activityFeed" class="feed-sec" aria-label="Voting activity"></section>
   </aside>
@@ -6950,7 +7000,9 @@
       <div class="sheet-grab" aria-hidden="true"></div>
       <div class="choices-head">
         <div class="choices-who" id="choicesWho"></div>
-        <button type="button" class="sheet-close" id="choicesCloseBtn" aria-label="Close choices">✕</button>
+        <button type="button" class="sheet-close" id="choicesCloseBtn" aria-label="Close">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
       </div>
       <div id="choicesBody" class="choices-body"></div>
     </div>

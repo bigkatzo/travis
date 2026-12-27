@@ -54,9 +54,15 @@ await page.waitForTimeout(350);
 const openState = await page.evaluate(() => {
   const input = document.getElementById("travisInput");
   const sheet = document.getElementById("travisSheet");
+  const backdrop = document.getElementById("travisBackdrop");
+  const closeBtn = document.getElementById("travisCloseBtn");
+  const grab = sheet?.querySelector(".travis-sheet-grab");
   const body = document.body;
   const cs = input ? getComputedStyle(input) : null;
+  const sheetCs = sheet ? getComputedStyle(sheet) : null;
+  const bdCs = backdrop ? getComputedStyle(backdrop) : null;
   const fontSize = cs ? parseFloat(cs.fontSize) : 0;
+  const closeSvg = closeBtn?.querySelector("svg");
   return {
     fontSize,
     bodyPosition: body.style.position,
@@ -68,6 +74,12 @@ const openState = await page.evaluate(() => {
     sheetHeight: sheet?.style.height || "",
     sheetHidden: sheet?.classList.contains("hidden") ?? true,
     inputFocused: document.activeElement === input,
+    sheetRadius: sheetCs?.borderRadius || "",
+    sheetBg: sheetCs?.backgroundColor || "",
+    backdropBg: bdCs?.backgroundColor || "",
+    grabDisplay: grab ? getComputedStyle(grab).display : "absent",
+    closeAria: closeBtn?.getAttribute("aria-label") || "",
+    closeHasSvg: !!closeSvg,
   };
 });
 
@@ -75,6 +87,33 @@ console.log("openState", JSON.stringify(openState, null, 2));
 
 if (!(openState.fontSize >= 16)) {
   throw new Error(`Chat input font-size must be >= 16px, got ${openState.fontSize}`);
+}
+if (openState.sheetRadius && openState.sheetRadius !== "0px") {
+  throw new Error(`Mobile Travis sheet must be edge-to-edge (radius 0), got ${openState.sheetRadius}`);
+}
+if (openState.grabDisplay !== "none" && openState.grabDisplay !== "absent") {
+  throw new Error(`Mobile Travis grab handle must be hidden, got display=${openState.grabDisplay}`);
+}
+if (openState.closeAria !== "Close" || !openState.closeHasSvg) {
+  throw new Error(
+    `Travis close must be SVG with aria-label=Close (aria=${openState.closeAria}, svg=${openState.closeHasSvg})`,
+  );
+}
+{
+  const opaque = (c) => {
+    const m = String(c || "").match(/rgba?\(([^)]+)\)/i);
+    if (!m) return false;
+    const parts = m[1].split(",").map((p) => p.trim());
+    if (parts.length < 3) return false;
+    if (parts.length === 3) return true;
+    return Number(parts[3]) >= 0.98;
+  };
+  if (!opaque(openState.sheetBg)) {
+    throw new Error(`Travis sheet background must be opaque, got ${openState.sheetBg}`);
+  }
+  if (!opaque(openState.backdropBg)) {
+    throw new Error(`Travis backdrop must be opaque on mobile, got ${openState.backdropBg}`);
+  }
 }
 if (openState.bodyPosition !== "fixed") {
   throw new Error(`Expected body position:fixed while open, got ${openState.bodyPosition}`);
