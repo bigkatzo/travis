@@ -7987,7 +7987,28 @@ function resolveItem(itemId) {
     if (hit) return hit;
     return { id: itemId, kind: "activity", title: "Activity", sub: "Activity", priceUsd: null, open: null };
   }
-  return { id: itemId, kind: "other", title: itemId || "Option", sub: "", priceUsd: null, open: null };
+  const pick = typeof resolveExplorePick === "function" ? resolveExplorePick(itemId) : null;
+  if (pick) {
+    const kind = pickIsFood(pick) ? "food" : "activity";
+    return {
+      id: pick.id,
+      kind,
+      title: pick.name || "Place",
+      sub: [kind === "food" ? "Food" : "Activity", pick.area, pick.tag].filter(Boolean).join(" · "),
+      priceUsd: null,
+      open: () => openExplorePickSheet(pick)
+    };
+  }
+  const actHit = getAllActivityItems().find(a => a.id === itemId);
+  if (actHit) return actHit;
+  // Never surface raw ids in the feed; keep a short readable fallback.
+  const fallback = String(itemId || "Option")
+    .replace(/^rec-mr-/, "")
+    .replace(/^xp-/, "")
+    .replace(/[-_]+/g, " ")
+    .trim();
+  const pretty = fallback ? fallback.replace(/\b\w/g, c => c.toUpperCase()) : "Option";
+  return { id: itemId, kind: "other", title: pretty, sub: "", priceUsd: null, open: null };
 }
 
 function relTime(iso) {
@@ -8005,6 +8026,37 @@ function relTime(iso) {
   if (days < 7) return days + "d ago";
   const d = new Date(ts);
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+/** Compact relative time for notification rows (`2m`, `3h`, `1d`). */
+function feedRelTime(iso) {
+  if (!iso) return "";
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return "";
+  const diff = Math.max(0, Date.now() - ts);
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "now";
+  if (mins < 60) return mins + "m";
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return hrs + "h";
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return days + "d";
+  const d = new Date(ts);
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function feedTitleShort(title) {
+  const t = String(title || "").trim();
+  if (!t) return "option";
+  // Prefer the leading name before a middle-dot separator (e.g. airline · dates).
+  const cut = t.split(/\s·\s/)[0];
+  return (cut || t).slice(0, 42);
+}
+
+function feedSnippetText(raw) {
+  const t = String(raw || "").replace(/\s+/g, " ").trim();
+  if (!t) return "";
+  return t.length > 72 ? t.slice(0, 69) + "…" : t;
 }
 
 /** Shared ranking: require at least one Yes; never crown Maybe-only; show ties honestly (no price tie-break for leadership). */
@@ -8501,74 +8553,78 @@ function getActivityFeedEntries() {
 function renderActivityFeed() {
   const el = document.getElementById("activityFeed");
   if (!el) return;
+  const seen = feedSeenAt();
+  const readKeys = loadFeedReadKeys();
   const allEntries = getActivityFeedEntries().map(ev => ({ ev, info: resolveItem(ev.itemId) }));
-  const filtered = state.feedFilter === "all"
-    ? allEntries
-    : allEntries.filter(x => x.info.kind === state.feedFilter);
+  const unreadCount = allEntries.filter(x => isFeedEntryUnread(x.ev, seen, readKeys)).length;
+  syncNotiMarkAllBtn(unreadCount);
 
-  const filters = [["all", "All"], ["flight", "Flights"], ["stay", "Stays"], ["activity", "Activities"]];
-  const rows = filtered.length ? filtered.slice(0, 40).map(({ ev, info }) => {
+  const rows = allEntries.length ? allEntries.slice(0, 40).map(({ ev, info }) => {
     const p = getProfile(ev.voter);
     const av = p
       ? `<button type="button" class="feed-av" data-open-choices="${esc(p.id)}" style="background:${p.color}" aria-label="${esc("View " + p.label + "'s choices")}">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" loading="lazy" />` : esc(p.initials)}</button>`
       : `<button type="button" class="feed-av" data-open-choices="${esc(ev.voter)}" style="background:#6a6a6a" aria-label="${esc("View " + ev.voter + "'s choices")}">${esc(ev.voter.slice(0, 2).toUpperCase())}</button>`;
     const who = esc(p ? p.label : ev.voter);
-    const title = esc(ev.name || info.title);
+    const title = esc(feedTitleShort(ev.name || info.title));
     let line = "";
     if (ev.action === "propose") {
-      line = `<strong>${who}</strong> proposed an activity: <strong>${title}</strong>${ev.proposedTime ? ` · <span class="feed-muted">${esc(ev.proposedTime)}</span>` : ""}`;
+      line = `<strong>${who}</strong> <span class="feed-verb">proposed</span> <strong>${title}</strong>`;
     } else if (ev.action === "r2-propose") {
-      line = `<strong>${who}</strong> proposed a final ${esc(ev.kind || "option")}: <strong>${title}</strong>`;
+      line = `<strong>${who}</strong> <span class="feed-verb">proposed</span> <strong>${title}</strong>`;
     } else if (ev.action === "r2-accept") {
-      line = `<strong>${who}</strong> accepted the final ${esc(ev.kind || "option")}: <strong>${title}</strong>`;
+      line = `<strong>${who}</strong> <span class="feed-verb">accepted</span> <strong>${title}</strong>`;
     } else if (ev.action === "note") {
       const tags = ev.mentions || [];
       const me = getProfile(state.profileId);
       const taggedMe = Boolean(me && tags.includes(me.label) && ev.voter !== state.profileId);
-      if (taggedMe) line = `<span class="feed-badge tag">Tagged you</span> <strong>${who}</strong> mentioned you in a note on <strong>${title}</strong>`;
-      else line = `<strong>${who}</strong> added a note${tags.length ? ` and tagged <strong>${esc(tags.join(", "))}</strong>` : ""} on <strong>${title}</strong>`;
+      if (taggedMe) line = `<strong>${who}</strong> <span class="feed-verb">mentioned you on</span> <strong>${title}</strong>`;
+      else if (tags.length) line = `<strong>${who}</strong> <span class="feed-verb">tagged</span> <strong>${esc(tags[0])}</strong> <span class="feed-verb">on</span> <strong>${title}</strong>`;
+      else line = `<strong>${who}</strong> <span class="feed-verb">noted on</span> <strong>${title}</strong>`;
     } else if (ev.action === "r2-lock") {
-      line = `<span class="feed-muted">Locked</span> · Majority reached on ${esc(ev.kind || "plan")}: <strong>${title}</strong>`;
+      line = `<span class="feed-verb">Locked</span> <strong>${title}</strong>`;
     } else if (ev.vote === "yes") {
-      const noun = info.kind === "flight" ? "liked a flight" : info.kind === "stay" ? "liked a stay" : "voted Yes on";
-      line = `<strong>${who}</strong> ${noun} <strong>${title}</strong>${ev.proposedTime ? ` · proposed <strong>${esc(ev.proposedTime)}</strong>` : ""}`;
+      line = `<strong>${who}</strong> <span class="feed-verb">liked</span> <strong>${title}</strong>`;
     } else if (ev.vote === "maybe") {
-      line = `<strong>${who}</strong> voted <span class="feed-muted">Maybe</span> on <strong>${title}</strong>`;
+      line = `<strong>${who}</strong> <span class="feed-verb">maybe on</span> <strong>${title}</strong>`;
     } else if (ev.vote === "no") {
-      line = `<strong>${who}</strong> voted <span class="feed-muted">No</span> on <strong>${title}</strong>`;
+      line = `<strong>${who}</strong> <span class="feed-verb">passed on</span> <strong>${title}</strong>`;
     } else {
-      line = `<strong>${who}</strong> <span class="feed-muted">cleared vote</span> on <strong>${title}</strong>`;
+      line = `<strong>${who}</strong> <span class="feed-verb">cleared</span> <strong>${title}</strong>`;
     }
 
-    const clickable = Boolean(info.open) || info.kind === "flight" || info.kind === "activity";
+    const snippet = feedSnippetText(ev.comment);
+    const unread = isFeedEntryUnread(ev, seen, readKeys);
+    const entryKey = feedEntryKey(ev);
+    const clickable = Boolean(info.open) || info.kind === "flight" || info.kind === "activity" || info.kind === "stay";
+    const time = feedRelTime(ev.at);
     return `
-      <div class="feed-row ${clickable ? "clickable" : ""}" ${clickable ? `data-feed-open="${esc(ev.itemId)}"` : ""}>
+      <div class="feed-row${clickable ? " clickable" : ""}${unread ? " is-unread" : ""}"${clickable ? ` data-feed-open="${esc(ev.itemId)}"` : ""} data-feed-key="${esc(entryKey)}"${unread ? ' data-unread="1"' : ""}>
         ${av}
         <div class="feed-body">
           <div class="feed-line">${line}</div>
-          ${info.sub ? `<div class="feed-sub">${info.sub}</div>` : ""}
-          ${ev.comment ? `<div class="feed-comment">“${ev.action === "note" ? noteHtml(ev.comment) : esc(ev.comment)}”</div>` : ""}
+          ${snippet ? `<div class="feed-snippet">${esc(snippet)}</div>` : ""}
         </div>
-        <div class="feed-time">${esc(relTime(ev.at))}</div>
+        <div class="feed-meta">
+          ${time ? `<div class="feed-time">${esc(time)}</div>` : ""}
+          ${unread ? `<span class="feed-dot" aria-label="Unread"></span>` : ""}
+        </div>
       </div>
     `;
-  }).join("") : '<div class="empty">No voting activity yet for this filter.</div>';
+  }).join("") : '<div class="feed-empty">No activity yet</div>';
 
-  el.innerHTML = `
-    <div class="feed-head">
-      <span class="feed-count">${allEntries.length} event${allEntries.length === 1 ? "" : "s"}</span>
-    </div>
-    <div class="feed-filters">
-      ${filters.map(([k, lbl]) => `<button type="button" class="cat-pill ${state.feedFilter === k ? "active" : ""}" data-feed-f="${k}">${lbl}</button>`).join("")}
-    </div>
-    <div class="feed-list">${rows}</div>
-  `;
+  el.innerHTML = `<div class="feed-list">${rows}</div>`;
 
-  el.querySelectorAll("[data-feed-f]").forEach(btn => {
-    btn.addEventListener("click", () => { state.feedFilter = btn.dataset.feedFilter || btn.dataset.feedF; renderActivityFeed(); });
-  });
   el.querySelectorAll("[data-feed-open]").forEach(node => {
-    node.addEventListener("click", () => { closeNotiPanel(); openOption(node.dataset.feedOpen); });
+    node.addEventListener("click", () => {
+      const key = node.dataset.feedKey || "";
+      if (key) markFeedEntryReadByKey(key);
+      updateBellBadge();
+      node.classList.remove("is-unread");
+      node.removeAttribute("data-unread");
+      node.querySelector(".feed-dot")?.remove();
+      closeNotiPanel();
+      openOption(node.dataset.feedOpen);
+    });
   });
   updateBellBadge();
 }
@@ -10861,6 +10917,7 @@ document.getElementById("openPickerBtn").addEventListener("click", () => { if (s
 document.getElementById("notiBellBtn")?.addEventListener("click", openNotiPanel);
 document.getElementById("notiCloseBtn")?.addEventListener("click", closeNotiPanel);
 document.getElementById("notiBackdrop")?.addEventListener("click", closeNotiPanel);
+document.getElementById("notiMarkAllBtn")?.addEventListener("click", markAllFeedRead);
 document.addEventListener("keydown", e => { if (e.key === "Escape") { closeTravisAssistant(); closeNotiPanel(); } });
 document.querySelectorAll("[data-trip-sw-trigger]").forEach(btn => {
   btn.addEventListener("click", e => {
@@ -11907,13 +11964,65 @@ function rankThumb(item) {
 
 /* ================= Notification bell + drawer ================= */
 function feedSeenAt() { try { return Date.parse(localStorage.getItem("travis_feed_seen_at") || "") || 0; } catch { return 0; } }
+function feedEntryKey(ev) {
+  if (!ev) return "";
+  return [ev.voter || "", ev.itemId || "", ev.at || "", ev.action || "", ev.vote || ""].join("|");
+}
+function feedReadKeysStorageKey() {
+  return tripStorageKey("feed_read_" + (state.profileId || "guest"));
+}
+function loadFeedReadKeys() {
+  try {
+    const raw = localStorage.getItem(feedReadKeysStorageKey());
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr.map(String).filter(Boolean) : []);
+  } catch {
+    return new Set();
+  }
+}
+function saveFeedReadKeys(keys) {
+  try {
+    const list = [...(keys || [])].slice(0, 200);
+    localStorage.setItem(feedReadKeysStorageKey(), JSON.stringify(list));
+  } catch {}
+}
+function clearFeedReadKeys() {
+  try { localStorage.removeItem(feedReadKeysStorageKey()); } catch {}
+}
+function isFeedEntryUnread(ev, seen = feedSeenAt(), readKeys = loadFeedReadKeys()) {
+  if (!ev?.at) return false;
+  const ts = Date.parse(ev.at);
+  if (!Number.isFinite(ts) || ts <= seen) return false;
+  return !readKeys.has(feedEntryKey(ev));
+}
+function countUnreadFeed() {
+  const seen = feedSeenAt();
+  const readKeys = loadFeedReadKeys();
+  return getActivityFeedEntries().filter(e => isFeedEntryUnread(e, seen, readKeys)).length;
+}
+function markFeedEntryReadByKey(key) {
+  if (!key) return;
+  const keys = loadFeedReadKeys();
+  if (keys.has(key)) return;
+  keys.add(key);
+  saveFeedReadKeys(keys);
+}
+function markAllFeedRead() {
+  try { localStorage.setItem("travis_feed_seen_at", new Date().toISOString()); } catch {}
+  clearFeedReadKeys();
+  renderActivityFeed();
+  updateBellBadge();
+}
+function syncNotiMarkAllBtn(unreadCount = countUnreadFeed()) {
+  document.getElementById("notiMarkAllBtn")?.classList.toggle("hidden", unreadCount === 0);
+}
 function updateBellBadge() {
   const badge = document.getElementById("notiBadge");
   if (!badge) return;
-  const seen = feedSeenAt();
-  const n = getActivityFeedEntries().filter(e => e.at && Date.parse(e.at) > seen).length;
+  const n = countUnreadFeed();
   badge.textContent = n > 99 ? "99+" : String(n);
   badge.classList.toggle("hidden", n === 0);
+  syncNotiMarkAllBtn(n);
 }
 function openNotiPanel() {
   const panel = document.getElementById("notiPanel");
@@ -11921,10 +12030,8 @@ function openNotiPanel() {
   if (!panel) return;
   renderActivityFeed();
   panel.classList.remove("hidden");
-  bd.classList.remove("hidden");
+  bd?.classList.remove("hidden");
   document.getElementById("notiBellBtn")?.setAttribute("aria-expanded", "true");
-  try { localStorage.setItem("travis_feed_seen_at", new Date().toISOString()); } catch {}
-  updateBellBadge();
 }
 function closeNotiPanel() {
   document.getElementById("notiPanel")?.classList.add("hidden");
