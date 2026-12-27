@@ -45,19 +45,13 @@ function PlusIcon({ open }: { open: boolean }) {
   return (
     <span
       aria-hidden
-      className={`relative grid size-8 shrink-0 place-items-center rounded-full border-2 transition-[background-color,border-color,transform,color] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] sm:size-9 ${
-        open
-          ? "rotate-45 border-[var(--travis-green)] bg-[var(--travis-green)] text-white"
-          : "rotate-0 border-[var(--travis-green)]/30 bg-[#E8F7EE] text-[var(--travis-green)]"
+      className={`inline-flex size-5 shrink-0 items-center justify-center transition-[transform,color] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] sm:size-6 ${
+        open ? "rotate-45 text-[#19C76B]" : "rotate-0 text-[#0B1215]/55"
       }`}
     >
-      <svg
-        viewBox="0 0 16 16"
-        fill="none"
-        className="size-3.5 sm:size-4"
-      >
+      <svg viewBox="0 0 16 16" fill="none" className="size-full">
         <path
-          d="M8 3.25v9.5M3.25 8h9.5"
+          d="M8 2.5v11M2.5 8h11"
           stroke="currentColor"
           strokeWidth="2.25"
           strokeLinecap="round"
@@ -69,7 +63,7 @@ function PlusIcon({ open }: { open: boolean }) {
 
 /**
  * Marketing FAQ accordion. Lands after Lock it in, before the closing CTA.
- * One item open at a time; all start collapsed.
+ * One item open at a time; all start collapsed. Single unified card + hairlines.
  */
 export function FaqSection() {
   const reduce = useReducedMotion();
@@ -103,28 +97,23 @@ export function FaqSection() {
           </h2>
         </motion.div>
 
-        <div className="mt-8 flex flex-col gap-3 sm:mt-10 sm:gap-3.5">
+        <motion.div
+          initial={reduce ? false : { opacity: 0, y: 16 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={REVEAL_VIEWPORT}
+          transition={{ duration: 0.5, delay: reduce ? 0 : 0.06, ease: EASE }}
+          className="mt-8 overflow-hidden rounded-[24px] border border-black/[0.06] bg-white shadow-[0_12px_36px_rgba(15,23,42,0.07)] sm:mt-10 sm:rounded-[28px]"
+        >
           {FAQS.map((item, index) => {
             const open = openId === item.id;
             const panelId = `${baseId}-panel-${item.id}`;
             const buttonId = `${baseId}-button-${item.id}`;
+            const isLast = index === FAQS.length - 1;
 
             return (
-              <motion.div
+              <div
                 key={item.id}
-                initial={reduce ? false : { opacity: 0, y: 14 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={REVEAL_VIEWPORT}
-                transition={{
-                  duration: 0.45,
-                  delay: reduce ? 0 : 0.04 * index,
-                  ease: EASE,
-                }}
-                className={`overflow-hidden rounded-[22px] border transition-[border-color,box-shadow,background-color] duration-200 ${
-                  open
-                    ? "border-[var(--travis-green)]/30 bg-white shadow-[0_14px_36px_rgba(15,23,42,0.08)]"
-                    : "border-black/[0.05] bg-white/90 shadow-[0_6px_20px_rgba(15,23,42,0.04)] hover:border-black/[0.08] hover:bg-white"
-                }`}
+                className={isLast ? undefined : "border-b border-black/[0.08]"}
               >
                 <h3 className="m-0">
                   <button
@@ -133,7 +122,7 @@ export function FaqSection() {
                     aria-expanded={open}
                     aria-controls={panelId}
                     onClick={() => setOpenId(open ? null : item.id)}
-                    className="flex min-h-14 w-full items-center gap-3.5 px-4 py-4 text-left outline-none transition-[background-color] focus-visible:bg-[#E8F7EE]/55 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--travis-green)] sm:min-h-[3.75rem] sm:gap-4 sm:px-5 sm:py-[1.125rem]"
+                    className="flex min-h-14 w-full items-center gap-3.5 px-4 py-4 text-left outline-none transition-[background-color] hover:bg-black/[0.015] focus-visible:bg-[#E8F7EE]/55 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--travis-green)] sm:min-h-[3.75rem] sm:gap-4 sm:px-6 sm:py-[1.125rem]"
                   >
                     <span className="min-w-0 flex-1 font-display text-[15px] font-bold leading-snug tracking-tight text-[#0B1215] sm:text-lg">
                       {item.question}
@@ -151,7 +140,7 @@ export function FaqSection() {
                 >
                   <div className="min-h-0 overflow-hidden">
                     <p
-                      className={`px-4 pb-4 text-[14px] leading-relaxed tracking-tight text-[#4B5563] transition-opacity duration-200 sm:px-5 sm:pb-5 sm:text-[15px] sm:leading-relaxed ${
+                      className={`px-4 pb-4 text-[14px] leading-relaxed tracking-tight text-[#4B5563] transition-opacity duration-200 sm:px-6 sm:pb-5 sm:text-[15px] sm:leading-relaxed ${
                         open ? "opacity-100" : "opacity-0"
                       }`}
                     >
@@ -159,10 +148,10 @@ export function FaqSection() {
                     </p>
                   </div>
                 </div>
-              </motion.div>
+              </div>
             );
           })}
-        </div>
+        </motion.div>
       </div>
     </section>
   );
