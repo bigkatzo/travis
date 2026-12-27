@@ -3583,9 +3583,13 @@ function getTally(itemId) {
 }
 /* ---------------- toast ---------------- */
 let toastTimer;
-function showToast(msg, icon) {
+const TOAST_TONES = new Set(["yes", "maybe", "no", "neutral"]);
+function showToast(msg, icon, tone) {
   const el = document.getElementById("toast");
-  el.innerHTML = (icon ? ICON[icon] : "") + `<span>${esc(msg)}</span>`;
+  el.classList.remove("tone-yes", "tone-maybe", "tone-no", "tone-neutral");
+  if (TOAST_TONES.has(tone)) el.classList.add("tone-" + tone);
+  const iconHtml = icon && ICON[icon] ? ICON[icon] : "";
+  el.innerHTML = iconHtml + `<span>${esc(msg)}</span>`;
   clearTimeout(toastTimer);
   el.classList.add("show");
   // Keep x at -50% while animating y/scale so left:50% centering never clips on mobile.
@@ -6143,7 +6147,7 @@ async function castVote(itemId, vote, comment, proposedTime) {
   // Soft deferred sign-up: after a guest's 2nd cast vote.
   if (vote !== undefined && nextVote && nextVote !== prevVote) maybeShowSignInNudge();
   if (proposedTime !== undefined) showToast(nextTime ? "Proposed " + nextTime : "Time cleared", "check");
-  else if (vote !== undefined && !nextVote) showToast("Vote cleared");
+  else if (vote !== undefined && !nextVote) showToast("Vote cleared", null, "neutral");
 
   const body = { voter, itemId, vote: nextVote, comment: nextComment };
   if (proposedTime !== undefined) body.proposedTime = nextTime;
@@ -6547,8 +6551,10 @@ function confirmVote() {
   const { itemId, vote } = pendingConfirm;
   pendingConfirm = null;
   const label = vote === "yes" ? "Voted Yes" : vote === "maybe" ? "Voted Maybe" : "Voted No";
+  const icon = vote === "yes" ? "check" : vote === "maybe" ? "maybe" : "x";
+  const showVoteToast = () => showToast(label, icon, vote);
   const btns = [...document.querySelectorAll(`.vbtn.active[data-v="${vote}"]`)].filter(b => b.dataset.item === itemId);
-  if (!btns.length) { showToast(label); return; }
+  if (!btns.length) { showVoteToast(); return; }
   btns.forEach(btn => {
     if (M) anim(btn, { scale: [0.9, 1.06, 1] }, { duration: 0.42, ease: "easeOut" });
     const svg = btn.querySelector("svg");
@@ -6559,7 +6565,7 @@ function confirmVote() {
       } catch {}
     }
     if (!reducedMotion) {
-      const color = vote === "yes" ? "#008a05" : vote === "maybe" ? "#f0a500" : "#c13515";
+      const color = vote === "yes" ? "#19C76B" : vote === "maybe" ? "#f0a500" : "#c13515";
       for (let i = 0; i < 7; i++) {
         const s = document.createElement("span");
         s.className = "burst";
@@ -6575,7 +6581,7 @@ function confirmVote() {
     }
   });
   if (navigator.vibrate) { try { navigator.vibrate(12); } catch {} }
-  showToast(label, vote === "no" ? null : "check");
+  showVoteToast();
 }
 
 function tallyPill(t) {
