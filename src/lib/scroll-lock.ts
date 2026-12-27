@@ -18,6 +18,8 @@ type SavedStyles = {
   bodyLeft: string;
   bodyRight: string;
   bodyWidth: string;
+  bodyPaddingRight: string;
+  htmlPadComp: string;
 };
 
 let lockCount = 0;
@@ -97,10 +99,15 @@ function detachTouchGuard() {
   touchGuardAttached = false;
 }
 
+function scrollbarWidth() {
+  return Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+}
+
 function applyLockStyles() {
   const html = document.documentElement;
   const body = document.body;
   savedScrollY = window.scrollY || html.scrollTop || 0;
+  const sbw = scrollbarWidth();
   savedStyles = {
     htmlOverflow: html.style.overflow,
     htmlOverscroll: html.style.overscrollBehavior,
@@ -111,6 +118,8 @@ function applyLockStyles() {
     bodyLeft: body.style.left,
     bodyRight: body.style.right,
     bodyWidth: body.style.width,
+    bodyPaddingRight: body.style.paddingRight,
+    htmlPadComp: html.style.getPropertyValue("--scrollbar-compensation"),
   };
   html.style.overflow = "hidden";
   html.style.overscrollBehavior = "none";
@@ -121,6 +130,11 @@ function applyLockStyles() {
   body.style.left = "0";
   body.style.right = "0";
   body.style.width = "100%";
+  // Compensate disappearing scrollbar so fixed chrome / content don't shift sideways.
+  if (sbw > 0) {
+    body.style.paddingRight = `${sbw}px`;
+    html.style.setProperty("--scrollbar-compensation", `${sbw}px`);
+  }
   body.setAttribute("data-body-scroll-locked", "true");
   attachTouchGuard();
 }
@@ -140,6 +154,9 @@ function clearLockStyles() {
     body.style.left = saved.bodyLeft;
     body.style.right = saved.bodyRight;
     body.style.width = saved.bodyWidth;
+    body.style.paddingRight = saved.bodyPaddingRight;
+    if (saved.htmlPadComp) html.style.setProperty("--scrollbar-compensation", saved.htmlPadComp);
+    else html.style.removeProperty("--scrollbar-compensation");
   }
   body.removeAttribute("data-body-scroll-locked");
   savedStyles = null;

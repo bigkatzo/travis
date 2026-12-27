@@ -43,7 +43,7 @@ const GET_BANNER_KEY = "travis_landing_get_banner_dismissed";
 const HERO_FADE_TO = "#F6F5EF";
 
 /** Early, gentle in-view reveals — avoid blank voids on fast mobile scroll. */
-const REVEAL_VIEWPORT = { once: true, amount: 0.15 } as const;
+const REVEAL_VIEWPORT = { once: true, amount: 0.08, margin: "0px 0px -8% 0px" } as const;
 /** Shared band padding + sticky Get banner / fixed desktop header clearance. */
 const BAND_PAD =
   "scroll-mt-[3.75rem] px-5 py-14 sm:px-8 sm:py-16 md:scroll-mt-[4.75rem] lg:py-20";
@@ -173,17 +173,16 @@ function CtaLink({
 }
 
 function GetAppBanner() {
-  const [visible, setVisible] = useState(false);
+  // null = unknown (reserve space to avoid sticky-banner CLS on hydrate)
+  const [visible, setVisible] = useState<boolean | null>(null);
 
   useEffect(() => {
     try {
-      if (sessionStorage.getItem(GET_BANNER_KEY) !== "1") setVisible(true);
+      setVisible(sessionStorage.getItem(GET_BANNER_KEY) !== "1");
     } catch {
       setVisible(true);
     }
   }, []);
-
-  if (!visible) return null;
 
   const dismiss = () => {
     setVisible(false);
@@ -194,8 +193,21 @@ function GetAppBanner() {
     }
   };
 
+  // Reserve the sticky slot before sessionStorage resolves so the hero doesn't jump.
+  if (visible === null) {
+    return (
+      <div
+        className="sticky top-0 z-50 h-[57px] md:hidden"
+        style={{ contentVisibility: "auto" }}
+        aria-hidden
+      />
+    );
+  }
+
+  if (!visible) return null;
+
   return (
-    <div className="sticky top-0 z-50 border-b border-black/[0.06] bg-[#D8E9FF]/80 backdrop-blur-md md:hidden">
+    <div className="sticky top-0 z-50 min-h-[57px] border-b border-black/[0.06] bg-[#D8E9FF]/80 backdrop-blur-md md:hidden">
       <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5 sm:gap-3.5 sm:px-8 sm:py-3">
         <div
           className="flex size-10 shrink-0 items-center justify-center rounded-[11px] bg-[var(--travis-green)] shadow-[0_2px_8px_rgba(25,199,107,0.35)] sm:size-11 sm:rounded-[12px]"

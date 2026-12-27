@@ -1615,9 +1615,17 @@ function wireCalDayView(el, days) {
   el.querySelectorAll("[data-cal-toggle-band]").forEach(btn => {
     btn.addEventListener("click", () => {
       const band = btn.dataset.calToggleBand;
+      // Keep the toggle under the finger — Early expands above and would otherwise jump the page.
+      const anchorTop = btn.getBoundingClientRect().top;
       if (band === "early") state.calExpandEarly = !state.calExpandEarly;
       if (band === "late") state.calExpandLate = !state.calExpandLate;
       renderCalendar();
+      requestAnimationFrame(() => {
+        const again = document.querySelector(`[data-cal-toggle-band="${band}"]`);
+        if (!again) return;
+        const delta = again.getBoundingClientRect().top - anchorTop;
+        if (Math.abs(delta) > 1) window.scrollBy(0, delta);
+      });
     });
   });
   el.querySelectorAll("[data-add-at]").forEach(btn => {
@@ -9415,48 +9423,49 @@ function openTabExpenseDetail(expenseId) {
     : `<div class="exp-detail-person"><span class="exp-detail-person-name" style="color:var(--muted)">No split participants</span></div>`;
 
   content.innerHTML = `
-    ${SHEET_TOP}
-    <div class="sheet-head tab-expense-sheet">
-      <div>
-        <div class="sheet-title">${esc(row.description || "Expense")}</div>
-        <div class="sheet-sub">${esc(expenseCategoryLabel(row.category))}${dateLbl ? ` · ${esc(dateLbl)}` : ""}</div>
+    <div class="sheet-body">
+      ${SHEET_TOP}
+      <div class="sheet-head tab-expense-sheet">
+        <div>
+          <div class="sheet-title">${esc(row.description || "Expense")}</div>
+          <div class="sheet-sub">${esc(expenseCategoryLabel(row.category))}${dateLbl ? ` · ${esc(dateLbl)}` : ""}</div>
+        </div>
+        ${CLOSE_BTN}
       </div>
-      ${CLOSE_BTN}
+      <div class="exp-detail" data-scroll-lock-scroll>
+        <div class="exp-detail-amount">${esc(nativeLabel)}</div>
+        ${showConverted ? `<p class="exp-detail-converted">≈ ${esc(convertedLabel)} ${esc(displayCurr)}</p>` : ""}
+
+        <div class="exp-detail-meta">
+          <div class="exp-detail-meta-row">
+            <span class="exp-detail-meta-k">Category</span>
+            <span class="exp-detail-meta-v">${esc(expenseCategoryLabel(row.category))}</span>
+          </div>
+          <div class="exp-detail-meta-row">
+            <span class="exp-detail-meta-k">Date</span>
+            <span class="exp-detail-meta-v">${esc(dateLbl || "No date")}</span>
+          </div>
+          <div class="exp-detail-meta-row">
+            <span class="exp-detail-meta-k">Paid by</span>
+            <span class="exp-detail-meta-v">${esc(payerName)}${payer?.people > 1 ? " · Couple" : ""}</span>
+          </div>
+          <div class="exp-detail-meta-row">
+            <span class="exp-detail-meta-k">Split</span>
+            <span class="exp-detail-meta-v">${esc(splitLabel)}</span>
+          </div>
+        </div>
+
+        ${notes ? `<div><p class="exp-detail-notes-label">Notes</p><p class="exp-detail-notes">${esc(notes)}</p></div>` : ""}
+
+        <div>
+          <p class="exp-detail-split-label">Per person</p>
+          <div class="exp-detail-people">${peopleHtml}</div>
+        </div>
+      </div>
     </div>
-    <div class="exp-detail" data-scroll-lock-scroll>
-      <div class="exp-detail-amount">${esc(nativeLabel)}</div>
-      ${showConverted ? `<p class="exp-detail-converted">≈ ${esc(convertedLabel)} ${esc(displayCurr)}</p>` : ""}
-
-      <div class="exp-detail-meta">
-        <div class="exp-detail-meta-row">
-          <span class="exp-detail-meta-k">Category</span>
-          <span class="exp-detail-meta-v">${esc(expenseCategoryLabel(row.category))}</span>
-        </div>
-        <div class="exp-detail-meta-row">
-          <span class="exp-detail-meta-k">Date</span>
-          <span class="exp-detail-meta-v">${esc(dateLbl || "No date")}</span>
-        </div>
-        <div class="exp-detail-meta-row">
-          <span class="exp-detail-meta-k">Paid by</span>
-          <span class="exp-detail-meta-v">${esc(payerName)}${payer?.people > 1 ? " · Couple" : ""}</span>
-        </div>
-        <div class="exp-detail-meta-row">
-          <span class="exp-detail-meta-k">Split</span>
-          <span class="exp-detail-meta-v">${esc(splitLabel)}</span>
-        </div>
-      </div>
-
-      ${notes ? `<div><p class="exp-detail-notes-label">Notes</p><p class="exp-detail-notes">${esc(notes)}</p></div>` : ""}
-
-      <div>
-        <p class="exp-detail-split-label">Per person</p>
-        <div class="exp-detail-people">${peopleHtml}</div>
-      </div>
-
-      <div class="exp-detail-actions">
-        <button type="button" class="travis-btn" id="expDetailEdit">Edit</button>
-        <button type="button" class="exp-detail-delete" id="expDetailDelete">Delete</button>
-      </div>
+    <div class="sheet-foot exp-detail-foot" data-stop-prop>
+      <button type="button" class="travis-btn" id="expDetailEdit">Edit</button>
+      <button type="button" class="exp-detail-delete" id="expDetailDelete">Delete</button>
     </div>
   `;
 
