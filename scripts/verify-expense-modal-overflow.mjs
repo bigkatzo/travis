@@ -169,6 +169,34 @@ async function assertExpenseForm(page, label) {
   } else {
     ok(`${label}: no overflowing children`);
   }
+
+  // Horizontal chip/deck strips must allow vertical pan too (iOS Safari blocks page
+  // scroll when touch-action is pan-x alone).
+  const stripTouch = await page.evaluate(() => {
+    const sels = [".exp-curr-compact", ".card-grid", ".pill-group"];
+    return sels.map((sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return { sel, present: false };
+      const cs = getComputedStyle(el);
+      return {
+        sel,
+        present: true,
+        touch: cs.touchAction,
+        overscrollX: cs.overscrollBehaviorX,
+        ox: cs.overflowX,
+      };
+    });
+  });
+  for (const s of stripTouch) {
+    if (!s.present) continue;
+    const allowsY = /\bpan-y\b/.test(s.touch) || s.touch === "manipulation" || s.touch === "auto";
+    const allowsX = /\bpan-x\b/.test(s.touch) || s.touch === "manipulation" || s.touch === "auto";
+    if ((s.ox === "auto" || s.ox === "scroll") && (!allowsX || !allowsY)) {
+      fail(`${label}: ${s.sel} touch-action=${s.touch} (want pan-x pan-y)`);
+    } else if (s.ox === "auto" || s.ox === "scroll") {
+      ok(`${label}: ${s.sel} touch-action=${s.touch}`);
+    }
+  }
   return m;
 }
 

@@ -1365,7 +1365,7 @@
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none;
       overscroll-behavior-x: contain;
-      touch-action: pan-x;
+      touch-action: pan-x pan-y;
     }
     .exp-curr-compact::-webkit-scrollbar { display: none; }
     .exp-curr-compact .exp-curr-chip,
@@ -1762,7 +1762,7 @@
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none;
       overscroll-behavior-x: contain;
-      touch-action: pan-x;
+      touch-action: pan-x pan-y;
       flex: 1 1 auto;
       min-width: 0;
       padding: 0;
@@ -2842,7 +2842,7 @@
         scroll-padding-inline: var(--gutter);
         scrollbar-width: none; -webkit-overflow-scrolling: touch;
         overscroll-behavior-x: contain;
-        touch-action: pan-x;
+        touch-action: pan-x pan-y;
       }
       .card-grid::-webkit-scrollbar { display: none; }
       .card-grid > .card { flex: 0 0 calc(100% - 30px); scroll-snap-align: start; scroll-snap-stop: always; }
