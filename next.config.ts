@@ -34,6 +34,25 @@ const nextConfig: NextConfig = {
         value: "public, max-age=86400, must-revalidate",
       },
     ];
+    // Static media under /plan and /public — long-lived with SWR; HTML/JS stay short.
+    const assetCache = [
+      {
+        key: "Cache-Control",
+        value: "public, max-age=86400, stale-while-revalidate=604800",
+      },
+    ];
+    const htmlCache = [
+      {
+        key: "Cache-Control",
+        value: "public, max-age=0, must-revalidate",
+      },
+    ];
+    const scriptCache = [
+      {
+        key: "Cache-Control",
+        value: "public, max-age=3600, stale-while-revalidate=86400",
+      },
+    ];
     return [
       { source: "/favicon.ico", headers: faviconHeaders },
       { source: "/favicon.svg", headers: faviconHeaders },
@@ -42,6 +61,24 @@ const nextConfig: NextConfig = {
       { source: "/favicon-32x32.png", headers: faviconHeaders },
       { source: "/apple-touch-icon.png", headers: faviconHeaders },
       { source: "/plan/favicon.ico", headers: faviconHeaders },
+      { source: "/plan/index.html", headers: htmlCache },
+      { source: "/plan", headers: htmlCache },
+      { source: "/plan/:path*.html", headers: htmlCache },
+      { source: "/plan/:path*.js", headers: scriptCache },
+      { source: "/plan/:path*.css", headers: scriptCache },
+      { source: "/plan/:path*.png", headers: assetCache },
+      { source: "/plan/:path*.jpg", headers: assetCache },
+      { source: "/plan/:path*.jpeg", headers: assetCache },
+      { source: "/plan/:path*.webp", headers: assetCache },
+      { source: "/plan/:path*.svg", headers: assetCache },
+      { source: "/plan/:path*.woff2", headers: assetCache },
+      { source: "/plan/:path*.woff", headers: assetCache },
+      { source: "/:path*.png", headers: assetCache },
+      { source: "/:path*.jpg", headers: assetCache },
+      { source: "/:path*.jpeg", headers: assetCache },
+      { source: "/:path*.webp", headers: assetCache },
+      { source: "/:path*.svg", headers: assetCache },
+      { source: "/:path*.woff2", headers: assetCache },
     ];
   },
 };

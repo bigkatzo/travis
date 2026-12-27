@@ -352,8 +352,13 @@ html[data-theme="dark"] {
   border-radius: 999px;
   background: var(--glass);
   backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   border: 1px solid var(--glass-border);
   box-shadow: var(--shadow-float);
+  isolation: isolate;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  transform: translateZ(0);
 }
 .bnav-btn {
   flex: 1;

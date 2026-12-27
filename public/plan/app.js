@@ -88,6 +88,71 @@ import {
    - anime.js 5 (juliangarnier/anime): SVG stroke drawing for vote confirmation
    - Ola (franciscop/ola): smooth number interpolation for prices / currency
 ------------------------------------------------------------------- */
+
+/* ------------------------------------------------------------------
+   Lightweight session image decode cache
+   Keeps a small Map of decoded Image() handles so iOS Safari does not
+   flash/re-decode when scrolling back or switching Summary ↔ Explore.
+------------------------------------------------------------------- */
+const DECODED_IMAGE_CACHE = new Map();
+const DECODED_IMAGE_CACHE_MAX = 48;
+
+function warmImageDecode(url) {
+  const src = String(url || "").trim();
+  if (!src) return null;
+  if (DECODED_IMAGE_CACHE.has(src)) {
+    // Refresh LRU order
+    const hit = DECODED_IMAGE_CACHE.get(src);
+    DECODED_IMAGE_CACHE.delete(src);
+    DECODED_IMAGE_CACHE.set(src, hit);
+    return hit;
+  }
+  const img = new Image();
+  img.decoding = "async";
+  img.src = src;
+  if (typeof img.decode === "function") img.decode().catch(() => {});
+  DECODED_IMAGE_CACHE.set(src, img);
+  while (DECODED_IMAGE_CACHE.size > DECODED_IMAGE_CACHE_MAX) {
+    const oldest = DECODED_IMAGE_CACHE.keys().next().value;
+    DECODED_IMAGE_CACHE.delete(oldest);
+  }
+  return img;
+}
+
+function warmPlanImageUrls(urls) {
+  for (const u of urls || []) warmImageDecode(u);
+}
+
+function collectWarmImageUrlsFromDom(root = document) {
+  const urls = [];
+  root.querySelectorAll(
+    ".home-hero-img, .home-pick-img, .home-person-av img, .pick-card-photo, .card-photo-wrap img, .gal-slide img, .rank-thumb img, .f-logo, .mpc img",
+  ).forEach((el) => {
+    const s = el.getAttribute("src");
+    if (s) urls.push(s);
+  });
+  return urls;
+}
+
+function warmVisiblePlanImages() {
+  const urls = new Set(collectWarmImageUrlsFromDom());
+  // Trip mood photos reused across Summary / Explore / Votes — same URL strings hit HTTP + decode cache.
+  try {
+    if (typeof PHOTOS === "object" && PHOTOS) {
+      for (const k of ["granVia", "plazaMayor", "sol", "palacio", "retiro", "alcala", "malasana", "centro", "dining"]) {
+        if (PHOTOS[k]) urls.add(PHOTOS[k]);
+      }
+    }
+    if (Array.isArray(STAYS)) {
+      for (const st of STAYS.slice(0, 8)) {
+        if (st?.photo) urls.add(st.photo);
+        if (st?.photos?.[0]) urls.add(st.photos[0]);
+      }
+    }
+  } catch {}
+  warmPlanImageUrls(urls);
+}
+
 /* ================= Plan: calendar, activities, map, picks ================= */
 const GUIDE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h6"/></svg>';
 const RING_SVG = '<svg viewBox="0 0 24 24" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="14" r="6"/><path d="m9 4 3 4 3-4"/></svg>';
@@ -3708,7 +3773,9 @@ function saveCurrency(curr) {
   syncCurrencyUI(true);
   withPreservedScroll(() => {
     if (settingsOpen) renderSettings();
-    renderAll();
+    // Currency only changes .amt amounts — do not tear down Explore/Votes images.
+    if (state.nav === "tab") renderTab();
+    else if (state.nav === "home") renderSummaries();
     rollPrices(prev);
   });
 }
@@ -3724,7 +3791,8 @@ function setCurrencyOptions(list, { select } = {}) {
   withPreservedScroll(() => {
     if (settingsOpen) renderSettings();
     if (currencyPickerOpen) renderCurrencyPicker();
-    renderAll();
+    if (state.nav === "tab") renderTab();
+    else if (state.nav === "home") renderSummaries();
     if (prev !== state.currency) rollPrices(prev);
   });
   fetchPrices(false);
@@ -4520,7 +4588,7 @@ function myTripControlsHtml() {
 }
 function homePeopleHtml() {
   const partById = Object.fromEntries(getParticipation().list.map(p => [p.id, p]));
-  return '<div class="home-people" role="list" aria-label="Travelers">' + summaryTravelers().map(p => {
+  return '<div class="home-people" role="list" aria-label="Travelers">' + summaryTravelers().map((p, i) => {
     const st = travelerStatus(p.id);
     const declined = st === "canceled";
     const voted = !declined && !!(partById[p.id]?.done || travelerHasVote(p.id));
@@ -4529,9 +4597,12 @@ function homePeopleHtml() {
     const aria = declined
       ? p.label + " (not going)"
       : "View " + p.label + "'s choices";
+    const avLoading = i < 6 ? "eager" : "lazy";
     return '<button type="button" class="home-person' + (declined ? " is-canceled" : "") + '" role="listitem" data-open-choices="' + esc(p.id) + '" aria-label="' + esc(aria) + '">' +
       '<span class="home-person-av" style="background:' + esc(p.color || "#444") + '">' +
-        (p.avatar ? '<img src="' + esc(p.avatar) + '" alt="" loading="lazy">' : esc(p.initials || name.slice(0, 2).toUpperCase())) +
+        (p.avatar
+          ? '<img src="' + esc(p.avatar) + '" alt="" loading="' + avLoading + '" decoding="async">'
+          : esc(p.initials || name.slice(0, 2).toUpperCase())) +
         '<span class="home-person-dot' + (dot ? " " + dot : "") + '" aria-hidden="true"></span>' +
       "</span>" +
       '<span class="home-person-name">' + esc(name) + "</span>" +
@@ -4543,10 +4614,12 @@ function homePicksHtml(picks) {
   const visible = (picks || []).filter(p => p && !p.empty);
   const list = visible.length ? visible : (picks || []).slice(0, 4);
   if (!list.length) return "";
-  return '<div class="home-section-label">Leading</div><div class="home-picks" role="list">' + list.map(p => {
+  return '<div class="home-section-label">Leading</div><div class="home-picks" role="list">' + list.map((p, i) => {
     const kicker = p.kind === "flight" ? "Flight" : p.kind === "stay" ? "Stay" : p.kind === "food" ? "Food" : "Activity";
+    // First two picks sit near/above the fold on mobile — eager avoids lazy decode flashes while scrolling.
+    const loading = i < 2 ? "eager" : "lazy";
     return '<button type="button" class="home-pick" role="listitem" data-home-jump="' + esc(p.go) + '" aria-label="' + esc(kicker + ": " + p.title) + '">' +
-      '<img class="home-pick-img" src="' + esc(homePickPhoto(p)) + '" alt="" loading="lazy">' +
+      '<img class="home-pick-img" src="' + esc(homePickPhoto(p)) + '" alt="" loading="' + loading + '" decoding="async">' +
       '<span class="home-pick-scrim" aria-hidden="true"></span>' +
       '<span class="home-pick-body">' +
         '<span class="home-pick-kicker">' + esc(kicker) + "</span>" +
@@ -4625,9 +4698,9 @@ function wireHomeSummary(root) {
     else setNav(go || "results");
   }));
 }
-function renderSummaries() {
-  const home = document.getElementById("homeSummary");
-  if (!home) return;
+/** Last painted Summary markup — skip identical rebuilds so scroll/vote refresh never recreates images. */
+let lastHomeSummaryHtml = "";
+function buildHomeSummaryHtml() {
   const status = tripCountdownStatus();
   const picks = homeLeadingPicks();
   const events = homeScheduleHighlights(2);
@@ -4646,16 +4719,16 @@ function renderSummaries() {
   const spendUsd = minorToMajor(exp.totalMinor || 0) / (FX.EUR.rate || 0.9365);
   const spendHtml = '<span class="amt" data-usd="' + spendUsd + '">' + money(spendUsd) + "</span>";
 
-  home.innerHTML =
+  return (
     '<article class="home-hero" aria-label="Trip hero">' +
-      '<img class="home-hero-img" src="' + esc(heroPhoto) + '" alt="Madrid" loading="eager">' +
+      '<img class="home-hero-img" src="' + esc(heroPhoto) + '" alt="Madrid" loading="eager" decoding="async" fetchpriority="high">' +
       '<div class="home-hero-scrim" aria-hidden="true"></div>' +
       '<button type="button" class="home-share-pill" id="homeShareBtn" aria-label="Share trip">' +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v14"/></svg>' +
         "<span>Share</span>" +
       "</button>" +
       '<div class="home-hero-body">' +
-        '<span class="home-countdown ' + cdCls + '" id="homeStatusPill">' + esc(status.label) + "</span>" +
+        '<span class="home-countdown' + (cdCls ? " " + cdCls : "") + '" id="homeStatusPill">' + esc(status.label) + "</span>" +
         '<h1 class="home-hero-title">' + esc(tripName) + "</h1>" +
         '<div class="home-hero-meta">' + esc(tripMeta) + "</div>" +
       "</div>" +
@@ -4673,23 +4746,47 @@ function renderSummaries() {
     homePeopleHtml() +
     homePicksHtml(picks) +
     homeNextHtml(events, actions, personal) +
-    myTripControlsHtml();
-
+    myTripControlsHtml()
+  );
+}
+function renderSummaries({ force = false } = {}) {
+  const home = document.getElementById("homeSummary");
+  if (!home) return;
+  const html = buildHomeSummaryHtml();
+  // Identical markup: keep live <img> nodes so iOS Safari does not flash on vote refresh / renderAll.
+  if (!force && html === lastHomeSummaryHtml && home.childNodes.length) return;
+  lastHomeSummaryHtml = html;
+  home.innerHTML = html;
   wireHomeSummary(home);
+  warmVisiblePlanImages();
 }
 let homeCountdownTimer = null;
+function syncHomeCountdownPill() {
+  const pill = document.getElementById("homeStatusPill");
+  if (!pill) return false;
+  const next = tripCountdownStatus();
+  const cdCls = next.phase === "active" ? "is-active" : next.phase === "past" ? "is-past" : "";
+  const nextClass = "home-countdown" + (cdCls ? " " + cdCls : "");
+  let changed = false;
+  if (pill.textContent !== next.label) {
+    pill.textContent = next.label;
+    changed = true;
+  }
+  if (pill.className !== nextClass) {
+    pill.className = nextClass;
+    changed = true;
+  }
+  // Keep skip-signature aligned with the builder (avoid browser-serialized innerHTML drift).
+  if (changed) lastHomeSummaryHtml = buildHomeSummaryHtml();
+  return changed;
+}
 function renderHome() {
   renderSummaries();
-  if (homeCountdownTimer) clearInterval(homeCountdownTimer);
+  if (homeCountdownTimer) return;
   homeCountdownTimer = setInterval(() => {
     if (state.nav !== "home") return;
-    const pill = document.getElementById("homeStatusPill");
-    if (!pill) return;
-    const next = tripCountdownStatus();
-    const cdCls = next.phase === "active" ? "is-active" : next.phase === "past" ? "is-past" : "";
-    if (pill.textContent !== next.label || pill.className.indexOf(cdCls || "home-countdown") < 0) {
-      renderSummaries();
-    }
+    // Update the pill text/class only — never tear down hero/pick images for a label tick.
+    syncHomeCountdownPill();
   }, 60000);
 }
 
@@ -5254,7 +5351,6 @@ async function fetchVotes() {
       const ov = document.getElementById("pickerOverlay");
       // Never tear down picker imgs mid-selection / mid-flight (grey flash on iOS).
       if (ov && !ov.classList.contains("hidden") && !pickerBusy) { renderPicker(); }
-      renderSummaries();
     }
   } catch {
     // Leave votesLoadOk false unless a prior successful load already set it.
@@ -6043,7 +6139,7 @@ async function castVote(itemId, vote, comment, proposedTime) {
 
   localStorage.setItem(tripStorageKey("votes_cache"), JSON.stringify(state.votes));
   pendingConfirm = (vote !== undefined && nextVote) ? { itemId, vote: nextVote } : null;
-  renderAll();
+  paintAfterVote(itemId);
   // Soft deferred sign-up: after a guest's 2nd cast vote.
   if (vote !== undefined && nextVote && nextVote !== prevVote) maybeShowSignInNudge();
   if (proposedTime !== undefined) showToast(nextTime ? "Proposed " + nextTime : "Time cleared", "check");
@@ -6069,7 +6165,7 @@ async function castVote(itemId, vote, comment, proposedTime) {
       }
       if (j.votes) {
         applyServerState(j);
-        renderAll();
+        paintAfterVote(itemId);
       } else {
         throw new Error((j && (j.error || j.detail)) || "Save did not confirm");
       }
@@ -6087,7 +6183,7 @@ async function castVote(itemId, vote, comment, proposedTime) {
       try { localStorage.setItem(tripStorageKey("votes_cache"), JSON.stringify(state.votes)); } catch {}
       pendingConfirm = null;
       showToast("Vote did not save. Try again.");
-      renderAll();
+      paintAfterVote(itemId);
       try { await fetchVotes(); } catch { /* keep reverted local state */ }
     }
   });
@@ -6219,7 +6315,7 @@ async function castRound2(kind, itemId) {
   }
 
   localStorage.setItem(tripStorageKey("round2_cache"), JSON.stringify(state.round2));
-  renderAll();
+  withPreservedScroll(() => renderAll());
   if (!itemId) showToast("Final pick cleared");
   else if (nextLocked && nextLocked !== prevLocked) showToast((kind === "flight" ? "Flight" : "Stay") + " locked by majority!", "check");
   else showToast("Final round pick saved", "check");
@@ -6227,7 +6323,7 @@ async function castRound2(kind, itemId) {
   return enqueueVoteSave(async () => {
     try {
       const j = await postVotes({ action: "round2", voter, kind, itemId: itemId || "" });
-      if (j.ok) { applyServerState(j); renderAll(); }
+      if (j.ok) { applyServerState(j); withPreservedScroll(() => renderAll()); }
     } catch {
       showToast("Final pick did not save. Try again.");
       await fetchVotes();
@@ -6290,6 +6386,130 @@ function sheetFootCtaFlight(f) {
 function sheetVoteBlock(id) {
   return sheetFootHtml(id, "");
 }
+
+function cssAttrEscape(value) {
+  const s = String(value ?? "");
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") return CSS.escape(s);
+  return s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+/** Filters/sorts that change list membership or order after a vote — need a full list rebuild. */
+function voteNeedsFullListRebuild(itemId) {
+  if (state.timePromptId) return true;
+  if (state.nav === "explore") {
+    if (state.exploreTab === "flights" && (state.fltVotedOnly || state.fltSort === "votes-desc")) return true;
+    if (state.exploreTab === "stays" && (state.stayVotedOnly || state.staySort === "votes-desc")) return true;
+    if (state.exploreTab === "activities" && (state.actVotedOnly || state.actMostVoted)) return true;
+  }
+  if (state.nav === "results") {
+    if (state.resVotedOnly || state.resNoVeto) return true;
+    if (state.resSort === "votes-desc" || state.resSort === "score-desc") return true;
+  }
+  return false;
+}
+
+function patchVoteButtonsForItem(itemId) {
+  const myVote = state.profileId ? state.votes[state.profileId]?.[itemId]?.vote : null;
+  document.querySelectorAll(`.vbtn[data-item="${cssAttrEscape(itemId)}"]`).forEach((btn) => {
+    const on = btn.dataset.v === myVote;
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+}
+
+function patchStayCardVoteUi(itemId, t) {
+  const card = document.querySelector(`[data-open-stay="${cssAttrEscape(itemId)}"]`);
+  if (!card) return;
+  const wrap = card.querySelector(".card-photo-wrap");
+  if (!wrap) return;
+  const pill = wrap.querySelector(".photo-tally");
+  if (t.yesPpl > 0) {
+    const html = tallyPill(t);
+    if (pill) pill.outerHTML = html;
+    else wrap.insertAdjacentHTML("beforeend", html);
+  } else if (pill) {
+    pill.remove();
+  }
+  wrap.querySelectorAll(".voter-avs").forEach((el) => el.remove());
+  const yAvs = voterAvatars(itemId, "on-photo");
+  if (yAvs) wrap.insertAdjacentHTML("beforeend", yAvs);
+}
+
+function patchFlightCardVoteUi(itemId, t) {
+  const card = document.querySelector(`[data-open-flight="${cssAttrEscape(itemId)}"]`);
+  if (!card) return;
+  const actions = card.querySelector(".f-actions");
+  if (actions) {
+    const avsRow = actions.querySelector(".f-avs-row");
+    const yAvs = voterAvatars(itemId, "f-avs");
+    const nAvs = noVoterAvatars(itemId);
+    if (yAvs || nAvs) {
+      const html = '<div class="f-avs-row">' + yAvs + nAvs + "</div>";
+      if (avsRow) avsRow.outerHTML = html;
+      else actions.insertAdjacentHTML("afterbegin", html);
+    } else if (avsRow) {
+      avsRow.remove();
+    }
+  }
+  const foot = card.querySelector(".f-foot");
+  const tallyTxt = typeof actScore === "function" ? actScore(t) : "";
+  if (foot) {
+    const spans = foot.querySelectorAll(":scope > span");
+    const tallySpan = spans[spans.length - 1];
+    if (tallySpan && tallyTxt) tallySpan.textContent = tallyTxt;
+  }
+}
+
+function patchRankCardVoteUi(itemId, t) {
+  document.querySelectorAll(".rank-card").forEach((card) => {
+    if (!card.querySelector(`.vbtn[data-item="${cssAttrEscape(itemId)}"]`)) return;
+    const gs = groupSize() || 1;
+    const y = card.querySelector(".rank-bar-yes");
+    const m = card.querySelector(".rank-bar-maybe");
+    const n = card.querySelector(".rank-bar-no");
+    if (y) y.style.width = ((t.yesPpl / gs) * 100) + "%";
+    if (m) m.style.width = ((t.maybePpl / gs) * 100) + "%";
+    if (n) n.style.width = ((t.noPpl / gs) * 100) + "%";
+    const cy = card.querySelector(".rank-counts .y");
+    const cm = card.querySelector(".rank-counts .m");
+    const cn = card.querySelector(".rank-counts .n");
+    if (cy) cy.innerHTML = ICON.check + t.yesPpl;
+    if (cm) cm.innerHTML = ICON.maybe + t.maybePpl;
+    if (cn) cn.innerHTML = ICON.x + t.noPpl;
+  });
+}
+
+function patchPickCardVoteUi(itemId) {
+  // Vote buttons already patched globally; pick cards have no tally pill.
+  void itemId;
+}
+
+/** Surgical vote paint: update buttons/tallies/avs without tearing down card images. */
+function patchVoteUi(itemId) {
+  const t = getTally(itemId);
+  patchVoteButtonsForItem(itemId);
+  patchStayCardVoteUi(itemId, t);
+  patchFlightCardVoteUi(itemId, t);
+  patchRankCardVoteUi(itemId, t);
+  patchPickCardVoteUi(itemId);
+  refreshSheetVotes();
+  // data-open-choices uses document-level delegation — no per-node rebind needed.
+}
+
+function paintAfterVote(itemId) {
+  if (voteNeedsFullListRebuild(itemId)) {
+    withPreservedScroll(() => renderAll());
+    warmVisiblePlanImages();
+    return;
+  }
+  patchVoteUi(itemId);
+  // Home / summaries skip-identical; keep other views' images intact.
+  if (state.nav === "home") renderHome();
+  else renderSummaries();
+  if (pendingConfirm) requestAnimationFrame(confirmVote);
+  warmVisiblePlanImages();
+}
+
 let openSheetStayId = null;
 function refreshSheetVotes() {
   if (!openSheetStayId) return;
@@ -6875,7 +7095,8 @@ function setNav(nav, dir = 0) {
   if (nav === "explore") syncExplorePanels();
   syncPlanChromePin();
   syncBrandHomeActive(nav === "home");
-  resetChromeForTabSwitch();
+  if (changed) resetChromeForTabSwitch();
+  else if (typeof window.__syncPlanChromeMetrics === "function") window.__syncPlanChromeMetrics();
   renderAll();
   if (nav === "home") refreshVotesQuietly();
   else if (homeCountdownTimer) { clearInterval(homeCountdownTimer); homeCountdownTimer = null; }
@@ -6884,6 +7105,7 @@ function setNav(nav, dir = 0) {
     if (M) anim(view, { opacity: [0, 1], x: [dir * 28, 0] }, { duration: 0.32, ease: [0.22, 1, 0.36, 1] });
     enterList(currentList(), dir ? 0 : 12, 0);
   }
+  if (changed) requestAnimationFrame(() => warmVisiblePlanImages());
 }
 
 function syncBrandHomeActive(on) {
@@ -7097,6 +7319,7 @@ function renderFlights() {
 
   wireDatesFlexNote(wrap);
   wireVotes(wrap, "data-fvote");
+  warmVisiblePlanImages();
   if (!wrap.dataset.flightOpenBound) {
     wrap.dataset.flightOpenBound = "1";
     const ignore = e => e.target.closest("button, a, input, textarea, select, [data-stop-prop], [data-fvote], .vote-btns, .f-actions");
@@ -7228,6 +7451,7 @@ function renderStaysInner() {
   grid.querySelectorAll("[data-open-stay]").forEach(el => el.addEventListener("click", e => { if (e.target.closest("[data-listing-link]")) return; openStaySheet(el.dataset.openStay); }));
   wireGalleries(grid);
   wireVotes(grid, "data-svote");
+  warmVisiblePlanImages();
 }
 /* ---------------- sheets ---------------- */
 function showSheet() {
@@ -10320,8 +10544,9 @@ function renderExplore() {
 }
 
 function renderAll() {
+  // Home owns Summary via renderHome(); avoid a second innerHTML pass that recreates images.
   if (state.nav === "home") renderHome();
-  renderSummaries();
+  else renderSummaries();
   if (state.nav === "explore") renderExplore();
   if (state.nav === "results") renderResults();
   if (state.nav === "plan") renderPlan();
@@ -10911,6 +11136,7 @@ if (state.recFilter === "couple") state.recFilter = "guides";
 if (state.calDay && typeof state.calDay === "string" && !/^\d{4}-\d{2}-\d{2}$/.test(state.calDay)) state.calDay = null;
 syncFilterControls();
 setNav(state.nav);
+requestAnimationFrame(() => warmVisiblePlanImages());
 saveUiState();
 document.addEventListener("click", () => { setTimeout(saveUiState, 0); });
 document.addEventListener("change", () => { setTimeout(saveUiState, 0); });
@@ -12206,19 +12432,34 @@ function flightEngineLinks(f) {
 
   function measure() {
     // collapse-h = top chrome + dates (when dates open). Pin stays flush at y=0 when translated.
-    const ch = Math.max(0, Math.round(collapseEl.getBoundingClientRect().height));
+    // offsetHeight ignores translateY so scroll-hide never shrinks --collapse-h / pad mid-fling.
+    const ch = Math.max(0, Math.round(collapseEl.offsetHeight || collapseEl.getBoundingClientRect().height));
     document.documentElement.style.setProperty("--collapse-h", `${ch}px`);
     // Content padding always matches the full expanded shell (no reflow on scroll hide).
-    // Use the larger of layout height vs visible bottom so Explore filters never clip cards,
-    // and Plan/Votes/Tab (chrome = top bar only) never get a leftover ~100px gap.
-    const box = header.getBoundingClientRect();
-    const full = Math.max(0, Math.round(Math.max(box.height, box.bottom)));
+    // Prefer offsetHeight: getBoundingClientRect().bottom shrinks while chrome is translated away,
+    // and iOS Safari fires resize as the URL bar collapses — that must not retarget --plan-chrome-pad.
+    const full = Math.max(0, Math.round(header.offsetHeight || header.getBoundingClientRect().height));
     document.documentElement.style.setProperty("--plan-chrome-pad", `${full}px`);
     syncStickyTop(full, ch);
   }
+  let measureRaf = 0;
+  let scrollMeasureQuietTimer = 0;
+  let scrollMeasureDeferred = false;
   function measureSoon() {
-    measure();
-    requestAnimationFrame(() => requestAnimationFrame(measure));
+    if (measureRaf) return;
+    measureRaf = requestAnimationFrame(() => {
+      measureRaf = 0;
+      measure();
+      requestAnimationFrame(measure);
+    });
+  }
+  function measureSoonUnlessScrolling() {
+    // iOS URL-bar show/hide fires resize during Summary scroll; defer until scroll settles.
+    if (scrollMeasureQuietTimer) {
+      scrollMeasureDeferred = true;
+      return;
+    }
+    measureSoon();
   }
 
   function setChromeHidden(next) {
@@ -12231,6 +12472,16 @@ function flightEngineLinks(f) {
   window.__setPlanChromeHidden = setChromeHidden;
 
   function onScroll() {
+    // Mark active scroll so resize/URL-bar measure cannot mutate --plan-chrome-pad mid-fling.
+    if (scrollMeasureQuietTimer) clearTimeout(scrollMeasureQuietTimer);
+    scrollMeasureQuietTimer = setTimeout(() => {
+      scrollMeasureQuietTimer = 0;
+      if (scrollMeasureDeferred) {
+        scrollMeasureDeferred = false;
+        measureSoon();
+      }
+    }, 140);
+
     if (ticking) return;
     ticking = true;
     requestAnimationFrame(() => {
@@ -12301,18 +12552,26 @@ function flightEngineLinks(f) {
   window.__syncPlanChromeMetrics = measureSoon;
   window.addEventListener("scroll", onScroll, { passive: true });
   function onChromeResize() {
+    // syncDatesChromeForNav also measures — skip the whole path while a fling is active
+    // so iOS URL-bar resize cannot reflow Summary padding under scrolling images.
+    if (scrollMeasureQuietTimer) {
+      scrollMeasureDeferred = true;
+      return;
+    }
     syncDatesChromeForNav({ animate: false });
-    measureSoon();
   }
   window.addEventListener("resize", onChromeResize, { passive: true });
   try {
     const datesMq = window.matchMedia("(min-width: 1024px)");
-    const onDatesMq = () => onChromeResize();
+    const onDatesMq = () => {
+      // Breakpoint changes are rare and intentional — always apply.
+      syncDatesChromeForNav({ animate: false });
+    };
     if (typeof datesMq.addEventListener === "function") datesMq.addEventListener("change", onDatesMq);
     else if (typeof datesMq.addListener === "function") datesMq.addListener(onDatesMq);
   } catch {}
   if (typeof ResizeObserver !== "undefined") {
-    const ro = new ResizeObserver(() => measureSoon());
+    const ro = new ResizeObserver(() => measureSoonUnlessScrolling());
     ro.observe(header);
     ro.observe(collapseEl);
   }
