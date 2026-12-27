@@ -168,6 +168,22 @@ Sync invariants:
 
 Product behavior for what travelers experience lives in `docs/PRODUCT_BIBLE.md` §5.5. This section locks the sync protocols, feeds, and adapters.
 
+### Plan day-grid: 24h adaptive window
+
+The interactive Plan day view (`public/plan/calendar.js` + day timeline in `public/plan/app.js`) must support full travel days without forcing empty overnight rows on every day. The Next.js workspace build should match this behavior exactly.
+
+| Rule | Spec |
+| --- | --- |
+| Clock range | Start and end times accept the full `00:00`-`23:59` range (Travis popover selects, never native `<select>`). Slot polls, Add, and Propose sheets use the same options. |
+| Default window | Compact visible grid is `08:00`-`23:00` inclusive when the day has no early or overnight items. |
+| Auto-expand early | If any item starts before `08:00`, expand upward to `max(00:00, earliestHour - 1h buffer)`. |
+| Auto-expand late | If any item is late-night or crosses midnight, expand downward past `23:00` through extended hours (`24` = `00:00 +1d`, `25` = `01:00 +1d`, …) until the overnight end. |
+| Manual strips | When early hours are collapsed, show a tap strip `Early · 00:00-08:00` at the top. When late hours are collapsed, show `Late · 23:00+` at the bottom. Toggles open/close on demand in light and dark, mobile and desktop. Auto-expanded bands required by items cannot be hidden. |
+| Midnight crossing | End clock earlier than start on the same trip day (example `22:30` to `02:30`) is overnight: duration wraps past midnight, the card spans into extended rows, and a subtle `+1d` badge marks the card and next-day hour labels. Never clip or break layout at `23:00`. |
+| Storage | Prefer `start` + `end` + derived `durationMin` on `plan_slots` / calendar entries. Overnight is `end < start` (or duration that exceeds midnight), not a second calendar day row unless the traveler explicitly places a continuation. |
+
+Keep the UI minimalist: one composition for the day grid, no cluttered overnight chrome when unused, no long em dashes in copy.
+
 ### Tokenized live `.ics` subscription (Day 1)
 
 Issue a per-`(trip_id, traveler_id)` HTTPS `.ics` feed behind a rotating opaque token (no login wall for Apple Calendar / Google Calendar / Outlook subscribe-by-URL).

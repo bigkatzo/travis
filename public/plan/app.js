@@ -42,15 +42,17 @@ import {
   scheduleBadgeLabel,
   dayMeta,
   hourOptions,
-  durationOptions,
-  HOUR_START,
-  HOUR_END,
   DEFAULT_DURATION_MIN,
   entryStartsInHour,
   isHourCovered,
   entryHourSpan,
   minutesToTime,
-  timelineHourBounds,
+  timelineHourLabel,
+  isExtendedTimelineHour,
+  resolveDayTimelineWindow,
+  crossesMidnight,
+  endTimeFor,
+  durationMinutesBetween,
   parseDurationToMinutes,
   normalizeClockLabel,
   parseTimeToMinutes,
@@ -491,14 +493,17 @@ function travelAnchorEntries() {
     const tag = leadFlt.locked ? "Locked" : "Top vote";
     const fltLocked = Boolean(leadFlt.locked);
     if (outDate) {
+      const outEnd = f.outArr ? normalizeClockLabel(f.outArr, endTimeFor({ start: outStart, durationMin: outDur })) : endTimeFor({ start: outStart, durationMin: outDur });
+      const outDuration = f.outArr ? durationMinutesBetween(outStart, outEnd, outDur) : outDur;
       out.push({
         id: "sys-flight-out-" + f.id,
         date: outDate,
         start: outStart,
-        durationMin: outDur,
+        end: outEnd,
+        durationMin: outDuration,
         title: "Outbound · " + (f.airline || "Flight"),
         place: "TLV → MAD",
-        notes: [f.outDep && f.outArr ? f.outDep + "–" + f.outArr : "", tag].filter(Boolean).join(" · "),
+        notes: [f.outDep && f.outArr ? f.outDep + "-" + f.outArr : "", tag].filter(Boolean).join(" · "),
         category: "travel",
         sourceId: "sys-flight-out-" + f.id,
         locked: fltLocked,
@@ -506,14 +511,17 @@ function travelAnchorEntries() {
       });
     }
     if (retDate) {
+      const retEnd = f.retArr ? normalizeClockLabel(f.retArr, endTimeFor({ start: retStart, durationMin: retDur })) : endTimeFor({ start: retStart, durationMin: retDur });
+      const retDuration = f.retArr ? durationMinutesBetween(retStart, retEnd, retDur) : retDur;
       out.push({
         id: "sys-flight-ret-" + f.id,
         date: retDate,
         start: retStart,
-        durationMin: retDur,
+        end: retEnd,
+        durationMin: retDuration,
         title: "Return · " + (f.airline || "Flight"),
         place: "MAD → TLV",
-        notes: [f.retDep && f.retArr ? f.retDep + "–" + f.retArr : "", f.retDateNote || "", tag].filter(Boolean).join(" · "),
+        notes: [f.retDep && f.retArr ? f.retDep + "-" + f.retArr : "", f.retDateNote || "", tag].filter(Boolean).join(" · "),
         category: "travel",
         sourceId: "sys-flight-ret-" + f.id,
         locked: fltLocked,
@@ -881,7 +889,12 @@ function travisAddToAdaptiveCalendar({ date, title, start, notes, place, categor
 }
 
 function openCalDay(date) {
-  state.calDay = date || null;
+  const next = date || null;
+  if (next !== state.calDay) {
+    state.calExpandEarly = false;
+    state.calExpandLate = false;
+  }
+  state.calDay = next;
   if (state.nav !== "plan") setNav("plan");
   if (state.planTab !== "calendar") setPlanTab("calendar");
   else renderCalendar();
@@ -890,6 +903,8 @@ function openCalDay(date) {
 
 function closeCalDay() {
   state.calDay = null;
+  state.calExpandEarly = false;
+  state.calExpandLate = false;
   renderCalendar();
   saveUiState();
 }
@@ -918,7 +933,7 @@ function removeCalEntry(id) {
   renderAll();
 }
 
-function scheduleSourceOnCalendar({ sourceId, title, place, notes, category, date, start, durationMin }) {
+function scheduleSourceOnCalendar({ sourceId, title, place, notes, category, date, start, end, durationMin }) {
   const dup = findSlotDuplicate(state.calEntries, { sourceId, date, start, title });
   if (dup) {
     showToast("Already proposed for this slot");
@@ -927,11 +942,21 @@ function scheduleSourceOnCalendar({ sourceId, title, place, notes, category, dat
   }
   const existing = sourceId ? findEntryBySource(state.calEntries, sourceId) : null;
   const peers = entriesAtSlot(state.calEntries, date, start).filter(e => !existing || e.id !== existing.id);
+  const startClock = normalizeClockLabel(start, "14:00");
+  let dur = Number(durationMin) || 0;
+  let endClock = end ? normalizeClockLabel(end, "") : "";
+  if (endClock) {
+    dur = durationMinutesBetween(startClock, endClock, dur || DEFAULT_DURATION_MIN);
+  } else {
+    dur = dur || DEFAULT_DURATION_MIN;
+    endClock = endTimeFor({ start: startClock, durationMin: dur });
+  }
   const entry = {
     id: existing?.id || nextId("cal"),
     date,
-    start,
-    durationMin: durationMin || DEFAULT_DURATION_MIN,
+    start: startClock,
+    end: endClock,
+    durationMin: dur,
     title,
     place: place || "",
     notes: notes || "",
@@ -945,7 +970,7 @@ function scheduleSourceOnCalendar({ sourceId, title, place, notes, category, dat
   return entry;
 }
 
-function createActivityAndSchedule({ title, date, start, durationMin, place, notes, category }) {
+function createActivityAndSchedule({ title, date, start, end, durationMin, place, notes, category }) {
   const actId = nextId("xp-custom");
   const activity = {
     id: actId,
@@ -965,6 +990,7 @@ function createActivityAndSchedule({ title, date, start, durationMin, place, not
     category: "activity",
     date,
     start,
+    end,
     durationMin,
   });
   persistCalendar();
@@ -1086,7 +1112,8 @@ function renderCalEventCard(entry, opts = {}) {
   const showLock = entry.category === "wedding" || (entry.locked && entry.category !== "travel" && entry.category !== "stay");
   const lockIcon = entry.category === "wedding" ? CAL_ICON_RING : CAL_ICON_LOCK;
   const span = Number(opts.span) > 1 ? Number(opts.span) : 0;
-  const cls = "cal-block " + calBlockClass(entry) + (span ? " is-span" : "");
+  const plus1d = crossesMidnight(entry);
+  const cls = "cal-block " + calBlockClass(entry) + (span ? " is-span" : "") + (plus1d ? " is-plus1d" : "");
   const style = span ? ' style="--cal-span:' + span + '"' : "";
   return (
     '<button type="button" class="' + cls + '" data-cal-entry="' + esc(entry.id) + '"'
@@ -1096,6 +1123,7 @@ function renderCalEventCard(entry, opts = {}) {
         + '<div class="cal-block-title">' + esc(entry.title) + "</div>"
         + (sub ? '<div class="cal-block-sub">' + esc(sub) + "</div>" : "")
       + "</div>"
+      + (plus1d ? '<span class="cal-plus1d" title="Continues past midnight" aria-label="Continues past midnight">+1d</span>' : "")
       + (showLock ? '<span class="cal-block-lock" aria-label="Locked">' + lockIcon + "</span>" : "")
     + "</button>"
   );
@@ -1448,16 +1476,36 @@ function renderCalendar() {
 }
 
 function renderCalDayTimeline(date, items) {
-  const bounds = timelineHourBounds(items, HOUR_START, HOUR_END);
+  const win = resolveDayTimelineWindow(items, {
+    expandEarly: !!state.calExpandEarly,
+    expandLate: !!state.calExpandLate,
+  });
   const rows = [];
 
-  for (let h = bounds.start; h <= bounds.end; h++) {
-    const label = minutesToTime(h * 60);
+  if (win.showEarlyStrip) {
+    rows.push(
+      '<button type="button" class="cal-band-strip early" data-cal-toggle-band="early" aria-expanded="false">' +
+        '<span class="cal-band-kicker">Early</span>' +
+        '<span class="cal-band-range">00:00-08:00</span>' +
+      "</button>"
+    );
+  } else if (win.earlyExpanded && !win.hasEarly) {
+    rows.push(
+      '<button type="button" class="cal-band-strip early is-open" data-cal-toggle-band="early" aria-expanded="true">' +
+        '<span class="cal-band-kicker">Early</span>' +
+        '<span class="cal-band-range">Hide</span>' +
+      "</button>"
+    );
+  }
+
+  for (let h = win.start; h <= win.end; h++) {
+    const label = timelineHourLabel(h);
+    const extended = isExtendedTimelineHour(h);
     const starting = items.filter(e => entryStartsInHour(e, h));
     const coveredOnly = !starting.length && items.some(e => isHourCovered(e, h));
 
     let body = "";
-    let rowClass = "cal-hour-row";
+    let rowClass = "cal-hour-row" + (extended ? " is-next-day" : "");
     if (starting.length) {
       const { locked, groups } = groupHourEntries(starting);
       body = locked.map(renderCalLockedBlock).join("") + groups.map(renderCalSlotPoll).join("");
@@ -1476,9 +1524,28 @@ function renderCalDayTimeline(date, items) {
 
     rows.push(
       '<div class="' + rowClass + '">' +
-        '<div class="cal-hour-label">' + esc(label) + "</div>" +
+        '<div class="cal-hour-label">' +
+          esc(label) +
+          (extended ? '<span class="cal-hour-plus1d">+1d</span>' : "") +
+        "</div>" +
         '<div class="cal-hour-body">' + body + "</div>" +
       "</div>"
+    );
+  }
+
+  if (win.showLateStrip) {
+    rows.push(
+      '<button type="button" class="cal-band-strip late" data-cal-toggle-band="late" aria-expanded="false">' +
+        '<span class="cal-band-kicker">Late</span>' +
+        '<span class="cal-band-range">23:00+</span>' +
+      "</button>"
+    );
+  } else if (win.lateExpanded && !win.hasLate) {
+    rows.push(
+      '<button type="button" class="cal-band-strip late is-open" data-cal-toggle-band="late" aria-expanded="true">' +
+        '<span class="cal-band-kicker">Late</span>' +
+        '<span class="cal-band-range">Hide</span>' +
+      "</button>"
     );
   }
 
@@ -1545,6 +1612,14 @@ function wireCalDayView(el, days) {
   el.querySelectorAll("[data-cal-jump-day]").forEach(btn => {
     btn.addEventListener("click", () => openCalDay(btn.dataset.calJumpDay));
   });
+  el.querySelectorAll("[data-cal-toggle-band]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const band = btn.dataset.calToggleBand;
+      if (band === "early") state.calExpandEarly = !state.calExpandEarly;
+      if (band === "late") state.calExpandLate = !state.calExpandLate;
+      renderCalendar();
+    });
+  });
   el.querySelectorAll("[data-add-at]").forEach(btn => {
     btn.addEventListener("click", () => openAddActivitySheet({ date: btn.dataset.addAt, start: btn.dataset.hour || "14:00" }));
   });
@@ -1593,31 +1668,55 @@ function wireCalDayView(el, days) {
   }
 }
 
-function calWhenFieldsHtml({ start, durationMin }) {
-  const startVal = start || "14:00";
-  const durVal = durationMin || DEFAULT_DURATION_MIN;
-  const timeSelect = travisSelectHtml({
+function calClockSelectOptions(...preserve) {
+  const opts = hourOptions(0, 23, 30);
+  for (const raw of preserve) {
+    const clock = normalizeClockLabel(raw, "");
+    if (clock && parseTimeToMinutes(clock) != null && !opts.includes(clock)) opts.push(clock);
+  }
+  opts.sort();
+  return opts.map((h) => ({ value: h, label: h }));
+}
+
+function calWhenFieldsHtml({ start, end, durationMin }) {
+  const startVal = normalizeClockLabel(start || "14:00", "14:00");
+  const durVal = Number(durationMin) || DEFAULT_DURATION_MIN;
+  const endVal = end
+    ? normalizeClockLabel(end, endTimeFor({ start: startVal, durationMin: durVal }))
+    : endTimeFor({ start: startVal, durationMin: durVal });
+  const clockOpts = calClockSelectOptions(startVal, endVal);
+  const startSelect = travisSelectHtml({
     variant: "field",
     align: "start",
-    ariaLabel: "Time",
+    ariaLabel: "Start time",
     value: startVal,
-    options: hourOptions().map((h) => ({ value: h, label: h })),
+    options: clockOpts,
     attrs: { "data-cal-start": "" },
   });
-  const durSelect = travisSelectHtml({
+  const endSelect = travisSelectHtml({
     variant: "field",
     align: "start",
-    ariaLabel: "Duration",
-    value: String(durVal),
-    options: durationOptions().map((d) => ({ value: String(d.value), label: d.label })),
-    attrs: { "data-cal-dur": "" },
+    ariaLabel: "End time",
+    value: endVal,
+    options: clockOpts,
+    attrs: { "data-cal-end": "" },
   });
   return (
     '<div class="cal-sheet-grid">' +
-      '<label class="cal-field"><span>Time</span>' + timeSelect + "</label>" +
-      '<label class="cal-field"><span>Duration</span>' + durSelect + "</label>" +
-    "</div>"
+      '<label class="cal-field"><span>Start</span>' + startSelect + "</label>" +
+      '<label class="cal-field"><span>End</span>' + endSelect + "</label>" +
+    "</div>" +
+    '<p class="cal-when-hint">End earlier than start means overnight (+1d).</p>'
   );
+}
+
+function readCalWhenFields(scope) {
+  const root = scope || document;
+  const start = normalizeClockLabel(root.querySelector("[data-cal-start]")?.value || "14:00", "14:00");
+  const endRaw = root.querySelector("[data-cal-end]")?.value || "";
+  const end = normalizeClockLabel(endRaw, endTimeFor({ start, durationMin: DEFAULT_DURATION_MIN }));
+  const durationMin = durationMinutesBetween(start, end, DEFAULT_DURATION_MIN);
+  return { start, end, durationMin };
 }
 
 function mountCalWhenFields(scope) {
@@ -1648,7 +1747,11 @@ function openAddToCalendarSheet(item) {
       '<div class="sheet-sub">' + esc(item.name) + (item.area ? " · " + esc(item.area) : "") + "</div></div>" +
       '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
     '<div class="cal-sheet-section"><div class="cal-sheet-label">Day</div><div class="cal-chip-row" data-date-chips>' + dayChips + "</div></div>" +
-    calWhenFieldsHtml({ start: def.start, durationMin: def.durationMin || DEFAULT_DURATION_MIN }) +
+    calWhenFieldsHtml({
+      start: def.start,
+      end: def.end,
+      durationMin: def.durationMin || DEFAULT_DURATION_MIN,
+    }) +
     '<div class="cal-sheet-actions">' +
       '<button type="button" class="propose-submit" data-cal-save-source>Save to calendar</button>' +
       (existing ? '<button type="button" class="propose-cancel" data-cal-remove-source>Remove</button>' : "") +
@@ -1664,8 +1767,7 @@ function openAddToCalendarSheet(item) {
     });
   });
   content.querySelector("[data-cal-save-source]")?.addEventListener("click", () => {
-    const start = content.querySelector("[data-cal-start]")?.value || "14:00";
-    const durationMin = Number(content.querySelector("[data-cal-dur]")?.value) || DEFAULT_DURATION_MIN;
+    const when = readCalWhenFields(content);
     scheduleSourceOnCalendar({
       sourceId: item.id,
       title: item.name,
@@ -1673,8 +1775,9 @@ function openAddToCalendarSheet(item) {
       notes: item.note || "",
       category: item.kind === "food" ? "food" : "activity",
       date: pickedDate,
-      start,
-      durationMin,
+      start: when.start,
+      end: when.end,
+      durationMin: when.durationMin,
     });
     closeSheet();
   });
@@ -1733,11 +1836,10 @@ function openAddActivitySheet({ date, start }) {
   mountCalWhenFields(content);
 
   let pickedDate = date;
-  const syncWhen = () => ({
-    date: pickedDate,
-    start: content.querySelector("[data-cal-start]")?.value || start || "14:00",
-    durationMin: Number(content.querySelector("[data-cal-dur]")?.value) || DEFAULT_DURATION_MIN,
-  });
+  const syncWhen = () => {
+    const when = readCalWhenFields(content);
+    return { date: pickedDate, ...when };
+  };
 
   content.querySelectorAll("[data-cal-date]").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -1830,7 +1932,11 @@ function openCalEntrySheet(entryId) {
     '<div class="sheet-head"><div><div class="sheet-title">' + esc(entry.title) + "</div></div>" +
       '<button class="sheet-close" type="button" data-close-sheet aria-label="Close">' + ICON.x + "</button></div>" +
     '<div class="cal-sheet-section"><div class="cal-sheet-label">Day</div><div class="cal-chip-row">' + dayChips + "</div></div>" +
-    calWhenFieldsHtml({ start: entry.start, durationMin: entry.durationMin || DEFAULT_DURATION_MIN }) +
+    calWhenFieldsHtml({
+      start: entry.start,
+      end: entry.end,
+      durationMin: entry.durationMin || DEFAULT_DURATION_MIN,
+    }) +
     '<div class="cal-sheet-actions">' +
       '<button type="button" class="propose-submit" data-cal-save-entry>Save changes</button>' +
       '<button type="button" class="propose-cancel danger" data-cal-remove-entry>Remove from Plan</button>' +
@@ -1846,11 +1952,13 @@ function openCalEntrySheet(entryId) {
     });
   });
   content.querySelector("[data-cal-save-entry]")?.addEventListener("click", () => {
+    const when = readCalWhenFields(content);
     upsertCalEntry({
       ...entry,
       date: pickedDate,
-      start: content.querySelector("[data-cal-start]")?.value || entry.start,
-      durationMin: Number(content.querySelector("[data-cal-dur]")?.value) || entry.durationMin || DEFAULT_DURATION_MIN,
+      start: when.start,
+      end: when.end,
+      durationMin: when.durationMin,
     });
     showToast("Updated", "check");
     closeSheet();
@@ -3153,6 +3261,9 @@ const state = {
   calEntries: [],
   customActivities: [],
   extraDates: [],
+  /** Manual Early/Late day-grid strip toggles (session; auto-expand still wins when items need those hours). */
+  calExpandEarly: false,
+  calExpandLate: false,
   planArrive: null,
   planDepart: null,
   planDatesManual: false,

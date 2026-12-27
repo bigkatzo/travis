@@ -36,9 +36,16 @@ function calendarStorageKey() {
 import { WEDDING_EVENTS, TRIP_DAYS, EXPLORE_ACTIVITIES, RECOMMENDATIONS } from "/plan/data.js";
 
 export const CAL_STORAGE_KEY = calendarStorageKey();
+/** Default compact day-grid window (inclusive hour labels). */
 export const HOUR_START = 8;
 export const HOUR_END = 23;
+/** Absolute clock bounds for selects and overnight math. */
+export const DAY_HOUR_MIN = 0;
+export const DAY_HOUR_MAX = 23;
+/** Manual Late expand shows through this extended hour (02:00 next day). */
+export const LATE_EXPAND_HOUR = 26;
 export const DEFAULT_DURATION_MIN = 60;
+export const MINUTES_PER_DAY = 24 * 60;
 
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -188,33 +195,119 @@ export function parseTimeToMinutes(hhmm) {
 }
 
 export function minutesToTime(mins) {
-  const m = ((mins % (24 * 60)) + 24 * 60) % (24 * 60);
+  const m = ((mins % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
   const h = Math.floor(m / 60);
   const mm = m % 60;
   return String(h).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
 }
 
-export function hourOptions(from = HOUR_START, to = HOUR_END) {
+/**
+ * Full-day TravisSelect options (default 00:00-23:59 in stepMin increments).
+ * Includes 23:59 when the range reaches the end of the day.
+ */
+export function hourOptions(from = DAY_HOUR_MIN, to = DAY_HOUR_MAX, stepMin = 30) {
+  const startHour = Math.max(DAY_HOUR_MIN, Math.min(DAY_HOUR_MAX, Number(from) || 0));
+  const endHour = Math.max(startHour, Math.min(DAY_HOUR_MAX, Number(to) || 0));
+  const step = Math.max(1, Number(stepMin) || 30);
   const out = [];
-  for (let h = from; h <= to; h++) out.push(minutesToTime(h * 60));
+  const startM = startHour * 60;
+  const lastStepM = endHour * 60 + Math.max(0, 60 - step);
+  for (let m = startM; m <= lastStepM; m += step) {
+    if (Math.floor(m / 60) > endHour) break;
+    out.push(minutesToTime(m));
+  }
+  if (endHour === DAY_HOUR_MAX && !out.includes("23:59")) out.push("23:59");
   return out;
 }
 
-/** Timeline hour bounds that include early/late travel blocks on a day. */
+/** Duration in minutes from start->end; end <= start means overnight (+1 day). */
+export function durationMinutesBetween(start, end, fallback = DEFAULT_DURATION_MIN) {
+  const s = parseTimeToMinutes(start);
+  const e = parseTimeToMinutes(end);
+  if (s == null || e == null) return fallback;
+  if (e > s) return e - s;
+  if (e < s) return e + MINUTES_PER_DAY - s;
+  return fallback;
+}
+
+/** Absolute end minute on the trip-day timeline (may exceed 24h for overnight). */
+export function entryEndMinutes(entry) {
+  const startMin = parseTimeToMinutes(entry?.start) ?? 0;
+  if (entry?.end) {
+    const explicit = parseTimeToMinutes(entry.end);
+    if (explicit != null) {
+      if (explicit > startMin) return explicit;
+      if (explicit < startMin) return explicit + MINUTES_PER_DAY;
+    }
+  }
+  const dur = Number(entry?.durationMin) || DEFAULT_DURATION_MIN;
+  return startMin + Math.max(30, dur);
+}
+
+export function crossesMidnight(entry) {
+  return entryEndMinutes(entry) > MINUTES_PER_DAY;
+}
+
+/** Hour label for timeline rows; hours >= 24 are next-day clock hours. */
+export function timelineHourLabel(hour) {
+  const h = Number(hour) || 0;
+  if (h < 24) return minutesToTime(h * 60);
+  return minutesToTime((h % 24) * 60);
+}
+
+export function isExtendedTimelineHour(hour) {
+  return Number(hour) >= 24;
+}
+
+/**
+ * Inclusive hour bounds required by entries. End may exceed 23 for overnight
+ * (24 = 00:00 next day, 25 = 01:00, …). Applies a 1h early buffer.
+ */
 export function timelineHourBounds(entries, fallbackStart = HOUR_START, fallbackEnd = HOUR_END) {
   let start = fallbackStart;
   let end = fallbackEnd;
   for (const e of entries || []) {
     const startMin = parseTimeToMinutes(e.start);
     if (startMin == null) continue;
-    const dur = Number(e.durationMin) || DEFAULT_DURATION_MIN;
-    const endMin = startMin + Math.max(30, dur);
-    start = Math.min(start, Math.floor(startMin / 60));
-    end = Math.max(end, Math.max(Math.ceil(endMin / 60) - 1, Math.floor(startMin / 60)));
+    const endMin = entryEndMinutes(e);
+    const startHour = Math.floor(startMin / 60);
+    const endHour = Math.max(startHour, Math.ceil(endMin / 60) - 1);
+    start = Math.min(start, startHour);
+    end = Math.max(end, endHour);
   }
+  if (start < HOUR_START) start = Math.max(DAY_HOUR_MIN, start - 1);
   return {
-    start: Math.max(0, Math.min(23, start)),
-    end: Math.max(0, Math.min(23, end)),
+    start: Math.max(DAY_HOUR_MIN, start),
+    end: Math.max(start, end),
+  };
+}
+
+/**
+ * Compact 08:00-23:00 by default; auto-expand for early / late / overnight items;
+ * honor manual Early/Late strip toggles when those bands would otherwise stay collapsed.
+ */
+export function resolveDayTimelineWindow(entries, { expandEarly = false, expandLate = false } = {}) {
+  const needed = timelineHourBounds(entries, HOUR_START, HOUR_END);
+  const hasEarly = needed.start < HOUR_START;
+  const hasLate = needed.end > HOUR_END || (entries || []).some(crossesMidnight);
+
+  let start = HOUR_START;
+  let end = HOUR_END;
+  if (hasEarly) start = needed.start;
+  else if (expandEarly) start = DAY_HOUR_MIN;
+
+  if (hasLate) end = Math.max(needed.end, HOUR_END);
+  else if (expandLate) end = Math.max(HOUR_END, LATE_EXPAND_HOUR);
+
+  return {
+    start,
+    end: Math.max(start, end),
+    hasEarly,
+    hasLate,
+    showEarlyStrip: start >= HOUR_START,
+    showLateStrip: end <= HOUR_END,
+    earlyExpanded: start < HOUR_START,
+    lateExpanded: end > HOUR_END,
   };
 }
 
@@ -253,20 +346,23 @@ export function dayRole(iso, coreArrive, coreDepart) {
 
 export function weddingEntries() {
   return (WEDDING_EVENTS || []).map(ev => {
-    const startMin = parseTimeToMinutes(ev.start) ?? 12 * 60;
+    const start = ev.start || "12:00";
+    const startMin = parseTimeToMinutes(start) ?? 12 * 60;
     let durationMin = DEFAULT_DURATION_MIN;
+    let end = ev.end || "";
     if (ev.end) {
-      const endMin = parseTimeToMinutes(ev.end);
-      if (endMin != null && endMin > startMin) durationMin = endMin - startMin;
+      durationMin = durationMinutesBetween(start, ev.end, DEFAULT_DURATION_MIN);
     } else if (ev.id === "ev-wedding") {
       durationMin = 300;
     } else if (ev.id === "ev-previa" || ev.id === "ev-shabbat") {
       durationMin = 150;
     }
+    if (!end) end = minutesToTime(startMin + durationMin);
     return {
       id: ev.id,
       date: ev.date,
-      start: ev.start || "12:00",
+      start,
+      end,
       durationMin,
       title: ev.title,
       place: ev.place || "",
@@ -417,15 +513,17 @@ export function nextId(prefix) {
 }
 
 export function endTimeFor(entry) {
-  const start = parseTimeToMinutes(entry.start) ?? 0;
-  const dur = Number(entry.durationMin) || DEFAULT_DURATION_MIN;
-  return minutesToTime(start + dur);
+  return minutesToTime(entryEndMinutes(entry));
 }
 
 export function timeRangeLabel(entry) {
-  const end = endTimeFor(entry);
-  if (entry.end) return entry.start + "–" + entry.end;
-  if ((Number(entry.durationMin) || DEFAULT_DURATION_MIN) >= 60) return entry.start + "–" + end;
+  const end = entry.end && parseTimeToMinutes(entry.end) != null
+    ? String(entry.end)
+    : endTimeFor(entry);
+  const cross = crossesMidnight(entry);
+  if (entry.end || (Number(entry.durationMin) || DEFAULT_DURATION_MIN) >= 60 || cross) {
+    return entry.start + "-" + end + (cross ? " +1d" : "");
+  }
   return entry.start;
 }
 
@@ -435,14 +533,13 @@ export function scheduleBadgeLabel(entry) {
   return meta.shortBadge + " · " + entry.start;
 }
 
-/** Occupied hour starts for an entry (for timeline placement). */
+/** Occupied hour starts for an entry (for timeline placement; endHour may be > 24). */
 export function entryHourSpan(entry) {
   const startMin = parseTimeToMinutes(entry.start) ?? HOUR_START * 60;
-  const dur = Number(entry.durationMin) || DEFAULT_DURATION_MIN;
-  const endMin = startMin + Math.max(30, dur);
+  const endMin = entryEndMinutes(entry);
   const startHour = Math.floor(startMin / 60);
   const endHour = Math.max(startHour + 1, Math.ceil(endMin / 60));
-  return { startHour, endHour, startMin, endMin };
+  return { startHour, endHour, startMin, endMin, crossesMidnight: endMin > MINUTES_PER_DAY };
 }
 
 export function isHourCovered(entry, hour) {
@@ -452,6 +549,8 @@ export function isHourCovered(entry, hour) {
 
 export function entryStartsInHour(entry, hour) {
   const startMin = parseTimeToMinutes(entry.start) ?? 0;
+  // Overnight continuation hours (>= 24) never "start" an entry.
+  if (Number(hour) >= 24) return false;
   return Math.floor(startMin / 60) === hour;
 }
 
