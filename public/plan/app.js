@@ -10839,25 +10839,95 @@ document.getElementById("pickerShareBtn")?.addEventListener("click", e => {
   shareTrip.open();
 });
 document.getElementById("openPickerBtn").addEventListener("click", () => { if (state.profileId && getProfile(state.profileId)) openSettings(); else showPicker(); });
-document.getElementById("notiBellBtn")?.addEventListener("click", openNotiPanel);
 document.getElementById("notiCloseBtn")?.addEventListener("click", closeNotiPanel);
 document.getElementById("notiBackdrop")?.addEventListener("click", closeNotiPanel);
 document.addEventListener("keydown", e => { if (e.key === "Escape") { closeTravisAssistant(); closeNotiPanel(); } });
+document.getElementById("tripSwBackdrop")?.addEventListener("click", e => {
+  if (e.target.id === "tripSwBackdrop") tripSwitcher.close();
+});
+document.querySelectorAll("[data-home-go]").forEach(b => b.addEventListener("click", () => setNav(b.dataset.homeGo)));
+document.getElementById("travisCloseBtn")?.addEventListener("click", closeTravisAssistant);
+document.getElementById("travisBackdrop")?.addEventListener("click", closeTravisAssistant);
+
+/**
+ * iOS Safari often cancels the first click on fixed chrome while the page is
+ * still momentum-scrolling (tap only stops the scroll). Fire on touchend when
+ * the finger did not move, so dock/header taps register immediately.
+ */
+function bindTapThroughScroll(el, handler) {
+  if (!el || el.dataset.tapThroughBound === "1") return;
+  el.dataset.tapThroughBound = "1";
+  const MOVE_PX = 12;
+  let start = null;
+  let armed = false;
+  let touchHandledUntil = 0;
+  el.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) {
+      start = null;
+      armed = false;
+      return;
+    }
+    const t = e.touches[0];
+    start = { id: t.identifier, x: t.clientX, y: t.clientY };
+    armed = true;
+  }, { passive: true });
+  el.addEventListener("touchmove", (e) => {
+    if (!start || !armed) return;
+    let t = null;
+    for (const x of e.touches) {
+      if (x.identifier === start.id) { t = x; break; }
+    }
+    if (!t) return;
+    if (Math.hypot(t.clientX - start.x, t.clientY - start.y) > MOVE_PX) armed = false;
+  }, { passive: true });
+  el.addEventListener("touchcancel", () => {
+    start = null;
+    armed = false;
+  }, { passive: true });
+  el.addEventListener("touchend", (e) => {
+    if (!start || !armed) {
+      start = null;
+      armed = false;
+      return;
+    }
+    let t = null;
+    for (const x of e.changedTouches) {
+      if (x.identifier === start.id) { t = x; break; }
+    }
+    start = null;
+    armed = false;
+    if (!t) return;
+    // Claim the gesture so iOS does not treat it as "stop scroll only".
+    e.preventDefault();
+    touchHandledUntil = performance.now() + 450;
+    handler(e);
+  }, { passive: false });
+  el.addEventListener("click", (e) => {
+    if (performance.now() < touchHandledUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    handler(e);
+  });
+}
+
 document.querySelectorAll("[data-trip-sw-trigger]").forEach(btn => {
-  btn.addEventListener("click", e => {
+  bindTapThroughScroll(btn, (e) => {
     e.preventDefault();
     e.stopPropagation();
     if (tripSwitcher.isOpen()) tripSwitcher.close();
     else tripSwitcher.open(btn);
   });
 });
-document.getElementById("tripSwBackdrop")?.addEventListener("click", e => {
-  if (e.target.id === "tripSwBackdrop") tripSwitcher.close();
+document.getElementById("notiBellBtn") && bindTapThroughScroll(document.getElementById("notiBellBtn"), () => openNotiPanel());
+document.querySelectorAll("[data-open-travis]").forEach(b => {
+  if (b.closest(".bottom-nav")) {
+    bindTapThroughScroll(b, () => openTravisAssistant());
+  } else {
+    b.addEventListener("click", e => { e.preventDefault(); openTravisAssistant(); });
+  }
 });
-document.querySelectorAll("[data-home-go]").forEach(b => b.addEventListener("click", () => setNav(b.dataset.homeGo)));
-document.querySelectorAll("[data-open-travis]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); openTravisAssistant(); }));
-document.getElementById("travisCloseBtn")?.addEventListener("click", closeTravisAssistant);
-document.getElementById("travisBackdrop")?.addEventListener("click", closeTravisAssistant);
 (function wireTravisComposeKeepFocus() {
   const sendBtn = document.getElementById("travisSendBtn");
   const keepFocus = (e) => {
@@ -10927,17 +10997,23 @@ installOverlayScrollLockObserver();
 setupDecks();
 
 document.querySelectorAll("[data-nav]").forEach(btn => {
-  btn.addEventListener("click", () => {
+  const activate = () => {
     const dir = Math.sign(NAVS.indexOf(btn.dataset.nav) - NAVS.indexOf(state.nav));
     setNav(btn.dataset.nav, dir);
-  });
+  };
+  // Mobile dock: tap-through-scroll so momentum scrolling cannot swallow the first tap.
+  if (btn.closest(".bottom-nav")) bindTapThroughScroll(btn, activate);
+  else btn.addEventListener("click", activate);
 });
 
-document.getElementById("brandHomeBtn")?.addEventListener("click", (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  toggleHomeFromBrand();
-});
+const brandHomeBtn = document.getElementById("brandHomeBtn");
+if (brandHomeBtn) {
+  bindTapThroughScroll(brandHomeBtn, (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    toggleHomeFromBrand();
+  });
+}
 
 /* ================= Desktop left rail (Store.fun) ================= */
 (function initDeskRail() {
