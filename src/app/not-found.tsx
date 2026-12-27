@@ -3,7 +3,7 @@ import { BrandErrorScreen } from "@/components/brand/BrandErrorScreen";
 
 export const metadata: Metadata = {
   title: "Not found",
-  description: "Even our best navigator couldn't find this gate.",
+  description: "Go back to trips or home.",
   robots: { index: false, follow: false },
 };
 
@@ -11,8 +11,8 @@ export default function NotFound() {
   return (
     <BrandErrorScreen
       badge="404"
-      title="Travis took a wrong turn"
-      body="Even our best navigator couldn't find this gate."
+      title="Seems like you're lost"
+      body="Go back to trips or home."
       actions={[
         { label: "My Trips", href: "/app", primary: true },
         { label: "Home", href: "/" },

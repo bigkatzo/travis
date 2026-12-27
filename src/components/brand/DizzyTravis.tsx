@@ -132,20 +132,22 @@ export function DizzyTravis({
         <g className={cn("dizzy-travis__body", motion && "is-motion")}>
           <path d={HULL} fill={TRAVIS_GREEN} fillRule="evenodd" />
 
-          {/* Spiral / swirl dizzy eyes */}
-          <g fill="none" stroke={DEEP_FOREST} strokeLinecap="round" strokeLinejoin="round">
-            <path
-              d="M44.5 52.5 C47.2 50.2 51.8 50.4 53.8 53.2 C55.6 55.8 54.2 59.2 51.2 60.4 C48.6 61.4 45.8 60.2 45.2 57.6 C44.8 55.8 46.2 54.4 48 54.6 C49.4 54.8 50.2 55.8 50 57"
-              strokeWidth="2.4"
-            />
-            <path
-              d="M72.5 52.5 C75.2 50.2 79.8 50.4 81.8 53.2 C83.6 55.8 82.2 59.2 79.2 60.4 C76.6 61.4 73.8 60.2 73.2 57.6 C72.8 55.8 74.2 54.4 76 54.6 C77.4 54.8 78.2 55.8 78 57"
-              strokeWidth="2.4"
-            />
+          {/*
+            Bold dizzy spiral eyes, sized like Travis's iconic ovals (~12x18),
+            thick Deep Forest stroke so they read at phone size.
+          */}
+          <g
+            fill="none"
+            stroke={DEEP_FOREST}
+            strokeWidth={5.2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            {/* Left eye center ~50,56 */}
+            <path d="M42 46 C48 42 58 44 60 52 C61.5 58.5 56.5 65 49.5 66 C44 66.8 40 63 40.5 58.5 C41 54.5 45.5 52.5 49 54 C51.5 55 52.5 57.5 51.5 59.5" />
+            {/* Right eye center ~78,56 */}
+            <path d="M70 46 C76 42 86 44 88 52 C89.5 58.5 84.5 65 77.5 66 C72 66.8 68 63 68.5 58.5 C69 54.5 73.5 52.5 77 54 C79.5 55 80.5 57.5 79.5 59.5" />
           </g>
-
-          <circle cx={40} cy={68} r={1.6} fill={DEEP_FOREST} opacity={0.22} />
-          <circle cx={88} cy={68} r={1.6} fill={DEEP_FOREST} opacity={0.22} />
         </g>
       </svg>
     </span>

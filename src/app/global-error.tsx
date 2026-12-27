@@ -43,8 +43,8 @@ export default function GlobalError({
       >
         <BrandErrorScreen
           badge="500"
-          title="Hit a little turbulence"
-          body="Travis got dizzy. Try that again or head back to your trips."
+          title="Travis got dizzy"
+          body="Something broke on our end. Give it another shot."
           fullDocument
           actions={[
             { label: "Try again", onClick: tryAgain, primary: true },

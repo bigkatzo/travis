@@ -23,8 +23,8 @@ export default function Error({
   return (
     <BrandErrorScreen
       badge="500"
-      title="Hit a little turbulence"
-      body="Travis got dizzy. Try that again or head back to your trips."
+      title="Travis got dizzy"
+      body="Something broke on our end. Give it another shot."
       actions={[
         { label: "Try again", onClick: tryAgain, primary: true },
         { label: "My Trips", href: "/app" },
