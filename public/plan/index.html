@@ -4653,14 +4653,15 @@
       width: min(420px, 100vw); max-width: 100vw;
       background: var(--sheet-bg); box-shadow: -8px 0 30px rgba(0,0,0,0.14);
       display: flex; flex-direction: column;
-      padding: calc(10px + env(safe-area-inset-top)) 16px calc(18px + env(safe-area-inset-bottom));
-      overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+      padding: 0; overflow: hidden;
       box-sizing: border-box;
     }
     .noti-panel-head {
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
-      padding: 4px 0 10px;
-      position: sticky; top: 0; z-index: 2; background: var(--sheet-bg);
+      flex-shrink: 0;
+      padding: calc(12px + env(safe-area-inset-top)) 18px 10px;
+      background: var(--sheet-bg);
+      z-index: 2;
     }
     .noti-panel-head h3 {
       margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.02em;
@@ -4675,7 +4676,14 @@
     .noti-mark-all:hover, .noti-mark-all:focus-visible { color: var(--text); outline: none; }
     .noti-mark-all.hidden { display: none; }
     /* .noti-close styles unified with .sheet-close */
-    .noti-panel .feed-sec { margin-top: 0; padding-top: 2px; border-top: 0; flex: 1; min-height: 0; }
+    .noti-panel .feed-sec {
+      margin: 0; border-top: 0;
+      flex: 1; min-height: 0;
+      overflow-y: auto; overflow-x: clip;
+      touch-action: pan-y; overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      padding: 0 18px calc(18px + env(safe-area-inset-bottom));
+    }
       @media (max-width: 420px) {
       .header-actions { gap: 6px; }
       .header-top { gap: 6px; }
