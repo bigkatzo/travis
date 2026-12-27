@@ -10814,6 +10814,14 @@ const tripSwitcher = createTripSwitcherController(TRIP || {
   city: "Madrid",
   dateLabel: "May 2027",
   splash: { poster: "/plan/splash/madrid-group.jpg" },
+}, {
+  // Tapping the current trip in the switcher → Summary (not a no-op close).
+  onSelectActive: () => {
+    if (state.nav !== "home") homeReturnNav = state.nav;
+    setNav("home");
+    // Always scroll/reveal chrome even when Summary was already open.
+    resetChromeForTabSwitch();
+  },
 });
 
 /* ---------------- boot ---------------- */
@@ -10938,6 +10946,81 @@ document.getElementById("brandHomeBtn")?.addEventListener("click", (e) => {
   e.stopPropagation();
   toggleHomeFromBrand();
 });
+
+/**
+ * iOS Safari often swallows the first tap on fixed chrome while momentum
+ * scrolling is decelerating (tap = stop scroll only). Activate dock tabs on
+ * pointerup immediately so a single tap switches views mid-scroll.
+ */
+(function bindMobileDockImmediateTaps() {
+  const dock = document.querySelector(".bottom-nav");
+  if (!dock) return;
+
+  const MOVE_MAX = 14;
+  let startX = 0;
+  let startY = 0;
+  let startBtn = null;
+  let armed = false;
+  let lastTouchNavAt = 0;
+
+  function btnFromEvent(e) {
+    const t = e.target;
+    if (!(t instanceof Element)) return null;
+    return t.closest(".bnav-btn");
+  }
+
+  function activateDockBtn(btn) {
+    if (!btn || btn.disabled) return;
+    if (btn.hasAttribute("data-open-travis")) {
+      openTravisAssistant();
+      return;
+    }
+    const nav = btn.dataset.nav;
+    if (!nav) return;
+    const dir = Math.sign(NAVS.indexOf(nav) - NAVS.indexOf(state.nav));
+    setNav(nav, dir);
+  }
+
+  dock.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const btn = btnFromEvent(e);
+    if (!btn) return;
+    armed = true;
+    startBtn = btn;
+    startX = e.clientX;
+    startY = e.clientY;
+  }, { passive: true });
+
+  dock.addEventListener("pointerup", (e) => {
+    if (!armed || !startBtn) return;
+    const btn = btnFromEvent(e) || startBtn;
+    const dx = Math.abs(e.clientX - startX);
+    const dy = Math.abs(e.clientY - startY);
+    armed = false;
+    startBtn = null;
+    if (dx > MOVE_MAX || dy > MOVE_MAX) return;
+    // Touch/pen: fire now and suppress the delayed click so we don't double-nav.
+    if (e.pointerType === "touch" || e.pointerType === "pen") {
+      lastTouchNavAt = Date.now();
+      if (e.cancelable) e.preventDefault();
+      activateDockBtn(btn);
+    }
+  });
+
+  dock.addEventListener("pointercancel", () => {
+    armed = false;
+    startBtn = null;
+  });
+
+  // Guard click handlers on dock buttons against the synthetic click after touch.
+  dock.addEventListener("click", (e) => {
+    if (Date.now() - lastTouchNavAt > 450) return;
+    const btn = btnFromEvent(e);
+    if (!btn) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+})();
 
 /* ================= Desktop left rail (Store.fun) ================= */
 (function initDeskRail() {

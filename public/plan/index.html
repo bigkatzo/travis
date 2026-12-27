@@ -637,6 +637,8 @@
       background: transparent;
       cursor: pointer;
       flex-shrink: 0;
+      position: relative;
+      touch-action: manipulation;
       -webkit-tap-highlight-color: transparent;
       transition: background 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
     }
@@ -675,6 +677,9 @@
       cursor: pointer;
       flex-shrink: 1;
       white-space: nowrap;
+      position: relative;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
     }
     .trip-sw-pill:active { transform: scale(0.97); }
     .trip-sw-pill [data-trip-sw-label] {
@@ -682,12 +687,14 @@
       text-overflow: ellipsis;
       white-space: nowrap;
       min-width: 0;
+      pointer-events: none;
     }
     .trip-sw-chev {
       width: 14px;
       height: 14px;
       flex-shrink: 0;
       opacity: 0.55;
+      pointer-events: none;
     }
     .trip-sw-backdrop {
       position: fixed;
@@ -1040,6 +1047,8 @@
       height: 34px;
       -webkit-tap-highlight-color: transparent;
       touch-action: manipulation;
+      -webkit-user-select: none;
+      user-select: none;
     }
     .curr-switch[data-count="1"] { width: 42px; }
     .curr-switch[data-count="2"] { width: 80px; }
@@ -2599,7 +2608,9 @@
     /* ---------- Bottom nav (slim floating Liquid Glass dock) ---------- */
     .bottom-nav {
       position: fixed; z-index: 120;
-      left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      left: 50%;
+      /* Float above the home-indicator; keep a 12px visual inset on top of safe-area. */
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
       transform: translate3d(-50%, 0, 0);
       /* Prefer 100% of the clipped root over 100vw (avoids rare horizontal overflow with scrollbars). */
       width: min(358px, calc(100% - 24px));
@@ -2610,13 +2621,20 @@
       border: 1px solid var(--glass-border);
       border-radius: 20px;
       box-shadow: var(--shadow-float);
-      display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      padding: 3px 4px 4px;
-      align-items: end;
+      /* Equal flex slots with zero gutters — every px between edges is tappable. */
+      display: flex;
+      align-items: stretch;
+      justify-content: stretch;
+      gap: 0;
+      /* Zero outer padding — slots own the full dock; safe-area is handled via `bottom`. */
+      padding: 0;
       overflow: visible;
-      height: 54px;
+      height: auto;
       min-height: 54px;
+      /* Always receive taps above scrolling content / momentum scroll. */
+      pointer-events: auto;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
       /* Isolate dock blur from Summary image tiles scrolling underneath (iOS Safari flicker). */
       isolation: isolate;
       -webkit-backface-visibility: hidden;
@@ -2625,34 +2643,55 @@
     @media (min-width: 1024px) { .bottom-nav { display: none; } }
     .bnav-btn {
       border: none; background: transparent; color: #7a8a84;
-      display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
-      gap: 1px; padding: 4px 2px 2px;
-      width: 100%;
-      height: 44px; min-height: 44px; max-height: 44px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 1px;
+      /* Hit area = full flex slot (≥48×48). Visual padding lives inside the target. */
+      flex: 1 1 0;
+      min-width: 48px;
+      min-height: 48px;
+      width: auto;
+      height: auto;
+      align-self: stretch;
+      padding: 8px 2px 6px;
       box-sizing: border-box;
       font-size: 9.5px; font-weight: 700; line-height: 1.15;
-      white-space: nowrap; cursor: pointer; transition: color 0.2s;
+      white-space: nowrap; cursor: pointer;
+      transition: color 0.2s, opacity 0.12s ease;
       overflow: visible;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    .bnav-btn svg,
+    .bnav-btn .bnav-label,
+    .bnav-btn .travis-dock,
+    .bnav-btn .travis-dock img {
+      pointer-events: none;
     }
     .bnav-btn svg { width: 19px; height: 19px; stroke-width: 1.9; flex-shrink: 0; }
+    .bnav-btn:active { opacity: 0.72; }
     .bnav-btn.active { color: var(--deep-forest); font-weight: 700; }
     .bnav-btn.active svg { color: var(--travis-green); }
     .bnav-travis {
       position: relative;
+      /* Negative margin lifts the mascot; matching padding keeps that overhang inside the hit box. */
       margin-top: -22px;
       margin-bottom: 0;
-      padding: 0;
+      padding: 22px 0 0;
+      min-height: 48px;
       height: auto;
-      min-height: 0;
       max-height: none;
-      justify-content: center;
+      justify-content: flex-end;
       align-items: center;
       z-index: 3;
       overflow: visible;
       color: transparent;
       font-size: 0;
       gap: 0;
+      opacity: 1;
     }
+    .bnav-travis:active { opacity: 1; }
     .bnav-travis .travis-dock {
       width: 52px; height: 52px;
       border-radius: 0;
@@ -2660,14 +2699,17 @@
       box-shadow: none;
       display: grid; place-items: center;
       transition: transform 0.2s var(--ease-out);
+      pointer-events: none;
     }
     .bnav-travis .travis-dock img {
       width: 52px; height: 52px;
       display: block;
       filter: none;
+      pointer-events: none;
     }
     .bnav-travis:active .travis-dock { transform: scale(0.94); }
-    .bnav-travis .label { display: none; }
+    .bnav-travis .label,
+    .bnav-travis .bnav-label { display: none; }
     .bnav-travis[aria-pressed="true"] .travis-dock { box-shadow: none; }
 
     .toast {
@@ -4615,8 +4657,23 @@
 
 
     /* ---------- Notification bell + drawer ---------- */
-    .bell-btn { position: relative; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--text); display: grid; place-items: center; cursor: pointer; flex-shrink: 0; box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
-    .bell-btn svg { width: 18px; height: 18px; }
+    .bell-btn {
+      position: relative;
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--text);
+      display: grid; place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    .bell-btn svg { width: 18px; height: 18px; pointer-events: none; }
     .bell-btn:active { transform: scale(0.96); }
     /* Never use var(--text) here: in dark mode --text is near-white and white-on-white. */
     .bell-badge {
@@ -4637,21 +4694,120 @@
     /* .noti-close styles unified with .sheet-close */
     .noti-panel .feed-sec { margin-top: 4px; padding-top: 8px; border-top: 0; }
     .noti-panel .feed-filters { margin: 0 0 12px; padding: 0; }
-      @media (max-width: 420px) {
+
+    /* Mobile chrome: expand header controls to ≥44×44 without changing the visual chrome. */
+    @media (max-width: 1023px) {
+      .brand-mark-btn {
+        width: 44px;
+        height: 44px;
+        min-width: 44px;
+        min-height: 44px;
+        margin-inline: -4px;
+      }
+      .brand-mark {
+        width: 36px;
+        height: 36px;
+      }
+      .trip-sw-pill {
+        height: 44px;
+        min-height: 44px;
+        background: transparent;
+      }
+      /* Paint the original 32px pill so the control looks unchanged while the hit box is 44px. */
+      .trip-sw-pill::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 50%;
+        height: 32px;
+        transform: translateY(-50%);
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--surface-2) 88%, transparent);
+        pointer-events: none;
+        z-index: -1;
+      }
+      .bell-btn {
+        width: 44px;
+        height: 44px;
+        min-width: 44px;
+        min-height: 44px;
+        border-color: transparent;
+        background: transparent;
+        box-shadow: none;
+        margin-inline: -4px;
+      }
+      .bell-btn::before {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 36px;
+        height: 36px;
+        transform: translate(-50%, -50%);
+        border-radius: 50%;
+        border: 1px solid var(--line);
+        background: var(--card);
+        box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+        pointer-events: none;
+        z-index: 0;
+      }
+      .bell-btn svg { position: relative; z-index: 1; }
+      .bell-badge { z-index: 2; }
+      .curr-switch {
+        height: 44px;
+        min-height: 44px;
+        padding: 5px 3px;
+        background: transparent;
+        background-clip: border-box;
+      }
+      .curr-switch::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 50%;
+        height: 34px;
+        transform: translateY(-50%);
+        border-radius: var(--pill);
+        background: var(--surface-2);
+        pointer-events: none;
+        z-index: 0;
+      }
+      .curr-thumb {
+        top: 8px;
+        bottom: 8px;
+        z-index: 1;
+      }
+      .curr-btn {
+        height: 100%;
+        min-height: 34px;
+        z-index: 1;
+      }
+    }
+
+    @media (max-width: 420px) {
       .header-actions { gap: 6px; }
       .header-top { gap: 6px; }
       .brand { gap: 5px; }
-      .brand-mark-btn { width: 30px; height: 30px; border-radius: 9px; }
+      /* Keep ≥44px hit targets; shrink only the visible icon artwork. */
+      .brand-mark-btn { border-radius: 9px; margin-inline: -7px; }
       .brand-mark { width: 30px; height: 30px; }
       .tab-trigger span { display: none; }
       .trip-sw-pill {
-        height: 30px;
         padding: 0 6px 0 8px;
         font-size: 13px;
         max-width: min(118px, 30vw);
       }
+      .trip-sw-pill::before {
+        height: 30px;
+      }
       .trip-sw-chev { width: 13px; height: 13px; }
-      .bell-btn, .dates-toggle-btn, .dates-toggle-slot { width: 34px; height: 34px; }
+      .bell-btn { margin-inline: -5px; }
+      .bell-btn::before {
+        width: 34px; height: 34px;
+      }
+      .dates-toggle-btn, .dates-toggle-slot { width: 34px; height: 34px; }
       .dates-toggle-btn svg { width: 16px; height: 16px; }
       /* True circle avatar control when the name label is hidden */
       .profile-btn #pName { display: none; }
@@ -5499,6 +5655,18 @@
         .bell-btn, .dates-toggle-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
           background: var(--card); color: var(--text); border-color: var(--border);
         }
+        /* Mobile expands .bell-btn to 44px; keep the painted circle on ::before only. */
+        @media (max-width: 1023px) {
+          .bell-btn {
+            background: transparent;
+            border-color: transparent;
+            box-shadow: none;
+          }
+          .bell-btn::before {
+            background: var(--card);
+            border-color: var(--border);
+          }
+        }
         .bell-badge { background: #19C76B; color: #071A12; border-color: var(--bg); }
         .vbtn { color: var(--text); }
         .vote-row { background: var(--surface-2); }
@@ -5583,6 +5751,18 @@
       .explore-tab.active, .plan-tab.active { background: var(--travis-green); color: #04140c; box-shadow: none; }
       .bell-btn, .dates-toggle-btn, .profile-btn, .map-link, .deck-arrow, .f-engine {
         background: var(--card); color: var(--text); border-color: var(--border);
+      }
+      /* Mobile expands .bell-btn to 44px; keep the painted circle on ::before only. */
+      @media (max-width: 1023px) {
+        .bell-btn {
+          background: transparent;
+          border-color: transparent;
+          box-shadow: none;
+        }
+        .bell-btn::before {
+          background: var(--card);
+          border-color: var(--border);
+        }
       }
       .bell-badge { background: #19C76B; color: #071A12; border-color: var(--bg); }
       .vbtn { color: var(--text); }
@@ -7032,14 +7212,14 @@
   </div>
 
   <!-- Mobile bottom navigation: Explore | Plan | Travis | Tab | Votes -->
-  <nav class="bottom-nav" aria-label="Mobile navigation">
-    <button class="bnav-btn" data-nav="explore" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Explore</button>
-    <button class="bnav-btn" data-nav="plan" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m8.5 15 2.2 2.2 4.5-4.5"/></svg>Plan</button>
+  <nav class="bottom-nav" aria-label="Mobile navigation" data-ptr-ignore>
+    <button class="bnav-btn" data-nav="explore" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="bnav-label">Explore</span></button>
+    <button class="bnav-btn" data-nav="plan" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m8.5 15 2.2 2.2 4.5-4.5"/></svg><span class="bnav-label">Plan</span></button>
     <button class="bnav-btn bnav-travis" data-open-travis type="button" aria-label="Chat with Travis">
       <span class="travis-dock"><img src="/brand/mascot/expressions/idle.svg" width="52" height="52" alt="" /></span>
     </button>
-    <button class="bnav-btn" data-nav="tab" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-6 3h6v5h-6a2.5 2.5 0 0 1 0-5z"/></svg>Tab</button>
-    <button class="bnav-btn" data-nav="results" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M17 5h3v2a3 3 0 0 1-3 3"/><path d="M7 5H4v2a3 3 0 0 0 3 3"/></svg>Votes</button>
+    <button class="bnav-btn" data-nav="tab" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-6 3h6v5h-6a2.5 2.5 0 0 1 0-5z"/></svg><span class="bnav-label">Tab</span></button>
+    <button class="bnav-btn" data-nav="results" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M17 5h3v2a3 3 0 0 1-3 3"/><path d="M7 5H4v2a3 3 0 0 0 3 3"/></svg><span class="bnav-label">Votes</span></button>
   </nav>
 
   <!-- Travis Assistant chat drawer -->

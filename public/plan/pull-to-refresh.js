@@ -27,6 +27,8 @@ const IGNORE_CLOSEST =
     ".travis-chips",
     ".noti-panel",
     ".picker-overlay",
+    ".bottom-nav",
+    ".header",
     "[data-ptr-ignore]",
   ].join(",");
 
