@@ -45,6 +45,7 @@ describe("intake closer state machine", () => {
     expect(TRAVIS_CORE_SOUL).toMatch(/NOT a corporate concierge/);
     expect(TRAVIS_CORE_SOUL).toMatch(/small colorful cultural delights/);
     expect(TRAVIS_VOICE_LAWS).toMatch(/First person only/);
+    expect(TRAVIS_VOICE_LAWS.toLowerCase()).toMatch(/conversationalist/);
     expect(TRAVIS_CORE_SOUL).not.toContain("\u2014");
     expect(TRAVIS_VOICE_LAWS).not.toContain("\u2014");
   });
@@ -63,7 +64,7 @@ describe("intake closer state machine", () => {
     expect(hasTripLength(thin)).toBe(true);
     expect(hasEnoughCuratedJuice(thin)).toBe(false);
     expect(missingCoreJuice(thin)).toEqual(
-      expect.arrayContaining(["departure", "stay_dynamic"]),
+      expect.arrayContaining(["departure", "group_dynamics", "stay_dynamic"]),
     );
     expect(
       shouldForceClose({
@@ -88,13 +89,23 @@ describe("intake closer state machine", () => {
     const juicy = mergeTripProfile(thin, {
       origin: "New York",
       stayDynamic: "shared_villa",
+      separateHotelsOk: false,
       splurgeFocus: "nightlife",
+      plannedSchedule: { hasPlans: false },
+      preferredArea: "Ipanema",
       travelerMix: computeTravelerMix({ shared: 7, travelerCount: 7 }),
     });
     expect(hasEnoughCuratedJuice(juicy)).toBe(true);
-    // Juice + neighborhood confirm soft-proposes; does NOT force-close.
+    // Juice soft-proposes only after enough turns; never force-closes alone.
     expect(
       shouldForceClose({
+        profile: juicy,
+        userTurnCount: 3,
+        userText: "Ipanema sounds right, keep it boutique",
+      }),
+    ).toBe(false);
+    expect(
+      shouldSoftPropose({
         profile: juicy,
         userTurnCount: 2,
         userText: "Ipanema sounds right, keep it boutique",
@@ -103,7 +114,7 @@ describe("intake closer state machine", () => {
     expect(
       shouldSoftPropose({
         profile: juicy,
-        userTurnCount: 2,
+        userTurnCount: 3,
         userText: "Ipanema sounds right, keep it boutique",
       }),
     ).toBe(true);
@@ -124,17 +135,18 @@ describe("intake closer state machine", () => {
     });
     expect(hasTripLength(monthOnly)).toBe(false);
     expect(unaskedMissingCoreJuice(monthOnly, [])).toEqual(
-      expect.arrayContaining(["length", "departure", "stay_dynamic"]),
+      expect.arrayContaining(["length", "departure", "group_dynamics"]),
     );
 
+    // People-first ask when group dynamics are missing.
     const ask = buildCoreJuiceAskMessage(thin, missingCoreJuice(thin));
-    expect(ask.toLowerCase()).toMatch(/bloco|sambadrome|rio/i);
+    expect(ask.toLowerCase()).toMatch(/crew|room|couples|sharing|guess/i);
     expect(ask).toMatch(/\?/);
     expect(ask).not.toContain("\u2014");
     expect(ask.split("?").length - 1).toBeLessThanOrEqual(2);
   });
 
-  it("closes on You take the lead even on turn 1 when essentials exist", () => {
+  it("does not hard-close on take-the-lead without group dynamics", () => {
     const profile = mergeTripProfile(createEmptyTripProfile(), {
       destination: "Rio de Janeiro",
       destinations: ["Rio de Janeiro"],
@@ -148,12 +160,26 @@ describe("intake closer state machine", () => {
         userTurnCount: 1,
         userText: "You take the lead",
       }),
-    ).toBe(true);
+    ).toBe(false);
     expect(signalsTakeTheLead("You take the lead")).toBe(true);
+    expect(signalsTakeTheLead("Let's dive in")).toBe(true);
     expect(userSignalsApproval("Build my trip")).toBe(true);
+
+    const withPeople = mergeTripProfile(profile, {
+      stayDynamic: "shared_villa",
+      separateHotelsOk: false,
+      travelerMix: computeTravelerMix({ shared: 7, travelerCount: 7 }),
+    });
+    expect(
+      shouldForceClose({
+        profile: withPeople,
+        userTurnCount: 2,
+        userText: "Let's dive in",
+      }),
+    ).toBe(true);
   });
 
-  it("closes Rio Carnival boys trip when user takes the lead", async () => {
+  it("refuses early take-the-lead on Rio boys trip until rooming is known", async () => {
     const first = await runIntakeChatTurn({
       messages: [
         {
@@ -164,10 +190,11 @@ describe("intake closer state machine", () => {
     });
     expect(first.profile.destination?.toLowerCase()).toMatch(/rio/);
     expect(first.profile.attendees.travelerCount).toBe(7);
+    expect(first.readyToBuild).toBe(false);
     expect(first.assistantMessage).not.toMatch(/cab|ride-share|car service/i);
     expect(first.assistantMessage).not.toContain("\u2014");
 
-    const second = await runIntakeChatTurn({
+    const rushed = await runIntakeChatTurn({
       messages: [
         {
           role: "user",
@@ -178,14 +205,41 @@ describe("intake closer state machine", () => {
       ],
       profile: first.profile,
     });
-    expect(second.readyToBuild).toBe(true);
-    expect(second.readyForApproval).toBe(true);
-    expect(second.tripBrief).not.toBeNull();
-    expect(second.assistantMessage.toLowerCase()).toMatch(
-      /locking stays|home base|day plan|sequence|shape/,
+    expect(rushed.readyToBuild).toBe(false);
+    expect(rushed.assistantMessage.toLowerCase()).toMatch(
+      /crew|room|couples|sharing|villa|guess|who/i,
     );
-    expect(second.assistantMessage.toLowerCase()).not.toMatch(/blueprint/);
-    expect(second.assistantMessage).not.toMatch(
+
+    const withRooming = mergeTripProfile(first.profile, {
+      stayDynamic: "shared_villa",
+      separateHotelsOk: false,
+      origin: "New York",
+      splurgeFocus: "nightlife",
+      plannedSchedule: { hasPlans: false },
+      preferredArea: "Ipanema",
+      travelerMix: computeTravelerMix({ shared: 7, travelerCount: 7 }),
+    });
+    const closed = await runIntakeChatTurn({
+      messages: [
+        {
+          role: "user",
+          content: "Going to brazil in february, 7 of the boys, carnival party",
+        },
+        { role: "assistant", content: first.assistantMessage },
+        {
+          role: "user",
+          content: "Shared villa under one roof, NYC hub",
+        },
+        { role: "assistant", content: rushed.assistantMessage },
+        { role: "user", content: "Let's dive in" },
+      ],
+      profile: withRooming,
+    });
+    expect(closed.readyToBuild).toBe(true);
+    expect(closed.readyForApproval).toBe(true);
+    expect(closed.tripBrief).not.toBeNull();
+    expect(closed.assistantMessage.toLowerCase()).not.toMatch(/blueprint/);
+    expect(closed.assistantMessage).not.toMatch(
       /lapa vs|zona sul\?|cab or|ride-share|immediately brings|incredible experience/i,
     );
   });
@@ -224,7 +278,7 @@ describe("intake closer state machine", () => {
     );
   });
 
-  it("keeps asking savvy juice at hard cap until curated; soft-proposes then needs confirm", async () => {
+  it("keeps asking people/juice at hard cap until curated; soft-proposes then needs confirm", async () => {
     const profile = mergeTripProfile(createEmptyTripProfile(), {
       destination: "Rio de Janeiro",
       destinations: ["Rio de Janeiro"],
@@ -245,22 +299,27 @@ describe("intake closer state machine", () => {
       ],
       profile,
     });
-    // Without take-the-lead or full juice, stay open and ask juice.
+    // Without take-the-lead or full juice, stay open and dig into people.
     expect(turn.readyToBuild).toBe(false);
     expect(turn.assistantMessage.toLowerCase()).toMatch(
-      /nights|flying|hub|villa|rooms|splurge|dinner|rhythm|early|late|bloco|sambadrome|guatap/,
+      /crew|room|couples|sharing|villa|guess|flying|hub|who|occasion|wedding|birthday/i,
     );
 
     const juicy = mergeTripProfile(profile, {
       origin: "New York",
       stayDynamic: "shared_villa",
+      separateHotelsOk: false,
       splurgeFocus: "nightlife",
+      plannedSchedule: { hasPlans: false },
+      preferredArea: "Ipanema",
       travelerMix: computeTravelerMix({ shared: 7, travelerCount: 7 }),
     });
     const proposed = await runIntakeChatTurn({
       messages: [
         { role: "user", content: "7 boys rio carnival february" },
         { role: "assistant", content: turn.assistantMessage },
+        { role: "user", content: "just the boys sharing" },
+        { role: "assistant", content: "Nice — one roof then?" },
         {
           role: "user",
           content: "NYC hub, shared villa, go big on nightlife",
@@ -272,14 +331,14 @@ describe("intake closer state machine", () => {
     expect(proposed.readyForApproval).toBe(true);
     expect(proposed.tripBrief).not.toBeNull();
     expect(proposed.assistantMessage.toLowerCase()).toMatch(
-      /build|tweak|trip card|lock/,
+      /dive in|good read|build|tweak|trip card|lock/,
     );
 
     const closed = await runIntakeChatTurn({
       messages: [
         { role: "user", content: "7 boys rio carnival february" },
         { role: "assistant", content: proposed.assistantMessage },
-        { role: "user", content: "Build it" },
+        { role: "user", content: "Let's dive in" },
       ],
       profile: juicy,
     });
@@ -319,7 +378,7 @@ describe("intake closer state machine", () => {
     });
     expect(turn.readyToBuild).toBe(false);
     expect(turn.assistantMessage.toLowerCase()).toMatch(
-      /nights|how long|flying|hub|cities|villa|rooms|splurge|dinner|boat|rhythm|early|late|bloco|sambadrome/,
+      /crew|room|couples|sharing|villa|guess|nights|flying|hub|splurge|dinner|rhythm|early|late|bloco|sambadrome|who/i,
     );
     expect(turn.assistantMessage).not.toMatch(/cab|car service|Got it\.|Understood/i);
     expect(turn.assistantMessage).not.toContain("\u2014");
@@ -346,22 +405,35 @@ describe("intake closer state machine", () => {
       budgetTier: "balanced",
       stayStyle: "villa",
       stayDynamic: "shared_villa",
+      separateHotelsOk: false,
       splurgeFocus: "dining",
       dailyRhythm: "late_night",
       discoveryStyle: "insider",
       vibe: "nightlife",
+      occasion: "boys trip",
+      spendingStyle: "smart_saver",
       userRecommendations: ["Guatape"],
       dietary: "one vegetarian",
       mustDos: ["Guatape"],
+      mustNots: ["no tourist traps"],
+      plannedScheduleHasPlans: false,
+      plannedScheduleNotes: null,
+      wishList: null,
+      anchorEvents: null,
       interests: null,
     });
     expect(patch.travelerMix).toBeUndefined();
     expect(patch.originFlexible).toBe(true);
     expect(patch.origins).toEqual(["New York", "Miami"]);
     expect(patch.stayDynamic).toBe("shared_villa");
+    expect(patch.separateHotelsOk).toBe(false);
     expect(patch.splurgeFocus).toBe("dining");
     expect(patch.dailyRhythm).toBe("late_night");
     expect(patch.discoveryStyle).toBe("insider");
+    expect(patch.occasion).toBe("boys trip");
+    expect(patch.spendingStyle).toBe("smart_saver");
+    expect(patch.mustNots).toContain("no tourist traps");
+    expect(patch.plannedSchedule?.hasPlans).toBe(false);
     expect(patch.budget?.tier).toBe("balanced");
     expect(patch.dates?.nights).toBe(5);
 
@@ -379,13 +451,21 @@ describe("intake closer state machine", () => {
       budgetTier: null,
       stayStyle: "boutique",
       stayDynamic: null,
+      separateHotelsOk: null,
       splurgeFocus: null,
       dailyRhythm: null,
       discoveryStyle: null,
       vibe: null,
+      occasion: null,
+      spendingStyle: null,
       userRecommendations: null,
       dietary: null,
       mustDos: null,
+      mustNots: null,
+      plannedScheduleHasPlans: null,
+      plannedScheduleNotes: null,
+      wishList: null,
+      anchorEvents: null,
       interests: null,
     });
     expect(wiped.travelerMix).toBeUndefined();
@@ -423,5 +503,77 @@ describe("intake closer state machine", () => {
     expect(turn.profile.splurgeFocus).toMatch(/dining/i);
     expect(turn.profile.travelerMix?.shared).toBe(5);
     expect(turn.profile.travelerMix?.solos || 0).toBe(0);
+  });
+});
+
+describe("low-info conversationalist intake (founder philosophy)", () => {
+  it("asks about people/occasion after terse Madrid headcount, never readyToBuild", async () => {
+    const turn = await runIntakeChatTurn({
+      messages: [{ role: "user", content: "7 of us going to Madrid in May." }],
+    });
+    expect(turn.readyToBuild).toBe(false);
+    expect(turn.readyForApproval).toBe(false);
+    expect(turn.profile.destination?.toLowerCase()).toMatch(/madrid/);
+    expect(turn.profile.attendees.travelerCount || turn.profile.travelerMix?.travelerCount).toBe(7);
+    expect(turn.assistantMessage.toLowerCase()).toMatch(
+      /crew|who|wedding|birthday|bachelor|boys|occasion|friends/i,
+    );
+    expect(turn.assistantMessage.split("?").length - 1).toBeLessThanOrEqual(2);
+    expect(turn.assistantMessage).not.toMatch(
+      /checklist|understood|got it, captain|immediately brings/i,
+    );
+  });
+
+  it("digs into wedding + partner after terse occasion, still not readyToBuild", async () => {
+    const prior = mergeTripProfile(createEmptyTripProfile(), {
+      destination: "Madrid",
+      destinations: ["Madrid"],
+      dates: { label: "May 2027" },
+      attendees: { travelerCount: 7, childrenAges: [] },
+      audience: "friends",
+    });
+    const turn = await runIntakeChatTurn({
+      messages: [
+        { role: "user", content: "7 of us going to Madrid in May." },
+        {
+          role: "assistant",
+          content: "Seven, love it. Who's the crew? Bachelor party, birthday, just the boys?",
+        },
+        { role: "user", content: "My friend's wedding." },
+      ],
+      profile: prior,
+    });
+    expect(turn.readyToBuild).toBe(false);
+    expect(turn.profile.occasion || turn.profile.purpose).toMatch(/wedding/i);
+    expect(turn.assistantMessage.toLowerCase()).toMatch(
+      /married|fianc|partner|who|crew|room|into|eat|chill|adventure/i,
+    );
+  });
+
+  it("infers couple rooming from fiancée without jumping to trip creation", async () => {
+    const prior = mergeTripProfile(createEmptyTripProfile(), {
+      destination: "Madrid",
+      destinations: ["Madrid"],
+      dates: { label: "May 2027", nights: 4 },
+      attendees: { travelerCount: 7, childrenAges: [] },
+      occasion: "wedding",
+      purpose: "wedding",
+      audience: "friends",
+    });
+    const turn = await runIntakeChatTurn({
+      messages: [
+        { role: "user", content: "7 of us going to Madrid in May." },
+        { role: "assistant", content: "Seven, love it. Who's the crew?" },
+        { role: "user", content: "My friend's wedding." },
+        { role: "assistant", content: "That's sick. Who's getting married? You going with your fiancée?" },
+        { role: "user", content: "Yeah, with my fiancée." },
+      ],
+      profile: prior,
+    });
+    expect(turn.readyToBuild).toBe(false);
+    expect(turn.profile.travelerMix?.couples || turn.profile.attendees.couples).toBeGreaterThanOrEqual(1);
+    expect(turn.assistantMessage.toLowerCase()).toMatch(
+      /into|eat|chill|adventure|guess|room|read/i,
+    );
   });
 });

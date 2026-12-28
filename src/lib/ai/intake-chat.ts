@@ -22,6 +22,7 @@ import {
   extractPreferredAreaFromText,
   hasCloserEssentials,
   hasEnoughCuratedJuice,
+  hasGroupDynamics,
   isBadSuggestionChip,
   missingCoreJuice,
   prioritizeJuiceAsks,
@@ -79,6 +80,7 @@ import {
   resolveFuzzyMonthRange,
   syncDateLabelToRange,
 } from "@/lib/ai/trip-planner";
+import { extractAnchorsAndWishesFromText } from "@/lib/ai/itinerary-anchors";
 import {
   buildTripBrief,
   createEmptyTripProfile,
@@ -94,14 +96,29 @@ import { z } from "zod";
 
 export { extractUserRecommendations };
 
-/** Prefer never-asked juice; fall back to still-missing juice (cap 3). */
+/**
+ * Prefer still-missing people/group keys even if already asked once.
+ * Then never-asked juice; then any remaining missing juice.
+ */
 function prioritizeAskableJuice(
   profile: TripProfile,
   messages: IntakeChatMessageLike[],
 ): CoreJuiceKey[] {
+  const missing = missingCoreJuice(profile);
+  const critical = missing.filter((k) =>
+    (
+      [
+        "travelers",
+        "occasion",
+        "group_dynamics",
+        "stay_dynamic",
+      ] as CoreJuiceKey[]
+    ).includes(k),
+  );
+  if (critical.length) return prioritizeJuiceAsks(critical, 2);
   const unasked = unaskedMissingCoreJuice(profile, messages);
-  if (unasked.length) return prioritizeJuiceAsks(unasked, 3);
-  return prioritizeJuiceAsks(missingCoreJuice(profile), 3);
+  if (unasked.length) return prioritizeJuiceAsks(unasked, 2);
+  return prioritizeJuiceAsks(missing, 2);
 }
 
 export type IntakeChatMessage = {
@@ -114,6 +131,8 @@ export type IntakeChatRequest = {
   profile?: TripProfile;
   /** Force the approval card even without an explicit GOT IT signal. */
   forceApproval?: boolean;
+  /** Best-effort departure city from request geo (one-tap confirm). */
+  originHintCity?: string | null;
 };
 
 export type IntakeChatResponse = {
@@ -126,6 +145,8 @@ export type IntakeChatResponse = {
   readyToBuild: boolean;
   tripBrief: TripBrief | null;
   suggestions: string[];
+  /** Suggested flying-from city from geo (chip only; never forced). */
+  originHintCity?: string | null;
   /** Inline neighborhood orientation card (once per city). */
   areaGuide: AreaGuideWithPhotos | null;
   meta: {
@@ -1067,7 +1088,7 @@ export function sanitizeCouplesFromPatch(
     /\b\d+\s+couples?\b/.test(lower) ||
     (/\bcouple\b/.test(lower) && !/\bof us\b/.test(lower)) ||
     /\bhoneymoon\b|\banniversary\b/.test(lower) ||
-    /\b(?:with my partner|me and my partner|my partner and i|just (?:the )?two of us|as a couple)\b/.test(
+    /\b(?:with my (?:partner|fianc[eé]e|wife|husband|girlfriend|boyfriend)|me and my partner|my partner and i|just (?:the )?two of us|as a couple)\b/.test(
       lower,
     );
   if (explicit || !patch.attendees) return patch;
@@ -1321,7 +1342,7 @@ export function extractProfilePatchFromText(
     // "for 8" headcount, but never "for 5 days/nights".
     lower.match(/\bfor\s+(\d{1,2})\b(?!\s*(?:days?|nights?|weeks?|months?))/);
   const withPartner =
-    /\b(?:with my partner|me and my partner|my partner and i|just (?:the )?two of us|as a couple)\b/i.test(
+    /\b(?:with my (?:partner|fianc[eé]e|fiancee|wife|husband|girlfriend|boyfriend)|me and my partner|my partner and i|just (?:the )?two of us|as a couple)\b/i.test(
       lower,
     );
 
@@ -1368,10 +1389,20 @@ export function extractProfilePatchFromText(
     attendees.solos = 1;
     touchedAttendees = true;
   } else if ((/\bcouple\b/i.test(lower) || withPartner) && !couplesMatch) {
-    attendees.travelerCount = 2;
-    attendees.couples = 1;
-    attendees.solos = 0;
-    attendees.shared = 0;
+    const priorCount =
+      prior.travelerMix?.travelerCount || prior.attendees.travelerCount || 0;
+    if (priorCount > 2) {
+      // Keep the crew size; mark at least one couple inside it.
+      attendees.travelerCount = priorCount;
+      attendees.couples = Math.max(prior.attendees.couples || 0, 1);
+      attendees.shared = Math.max(0, priorCount - attendees.couples * 2);
+      attendees.solos = 0;
+    } else {
+      attendees.travelerCount = 2;
+      attendees.couples = 1;
+      attendees.solos = 0;
+      attendees.shared = 0;
+    }
     touchedAttendees = true;
   }
   if (touchedAttendees) {
@@ -1454,6 +1485,7 @@ export function extractProfilePatchFromText(
     )
   ) {
     patch.stayDynamic = "shared_villa";
+    patch.separateHotelsOk = false;
     if (!patch.stayStyle) patch.stayStyle = "airbnb_villa";
   } else if (
     /\bseparate (?:boutique )?rooms?\b|\bboutique rooms?\b|\bown hotel rooms?\b|\bhotel rooms?\b/i.test(
@@ -1464,6 +1496,85 @@ export function extractProfilePatchFromText(
     patch.stayDynamic = "boutique_rooms";
   } else if (/mix of both|mix of (?:villa|rooms)/i.test(lower)) {
     patch.stayDynamic = "mix";
+  }
+
+  // Separate hotels / one-roof preference (group dynamics).
+  if (
+    /\bseparate hotels?\b|\bdifferent hotels?\b|\bsplit (?:across|between) (?:hotels?|buildings?)\b|\bfine (?:in|with) separate\b/i.test(
+      lower,
+    )
+  ) {
+    patch.separateHotelsOk = true;
+  } else if (
+    /\b(?:no|not|don't|dont) (?:want )?(?:to )?(?:be in )?separate hotels?\b|\bmust (?:be )?under one roof\b|\bsame (?:hotel|building|property)\b|\beveryone (?:in )?(?:the )?same (?:place|hotel|villa)\b/i.test(
+      lower,
+    )
+  ) {
+    patch.separateHotelsOk = false;
+  }
+
+  // Spending style basics.
+  if (/\bbudget af\b|\bcheap stays?\b|\bkeep it cheap\b|\blow budget\b/i.test(lower)) {
+    patch.spendingStyle = "budget_af";
+    if (!patch.budget) patch.budget = { currency: "USD", tier: "smart" };
+  } else if (
+    /\bsmart saver\b|\bsplurge on (?:the )?worthy\b|\bsmart spend\b/i.test(lower)
+  ) {
+    patch.spendingStyle = "smart_saver";
+    if (!patch.budget) patch.budget = { currency: "USD", tier: "balanced" };
+  } else if (/\bluxury only\b|\ball luxury\b|\bsplurge only\b/i.test(lower)) {
+    patch.spendingStyle = "luxury_only";
+    if (!patch.budget) patch.budget = { currency: "USD", tier: "splurge" };
+  }
+
+  // Planned schedule / already locked.
+  if (
+    /\bnothing locked\b|\bnothing (?:on the )?calendar\b|\bno (?:fixed|locked) (?:plans?|dates?)\b|\bopen schedule\b/i.test(
+      lower,
+    )
+  ) {
+    patch.plannedSchedule = { hasPlans: false };
+  } else if (
+    /\bwedding is fixed\b|\bconcert (?:already )?booked\b|\balready (?:booked|planned|locked)\b|\bwork meetings?\b|\bon the calendar\b|\bfixed dates?\b/i.test(
+      lower,
+    )
+  ) {
+    const notes = /\bwedding\b/i.test(lower)
+      ? "wedding"
+      : /\bconcert\b/i.test(lower)
+        ? "concert"
+        : /\bwork meetings?\b/i.test(lower)
+          ? "work meetings"
+          : undefined;
+    patch.plannedSchedule = { hasPlans: true, notes };
+  }
+
+  // Occasion chips / phrases.
+  if (/\bbirthday trip\b|\bbirthday\b/i.test(lower) && !/\bwedding\b/i.test(lower)) {
+    patch.occasion = patch.occasion || "birthday";
+  } else if (/\bjust because\b/i.test(lower)) {
+    patch.occasion = patch.occasion || "just because";
+  } else if (
+    /\bfriend'?s wedding\b|\bwedding weekend\b|\bwedding\b/i.test(lower)
+  ) {
+    patch.occasion = patch.occasion || "wedding";
+    patch.purpose = patch.purpose || "wedding";
+  } else if (/\bboys? trip\b|\bbachelor\b|\bjust the boys\b/i.test(lower)) {
+    patch.occasion = patch.occasion || "boys trip";
+  }
+
+  // Must-nots / hard nos.
+  if (/\bno tourist traps?\b/i.test(lower)) {
+    patch.mustNots = [...(patch.mustNots || []), "no tourist traps"];
+  }
+  if (/\bno hostels?\b/i.test(lower)) {
+    patch.mustNots = [...(patch.mustNots || []), "no hostels"];
+  }
+  if (/\bmust hit a day trip\b|\bone big night out\b/i.test(lower)) {
+    const must = /\bday trip\b/i.test(lower)
+      ? "day trip"
+      : "one big night out";
+    patch.mustHaves = [...(patch.mustHaves || []), must];
   }
 
   // Splurge focus.
@@ -1755,6 +1866,18 @@ export function extractProfilePatchFromText(
   const preferredArea = extractPreferredAreaFromText(raw);
   if (preferredArea) {
     patch.preferredArea = preferredArea;
+  }
+
+  // Wish-list ideas + locked anchor events (wedding ceremony, rehearsal, etc.).
+  const anchorsPatch = extractAnchorsAndWishesFromText(raw, prior);
+  if (anchorsPatch.wishList?.length) {
+    patch.wishList = anchorsPatch.wishList;
+  }
+  if (anchorsPatch.anchorEvents?.length) {
+    patch.anchorEvents = anchorsPatch.anchorEvents;
+  }
+  if (anchorsPatch.plannedSchedule) {
+    patch.plannedSchedule = anchorsPatch.plannedSchedule;
   }
 
   return patch;
@@ -2264,7 +2387,8 @@ function applyHardClose(input: {
 } {
   const userTurnCount = countUserTurns(input.request.messages);
   const refiningAreas = signalsAreaGuideRefine(input.last);
-  const takeLead = signalsTakeTheLead(input.last) || userSignalsApproval(input.last);
+  const takeLead = signalsTakeTheLead(input.last);
+  // Broad "sounds good" mid-chat is NOT a hard close — only dive-in / build language.
   const forceClose = shouldForceClose({
     profile: input.profile,
     userTurnCount,
@@ -2274,10 +2398,11 @@ function applyHardClose(input: {
     refiningAreas: refiningAreas && !takeLead,
     messages: input.request.messages,
   });
+  // Never readyToBuild without people/group understanding (except forceApproval).
   const readyToBuild =
     forceClose ||
-    (hasCloserEssentials(input.profile) &&
-      (takeLead || Boolean(input.request.forceApproval)));
+    (Boolean(input.request.forceApproval) &&
+      hasCloserEssentials(input.profile));
 
   const softPropose =
     !readyToBuild &&
@@ -2294,16 +2419,18 @@ function applyHardClose(input: {
       input.profile,
       input.request.messages,
     );
+    // Even if they try to rush ("build it"), keep digging into people first.
     const askJuice =
       hasCloserEssentials(input.profile) &&
-      !hasEnoughCuratedJuice(input.profile) &&
-      juiceMissing.length > 0 &&
-      !takeLead;
+      (!hasEnoughCuratedJuice(input.profile) || !hasGroupDynamics(input.profile)) &&
+      juiceMissing.length > 0;
 
     if (softPropose) {
       const llmReply = input.assistantMessage?.trim();
       const propose =
-        llmReply && /build|tweak|trip card|lock/i.test(llmReply) && llmReply.length > 12
+        llmReply &&
+        /dive in|good read|build|tweak|trip card|lock/i.test(llmReply) &&
+        llmReply.length > 12
           ? llmReply
           : buildSoftProposeMessage(input.profile);
       return {
@@ -2453,18 +2580,17 @@ async function localTurn(
     };
   }
 
-  // Savvy juice beat before more A/B or lock-in loops.
-  // Skip when the user is refining neighborhoods (Santa Teresa / nightlife redraw).
+  // Savvy juice / people beat before A/B or lock-in loops.
+  // Even "take the lead" / "got it" mid-chat stays here until people understanding exists.
+  // Turn 1 with a new city still falls through so the Area Guide can orient first.
   const juiceMissing = prioritizeAskableJuice(profile, request.messages);
   if (
     hasCloserEssentials(profile) &&
     !hasEnoughCuratedJuice(profile) &&
     juiceMissing.length > 0 &&
-    userTurnCount >= 2 &&
+    (userTurnCount >= 2 || Boolean(profile.orientedCity)) &&
     !signalsAreaGuideRefine(last) &&
-    !signalsExplicitAreaGuideRequest(last) &&
-    !signalsTakeTheLead(last) &&
-    !userSignalsApproval(last)
+    !signalsExplicitAreaGuideRequest(last)
   ) {
     return {
       assistantMessage: closed.assistantMessage,
@@ -2654,24 +2780,24 @@ function buildIntakePrompt(request: IntakeChatRequest, prior: TripProfile): stri
     forceApproval: Boolean(request.forceApproval),
     userTurnCount,
     notes: [
-      "Sound like the sharpest friend who makes trips happen: punchy, confident, natural. Zero ChatGPT polish.",
+      "Great conversationalist + closer: react (hype/opinion), listen, INFER from archetypes, ask warm curious follow-ups that open people up. Never a checklist. Never pushy. Never just say yes and move on.",
+      "Style: 'Seven, love it. Who's the crew? Bachelor party, birthday, just the boys?' Dig into people/occasion/tastes before logistics. Soft assumptions they can correct.",
       "HARD BAN: Understood / Got it / Noted / Sounds great / immediately brings X to mind / is an incredible experience / classic Carnival night / vibrant / diverse experiences / offers something for everyone / whether you're looking for. Never echo the user.",
       "Carnival in February with the boys => Rio. Ski season, wedding logistics: lock facts into concrete dates and places without stiff filler.",
       "HARD BAN micro-logistics A-or-B: never ask cabs vs car service, same-night transitions vs dedicated nights, or Lapa vs Zona Sul as a binary.",
-      "Required to close: destination + rough dates + group vibe. Origin and budget are optional helpers, never blockers.",
-      `By Turn 2 close when essentials exist. HARD CAP Turn 3 (current userTurnCount=${userTurnCount}).`,
-      "When closing, set readyForApproval true. Write a natural close; if origin is TBD do not claim flights yet.",
+      "Required before curated suggestions: basics + real people/group understanding (who, occasion, rooming). Never jump from first messages into planning.",
+      `Soft-propose only after enough juice and >=3 user turns (current userTurnCount=${userTurnCount}). readyToBuild only on explicit confirm + people understanding.`,
+      "When juice is ready, soft-propose with 'Ok, I think I've got a good read… Let's dive in' energy; readyToBuild stays false until they confirm.",
       "areaGuide for ANY city: 3-4 areas with real lat/lng, vibe, bestFor, stayStyle, photoQuery, plus whatsappPollOptions. Re-show a refined areaGuide when they ask to adjust neighborhoods.",
       "Yearless months must become dates.label with year (February 2027), never bare February.",
       "NEVER re-ask for destination/group/vibe they already gave.",
-      "Never repeat a question the user skipped or moved past; advance or close.",
-      "Keep replies to 2 to 3 crisp sentences. Zero long em dashes.",
-      "Return exactly 3 short chips. Prefer You take the lead / Build my trip once essentials exist.",
+      "Never repeat a question the user skipped or moved past; advance with a soft assumption or close only when juice is ready.",
+      "Keep replies to 1 to 2 short sentences. One or two questions max. Zero long em dashes.",
+      "Return exactly 3 short chips. Prefer Let's dive in / You take the lead / Build my trip only once people understanding exists.",
       "Once a destination is known, never return Lisbon / Mexico City / somewhere warm chips.",
       "Never invent couples from a headcount. Never resolve yearless months into past dates.",
       "Lock friend-named places into userRecommendations; never drop them.",
-      "Zero salesy language, zero artificial urgency, zero commission-driven bias.",
-      "Zero long em dashes. No help-desk filler. No bro-y slang.",
+      "Zero fake scarcity. Warm curiosity that opens people up is the close. No help-desk filler. No bro-y slang.",
     ],
   });
 }
@@ -3377,6 +3503,34 @@ async function runParallelIntakeRoles(
   };
 }
 
+/** Prefer a one-tap geo origin chip when departure is still open. */
+function withOriginHint(
+  response: IntakeChatResponse,
+  request: IntakeChatRequest,
+): IntakeChatResponse {
+  const city = request.originHintCity?.trim() || null;
+  const out: IntakeChatResponse = {
+    ...response,
+    originHintCity: city,
+  };
+  if (!city) return out;
+  if (
+    response.profile.origin ||
+    response.profile.origins?.[0] ||
+    response.profile.originFlexible
+  ) {
+    return out;
+  }
+  const chip = `Flying from ${city}`;
+  const rest = (response.suggestions || []).filter(
+    (s) => !/^Flying from /i.test(s),
+  );
+  return {
+    ...out,
+    suggestions: [chip, ...rest].slice(0, 3),
+  };
+}
+
 /** Run one intake-chat turn. */
 export async function runIntakeChatTurn(
   request: IntakeChatRequest,
@@ -3386,12 +3540,18 @@ export async function runIntakeChatTurn(
     : createEmptyTripProfile();
 
   if (!isAiGatewayConfigured()) {
-    return localTurn(request, prior, "ai-gateway-not-configured");
+    return withOriginHint(
+      await localTurn(request, prior, "ai-gateway-not-configured"),
+      request,
+    );
   }
 
   const startedAt = Date.now();
   try {
-    return await runParallelIntakeRoles(request, prior, startedAt);
+    return withOriginHint(
+      await runParallelIntakeRoles(request, prior, startedAt),
+      request,
+    );
   } catch (err) {
     const reason = sanitizeErrorMessage(err);
     console.error(
@@ -3399,12 +3559,15 @@ export async function runIntakeChatTurn(
       reason,
       err instanceof Error ? err.message : err,
     );
-    return localTurn(
+    return withOriginHint(
+      await localTurn(
+        request,
+        prior,
+        remainingLlmBudgetMs(startedAt) < 250
+          ? `roles-failed: ${reason}; budget-exhausted`
+          : `roles-failed: ${reason}`,
+      ),
       request,
-      prior,
-      remainingLlmBudgetMs(startedAt) < 250
-        ? `roles-failed: ${reason}; budget-exhausted`
-        : `roles-failed: ${reason}`,
     );
   }
 }

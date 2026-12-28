@@ -91,10 +91,31 @@ export const FlightsPlanSchema = z.object({
   refundablePreference: z.enum(["required", "prefer", "any"]).default("any"),
 });
 
+export const LockedItineraryAnchorSchema = z.object({
+  id: z.string().optional(),
+  title: z.string().min(1),
+  date: IsoDate.optional(),
+  time: z.string().optional(),
+  location: z.string().optional(),
+  locked: z.literal(true).default(true),
+  notes: z.string().optional(),
+});
+
+export const WishListPlanItemSchema = z.object({
+  id: z.string().optional(),
+  title: z.string().min(1),
+  notes: z.string().optional(),
+  status: z.enum(["open", "kept", "changed", "dropped"]).default("open"),
+});
+
 export const ActivitiesPlanSchema = z.object({
   interests: z.array(z.string()).default([]),
   /** Bring-your-own friend picks; never blocked if off-engine. */
   userRecommendations: z.array(z.string()).default([]),
+  /** Untouchable itinerary anchors; planner schedules around these. */
+  lockedAnchors: z.array(LockedItineraryAnchorSchema).default([]),
+  /** User-mentioned ideas kept on the agenda. */
+  wishList: z.array(WishListPlanItemSchema).default([]),
   enabled: z.boolean().default(true),
 });
 
@@ -177,6 +198,8 @@ export const TripQueryDraftSchema = z.object({
   neighborhoods: z.array(z.string()).default([]),
   vibe: z.array(z.string()).default([]),
   userRecommendations: z.array(z.string()).default([]),
+  lockedAnchors: z.array(LockedItineraryAnchorSchema).default([]),
+  wishList: z.array(WishListPlanItemSchema).default([]),
   cabinClass: z
     .enum(["economy", "premium_economy", "business", "first"])
     .default("economy"),

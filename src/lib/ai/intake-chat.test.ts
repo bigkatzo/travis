@@ -332,7 +332,7 @@ describe("readyForApproval gating", () => {
     expect(message).toMatch(/2027-05-26/);
   });
 
-  it("multi-turn local intake reaches readyForApproval on GOT IT", async () => {
+  it("multi-turn local intake soft-proposes only after people juice, then dives in", async () => {
     const first = await runIntakeChatTurn({
       messages: [
         {
@@ -343,8 +343,17 @@ describe("readyForApproval gating", () => {
       ],
     });
     expect(first.readyForApproval).toBe(false);
+    expect(first.readyToBuild).toBe(false);
     expect(isSearchReady(first.profile)).toBe(true);
 
+    const juicy = mergeTripProfile(first.profile, {
+      stayDynamic: "boutique_rooms",
+      separateHotelsOk: true,
+      spendingStyle: "smart_saver",
+      plannedSchedule: { hasPlans: true, notes: "wedding" },
+      mustHaves: ["group dinners"],
+      preferredArea: "Chamberí",
+    });
     const second = await runIntakeChatTurn({
       messages: [
         {
@@ -353,10 +362,16 @@ describe("readyForApproval gating", () => {
             "Tel Aviv to Madrid, 2027-05-26 to 2027-05-31, give or take a day, 3 couples and 1 friend, boutique hotel, wedding vibe",
         },
         { role: "assistant", content: first.assistantMessage },
-        { role: "user", content: "got it" },
+        {
+          role: "user",
+          content: "Separate boutique rooms are fine, smart saver, wedding is fixed",
+        },
+        { role: "assistant", content: "Ok, I think I've got a good read." },
+        { role: "user", content: "Let's dive in" },
       ],
-      profile: first.profile,
+      profile: juicy,
     });
+    expect(second.readyToBuild).toBe(true);
     expect(second.readyForApproval).toBe(true);
     expect(second.tripBrief).not.toBeNull();
     expect(second.tripBrief?.destination.toLowerCase()).toContain("madrid");

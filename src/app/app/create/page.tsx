@@ -18,6 +18,7 @@ import { CreateLoginGate } from "@/components/create-trip/CreateLoginGate";
 import { TripBriefApprovalCard } from "@/components/create-trip/TripBriefApprovalCard";
 import type { AreaGuideWithPhotos } from "@/lib/ai/area-guide";
 import { useDemoStore } from "@/lib/demo-store";
+import { itinerarySeedFromProfile } from "@/lib/ai/itinerary-anchors";
 import {
   createEmptyTripProfile,
   tripBriefToSearchMessage,
@@ -406,6 +407,7 @@ export default function CreateTripPage() {
         plan.destination.label || plan.destination.raw || activeBrief.destination;
       const title = activeBrief.title || destination.split(",")[0]!.trim() || "Trip";
 
+      const itinerarySeed = itinerarySeedFromProfile(activeBrief.profile);
       const persistRes = await fetch("/api/trips", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -427,11 +429,15 @@ export default function CreateTripPage() {
           metadata: {
             ...planSnapshotMetadata(snapshot),
             intakeProfile: activeBrief.profile,
+            itinerarySlots: itinerarySeed.slots,
             travelerCount: activeBrief.travelerCount || plan.party?.travelers,
             source: "intake-chat",
             captainName: displayName,
           },
-          exploreItems: recommendationsToExploreItems(snapshot),
+          exploreItems: [
+            ...itinerarySeed.exploreItems,
+            ...recommendationsToExploreItems(snapshot),
+          ],
         }),
       });
       const persistJson = (await persistRes.json().catch(() => ({}))) as {

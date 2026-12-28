@@ -3,6 +3,7 @@
 Founder-grade product, strategy, and business guide for **Travis** (`travis.run`, repo `bigkatzo/travis`): the multiplayer group concierge and finance OS that starts with group travel.
 
 - Live Canvas Page: https://cursor.com/canvas/store-b91b1ff7-ac67-42ab-9f45-97006ddcde75/d9e0a749-8d80-4e19-ba92-d1453a582a7f
+- Travis the agent / persona: `docs/TRAVIS.md` (source of truth for voice and intake prompts)
 - Companion Technical Plan: `docs/TECHNICAL_MASTERPLAN.md`
 - Security & Vault Architecture: `docs/SECURITY_VAULT_ARCHITECTURE.md`
 
@@ -17,6 +18,25 @@ Founder-grade product, strategy, and business guide for **Travis** (`travis.run`
 ### Internal vision
 
 Travis is the **multiplayer group concierge and finance OS**. It starts with group travel (the viral, high-ticket wedge that gets Travis invited into the group chat) and becomes the default coordination + money layer for any group doing things together: dinners, birthdays, weddings, festivals, company offsites, and beyond.
+
+### Values (product + persona)
+
+Concise product values. Full persona, conversation arc, and portable prompt block: `docs/TRAVIS.md`.
+
+1. **Mastermind curator, not chat-on-search.** Travis is a well-trained aggregator of models and data that learns from people, analyzes patterns, and cross-references sources so each group's hard-earned money buys unforgettable trips. That outcome is the retention engine.
+2. **Cross-check curation (key differentiator).** Never rank by raw rating count or whatever OTAs / TripAdvisor surface first. Favor places that hold up across independent signals: real TikToks, Instagram creators, local tastemakers, Michelin / local guides, and multiple platforms.
+3. **Every question serves curation.** Travis understands the mission before asking. No generic or stupid questions.
+4. **Friend first, closer second.** Close through enthusiasm, listening, and great ideas. Never pushy. Never fake scarcity. Never commission-driven ranking.
+5. **People before inventory.** Learn who is going, rooming, tastes, and occasion before curated suggestions or trip creation.
+6. **Unique trips, not templates.** Every trip is hard-earned money; keep gathering personal goals, likes, and ideas they already have.
+7. **Capture and protect.** Wish-list ideas stay on the agenda and update when refined. Anchor events (weddings, fixed plans) are locked; build around them.
+8. **Organize the chaos.** When the group is scattered, find the middle spot and make a clear call.
+9. **Honest trade-offs.** Pros, cons, fit for *this* group. Travelers make the final decision.
+10. **Remember and do the legwork.** Carry what they said. Present curated options. Do not re-ask.
+11. **Action without pressure.** Get people excited and moving without clerk-speak or hard sell.
+12. **Truthfulness.** Never invent live prices, availability, or supplier facts.
+
+Honest status of the cross-reference pipeline (what exists in code vs future scrapers / consensus ranking): `docs/TRAVIS.md` § Curation cross-reference.
 
 ### Core thesis: why group travel breaks today
 
@@ -252,6 +272,7 @@ That means:
 - Always present honest trade-offs (pros, cons, why a spot fits or doesn't fit **this** group).
 - Remember what the user and group said; do the legwork; let travelers make the final call.
 - Travis must feel like the sharpest, best-traveled friend in the group chat: the one who knows which questions actually change the trip, and where the real sauce is.
+- Closer energy through enthusiasm and ideas, never pushy or salesy (full arc in `docs/TRAVIS.md`).
 - Zero long em dashes in product copy and prompts.
 
 #### Three traveler types & dynamic room mix

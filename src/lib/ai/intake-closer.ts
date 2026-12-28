@@ -21,10 +21,36 @@ export type IntakeChatMessageLike = {
 export type CoreJuiceKey =
   | "length"
   | "departure"
+  | "travelers"
+  | "occasion"
+  | "trip_type"
+  | "goals"
+  | "schedule"
+  | "spending"
+  | "group_dynamics"
   | "stay_dynamic"
   | "splurge_focus"
   | "daily_rhythm"
   | "taste";
+
+/** Soft-propose never fires before this many user turns (no first-message jump). */
+export const SOFT_PROPOSE_MIN_USER_TURNS = 3;
+
+/** Explicit "I have a good read / let's dive in" handoff language. */
+export const DIVE_IN_HANDOFF =
+  /\b(?:let'?s dive in|dive in|i(?:'?ve| have) (?:got )?a good (?:read|idea)|good read on (?:you|the (?:crew|group))|i think i(?:'?ve| have) (?:got )?(?:enough|a good))\b/i;
+
+/** Basics checklist keys the founder requires before build (asked 1–2 at a time). */
+export type BasicsChecklistKey =
+  | "departure"
+  | "travelers"
+  | "length"
+  | "dates"
+  | "occasion"
+  | "trip_type"
+  | "goals"
+  | "schedule"
+  | "spending";
 
 /** Count user turns in the conversation. */
 export function countUserTurns(messages: IntakeChatMessageLike[]): number {
@@ -69,6 +95,33 @@ export function hasStayDynamic(profile: TripProfile): boolean {
   const mix = profile.travelerMix;
   if (!mix) return false;
   return mix.shared > 0 || mix.solos > 0 || mix.couples > 0;
+}
+
+/**
+ * Real group-dynamics understanding: who sleeps how, and whether separate
+ * hotels are OK. Headcount alone is not enough.
+ */
+export function hasGroupDynamics(profile: TripProfile): boolean {
+  if (profile.needsRoomingProbe) return false;
+  const mix = profile.travelerMix;
+  const explicitMix = Boolean(
+    mix && (mix.couples > 0 || mix.solos > 0 || mix.shared > 0),
+  );
+  const stayKnown = Boolean(profile.stayDynamic);
+  const separateKnown = typeof profile.separateHotelsOk === "boolean";
+  // Need rooming shape (mix and/or stay dynamic) plus one-roof vs split signal
+  // when the crew is bigger than a couple.
+  const travelers =
+    mix?.travelerCount ||
+    profile.attendees.travelerCount ||
+    0;
+  if (travelers >= 3) {
+    return (explicitMix || stayKnown) && (stayKnown || separateKnown);
+  }
+  if (travelers === 2) {
+    return explicitMix || stayKnown || Boolean(profile.attendees.couples);
+  }
+  return explicitMix || stayKnown;
 }
 
 export function hasSplurgeFocus(profile: TripProfile): boolean {
@@ -125,6 +178,60 @@ export function hasGroupVibe(profile: TripProfile): boolean {
   return travelers > 0 || vibeSignal;
 }
 
+export function hasTravelerCount(profile: TripProfile): boolean {
+  const count =
+    profile.travelerMix?.travelerCount ||
+    profile.attendees.travelerCount ||
+    (profile.attendees.couples || 0) * 2 +
+      (profile.attendees.solos || 0) +
+      (profile.attendees.shared || 0) ||
+    profile.attendees.adults ||
+    0;
+  return count > 0;
+}
+
+export function hasOccasion(profile: TripProfile): boolean {
+  return Boolean(
+    profile.occasion ||
+      profile.purpose ||
+      profile.archetype,
+  );
+}
+
+export function hasTripType(profile: TripProfile): boolean {
+  return Boolean(
+    profile.archetype ||
+      profile.vibe ||
+      profile.purpose ||
+      profile.audience,
+  );
+}
+
+export function hasGoalsOrConstraints(profile: TripProfile): boolean {
+  return Boolean(
+    profile.mustHaves?.length ||
+      profile.mustNots?.length ||
+      profile.nonNegotiables.length ||
+      profile.userRecommendations.length ||
+      profile.activities.length ||
+      profile.preferredArea,
+  );
+}
+
+export function hasScheduleSignal(profile: TripProfile): boolean {
+  return typeof profile.plannedSchedule?.hasPlans === "boolean";
+}
+
+export function hasSpendingStyle(profile: TripProfile): boolean {
+  return Boolean(
+    profile.spendingStyle ||
+      profile.budget?.tier ||
+      profile.budget?.perPerson ||
+      profile.budget?.total ||
+      profile.splurgeFocus,
+  );
+}
+
 /** Essentials actually required to build a great trip. */
 export function hasCloserEssentials(profile: TripProfile): boolean {
   return (
@@ -135,28 +242,70 @@ export function hasCloserEssentials(profile: TripProfile): boolean {
 }
 
 /**
- * Enough curated juice for a tailored trip:
- * destination + nights/dates + departure (or flexible) + stay dynamic + vibe/spend.
+ * Founder basics checklist (estimates OK). Soft-propose / readyToBuild need these
+ * filled or estimated — asked naturally 1–2 at a time, skipping known answers.
  */
-export function hasEnoughCuratedJuice(profile: TripProfile): boolean {
+export function hasBasicsChecklist(profile: TripProfile): boolean {
   return (
     hasDestination(profile) &&
-    hasTripLength(profile) &&
     hasDeparture(profile) &&
-    hasStayDynamic(profile) &&
-    (hasSplurgeFocus(profile) || hasTasteAngle(profile))
+    hasTravelerCount(profile) &&
+    hasTripLength(profile) &&
+    hasRoughDates(profile) &&
+    hasOccasion(profile) &&
+    hasTripType(profile) &&
+    hasGoalsOrConstraints(profile) &&
+    hasScheduleSignal(profile) &&
+    hasSpendingStyle(profile)
   );
+}
+
+/**
+ * Enough curated juice for a tailored trip:
+ * basics checklist + real group dynamics (who / rooming / one roof vs split).
+ * Never treat bare headcount as enough to start curation.
+ */
+export function hasEnoughCuratedJuice(profile: TripProfile): boolean {
+  return hasBasicsChecklist(profile) && hasGroupDynamics(profile);
 }
 
 /** Core juice still missing from the profile (priority order). */
 export function missingCoreJuice(profile: TripProfile): CoreJuiceKey[] {
   const missing: CoreJuiceKey[] = [];
-  if (!hasTripLength(profile)) missing.push("length");
   if (!hasDeparture(profile)) missing.push("departure");
+  if (!hasTravelerCount(profile)) missing.push("travelers");
+  if (!hasTripLength(profile)) missing.push("length");
+  if (!hasRoughDates(profile)) missing.push("length");
+  if (!hasOccasion(profile)) missing.push("occasion");
+  if (!hasTripType(profile)) missing.push("trip_type");
+  if (!hasGoalsOrConstraints(profile)) missing.push("goals");
+  if (!hasScheduleSignal(profile)) missing.push("schedule");
+  if (!hasSpendingStyle(profile)) missing.push("spending");
+  if (!hasGroupDynamics(profile)) missing.push("group_dynamics");
   if (!hasStayDynamic(profile)) missing.push("stay_dynamic");
-  if (!hasSplurgeFocus(profile)) missing.push("splurge_focus");
+  if (!hasSplurgeFocus(profile) && !hasSpendingStyle(profile)) {
+    missing.push("splurge_focus");
+  }
   if (!hasDailyRhythm(profile)) missing.push("daily_rhythm");
-  if (!hasTasteAngle(profile)) missing.push("taste");
+  if (!hasTasteAngle(profile) && !hasGoalsOrConstraints(profile)) {
+    missing.push("taste");
+  }
+  return [...new Set(missing)];
+}
+
+export function missingBasicsChecklist(
+  profile: TripProfile,
+): BasicsChecklistKey[] {
+  const missing: BasicsChecklistKey[] = [];
+  if (!hasDeparture(profile)) missing.push("departure");
+  if (!hasTravelerCount(profile)) missing.push("travelers");
+  if (!hasTripLength(profile)) missing.push("length");
+  if (!hasRoughDates(profile)) missing.push("dates");
+  if (!hasOccasion(profile)) missing.push("occasion");
+  if (!hasTripType(profile)) missing.push("trip_type");
+  if (!hasGoalsOrConstraints(profile)) missing.push("goals");
+  if (!hasScheduleSignal(profile)) missing.push("schedule");
+  if (!hasSpendingStyle(profile)) missing.push("spending");
   return missing;
 }
 
@@ -170,11 +319,39 @@ export function coreJuiceAskedInChat(
     .join("\n");
   return {
     length:
-      /\b(?:how long|how many (?:days|nights)|roughly how long|trip length|\d+\s*nights?|long weekend|full week)\b/i.test(
+      /\b(?:how long|how many (?:days|nights)|roughly how long|trip length|\d+\s*nights?|long weekend|full week|which month|rough dates)\b/i.test(
         assistant,
       ),
     departure:
       /\b(?:flying from|fly from|departure(?: (?:city|hub))?|same hub|different cities|where (?:is|are) (?:everyone|you|y'?all) flying|where (?:are )?you (?:all )?coming from|flexible on flights)\b/i.test(
+        assistant,
+      ),
+    travelers:
+      /\b(?:how many (?:of you|people|friends|travelers)|who(?:'?s| is) going|crew size|group size)\b/i.test(
+        assistant,
+      ),
+    occasion:
+      /\b(?:occasion|what(?:'?s| is) (?:the )?trip for|birthday|wedding|bachelor|bachelorette|just because)\b/i.test(
+        assistant,
+      ),
+    trip_type:
+      /\b(?:type of trip|kind of trip|ski trip|beach trip|city break|food trip|party trip)\b/i.test(
+        assistant,
+      ),
+    goals:
+      /\b(?:must[- ]?haves?|must[- ]?dos?|must[- ]?nots?|non[- ]?negotiables?|goals to hit|anything you refuse)\b/i.test(
+        assistant,
+      ),
+    schedule:
+      /\b(?:already (?:booked|planned)|anything locked|concert|work meetings?|fixed dates|on the calendar)\b/i.test(
+        assistant,
+      ),
+    spending:
+      /\b(?:budget af|smart saver|luxury only|spending style|how(?:'?re| are) we spending|cheap stays|splurge only on)\b/i.test(
+        assistant,
+      ),
+    group_dynamics:
+      /\b(?:couples?|singles?|solo rooms?|shar(?:e|ing) rooms?|separate hotels?|one roof|who(?:'?s| is) coming|friends or family|sleeping (?:setup|arrangements?)|own bed)\b/i.test(
         assistant,
       ),
     stay_dynamic:
@@ -213,13 +390,21 @@ export function prioritizeJuiceAsks(
   missing: CoreJuiceKey[],
   limit = 2,
 ): CoreJuiceKey[] {
+  // People-first: occasion + who/rooming before logistics checklists.
   const order: CoreJuiceKey[] = [
+    "travelers",
+    "occasion",
+    "group_dynamics",
+    "trip_type",
+    "taste",
+    "goals",
     "length",
     "departure",
+    "spending",
+    "schedule",
     "stay_dynamic",
     "splurge_focus",
     "daily_rhythm",
-    "taste",
   ];
   return order.filter((k) => missing.includes(k)).slice(0, limit);
 }
@@ -250,7 +435,10 @@ function destinationInsiderHook(profile: TripProfile): string | null {
   return null;
 }
 
-/** Sharp insider take + 2-3 highest-signal juice questions in 1-2 punchy sentences. */
+/**
+ * Conversationalist next ask: react + soft assume + 1–2 people-first questions.
+ * Never checklist energy. Each question pulls several context pieces.
+ */
 export function buildCoreJuiceAskMessage(
   profile: TripProfile,
   missing: CoreJuiceKey[],
@@ -260,49 +448,59 @@ export function buildCoreJuiceAskMessage(
     profile.destinations[0] ||
     "this trip";
   const place = String(dest).split(",")[0]!.trim();
-  const base =
-    profile.preferredArea ||
-    profile.stayStyle ||
-    null;
+  const count =
+    profile.travelerMix?.travelerCount ||
+    profile.attendees.travelerCount ||
+    0;
   const hook = destinationInsiderHook(profile);
-  const opinion =
-    hook ||
-    (base
-      ? `I'd lock ${place} around ${base}`
-      : `I'd shape ${place} around a walkable home base with a clear energy arc`);
-
   const asks = prioritizeJuiceAsks(missing, 2);
-  const parts: string[] = [];
 
+  // People-first openers when occasion / crew / rooming are still open.
+  if (asks.includes("occasion") || asks.includes("travelers")) {
+    if (count >= 3) {
+      return `${count}, love it for ${place}. Who's the crew? Bachelor party, birthday, just friends?`;
+    }
+    if (count === 2) {
+      return `Two for ${place} — nice. Couple trip, or friends sharing the adventure?`;
+    }
+    return `Love a ${place} run. Who's coming with you, and what's the occasion?`;
+  }
+
+  if (asks.includes("group_dynamics") || asks.includes("stay_dynamic")) {
+    if (count >= 3) {
+      return `I'm guessing a mix of couples and friends for ${place}. Who wants their own room vs sharing, and are separate hotels fine?`;
+    }
+    return `I'm guessing you'd rather one solid base than hopping hotels. Couples sharing, anyone wanting a solo room?`;
+  }
+
+  if (asks.includes("taste") || asks.includes("goals") || asks.includes("trip_type")) {
+    return `Nice. What are you into — adventure or more chill? You eat everything, or any hard nos?`;
+  }
+
+  const react =
+    hook ||
+    (profile.preferredArea
+      ? `${place} around ${profile.preferredArea} is a strong shape`
+      : `I'm getting a clearer read on ${place}`);
+
+  const parts: string[] = [];
   for (const key of asks) {
     switch (key) {
       case "length":
-        parts.push("how many nights");
+        parts.push("how many nights / which month");
         break;
       case "departure":
-        parts.push(
-          "one hub or different cities",
-        );
+        parts.push("where you're flying from");
         break;
-      case "stay_dynamic":
-        parts.push(
-          "shared villa vs separate boutique rooms",
-        );
+      case "schedule":
+        parts.push("anything already locked on the calendar");
         break;
+      case "spending":
       case "splurge_focus":
-        parts.push(
-          "splurge on the stay or go big on dinners and nights out",
-        );
+        parts.push("budget-af, smart saver, or luxury only");
         break;
       case "daily_rhythm":
-        parts.push(
-          "early mornings or late-night slow starts",
-        );
-        break;
-      case "taste":
-        parts.push(
-          "sceney rooftops vs local gems",
-        );
+        parts.push("early mornings or late-night slow starts");
         break;
       default:
         break;
@@ -310,12 +508,12 @@ export function buildCoreJuiceAskMessage(
   }
 
   if (parts.length === 0) {
-    return `${opinion}. Want me to take the lead, or tweak one piece first?`;
+    return `Ok, I think I've got a good read on this crew. Want to dive in, or tweak one piece first?`;
   }
   if (parts.length === 1) {
-    return `${opinion}. Quick one: ${parts[0]}?`;
+    return `${react}. ${parts[0].charAt(0).toUpperCase()}${parts[0].slice(1)}?`;
   }
-  return `${opinion}. Two that change the trip: ${parts[0]}, and ${parts[1]}?`;
+  return `${react}. ${parts[0].charAt(0).toUpperCase()}${parts[0].slice(1)}, and ${parts[1]}?`;
 }
 
 export function coreJuiceSuggestionChips(
@@ -330,6 +528,27 @@ export function coreJuiceSuggestionChips(
         break;
       case "departure":
         chips.push("Flying from NYC", "Different cities", "Flights flexible");
+        break;
+      case "travelers":
+        chips.push("Just us 2", "4 friends", "About 6–8");
+        break;
+      case "occasion":
+        chips.push("Friend's wedding", "Birthday trip", "Just the boys");
+        break;
+      case "trip_type":
+        chips.push("Beach reset", "City food trip", "Ski weekend");
+        break;
+      case "goals":
+        chips.push("Must hit a day trip", "No tourist traps", "One big night out");
+        break;
+      case "schedule":
+        chips.push("Nothing locked yet", "Wedding is fixed", "Concert already booked");
+        break;
+      case "spending":
+        chips.push("Budget af", "Smart saver", "Luxury only");
+        break;
+      case "group_dynamics":
+        chips.push("Mostly couples", "Friends sharing rooms", "Going with my fiancée");
         break;
       case "stay_dynamic":
         chips.push("Shared villa with pool", "Separate boutique rooms", "Mix of both");
@@ -437,23 +656,19 @@ export function shouldSoftPropose(input: {
   if (!hasCloserEssentials(input.profile)) return false;
   if (input.refiningAreas) return false;
   if (!hasEnoughCuratedJuice(input.profile)) return false;
-  // Give at least a couple user turns so the chat does not feel rushed.
-  if (input.userTurnCount < 2) return false;
-  // Soft propose once juice is in, or at the hard-cap beat.
-  if (input.userTurnCount >= CLOSER_HARD_CAP_TURN) return true;
-  if (signalsNeighborhoodOrStayConfirm(input.userText)) return true;
-  // Juice complete after 2+ turns: offer to build (user still confirms).
+  // Never soft-propose from the first couple of messages — gather real context first.
+  if (input.userTurnCount < SOFT_PROPOSE_MIN_USER_TURNS) return false;
+  // Soft propose only when basics + group dynamics are actually filled.
   return true;
 }
 
 /**
  * Hard close rules:
- * - Lead-take / build chips / forceApproval close when essentials exist.
- * - NEVER auto-close just because juice + hard-cap or neighborhood confirm exist.
- *   Those only soft-propose so the traveler stays in control of card creation.
- * - Do NOT auto-close on Turn 1/2 just because destination+month+crew exist.
+ * - forceApproval closes when essentials exist (user already saw the brief).
+ * - Lead-take / build chips close only when essentials + group dynamics exist.
+ * - NEVER auto-close on hard-cap or neighborhood confirm alone.
+ * - NEVER close from the first messages without rooming / crew understanding.
  * - Neighborhood refine turns do not close; they re-show a refined area guide first.
- * - Micro-logistics A/B loops stay banned; this is only real trip juice.
  */
 export function shouldForceClose(input: {
   profile: TripProfile;
@@ -463,10 +678,12 @@ export function shouldForceClose(input: {
   refiningAreas?: boolean;
   messages?: IntakeChatMessageLike[];
 }): boolean {
-  if (input.forceApproval) return true;
   if (!hasCloserEssentials(input.profile)) return false;
-  if (signalsTakeTheLead(input.userText || "")) return true;
-  // User confirmation only. Soft propose handles juice-complete beats.
+  if (input.forceApproval) return true;
+  if (signalsTakeTheLead(input.userText || "")) {
+    // User is in control, but still need real crew/rooming understanding.
+    return hasGroupDynamics(input.profile);
+  }
   return false;
 }
 
@@ -485,13 +702,13 @@ export function buildSoftProposeMessage(profile: TripProfile): string {
     : null;
   const shape = [base, stay].filter(Boolean).join(", ");
   if (shape) {
-    return `I'd lock ${dest} around ${shape}. Want me to build the trip card, or tweak one piece first?`;
+    return `Ok, I think I've got a good read on this crew for ${dest} around ${shape}. Let's dive in, or tweak one piece first?`;
   }
-  return `I've got enough to shape ${dest}. Want me to build the trip card, or tweak one piece first?`;
+  return `Ok, I think I've got a good read on this crew for ${dest}. Let's dive in, or tweak one piece first?`;
 }
 
 const TAKE_THE_LEAD =
-  /\b(you take the lead|take the lead|build my trip|build it|lock it in|got it,? create|create (?:my )?trip|ship it|do it|let'?s (?:go|build|do it)|perfect,? build)\b/i;
+  /\b(you take the lead|take the lead|build my trip|build it|lock it in|got it,? create|create (?:my )?trip|ship it|do it|let'?s (?:go|build|do it|dive in)|dive in|perfect,? build|i think i(?:'?ve| have) (?:got )?(?:enough|a good))\b/i;
 
 const MICRO_LOGISTICS_BAN =
   /\b(cab|taxi|uber|lyft|ride[- ]?share|car service|same[- ]night transition|dedicated night|transfer between|lapa vs zona|bloco[- ]to[- ]club)\b/i;
@@ -625,21 +842,24 @@ export function closerSuggestionChips(
         ? `Build my ${dest.split(",")[0]!.trim()} trip`
         : "Build my trip";
     const compareChip = compareAreaChip(dest, base);
+    if (opts?.softPropose) {
+      return ["Let's dive in", buildChip, compareChip];
+    }
     const third = hasOrigin ? "Adjust dates" : "Add departure city";
     return [buildChip, compareChip, third];
   }
 
   const oriented = Boolean(profile?.orientedCity);
   if (oriented && dest) {
-    return ["You take the lead", "Build my trip", "Show other areas"];
+    return ["Let's dive in", "Show other areas", "Tweak the vibe"];
   }
   if (profile && hasCloserEssentials(profile)) {
-    return ["You take the lead", "Build my trip", "Tweak the vibe"];
+    return ["Let's dive in", "Friends sharing rooms", "Tweak the vibe"];
   }
   if (dest) {
-    return ["You take the lead", "Build my trip", "Adjust dates"];
+    return ["Friend's wedding", "Just the boys", "Birthday trip"];
   }
-  return ["You take the lead", "Open to ideas", "Lock dates"];
+  return ["Just the boys", "Open to ideas", "Lock dates"];
 }
 
 /** Drop chips that are questions Travis would ask, or past-year date traps. */

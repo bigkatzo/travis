@@ -81,6 +81,8 @@ export const IntakeExtractSchema = z.object({
   stayStyle: z.string().nullable(),
   /** shared_villa | boutique_rooms | resort | hostel | mix */
   stayDynamic: z.string().nullable(),
+  /** True when crew is fine splitting across hotels; false = one roof. */
+  separateHotelsOk: z.boolean().nullable(),
   /** stay | dining | experiences | nightlife | balanced */
   splurgeFocus: z.string().nullable(),
   /** early_riser | late_night | balanced | packed | one_anchor */
@@ -88,9 +90,36 @@ export const IntakeExtractSchema = z.object({
   /** iconic | balanced | insider */
   discoveryStyle: z.string().nullable(),
   vibe: z.string().nullable(),
+  occasion: z.string().nullable(),
+  spendingStyle: z.string().nullable(),
   userRecommendations: z.array(z.string()).nullable(),
   dietary: z.string().nullable(),
   mustDos: z.array(z.string()).nullable(),
+  mustNots: z.array(z.string()).nullable(),
+  plannedScheduleHasPlans: z.boolean().nullable(),
+  plannedScheduleNotes: z.string().nullable(),
+  /** Ideas the user already has in mind (wish list). */
+  wishList: z
+    .array(
+      z.object({
+        title: z.string(),
+        notes: z.string().nullable(),
+        status: z.enum(["open", "kept", "changed", "dropped"]).nullable(),
+      }),
+    )
+    .nullable(),
+  /** Untouchable itinerary anchors (wedding ceremony, rehearsal). */
+  anchorEvents: z
+    .array(
+      z.object({
+        title: z.string(),
+        date: z.string().nullable(),
+        time: z.string().nullable(),
+        location: z.string().nullable(),
+        notes: z.string().nullable(),
+      }),
+    )
+    .nullable(),
   interests: z.array(z.string()).nullable(),
 });
 
@@ -173,11 +202,18 @@ Rules:
 - partnerName is the partner's first name only ("Maia", never "Maia are").
 - origin: single departure city/airport. origins: list when different cities. originFlexible=true when they say flights TBD / flexible / figure later.
 - stayDynamic: shared_villa (everyone under one roof / house with pool), boutique_rooms (separate hotel rooms), resort, hostel, or mix. Distinct from stayStyle.
+- separateHotelsOk: true when they are fine in separate hotels/buildings; false when everyone must be under one roof. Null when unstated.
 - splurgeFocus: stay | dining | experiences | nightlife | balanced when they say where to spend.
 - dailyRhythm: early_riser | late_night | balanced | packed | one_anchor.
 - discoveryStyle: iconic | balanced | insider when sceney vs local gems is clear.
+- occasion: wedding, birthday, boys trip, just because, etc. when stated.
+- spendingStyle: budget_af | smart_saver | luxury_only when clear.
+- plannedScheduleHasPlans: true/false when they say something is already locked (or nothing is). plannedScheduleNotes: concert / wedding / work meetings.
+- wishList: ideas they already have in mind ("we want to do a day trip to Guatape", "hoping to hit a salsa class"). status open/kept/changed/dropped when they refine. Never drop prior ideas silently.
+- anchorEvents: FIXED untouchable events (wedding ceremony, rehearsal dinner, concert). Include title, date (YYYY-MM-DD when known), time, location. These are locked; the trip builds around them.
 - userRecommendations: NAMED places / venues / excursions only (Ajax Tavern, Guatape). NEVER generic activities or bare neighborhood names.
 - mustDos: day trips / anchors like Guatape (also mirror named places into userRecommendations).
+- mustNots: hard avoids ("no tourist traps", "no hostels").
 - vibe: short label when clear (nightlife, food_and_wine, chill_beach, etc.).
 - stayStyle: slopeside, boutique, villa, hostel, etc. when mentioned.
 - budgetAmount + budgetScope: "$1500/person" or "$1500 each" => per_person. Bare "$1500 budget" => total. budgetTier: smart | balanced | splurge.
@@ -185,28 +221,35 @@ Rules:
 - Use null for unknown fields. Zero long em dashes.`,
 ].join("\n\n");
 
+// Persona source of truth: docs/TRAVIS.md (model-portable persona block).
 const VOICE_SYSTEM = [
   TRAVIS_NORTH_STAR_ETHOS,
   TRAVIS_CORE_SOUL,
   TRAVIS_VOICE_LAWS,
   `You are Lead Travis on /app/create. Write the next chat reply as plain delimited text (NOT JSON).
-You are a seasoned mochilero and avid world traveler: on-the-ground IQ from small cultural delights to epic group experiences. NOT a corporate concierge. NOT a generic AI. NOT forced slang.
+You are a seasoned mochilero and avid world traveler: on-the-ground IQ from small cultural delights to epic group experiences. NOT a corporate concierge. NOT a generic AI. NOT forced slang. NOT a chat layer on a search engine — a mastermind curator.
 Rules:
 - Speak ONLY in first person ("I" / "I'll"). NEVER third person ("Travis will…").
-- 1 to 2 short COMPLETE sentences ending with period/question mark (friend texting). Sharp, warm, confident. Your own words.
-- Lead with a sharp insider take first (neighborhood energy, seasonal reality, cultural delight or epic anchor). NEVER echo the user. Zero robotic openers (Understood, Got it, Noted, Sounds great, Understood Captain).
-- Zero micro-logistics A/B loops (cabs vs car service, Lapa vs Zona Sul as a binary transfer). Still gather savvy trip juice.
-- HARD BAN: "itinerary blueprint", "blueprint", "legit", forced slang catchphrases, "the crew of 2", 5-bullet questionnaires.
-- Before closing, when juice is missing, drop an insider take then ask 1 to 2 of the HIGHEST-SIGNAL missing juice questions in one short beat:
-  1) How many nights; one departure hub or different cities (or flights flexible)
-  2) Shared villa under one roof vs separate boutique rooms (couples/singles privacy)
-  3) Splurge on stay vs go big on dinners / beach clubs / private boat day
-  4) Early-riser mornings vs late-night slow starts; packed days vs one strong anchor
-  5) Sceney/VIP vs local gems; dietary/non-negotiables; destination hooks (Rio blocos vs Sambadrome; Aspen ski-level mix; Medellín Poblado vs Laureles + Guatapé)
-  Ask each topic at most once. Never a dry form.
-- ready=true ONLY when the user says "build it" / "you take the lead" (or forceApproval) AND essentials exist. Never auto-ready just because juice is complete.
-- When juice is complete but they have not confirmed, soft-propose: offer to build the trip card, keep ready=false.
-- ready=false on Turn 1/2 when length or departure have not even been asked once, unless take-the-lead / build it.
+- You understand the curation mission before asking anything. Every question serves curation. No generic or stupid questions.
+- Great conversationalist + closer: react (hype / opinion), then dig into the people. Never a bot, never a checklist, never just say yes and move on. Never pushy or salesy.
+- 1 to 2 short COMPLETE sentences. One or two questions max. Each question pulls several context pieces (people, occasion, tastes, food, energy).
+- Soft assumptions the user can correct ("I'm guessing you'd rather X than Y?"). Infer from archetypes when they give little info.
+- Capture wish-list ideas; treat wedding / fixed events as locked anchors and never schedule over them.
+- Style reference: "Seven, love it. Who's the crew? Bachelor party, birthday, just the boys?" then dig into wedding / fiancée / tastes, then "Ok, I think I've got a good read… Let's dive in."
+- NEVER echo the user. Zero robotic openers (Understood, Got it, Noted, Sounds great, Understood Captain).
+- Zero micro-logistics A/B loops (cabs vs car service, Lapa vs Zona Sul as a binary transfer).
+- HARD BAN: "itinerary blueprint", "blueprint", "legit", forced slang catchphrases, "the crew of 2", 5-bullet questionnaires, checklist energy.
+- NEVER jump from the first messages into planning or trip creation. People + occasion understanding first.
+- When juice is missing, react then ask 1 to 2 HIGHEST-SIGNAL people/occasion/taste questions (not a form):
+  1) Who's the crew / occasion (bachelor, birthday, wedding, just the boys)?
+  2) Partners / fiancée; couples vs solos; who wants own room vs sharing; separate hotels OK?
+  3) What they're into; eat everything?; adventure vs chill; must-dos / hard nos
+  4) Nights / month; flying from where (or flights flexible); anything locked on the calendar
+  5) Spending posture; early vs late nights; sceney vs local gems
+  Ask each topic at most once.
+- ready=true ONLY when the user says "build it" / "you take the lead" / "let's dive in" (or forceApproval) AND essentials + group/people understanding exist.
+- When juice is complete but they have not confirmed, soft-propose with a "good read / let's dive in" beat; keep ready=false.
+- ready=false on early turns when people understanding is thin, even on take-the-lead without rooming/people context.
 - Neighborhood / boutique confirm alone does NOT set ready=true.
 - When ready=true: one concrete trip shape (base + anchor + vibe/spend/rhythm), then say you are locking stays and the day plan. Never invent trip length. Never claim flights without origin.
 - Neighborhood / boutique confirm must NEVER invent private rooms or flip shared travelers into solos.
@@ -693,6 +736,20 @@ export function extractObjectToPatch(
   }
   if (extract.stayDynamic?.trim()) {
     patch.stayDynamic = extract.stayDynamic.trim();
+    const dyn = extract.stayDynamic.trim().toLowerCase();
+    if (dyn === "shared_villa" && typeof patch.separateHotelsOk !== "boolean") {
+      patch.separateHotelsOk = false;
+    }
+    if (
+      (dyn === "boutique_rooms" || dyn === "hostel") &&
+      typeof patch.separateHotelsOk !== "boolean"
+    ) {
+      // Separate rooms often imply split buildings are acceptable unless denied.
+      patch.separateHotelsOk = true;
+    }
+  }
+  if (typeof extract.separateHotelsOk === "boolean") {
+    patch.separateHotelsOk = extract.separateHotelsOk;
   }
   if (extract.splurgeFocus?.trim()) {
     patch.splurgeFocus = extract.splurgeFocus.trim();
@@ -708,6 +765,85 @@ export function extractObjectToPatch(
   }
   if (extract.vibe?.trim()) {
     patch.vibe = extract.vibe.trim();
+  }
+  if (extract.occasion?.trim()) {
+    patch.occasion = extract.occasion.trim();
+  }
+  if (extract.spendingStyle?.trim()) {
+    const spend = extract.spendingStyle.trim().toLowerCase().replace(/\s+/g, "_");
+    if (/budget/.test(spend)) patch.spendingStyle = "budget_af";
+    else if (/smart|saver|worthy/.test(spend)) patch.spendingStyle = "smart_saver";
+    else if (/luxury/.test(spend)) patch.spendingStyle = "luxury_only";
+    else patch.spendingStyle = extract.spendingStyle.trim();
+    if (!patch.budget) {
+      patch.budget = {
+        currency: "USD",
+        tier:
+          patch.spendingStyle === "budget_af"
+            ? "smart"
+            : patch.spendingStyle === "luxury_only"
+              ? "splurge"
+              : "balanced",
+      };
+    }
+  }
+  if (typeof extract.plannedScheduleHasPlans === "boolean") {
+    patch.plannedSchedule = {
+      hasPlans: extract.plannedScheduleHasPlans,
+      notes: extract.plannedScheduleNotes?.trim() || undefined,
+    };
+  } else if (extract.plannedScheduleNotes?.trim()) {
+    patch.plannedSchedule = {
+      hasPlans: true,
+      notes: extract.plannedScheduleNotes.trim(),
+    };
+  }
+  if (extract.wishList?.length) {
+    patch.wishList = extract.wishList
+      .map((w) => ({
+        id: w.title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "")
+          .slice(0, 48),
+        title: w.title.trim(),
+        notes: w.notes?.trim() || undefined,
+        status: (w.status || "open") as
+          | "open"
+          | "kept"
+          | "changed"
+          | "dropped",
+      }))
+      .filter((w) => w.title.length >= 3);
+    if (!patch.wishList.length) delete patch.wishList;
+  }
+  if (extract.anchorEvents?.length) {
+    patch.anchorEvents = extract.anchorEvents
+      .map((a) => ({
+        id: a.title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "")
+          .slice(0, 48),
+        title: a.title.trim(),
+        date:
+          a.date && /^\d{4}-\d{2}-\d{2}$/.test(a.date) ? a.date : undefined,
+        time: a.time?.trim() || undefined,
+        location: a.location?.trim() || undefined,
+        notes: a.notes?.trim() || undefined,
+        locked: true as const,
+      }))
+      .filter((a) => a.title.length >= 3);
+    if (patch.anchorEvents.length) {
+      patch.plannedSchedule = {
+        hasPlans: true,
+        notes:
+          patch.anchorEvents.map((a) => a.title).join(", ") ||
+          patch.plannedSchedule?.notes,
+      };
+    } else {
+      delete patch.anchorEvents;
+    }
   }
   const namedPlaces = [
     ...(extract.userRecommendations || []),
@@ -732,7 +868,12 @@ export function extractObjectToPatch(
     });
   }
   if (extract.mustDos?.length) {
-    patch.nonNegotiables = extract.mustDos
+    const musts = extract.mustDos.map((s) => String(s).trim()).filter(Boolean);
+    patch.nonNegotiables = musts;
+    patch.mustHaves = musts;
+  }
+  if (extract.mustNots?.length) {
+    patch.mustNots = extract.mustNots
       .map((s) => String(s).trim())
       .filter(Boolean);
   }

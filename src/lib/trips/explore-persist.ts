@@ -236,6 +236,73 @@ export function recommendationsToExploreItems(
 
   const items: ExploreItemInsert[] = [];
 
+  const placeCategory = (types: string[] | undefined): "activity" | "food" => {
+    const hay = (types || []).join(" ").toLowerCase();
+    if (
+      /restaurant|cafe|coffee|bar|bakery|food|meal|dining|night_club|wine|brewery/.test(
+        hay,
+      )
+    ) {
+      return "food";
+    }
+    return "activity";
+  };
+
+  const seenPlaces = new Set<string>();
+  const addPlacePin = (
+    pin: {
+      placeId?: string;
+      name?: string;
+      address?: string | null;
+      lat?: number | null;
+      lng?: number | null;
+      rating?: number | null;
+      types?: string[];
+      source?: string;
+      discoveryTier?: string;
+      editorialCue?: string;
+      bookingUrl?: string;
+      bookingChannel?: string;
+    },
+    kind: "place" | "friend_pick",
+  ) => {
+    const externalId =
+      pin.placeId ||
+      `place:${(pin.name || "place").toLowerCase().replace(/\s+/g, "-")}`;
+    if (!pin.name || seenPlaces.has(externalId)) return;
+    seenPlaces.add(externalId);
+    const category = placeCategory(pin.types);
+    items.push({
+      category,
+      provider: pin.source === "google_places" ? "google_places" : "curated",
+      externalId,
+      title: pin.name,
+      priceMinor: null,
+      currency: plan.currency || "USD",
+      cancellationPolicy: null,
+      location: {
+        lat: pin.lat ?? null,
+        lng: pin.lng ?? null,
+        address: pin.address ?? null,
+      },
+      metadata: {
+        buckets: kind === "friend_pick" ? ["friend_pick"] : ["curated"],
+        pin,
+        ui: {
+          id: externalId,
+          name: pin.name,
+          category,
+          rating: pin.rating ?? null,
+          discoveryTier: pin.discoveryTier || null,
+          editorialCue: pin.editorialCue || null,
+          bookingUrl: pin.bookingUrl || null,
+          bookingChannel: pin.bookingChannel || null,
+          friendPick: kind === "friend_pick",
+        },
+      },
+    });
+  };
+
   for (const [id, offer] of Object.entries(flightOffers)) {
     const buckets = flightBuckets[id] || [];
     const refund = offer.conditions.refundBeforeDeparture;
@@ -300,6 +367,13 @@ export function recommendationsToExploreItems(
         ui: stayUiShape(stay, plan, buckets),
       },
     });
+  }
+
+  for (const pin of recommendations.friendPicks || []) {
+    addPlacePin(pin, "friend_pick");
+  }
+  for (const pin of recommendations.places || []) {
+    addPlacePin(pin, "place");
   }
 
   return items;

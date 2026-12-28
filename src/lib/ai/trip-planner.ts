@@ -962,6 +962,11 @@ export function draftToPartialPlan(
     activities: {
       interests: draft.vibe,
       userRecommendations: draft.userRecommendations || [],
+      lockedAnchors: (draft.lockedAnchors || []).map((a) => ({
+        ...a,
+        locked: true as const,
+      })),
+      wishList: draft.wishList || [],
       enabled: true,
     },
     budget: {
@@ -1127,14 +1132,19 @@ export async function parsePlanPatchFromChat(input: {
   }
 }
 
-function missingDraftFields(draft: {
-  originRaw?: string;
-  destinationRaw?: string;
-  anchorDepart?: string;
-  anchorReturn?: string;
-}): string[] {
+function missingDraftFields(
+  draft: {
+    originRaw?: string;
+    destinationRaw?: string;
+    anchorDepart?: string;
+    anchorReturn?: string;
+  },
+  options?: { originOptional?: boolean },
+): string[] {
   const missing: string[] = [];
-  if (!draft.originRaw?.trim()) missing.push("origin");
+  if (!options?.originOptional && !draft.originRaw?.trim()) {
+    missing.push("origin");
+  }
   if (!draft.destinationRaw?.trim()) missing.push("destination");
   if (!draft.anchorDepart || !IsoDate.safeParse(draft.anchorDepart).success) {
     missing.push("dates");
@@ -1159,15 +1169,30 @@ export function heuristicDraftFromMessage(
   const lower = message.toLowerCase();
   const today = options.today ?? todayUtcIso();
   const dateMatches = message.match(/\d{4}-\d{2}-\d{2}/g) ?? [];
+  const placeName =
+    "([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24}(?:\\s+(?:de|del|da|do|di|van|von|the|[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24})){0,4})";
   const toMatch = message.match(
-    /\b([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24})?)\s+to\s+([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24})?)\b/,
+    new RegExp(`\\b${placeName}\\s+to\\s+${placeName}\\b`),
+  );
+  const tripToMatch = message.match(
+    new RegExp(`\\btrip to\\s+${placeName}\\b`, "i"),
   );
   const skipPlace =
-    /^(We|I|You|They|Want|Need|Family|Trip|Bachelor|Friends|Wedding|Somewhere|Europe|Plan)$/i;
-  const originRaw =
+    /^(We|I|You|They|Want|Need|Family|Trip|Bachelor|Friends|Wedding|Somewhere|Europe|Plan|Origin|Flexible|Flights?)$/i;
+  const flightsFlexible =
+    /\bflights?\s+flexible\b|\bflexible\s+(?:on\s+)?flights?\b|\borigin tbd\b|\bflexible departure\b/i.test(
+      message,
+    );
+  let originRaw =
     toMatch && !skipPlace.test(toMatch[1]!.trim()) ? toMatch[1]!.trim() : "";
-  const destinationRaw =
+  if (/^(Origin TBD|Flexible departure|Flexible)$/i.test(originRaw)) {
+    originRaw = "";
+  }
+  let destinationRaw =
     toMatch && !skipPlace.test(toMatch[2]!.trim()) ? toMatch[2]!.trim() : "";
+  if (!destinationRaw && tripToMatch?.[1]) {
+    destinationRaw = tripToMatch[1].trim();
+  }
 
   const couplesMatch = lower.match(/(\d+)\s+couples?/);
   const solosMatch = lower.match(/(\d+)\s+solos?\b/);
@@ -1243,26 +1268,35 @@ export function heuristicDraftFromMessage(
     ret = guarded.end;
   }
 
-  const missing = missingDraftFields({
-    originRaw,
-    destinationRaw,
-    anchorDepart: depart,
-    anchorReturn: ret,
-  });
+  const missing = missingDraftFields(
+    {
+      originRaw,
+      destinationRaw,
+      anchorDepart: depart,
+      anchorReturn: ret,
+    },
+    { originOptional: flightsFlexible },
+  );
   if (missing.length) {
     throw new TripDraftIncompleteError(missing);
   }
 
   const safeTravelers = travelers > 0 ? travelers : 2;
   const friendRecs = extractUserRecommendations(message);
+  const lockedAnchors = parseLockedAnchorsFromMessage(message);
+  const wishList = parseWishListFromMessage(message);
 
   const resolvedSolos =
     couples > 0 || shared > 0
       ? solos
       : solos || (safeTravelers > 0 ? safeTravelers : 0);
 
+  // Soft placeholder so TripQueryPlan still has an origin object; flights stay skipped
+  // until a real hub is known (resolveLocation will return low confidence / no IATA).
+  const resolvedOrigin = originRaw || (flightsFlexible ? "Flexible" : "");
+
   return TripQueryDraftSchema.parse({
-    originRaw,
+    originRaw: resolvedOrigin,
     destinationRaw,
     anchorDepart: depart,
     anchorReturn: ret,
@@ -1277,8 +1311,65 @@ export function heuristicDraftFromMessage(
       : "prefer",
     vibe: /walkable/i.test(message) ? ["walkable"] : [],
     userRecommendations: friendRecs,
+    lockedAnchors,
+    wishList,
     clarifyingQuestion: null,
   });
+}
+
+/** Parse "locked anchors: Ceremony (2027-06-15 16:00) at Venue; …" from search messages. */
+function parseLockedAnchorsFromMessage(message: string): Array<{
+  title: string;
+  date?: string;
+  time?: string;
+  location?: string;
+  locked: true;
+}> {
+  const block = message.match(
+    /locked anchors?:\s*([^]+?)(?=(?:wish list:|,?\s*(?:USD|EUR|GBP|MXN)\b)|$)/i,
+  );
+  if (!block?.[1]) return [];
+  return block[1]
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const date = part.match(/\b(20\d{2}-\d{2}-\d{2})\b/)?.[1];
+      const time = part.match(
+        /\b(20\d{2}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})\b/,
+      )?.[2];
+      const location = part.match(/\bat\s+(.+?)(?:\s*[;,]|$)/i)?.[1]?.trim();
+      const title = part
+        .replace(/\([^)]*\)/g, "")
+        .replace(/\bat\s+.+$/i, "")
+        .replace(/^,+|,+$/g, "")
+        .trim();
+      if (!title) return null;
+      return {
+        title,
+        date,
+        time,
+        location,
+        locked: true as const,
+      };
+    })
+    .filter((a): a is NonNullable<typeof a> => Boolean(a));
+}
+
+/** Parse "wish list: salsa class; day trip" from search messages. */
+function parseWishListFromMessage(message: string): Array<{
+  title: string;
+  status: "open";
+}> {
+  const block = message.match(
+    /wish list:\s*([^]+?)(?=(?:locked anchors?:|,?\s*(?:USD|EUR|GBP|MXN)\b)|$)/i,
+  );
+  if (!block?.[1]) return [];
+  return block[1]
+    .split(";")
+    .map((part) => part.trim().replace(/^,+|,+$/g, ""))
+    .filter((title) => title.length >= 3)
+    .map((title) => ({ title, status: "open" as const }));
 }
 
 export function heuristicPatchFromMessage(
