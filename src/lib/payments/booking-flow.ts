@@ -7,11 +7,14 @@ import type { TravisDb } from "@/db";
 import { schema } from "@/db";
 import {
   assertPositiveIntegerCents,
-  LedgerValidationError,
   type LedgerSplit,
   validateSplits,
 } from "@/lib/ledger/tab";
-import { sendBookingConfirmationForBooking } from "@/lib/email/booking-confirmation";
+import {
+  assertLedgerIdempotencyOwnership,
+  IdempotencyOwnershipError,
+} from "@/lib/ledger/idempotency";
+import { notifyBookingConfirmed } from "@/lib/email/booking-confirmation";
 import {
   capturePaymentIntent,
   createManualCapturePaymentIntent,
@@ -22,48 +25,22 @@ import {
   type BookingProvider,
   type BookingType,
 } from "@/lib/payments/stripe";
+import { assertBookingMutator } from "@/lib/trips/access";
 import type Stripe from "stripe";
 
 type StripeClient = Stripe;
 
-export class IdempotencyOwnershipError extends LedgerValidationError {
-  constructor(message = "idempotencyKey is already in use for another booking or trip") {
-    super(message);
-    this.name = "IdempotencyOwnershipError";
-  }
-}
+export { assertLedgerIdempotencyOwnership, IdempotencyOwnershipError };
 
-/** Ensure an existing ledger row belongs to the same trip + booking. */
-export function assertLedgerIdempotencyOwnership(
-  existing: {
-    tripId: string;
-    bookingId?: string | null;
-    entryType?: string;
-  },
-  expected: {
-    tripId: string;
-    bookingId: string;
-    entryType?: string;
-  },
-): void {
-  if (existing.tripId !== expected.tripId) {
-    throw new IdempotencyOwnershipError(
-      "idempotencyKey is already in use for another trip",
-    );
-  }
-  if (existing.bookingId && existing.bookingId !== expected.bookingId) {
-    throw new IdempotencyOwnershipError(
-      "idempotencyKey is already in use for another booking",
-    );
-  }
-  if (
-    expected.entryType &&
-    existing.entryType &&
-    existing.entryType !== expected.entryType
-  ) {
-    throw new IdempotencyOwnershipError(
-      "idempotencyKey is already in use for a different ledger entry type",
-    );
+async function assertReplayActor(
+  db: TravisDb,
+  booking: typeof schema.bookings.$inferSelect,
+  actorUserId: string | undefined,
+): Promise<void> {
+  if (!actorUserId || booking.userId === actorUserId) return;
+  const access = await assertBookingMutator(db, booking.id, actorUserId);
+  if (!access.ok) {
+    throw new IdempotencyOwnershipError("idempotencyKey belongs to another user");
   }
 }
 
@@ -164,6 +141,7 @@ export async function captureBookingHold(
     splits: LedgerSplit[];
     note?: string | null;
     idempotencyKey: string;
+    actorUserId?: string;
     amountToCapture?: number;
     stripe?: StripeClient;
   },
@@ -177,20 +155,19 @@ export async function captureBookingHold(
   if (!booking.stripePaymentIntentId) {
     throw new Error("Booking has no PaymentIntent");
   }
-  if (booking.status === "confirmed") {
-    const [existing] = await db
-      .select()
-      .from(schema.ledgerEntries)
-      .where(eq(schema.ledgerEntries.idempotencyKey, input.idempotencyKey))
-      .limit(1);
-    if (existing) {
-      assertLedgerIdempotencyOwnership(existing, {
-        tripId: booking.tripId,
-        bookingId: booking.id,
-        entryType: "booking_charge",
-      });
-      return { booking, ledgerId: existing.id };
-    }
+  const [existing] = await db
+    .select()
+    .from(schema.ledgerEntries)
+    .where(eq(schema.ledgerEntries.idempotencyKey, input.idempotencyKey))
+    .limit(1);
+  if (existing) {
+    assertLedgerIdempotencyOwnership(existing, {
+      tripId: booking.tripId,
+      bookingId: booking.id,
+      entryType: "booking_charge",
+    });
+    await assertReplayActor(db, booking, input.actorUserId);
+    return { booking, ledgerId: existing.id };
   }
 
   const amountCents = input.amountToCapture ?? booking.amountCents;
@@ -220,13 +197,7 @@ export async function captureBookingHold(
     idempotencyKey: input.idempotencyKey,
   });
 
-  // Confirmation email is also triggered from the Stripe webhook; fire here so
-  // Captains who capture via the API still get a confirmation when webhooks lag.
-  try {
-    await sendBookingConfirmationForBooking(db, updated);
-  } catch (error) {
-    console.error("[travis/payments] confirmation email failed", error);
-  }
+  await notifyBookingConfirmed(db, updated);
 
   return { booking: updated, ledgerId };
 }
@@ -267,6 +238,7 @@ export async function refundBooking(
     amountCents?: number;
     note?: string | null;
     idempotencyKey: string;
+    actorUserId?: string;
     reason?: Stripe.RefundCreateParams.Reason;
     stripe?: StripeClient;
   },
@@ -298,13 +270,12 @@ export async function refundBooking(
       bookingId: booking.id,
       entryType: "refund",
     });
-    if (existingRefund.entryType === "refund") {
-      return {
-        booking,
-        refundId: existingRefund.stripeRefundId ?? "",
-        ledgerId: existingRefund.id,
-      };
-    }
+    await assertReplayActor(db, booking, input.actorUserId);
+    return {
+      booking,
+      refundId: existingRefund.stripeRefundId ?? "",
+      ledgerId: existingRefund.id,
+    };
   }
 
   const amountCents = input.amountCents ?? booking.amountCents;
@@ -359,20 +330,14 @@ export async function insertLedgerIdempotent(
     const [existing] = await db
       .select()
       .from(schema.ledgerEntries)
-      .where(eq(schema.ledgerEntries.idempotencyKey, values.idempotencyKey!))
+      .where(eq(schema.ledgerEntries.idempotencyKey, values.idempotencyKey))
       .limit(1);
     if (!existing) throw error;
-    if (values.tripId && values.bookingId) {
-      assertLedgerIdempotencyOwnership(existing, {
-        tripId: values.tripId,
-        bookingId: values.bookingId,
-        entryType: values.entryType,
-      });
-    } else if (values.tripId && existing.tripId !== values.tripId) {
-      throw new IdempotencyOwnershipError(
-        "idempotencyKey is already in use for another trip",
-      );
-    }
+    assertLedgerIdempotencyOwnership(existing, {
+      tripId: values.tripId,
+      bookingId: values.bookingId ?? null,
+      entryType: values.entryType,
+    });
     return existing.id;
   }
 }

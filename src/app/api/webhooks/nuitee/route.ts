@@ -1,9 +1,9 @@
-import { and, eq } from "drizzle-orm";
+import { createHash } from "node:crypto";
 import { connection, type NextRequest } from "next/server";
-import { isDatabaseConfigured, requireDb, schema } from "@/db";
-import { sendBookingConfirmationForBooking } from "@/lib/email/booking-confirmation";
+import { isDatabaseConfigured, requireDb } from "@/db";
+import { handleNuiteeEvent } from "@/lib/webhooks/nuitee-handler";
 import {
-  parseNuiteeWebhookPayload,
+  resolveNuiteeEventName,
   type NuiteeWebhookPayload,
 } from "@/lib/webhooks/nuitee-payload";
 import {
@@ -16,50 +16,6 @@ const HEADERS = { "Cache-Control": "no-store" };
 
 function getNuiteeWebhookSecret(): string | null {
   return process.env.NUITEE_WEBHOOK_SECRET?.trim() || null;
-}
-
-async function handleNuiteeEvent(
-  db: ReturnType<typeof requireDb>,
-  payload: NuiteeWebhookPayload,
-): Promise<"processed" | "ignored"> {
-  const parsed = parseNuiteeWebhookPayload(payload);
-  if (!parsed.bookingId) return "ignored";
-  if (parsed.action === "ignore") return "ignored";
-
-  if (parsed.action === "cancel") {
-    await db
-      .update(schema.bookings)
-      .set({ status: "cancelled", updatedAt: new Date() })
-      .where(
-        and(
-          eq(schema.bookings.provider, "nuitee"),
-          eq(schema.bookings.providerOrderId, parsed.bookingId),
-        ),
-      );
-    return "processed";
-  }
-
-  // confirm
-  const [updated] = await db
-    .update(schema.bookings)
-    .set({ status: "confirmed", updatedAt: new Date() })
-    .where(
-      and(
-        eq(schema.bookings.provider, "nuitee"),
-        eq(schema.bookings.providerOrderId, parsed.bookingId),
-      ),
-    )
-    .returning();
-
-  if (updated) {
-    try {
-      await sendBookingConfirmationForBooking(db, updated);
-    } catch (error) {
-      console.error("[travis/webhooks/nuitee] confirmation email failed", error);
-    }
-  }
-
-  return "processed";
 }
 
 /**
@@ -115,12 +71,14 @@ export async function POST(request: NextRequest) {
     return Response.json({ ok: false, error: "Invalid JSON" }, { status: 400, headers: HEADERS });
   }
 
-  const parsed = parseNuiteeWebhookPayload(payload);
-  const eventName = parsed.eventName;
+  if (!payload || typeof payload !== "object") {
+    return Response.json({ ok: false, error: "Invalid JSON" }, { status: 400, headers: HEADERS });
+  }
+  const eventName = resolveNuiteeEventName(payload);
   const eventId =
     (typeof payload.event_id === "string" && payload.event_id) ||
     (typeof payload.id === "string" && payload.id) ||
-    `nuitee:${eventName || "unknown"}:${rawBody.length}`;
+    `nuitee:${eventName || "unknown"}:${createHash("sha256").update(rawBody).digest("hex")}`;
   const eventType = eventName || "unknown";
 
   const db = requireDb();

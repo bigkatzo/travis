@@ -519,6 +519,15 @@ export async function getFlightOffer(
   });
 }
 
+/** Uncached offer lookup used before any money moves. */
+export async function refreshFlightOffer(offerId: string): Promise<NormalizedFlightOffer> {
+  const response = await duffelRequest<{ data?: DuffelOfferRaw }>(
+    `/air/offers/${encodeURIComponent(offerId)}`,
+    { timeoutMs: SEARCH_TIMEOUT_MS },
+  );
+  return normalizeDuffelOffer(response.data ?? {});
+}
+
 export async function getSeatMaps(offerId: string): Promise<unknown[]> {
   if (!isDuffelConfigured()) {
     throw new Error("DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");

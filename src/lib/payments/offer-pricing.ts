@@ -1,29 +1,30 @@
 /**
  * Server-side offer re-pricing for booking holds.
- * Never trusts client-submitted amountCents / currency.
+ * explore_items rows can originate from the browser, so only the offer id is
+ * taken from them. The charged price and currency always come from a live
+ * provider re-quote.
  */
 import { and, eq } from "drizzle-orm";
 import type { TravisDb } from "@/db";
 import { schema } from "@/db";
-import { getFlightOffer, isDuffelConfigured } from "@/lib/providers/duffel";
-import {
-  isNuiteeConfigured,
-  prebookStayOffer,
-  type NuiteePrebookResult,
-} from "@/lib/providers/nuitee";
+import { isDuffelConfigured, refreshFlightOffer } from "@/lib/providers/duffel";
+import { ProviderHttpError } from "@/lib/providers/http";
+import { isNuiteeConfigured, prebookStayOffer } from "@/lib/providers/nuitee";
 import type { BookingProvider, BookingType } from "@/lib/payments/stripe";
 import { normalizeCurrency } from "@/lib/payments/stripe";
-import { assertPositiveIntegerCents, LedgerValidationError } from "@/lib/ledger/tab";
+import { assertPositiveIntegerCents } from "@/lib/ledger/tab";
 
 export class OfferPricingError extends Error {
   readonly status: 409 | 422;
   readonly code: string;
+  readonly quote?: PricedOffer;
 
-  constructor(status: 409 | 422, code: string, message: string) {
+  constructor(status: 409 | 422, code: string, message: string, quote?: PricedOffer) {
     super(message);
     this.name = "OfferPricingError";
     this.status = status;
     this.code = code;
+    this.quote = quote;
   }
 }
 
@@ -33,10 +34,12 @@ export type PricedOffer = {
   title: string;
   provider: BookingProvider;
   bookingType: BookingType;
-  /** Live / authoritative offer or prebook id stored on the booking. */
+  /** Live offer or prebook id stored on the booking. */
   providerOrderId: string | null;
+  /** Provider total, including the taxes in taxCents. */
   offerAmountCents: number;
   platformFeeCents: number;
+  /** Taxes and fees already included in offerAmountCents. */
   taxCents: number;
   totalCents: number;
   currency: string;
@@ -45,6 +48,14 @@ export type PricedOffer = {
   metadataJson: Record<string, unknown>;
   refundableUntil: Date | null;
 };
+
+type ExploreItem = typeof schema.exploreItems.$inferSelect;
+type Quote = Omit<PricedOffer, "platformFeeCents" | "totalCents">;
+
+const NON_CENTS_CURRENCIES = new Set([
+  "BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "UGX",
+  "VND", "VUV", "XAF", "XOF", "XPF", "BHD", "JOD", "KWD", "OMR", "TND",
+]);
 
 function platformFeeBps(): number {
   const raw = process.env.TRAVIS_PLATFORM_FEE_BPS?.trim();
@@ -62,14 +73,27 @@ export function computePlatformFeeCents(offerAmountCents: number): number {
   return Math.floor((amount * bps) / 10_000);
 }
 
-function majorToCents(amount: string | number, currency: string): number {
+function quoteCurrency(value: string): string {
+  const currency = normalizeCurrency(value);
+  if (NON_CENTS_CURRENCIES.has(currency)) {
+    throw new OfferPricingError(422, "unsupported_currency", `Checkout does not support ${currency} yet`);
+  }
+  return currency;
+}
+
+function majorToCents(amount: string | number): number {
   const n = typeof amount === "number" ? amount : Number(amount);
   if (!Number.isFinite(n) || n <= 0) {
     throw new OfferPricingError(422, "invalid_offer_price", "Offer price is missing or invalid");
   }
-  // Zero-decimal currencies are rare in Travis; treat all as 2-decimal for now.
-  void currency;
   return Math.round(n * 100);
+}
+
+function includedTaxCents(amount: string | number | null | undefined, total: number): number {
+  const n = Number(amount ?? 0);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  const cents = Math.round(n * 100);
+  return cents < total ? cents : 0;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -78,216 +102,174 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function pickStayOfferId(
-  metadata: Record<string, unknown>,
-  preferredOfferId?: string | null,
-): string | null {
-  if (preferredOfferId?.trim()) return preferredOfferId.trim();
+function providerFailure(error: unknown, expiredMessage: string): OfferPricingError {
+  if (error instanceof OfferPricingError) return error;
+  if (error instanceof ProviderHttpError && (error.status >= 500 || error.status === 429)) {
+    return new OfferPricingError(409, "provider_busy", "We could not confirm the live price. Try again in a moment.");
+  }
+  return new OfferPricingError(409, "offer_expired", expiredMessage);
+}
+
+function formatDate(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const date = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+function dateRange(start: string | null | undefined, end: string | null | undefined): string | null {
+  const from = formatDate(start);
+  const to = formatDate(end);
+  if (!from) return null;
+  return to && to !== from ? `${from} to ${to}` : from;
+}
+
+/** Pick the stay rate the Explore card displays (cheapest) or an explicit rate on this item. */
+function pickStayOfferId(metadata: Record<string, unknown>, preferredOfferId?: string | null): string | null {
   const stay = asRecord(metadata.stay);
-  const rates = Array.isArray(stay?.rates) ? stay.rates : [];
-  for (const rate of rates) {
-    const row = asRecord(rate);
-    if (typeof row?.offerId === "string" && row.offerId.trim()) {
-      return row.offerId.trim();
+  const rates = (Array.isArray(stay?.rates) ? stay.rates : [])
+    .map(asRecord)
+    .filter((rate): rate is Record<string, unknown> => typeof rate?.offerId === "string" && rate.offerId.trim() !== "");
+  if (preferredOfferId?.trim()) {
+    const wanted = preferredOfferId.trim();
+    if (!rates.some((rate) => rate.offerId === wanted)) {
+      throw new OfferPricingError(422, "offer_mismatch", "That rate does not belong to this stay");
     }
+    return wanted;
   }
-  return null;
+  const price = (rate: Record<string, unknown>) =>
+    typeof rate.totalAmount === "number" ? rate.totalAmount : Number.POSITIVE_INFINITY;
+  const cheapest = [...rates].sort((a, b) => price(a) - price(b))[0];
+  return cheapest ? String(cheapest.offerId).trim() : null;
 }
 
-function stayCancellationFromMetadata(
-  item: typeof schema.exploreItems.$inferSelect,
-  prebook?: NuiteePrebookResult | null,
-): { json: Record<string, unknown>; label: string; refundableUntil: Date | null } {
-  const policy = asRecord(item.cancellationPolicy) ?? {};
-  if (prebook?.cancellationChanged) {
-    return {
-      json: { ...policy, prebookChanged: true, boardChanged: prebook.boardChanged },
-      label: "Terms updated. Review before paying.",
-      refundableUntil: null,
-    };
-  }
-  const hasFree = Boolean(policy.hasFreeCancel);
-  return {
-    json: policy,
-    label: hasFree ? "Free cancellation" : "Check cancellation terms",
-    refundableUntil: null,
-  };
-}
-
-async function priceDuffelFlight(
-  item: typeof schema.exploreItems.$inferSelect,
-): Promise<Omit<PricedOffer, "platformFeeCents" | "taxCents" | "totalCents">> {
+async function priceDuffelFlight(item: ExploreItem): Promise<Quote> {
   if (!isDuffelConfigured()) {
-    throw new OfferPricingError(
-      422,
-      "provider_unavailable",
-      "Duffel is not configured for live re-pricing",
-    );
+    throw new OfferPricingError(422, "provider_unavailable", "Flight checkout is not available right now");
   }
   const offerId = (item.externalId || "").trim();
-  if (!offerId) {
-    throw new OfferPricingError(422, "missing_offer", "Flight explore item has no Duffel offer id");
+  if (!/^off_[A-Za-z0-9]+$/.test(offerId)) {
+    throw new OfferPricingError(422, "missing_offer", "This flight has no bookable offer");
   }
 
+  const expired = "This flight offer expired. Search again for a fresh fare.";
   let offer;
   try {
-    offer = await getFlightOffer(offerId);
-  } catch {
-    throw new OfferPricingError(
-      409,
-      "offer_expired",
-      "This flight offer expired. Search again for a fresh fare.",
-    );
+    offer = await refreshFlightOffer(offerId);
+  } catch (error) {
+    throw providerFailure(error, expired);
+  }
+  if (offer.id !== offerId) throw new OfferPricingError(409, "offer_expired", expired);
+  if (offer.expiresAt && Date.parse(offer.expiresAt) <= Date.now()) {
+    throw new OfferPricingError(409, "offer_expired", expired);
   }
 
-  if (offer.expiresAt) {
-    const expires = new Date(offer.expiresAt);
-    if (!Number.isNaN(expires.getTime()) && expires.getTime() <= Date.now()) {
-      throw new OfferPricingError(
-        409,
-        "offer_expired",
-        "This flight offer expired. Search again for a fresh fare.",
-      );
-    }
-  }
-
-  const currency = normalizeCurrency(offer.totalCurrency || item.currency || "USD");
-  const offerAmountCents = majorToCents(offer.totalAmount, currency);
-  const taxCents =
-    offer.taxAmount != null && offer.taxAmount !== ""
-      ? majorToCents(offer.taxAmount, currency)
-      : 0;
-
+  const currency = quoteCurrency(offer.totalCurrency);
+  const offerAmountCents = majorToCents(offer.totalAmount);
   const refund = offer.conditions.refundBeforeDeparture;
-  const cancellationPolicyJson = refund
-    ? {
-        allowed: refund.allowed,
-        penaltyAmount: refund.penaltyAmount,
-        penaltyCurrency: refund.penaltyCurrency,
-      }
-    : {};
-  const cancellationLabel = refund?.allowed
-    ? refund.penaltyAmount
-      ? `Refundable (fee ${refund.penaltyAmount} ${refund.penaltyCurrency || currency})`
-      : "Refundable"
-    : "Non-refundable";
+  let cancellationLabel = "Refund terms not provided";
+  if (refund) {
+    if (!refund.allowed) cancellationLabel = "Non-refundable";
+    else if (refund.penaltyAmount == null) cancellationLabel = "Refundable, fee may apply";
+    else if (Number(refund.penaltyAmount) === 0) cancellationLabel = "Free cancellation";
+    else cancellationLabel = `Refundable with a ${refund.penaltyAmount} ${refund.penaltyCurrency || currency} fee`;
+  }
+
+  const slices = offer.slices ?? [];
+  const first = slices[0];
+  const last = slices.length > 1 ? slices[slices.length - 1] : null;
+  const route = first?.origin && first.destination ? `${first.origin} to ${first.destination}` : null;
+  const airline = offer.airline?.name || offer.airline?.iataCode || item.title;
+  const travelers = offer.rawPassengerIds?.length ?? 0;
 
   return {
     exploreItemId: item.id,
     tripId: item.tripId,
-    title: item.title,
+    title: route ? `${airline} · ${route}` : airline,
     provider: "duffel",
     bookingType: "flight",
     providerOrderId: offer.id,
     offerAmountCents,
+    taxCents: includedTaxCents(offer.taxAmount, offerAmountCents),
     currency,
-    cancellationPolicyJson,
+    cancellationPolicyJson: refund ? { ...refund } : {},
     cancellationLabel,
     metadataJson: {
       exploreItemId: item.id,
       duffelOfferId: offer.id,
       expiresAt: offer.expiresAt,
-      taxCents,
+      dateLabel: dateRange(first?.segments?.[0]?.departingAt, last?.segments?.[0]?.departingAt),
+      travelersLabel: travelers ? `${travelers} ${travelers === 1 ? "traveler" : "travelers"}` : null,
     },
     refundableUntil: null,
   };
 }
 
-async function priceNuiteeStay(
-  item: typeof schema.exploreItems.$inferSelect,
-  preferredOfferId?: string | null,
-): Promise<Omit<PricedOffer, "platformFeeCents" | "taxCents" | "totalCents">> {
-  const metadata = asRecord(item.metadata) ?? {};
-  const offerId = pickStayOfferId(metadata, preferredOfferId);
+function parseGmt(value: string | null): Date | null {
+  if (!value) return null;
+  const iso = /[zZ]|[+-]\d\d:?\d\d$/.test(value) ? value : `${value.replace(" ", "T")}Z`;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
 
-  if (offerId && isNuiteeConfigured()) {
-    try {
-      const prebook = await prebookStayOffer(offerId);
-      const currency = normalizeCurrency(prebook.currency || item.currency || "USD");
-      const offerAmountCents = majorToCents(prebook.price, currency);
-      const cancel = stayCancellationFromMetadata(item, prebook);
-      return {
-        exploreItemId: item.id,
-        tripId: item.tripId,
-        title: item.title,
-        provider: "nuitee",
-        bookingType: "stay",
-        providerOrderId: prebook.prebookId,
-        offerAmountCents,
-        currency,
-        cancellationPolicyJson: cancel.json,
-        cancellationLabel: cancel.label,
-        metadataJson: {
-          exploreItemId: item.id,
-          nuiteeOfferId: offerId,
-          prebookId: prebook.prebookId,
-          priceDifferencePercent: prebook.priceDifferencePercent,
-          cancellationChanged: prebook.cancellationChanged,
-          boardChanged: prebook.boardChanged,
-        },
-        refundableUntil: cancel.refundableUntil,
-      };
-    } catch (error) {
-      if (error instanceof OfferPricingError) throw error;
-      throw new OfferPricingError(
-        409,
-        "offer_expired",
-        "This stay offer is no longer available. Search again for live rates.",
-      );
-    }
+async function priceNuiteeStay(item: ExploreItem, preferredOfferId?: string | null): Promise<Quote> {
+  if (!isNuiteeConfigured()) {
+    throw new OfferPricingError(422, "provider_unavailable", "Stay checkout is not available right now");
+  }
+  const expired = "This stay offer is no longer available. Search again for live rates.";
+  const offerId = pickStayOfferId(asRecord(item.metadata) ?? {}, preferredOfferId);
+  if (!offerId) throw new OfferPricingError(409, "offer_expired", expired);
+
+  let prebook;
+  try {
+    prebook = await prebookStayOffer(offerId);
+  } catch (error) {
+    throw providerFailure(error, expired);
+  }
+  if (!item.externalId || prebook.hotelId !== item.externalId) {
+    throw new OfferPricingError(422, "offer_mismatch", "That rate does not belong to this stay");
   }
 
-  // Fallback: cached explore_items price when live prebook is unavailable.
-  // Still server-authoritative (never the client amount), but mark as stale-cache.
-  if (item.priceMinor == null || item.priceMinor <= 0 || !item.currency) {
-    throw new OfferPricingError(
-      422,
-      "missing_offer",
-      "Stay explore item has no bookable offer or cached price",
-    );
-  }
-  if (!offerId) {
-    throw new OfferPricingError(
-      409,
-      "offer_expired",
-      "Stay offer id is missing. Search again for live rates before checkout.",
-    );
-  }
+  const currency = quoteCurrency(prebook.currency);
+  const offerAmountCents = majorToCents(prebook.price);
+  const policy = prebook.cancellationPolicy;
+  const deadline = policy?.refundableTag === "RFN" ? parseGmt(policy.cancelTime) : null;
+  const refundableUntil = deadline && deadline.getTime() > Date.now() ? deadline : null;
+  let cancellationLabel = "Check cancellation terms";
+  if (policy?.refundableTag === "NRFN") cancellationLabel = "Non-refundable";
+  else if (refundableUntil) cancellationLabel = `Free cancellation until ${formatDate(refundableUntil.toISOString())}`;
+  else if (policy?.refundableTag === "RFN") cancellationLabel = "Refundable";
 
-  const currency = normalizeCurrency(item.currency);
-  const offerAmountCents = assertPositiveIntegerCents(item.priceMinor, "priceMinor");
-  const cancel = stayCancellationFromMetadata(item, null);
   return {
     exploreItemId: item.id,
     tripId: item.tripId,
     title: item.title,
     provider: "nuitee",
     bookingType: "stay",
-    providerOrderId: offerId,
+    providerOrderId: prebook.prebookId,
     offerAmountCents,
+    taxCents: includedTaxCents(prebook.includedTaxes, offerAmountCents),
     currency,
-    cancellationPolicyJson: cancel.json,
-    cancellationLabel: cancel.label,
+    cancellationPolicyJson: policy ? { ...policy } : {},
+    cancellationLabel,
     metadataJson: {
       exploreItemId: item.id,
       nuiteeOfferId: offerId,
-      pricedFrom: "explore_items_cache",
+      prebookId: prebook.prebookId,
+      priceDifferencePercent: prebook.priceDifferencePercent,
+      cancellationChanged: prebook.cancellationChanged,
+      boardChanged: prebook.boardChanged,
+      dateLabel: dateRange(prebook.checkin, prebook.checkout),
     },
-    refundableUntil: cancel.refundableUntil,
+    refundableUntil,
   };
 }
 
-function mapProvider(item: typeof schema.exploreItems.$inferSelect): BookingProvider {
-  const p = (item.provider || "").toLowerCase();
-  if (p === "duffel" || item.category === "flight") return "duffel";
-  if (p === "nuitee" || item.category === "stay") return "nuitee";
-  if (p === "travala") return "travala";
-  return "direct";
-}
-
 /**
- * Resolve authoritative price for an explore item.
- * Optional expectedAmountCents / expectedCurrency reject client tampering with 409.
+ * Resolve the authoritative price for an explore item.
+ * A client-supplied expected amount or currency must match the live quote.
+ * Without one, a live price that drifted from the Explore price is rejected
+ * so the traveler can accept the new total explicitly.
  */
 export async function resolveExploreItemPrice(
   db: TravisDb,
@@ -295,96 +277,54 @@ export async function resolveExploreItemPrice(
     exploreItemId: string;
     tripId: string;
     offerId?: string | null;
-    expectedAmountCents?: number | null;
-    expectedCurrency?: string | null;
+    expectedAmountCents?: unknown;
+    expectedCurrency?: unknown;
   },
 ): Promise<PricedOffer> {
   const [item] = await db
     .select()
     .from(schema.exploreItems)
-    .where(
-      and(
-        eq(schema.exploreItems.id, input.exploreItemId),
-        eq(schema.exploreItems.tripId, input.tripId),
-      ),
-    )
+    .where(and(eq(schema.exploreItems.id, input.exploreItemId), eq(schema.exploreItems.tripId, input.tripId)))
     .limit(1);
-
   if (!item) {
     throw new OfferPricingError(422, "explore_item_not_found", "Explore item not found on this trip");
   }
 
-  const provider = mapProvider(item);
-  let partial: Omit<PricedOffer, "platformFeeCents" | "taxCents" | "totalCents">;
+  const provider = (item.provider || "").toLowerCase();
+  let quote: Quote;
+  if (item.category === "flight" && provider === "duffel") quote = await priceDuffelFlight(item);
+  else if (item.category === "stay" && provider === "nuitee") quote = await priceNuiteeStay(item, input.offerId);
+  else throw new OfferPricingError(422, "not_bookable", "This item cannot be booked through Travis yet");
 
-  if (item.category === "flight" || provider === "duffel") {
-    partial = await priceDuffelFlight(item);
-  } else if (item.category === "stay" || provider === "nuitee") {
-    partial = await priceNuiteeStay(item, input.offerId);
-  } else {
-    if (item.priceMinor == null || item.priceMinor <= 0 || !item.currency) {
-      throw new OfferPricingError(422, "missing_price", "Explore item has no server price");
-    }
-    partial = {
-      exploreItemId: item.id,
-      tripId: item.tripId,
-      title: item.title,
-      provider,
-      bookingType: (item.category === "activity" ? "experience" : "experience") as BookingType,
-      providerOrderId: item.externalId,
-      offerAmountCents: assertPositiveIntegerCents(item.priceMinor),
-      currency: normalizeCurrency(item.currency),
-      cancellationPolicyJson: asRecord(item.cancellationPolicy) ?? {},
-      cancellationLabel: "Check cancellation terms",
-      metadataJson: { exploreItemId: item.id },
-      refundableUntil: null,
-    };
-  }
+  const platformFeeCents = computePlatformFeeCents(quote.offerAmountCents);
+  const priced: PricedOffer = { ...quote, platformFeeCents, totalCents: quote.offerAmountCents + platformFeeCents };
 
-  const taxCents =
-    typeof partial.metadataJson.taxCents === "number" &&
-    Number.isInteger(partial.metadataJson.taxCents)
-      ? Math.max(0, partial.metadataJson.taxCents)
-      : 0;
-  const platformFeeCents = computePlatformFeeCents(partial.offerAmountCents);
-  const totalCents = partial.offerAmountCents + platformFeeCents;
-
+  const hasAmount = input.expectedAmountCents != null;
+  const hasCurrency = input.expectedCurrency != null;
   if (
-    input.expectedAmountCents != null ||
-    (typeof input.expectedCurrency === "string" && input.expectedCurrency.trim())
+    (hasAmount && input.expectedAmountCents !== priced.totalCents) ||
+    (hasCurrency &&
+      (typeof input.expectedCurrency !== "string" ||
+        input.expectedCurrency.trim().toUpperCase() !== priced.currency))
   ) {
-    const expectedCents =
-      input.expectedAmountCents != null
-        ? assertPositiveIntegerCents(input.expectedAmountCents, "expectedAmountCents")
-        : null;
-    const expectedCurrency = input.expectedCurrency
-      ? normalizeCurrency(input.expectedCurrency)
-      : null;
+    throw new OfferPricingError(409, "price_mismatch", "The price you sent does not match the live offer.", priced);
+  }
 
-    if (
-      (expectedCents != null && expectedCents !== totalCents) ||
-      (expectedCurrency != null && expectedCurrency !== partial.currency)
-    ) {
-      throw new OfferPricingError(
-        409,
-        "price_mismatch",
-        "Client price does not match the live server offer. Refresh and try again.",
-      );
+  if (!hasAmount) {
+    const stored = item.priceMinor;
+    const drifted =
+      (stored != null && stored !== priced.offerAmountCents) ||
+      (item.currency != null && item.currency !== priced.currency) ||
+      priced.metadataJson.cancellationChanged === true ||
+      priced.metadataJson.boardChanged === true;
+    if (drifted) {
+      throw new OfferPricingError(409, "offer_changed", "This offer changed since your search. Review the new price.", priced);
     }
   }
 
-  return {
-    ...partial,
-    platformFeeCents,
-    taxCents,
-    totalCents,
-  };
+  return priced;
 }
 
 export function isOfferPricingError(error: unknown): error is OfferPricingError {
   return error instanceof OfferPricingError;
-}
-
-export function isLedgerConflictError(error: unknown): error is LedgerValidationError {
-  return error instanceof LedgerValidationError;
 }

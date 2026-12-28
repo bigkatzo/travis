@@ -34,9 +34,17 @@ const BOOKING = {
 function fakeDb(opts: {
   trip?: Record<string, unknown> | null;
   user?: Record<string, unknown> | null;
+  alreadySent?: boolean;
 }) {
   let selectCount = 0;
   return {
+    update: () => ({
+      set: () => ({
+        where: () => ({
+          returning: async () => (opts.alreadySent ? [] : [{ id: BOOKING.id }]),
+        }),
+      }),
+    }),
     select: () => ({
       from: () => ({
         where: () => ({
@@ -118,5 +126,17 @@ describe("sendBookingConfirmationForBooking", () => {
         subject: "Booking confirmed · UX TLV-MAD",
       }),
     );
+  });
+
+  it("does not send a second confirmation for the same booking", async () => {
+    process.env.TRAVIS_ALLOW_EMAIL_IN_TEST = "1";
+    process.env.RESEND_API_KEY = "re_live_key";
+    const result = await sendBookingConfirmationForBooking(fakeDb({
+      trip: { id: BOOKING.tripId, title: "Madrid", slug: "mad-9k4x7p2q" },
+      user: { id: "user_1", email: "a@travis.run" },
+      alreadySent: true,
+    }) as never, BOOKING as never);
+    expect(result).toEqual({ sent: false, reason: "already_sent" });
+    expect(sendTravisEmailMock).not.toHaveBeenCalled();
   });
 });

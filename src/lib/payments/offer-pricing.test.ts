@@ -9,7 +9,7 @@ const { getFlightOfferMock, prebookStayOfferMock, isDuffelConfiguredMock, isNuit
   }));
 
 vi.mock("@/lib/providers/duffel", () => ({
-  getFlightOffer: (...args: unknown[]) => getFlightOfferMock(...args),
+  refreshFlightOffer: (...args: unknown[]) => getFlightOfferMock(...args),
   isDuffelConfigured: () => isDuffelConfiguredMock(),
 }));
 
@@ -62,9 +62,9 @@ describe("resolveExploreItemPrice", () => {
     isNuiteeConfiguredMock.mockReturnValue(true);
   });
 
-  it("prices flights from live Duffel offer and ignores client amount unless mismatched", async () => {
+  it("prices flights from the live Duffel offer", async () => {
     getFlightOfferMock.mockResolvedValue({
-      id: "off_live",
+      id: "off_live1",
       totalAmount: "199.00",
       totalCurrency: "USD",
       taxAmount: "20.00",
@@ -77,9 +77,9 @@ describe("resolveExploreItemPrice", () => {
       tripId: TRIP,
       category: "flight",
       provider: "duffel",
-      externalId: "off_live",
+      externalId: "off_live1",
       title: "UX TLV-MAD",
-      priceMinor: 15000, // stale cached price
+      priceMinor: 19900,
       currency: "USD",
       cancellationPolicy: {},
       metadata: {},
@@ -94,12 +94,12 @@ describe("resolveExploreItemPrice", () => {
     expect(priced.offerAmountCents).toBe(19900);
     expect(priced.taxCents).toBe(2000);
     expect(priced.provider).toBe("duffel");
-    expect(getFlightOfferMock).toHaveBeenCalledWith("off_live");
+    expect(getFlightOfferMock).toHaveBeenCalledWith("off_live1");
   });
 
   it("rejects tampered client expectedAmountCents with 409", async () => {
     getFlightOfferMock.mockResolvedValue({
-      id: "off_live",
+      id: "off_live1",
       totalAmount: "199.00",
       totalCurrency: "USD",
       taxAmount: null,
@@ -112,7 +112,7 @@ describe("resolveExploreItemPrice", () => {
       tripId: TRIP,
       category: "flight",
       provider: "duffel",
-      externalId: "off_live",
+      externalId: "off_live1",
       title: "UX TLV-MAD",
       priceMinor: 19900,
       currency: "USD",
@@ -135,7 +135,7 @@ describe("resolveExploreItemPrice", () => {
 
   it("rejects expired Duffel offers with 409", async () => {
     getFlightOfferMock.mockResolvedValue({
-      id: "off_old",
+      id: "off_old1",
       totalAmount: "99.00",
       totalCurrency: "USD",
       taxAmount: null,
@@ -148,7 +148,7 @@ describe("resolveExploreItemPrice", () => {
       tripId: TRIP,
       category: "flight",
       provider: "duffel",
-      externalId: "off_old",
+      externalId: "off_old1",
       title: "Expired",
       priceMinor: 9900,
       currency: "USD",
@@ -161,40 +161,102 @@ describe("resolveExploreItemPrice", () => {
     ).rejects.toMatchObject({ status: 409, code: "offer_expired" });
   });
 
-  it("prices stays from Nuitee prebook", async () => {
-    prebookStayOfferMock.mockResolvedValue({
-      prebookId: "pb_123",
-      price: 420.5,
-      currency: "USD",
-      priceDifferencePercent: 0,
-      cancellationChanged: false,
-      boardChanged: false,
-      raw: {},
+  it("asks for review when the live price drifted from the Explore price", async () => {
+    getFlightOfferMock.mockResolvedValue({
+      id: "off_drift",
+      totalAmount: "210.00",
+      totalCurrency: "USD",
+      taxAmount: "0.00",
+      expiresAt: null,
+      conditions: { refundBeforeDeparture: null },
     });
-
     const db = fakeDb({
       id: ITEM,
       tripId: TRIP,
-      category: "stay",
-      provider: "nuitee",
-      externalId: "lp123",
-      title: "Hotel Regina",
-      priceMinor: 40000,
+      category: "flight",
+      provider: "duffel",
+      externalId: "off_drift",
+      title: "Flight",
+      priceMinor: 19900,
       currency: "USD",
-      cancellationPolicy: { hasFreeCancel: true },
-      metadata: {
-        stay: { rates: [{ offerId: "offer_abc", totalAmount: 400 }] },
-      },
+      metadata: {},
     });
-
-    const priced = await resolveExploreItemPrice(db as never, {
+    await expect(resolveExploreItemPrice(db as never, { exploreItemId: ITEM, tripId: TRIP })).rejects.toMatchObject({
+      status: 409,
+      code: "offer_changed",
+      quote: { totalCents: 21000 },
+    });
+    const accepted = await resolveExploreItemPrice(db as never, {
       exploreItemId: ITEM,
       tripId: TRIP,
+      expectedAmountCents: 21000,
+      expectedCurrency: "usd",
     });
+    expect(accepted.totalCents).toBe(21000);
+    expect(accepted.taxCents).toBe(0);
+    await expect(
+      resolveExploreItemPrice(db as never, { exploreItemId: ITEM, tripId: TRIP, expectedCurrency: "EUR" }),
+    ).rejects.toMatchObject({ status: 409, code: "price_mismatch" });
+  });
 
+  const stay = {
+    id: ITEM,
+    tripId: TRIP,
+    category: "stay",
+    provider: "nuitee",
+    externalId: "lp123",
+    title: "Hotel Regina",
+    priceMinor: 42050,
+    currency: "USD",
+    cancellationPolicy: { hasFreeCancel: true },
+    metadata: {
+      stay: { rates: [{ offerId: "offer_pricey", totalAmount: 900 }, { offerId: "offer_abc", totalAmount: 420.5 }] },
+    },
+  };
+  const prebook = {
+    prebookId: "pb_123",
+    hotelId: "lp123",
+    checkin: "2027-05-26",
+    checkout: "2027-05-31",
+    price: 420.5,
+    currency: "USD",
+    includedTaxes: 20.5,
+    cancellationPolicy: { refundableTag: "NRFN", cancelTime: null, amount: null, currency: null, timezone: "GMT", infos: [] },
+    priceDifferencePercent: 0,
+    cancellationChanged: false,
+    boardChanged: false,
+  };
+
+  it("prices the cheapest stay rate from Nuitee prebook", async () => {
+    prebookStayOfferMock.mockResolvedValue(prebook);
+    const priced = await resolveExploreItemPrice(fakeDb(stay) as never, { exploreItemId: ITEM, tripId: TRIP });
     expect(prebookStayOfferMock).toHaveBeenCalledWith("offer_abc");
     expect(priced.totalCents).toBe(42050);
+    expect(priced.taxCents).toBe(2050);
     expect(priced.providerOrderId).toBe("pb_123");
-    expect(priced.cancellationLabel).toBe("Free cancellation");
+    expect(priced.cancellationLabel).toBe("Non-refundable");
+  });
+
+  it("rejects stay offers that belong to another hotel", async () => {
+    await expect(
+      resolveExploreItemPrice(fakeDb(stay) as never, { exploreItemId: ITEM, tripId: TRIP, offerId: "offer_other" }),
+    ).rejects.toMatchObject({ status: 422, code: "offer_mismatch" });
+    prebookStayOfferMock.mockResolvedValue({ ...prebook, hotelId: "lp999" });
+    await expect(
+      resolveExploreItemPrice(fakeDb(stay) as never, { exploreItemId: ITEM, tripId: TRIP }),
+    ).rejects.toMatchObject({ status: 422, code: "offer_mismatch" });
+  });
+
+  it("never charges a stored price without a live provider quote", async () => {
+    isNuiteeConfiguredMock.mockReturnValue(false);
+    await expect(
+      resolveExploreItemPrice(fakeDb(stay) as never, { exploreItemId: ITEM, tripId: TRIP }),
+    ).rejects.toMatchObject({ status: 422, code: "provider_unavailable" });
+    await expect(
+      resolveExploreItemPrice(fakeDb({ ...stay, category: "activity", provider: null }) as never, {
+        exploreItemId: ITEM,
+        tripId: TRIP,
+      }),
+    ).rejects.toMatchObject({ status: 422, code: "not_bookable" });
   });
 });

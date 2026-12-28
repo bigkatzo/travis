@@ -45,7 +45,7 @@ vi.mock("@/db", () => ({
   isDatabaseConfigured: () => isDatabaseConfiguredMock(),
   isAuthConfigured: undefined,
   requireDb: () => requireDbMock(),
-  schema: {},
+  schema: { ledgerEntries: {} },
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -355,5 +355,77 @@ describe("booking-intent server pricing gates", () => {
         bookingType: "flight",
       }),
     );
+  });
+});
+
+describe("ledger idempotency ownership", () => {
+  function replayDb(existing: Record<string, unknown>) {
+    return {
+      insert: () => ({
+        values: () => ({
+          returning: async () => {
+            throw Object.assign(new Error("dup"), { code: "23505" });
+          },
+        }),
+      }),
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [existing],
+            orderBy: async () => [existing],
+          }),
+        }),
+      }),
+    };
+  }
+
+  async function post(existing: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+    vi.clearAllMocks();
+    isDatabaseConfiguredMock.mockReturnValue(true);
+    isAuthConfiguredMock.mockReturnValue(true);
+    getSessionMock.mockResolvedValue({ user: { id: "user_1" } });
+    resolveTripBySlugOrIdMock.mockResolvedValue({ id: TRIP_ID, slug: "mad-9k4x7p2q" });
+    findTripMembershipMock.mockResolvedValue({ id: MEMBER_ID });
+    requireDbMock.mockReturnValue(replayDb(existing));
+    return ledgerPost(
+      jsonRequest("http://localhost/api/trips/x/ledger", {
+        entryType: "group_expense",
+        payerMemberId: MEMBER_ID,
+        currency: "USD",
+        amountCents: 100,
+        splits: [{ memberId: MEMBER_ID, amountCents: 100 }],
+        idempotencyKey: "k1",
+        ...extra,
+      }),
+      { params: Promise.resolve({ slug: TRIP_ID }) },
+    );
+  }
+
+  const entry = {
+    id: "e1",
+    tripId: TRIP_ID,
+    bookingId: null,
+    entryType: "group_expense",
+    payerMemberId: MEMBER_ID,
+    currency: "USD",
+    amountCents: 100,
+    splitsJson: [{ memberId: MEMBER_ID, amountCents: 100 }],
+  };
+
+  it("replays a matching entry", async () => {
+    expect((await post(entry)).status).toBe(200);
+  });
+
+  it("rejects a key owned by another booking on the same trip", async () => {
+    expect((await post({ ...entry, bookingId: BOOKING_ID })).status).toBe(409);
+  });
+
+  it("rejects a key owned by another trip", async () => {
+    expect((await post({ ...entry, tripId: "99999999-9999-9999-9999-999999999999" })).status).toBe(409);
+  });
+
+  it("rejects ledger writes against a booking the caller does not own", async () => {
+    assertBookingMutatorMock.mockResolvedValue({ ok: false, reason: "forbidden" });
+    expect((await post(entry, { bookingId: BOOKING_ID })).status).toBe(403);
   });
 });

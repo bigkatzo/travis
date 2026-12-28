@@ -785,18 +785,30 @@ export const NUITEE_BOOK_BASE = BOOK_BASE;
 
 const PREBOOK_TIMEOUT_MS = 25_000;
 
+type PrebookRateRaw = {
+  retailRate?: {
+    taxesAndFees?: Array<{ included?: boolean; amount?: number; currency?: string }> | null;
+  } | null;
+  cancellationPolicies?: CancellationPoliciesRaw;
+};
+
 export type NuiteePrebookResult = {
   prebookId: string;
+  hotelId: string;
+  checkin: string | null;
+  checkout: string | null;
   price: number;
   currency: string;
+  /** Taxes and fees already included in `price`, in major units. */
+  includedTaxes: number;
+  cancellationPolicy: NormalizedCancelPolicy | null;
   priceDifferencePercent: number | null;
   cancellationChanged: boolean;
   boardChanged: boolean;
-  raw: Record<string, unknown>;
 };
 
 /**
- * POST /rates/prebook — live re-quote before Stripe authorization.
+ * POST /rates/prebook: live re-quote before Stripe authorization.
  * offerId must come from roomTypes[].offerId (never a rate id).
  */
 export async function prebookStayOffer(
@@ -811,12 +823,15 @@ export async function prebookStayOffer(
   const response = await nuiteeRequest<{
     data?: {
       prebookId?: string;
+      hotelId?: string;
+      checkin?: string;
+      checkout?: string;
       price?: number;
       currency?: string;
       priceDifferencePercent?: number;
       cancellationChanged?: boolean;
       boardChanged?: boolean;
-      [key: string]: unknown;
+      roomTypes?: Array<{ rates?: PrebookRateRaw[] | null }> | null;
     };
   }>(BOOK_BASE, "/rates/prebook", {
     method: "POST",
@@ -827,26 +842,46 @@ export async function prebookStayOffer(
   const data = response.data ?? {};
   const prebookId = typeof data.prebookId === "string" ? data.prebookId.trim() : "";
   const price = typeof data.price === "number" ? data.price : Number(data.price);
-  const currency =
-    typeof data.currency === "string" && data.currency.trim()
-      ? data.currency.trim().toUpperCase()
-      : "USD";
+  const currency = typeof data.currency === "string" ? data.currency.trim().toUpperCase() : "";
 
-  if (!prebookId || !Number.isFinite(price) || price <= 0) {
+  if (!prebookId || !currency || !Number.isFinite(price) || price <= 0) {
     throw new Error("Nuitee prebook returned an incomplete price payload");
   }
 
+  const rates = (data.roomTypes ?? []).flatMap((room) => room.rates ?? []);
+  let includedTaxes = 0;
+  for (const rate of rates) {
+    for (const tax of rate.retailRate?.taxesAndFees ?? []) {
+      if (
+        tax.included === true &&
+        typeof tax.amount === "number" &&
+        tax.amount > 0 &&
+        (!tax.currency || tax.currency.toUpperCase() === currency)
+      ) {
+        includedTaxes += tax.amount;
+      }
+    }
+  }
+  const policies = rates
+    .filter((rate) => rate.cancellationPolicies)
+    .map((rate) => normalizeCancellationPolicies(rate.cancellationPolicies ?? null));
+
   return {
     prebookId,
+    hotelId: typeof data.hotelId === "string" ? data.hotelId : "",
+    checkin: data.checkin ?? null,
+    checkout: data.checkout ?? null,
     price,
     currency,
+    includedTaxes,
+    cancellationPolicy:
+      policies.find((policy) => policy.refundableTag === "NRFN") ?? policies[0] ?? null,
     priceDifferencePercent:
       typeof data.priceDifferencePercent === "number"
         ? data.priceDifferencePercent
         : null,
     cancellationChanged: Boolean(data.cancellationChanged),
     boardChanged: Boolean(data.boardChanged),
-    raw: data as Record<string, unknown>,
   };
 }
 

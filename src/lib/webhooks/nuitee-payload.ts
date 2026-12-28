@@ -25,136 +25,88 @@ export type NuiteeWebhookPayload = {
   [key: string]: unknown;
 };
 
-/** Exact event names we act on (lowercase). */
-export const NUITEE_CONFIRM_EVENTS = new Set([
-  "booking.book",
-  "booking.confirmed",
-  "booking.booked",
-]);
-
-export const NUITEE_CANCEL_EVENTS = new Set([
-  "booking.cancel",
-  "booking.cancelled",
-  "booking.canceled",
-]);
+/** Exact event names we act on. */
+export const NUITEE_CONFIRM_EVENTS = new Set(["booking.book", "booking.confirmed"]);
+export const NUITEE_CANCEL_EVENTS = new Set(["booking.cancel", "booking.cancelled"]);
+export const NUITEE_FAIL_EVENTS = new Set(["booking.book_error"]);
 
 export function resolveNuiteeEventName(payload: NuiteeWebhookPayload): string {
-  const candidates = [
-    payload.event_name,
-    payload.event,
-    payload.type,
-    payload.event_type,
-  ];
+  const candidates = [payload.event_name, payload.event, payload.type, payload.event_type];
   for (const value of candidates) {
     if (typeof value === "string" && value.trim()) return value.trim();
   }
   return "";
 }
 
-/** Safely parse a value that may already be an object or a JSON string. */
-export function parsePossiblyStringifiedJson(
-  value: unknown,
-): Record<string, unknown> | null {
-  if (value == null) return null;
-  if (typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
-  if (typeof value !== "string") return null;
+type Json = Record<string, unknown>;
+
+function decode(value: unknown): unknown {
+  if (typeof value !== "string") return value;
   const trimmed = value.trim();
   if (!trimmed) return null;
   try {
-    const parsed = JSON.parse(trimmed) as unknown;
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-    // book_error nests another JSON string under response
-    if (typeof parsed === "string") {
-      return parsePossiblyStringifiedJson(parsed);
-    }
+    return JSON.parse(trimmed) as unknown;
   } catch {
     return null;
   }
-  return null;
 }
 
-function readBookingId(obj: Record<string, unknown> | null | undefined): string | null {
-  if (!obj) return null;
-  for (const key of ["bookingId", "booking_id", "clientReference", "client_reference"]) {
-    const value = obj[key];
-    if (typeof value === "string" && value.trim()) return value.trim();
-  }
-  // Nested error envelopes: { response: "{ \"bookingId\": ... }" }
-  const nested = parsePossiblyStringifiedJson(obj.response);
-  if (nested && nested !== obj) {
-    return readBookingId(nested);
-  }
-  return null;
+/** Safely parse a value that may already be an object or a JSON string. */
+export function parsePossiblyStringifiedJson(value: unknown): Json | null {
+  let parsed = decode(value);
+  // Tolerate a double-encoded envelope.
+  if (typeof parsed === "string" && parsed.trim().startsWith("{")) parsed = decode(parsed);
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Json) : null;
 }
 
-function readStatus(obj: Record<string, unknown> | null | undefined): string | null {
-  if (!obj) return null;
-  const status = obj.status;
-  if (typeof status === "string" && status.trim()) return status.trim();
-  const nested = parsePossiblyStringifiedJson(obj.response);
-  if (nested && nested !== obj) return readStatus(nested);
+function field(sources: Array<Json | null | undefined>, keys: string[]): string | null {
+  for (const source of sources) {
+    if (!source) continue;
+    for (const key of keys) {
+      const value = source[key];
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+  }
   return null;
 }
 
 export type ParsedNuiteeWebhook = {
   eventName: string;
-  eventNameLower: string;
   bookingId: string | null;
+  prebookId: string | null;
+  clientReference: string | null;
   status: string | null;
-  request: Record<string, unknown> | null;
-  response: Record<string, unknown> | null;
-  action: "confirm" | "cancel" | "ignore";
+  request: Json | null;
+  response: Json | null;
+  action: "confirm" | "cancel" | "fail" | "ignore";
 };
 
-/**
- * Extract booking id + action from a Nuitee webhook payload.
- * Prefer JSON-stringified `response.bookingId`, then top-level / data fields.
- */
-export function parseNuiteeWebhookPayload(
-  payload: NuiteeWebhookPayload,
-): ParsedNuiteeWebhook {
+export function parseNuiteeWebhookPayload(payload: NuiteeWebhookPayload): ParsedNuiteeWebhook {
   const eventName = resolveNuiteeEventName(payload);
-  const eventNameLower = eventName.toLowerCase();
   const request = parsePossiblyStringifiedJson(payload.request);
   const response = parsePossiblyStringifiedJson(payload.response);
+  const nestedResponse = parsePossiblyStringifiedJson(response?.response);
+  const responseData = parsePossiblyStringifiedJson(response?.data);
+  const sources = [response, responseData, nestedResponse, request, payload.data, payload];
 
+  // Some events send the bare booking id as a JSON string in `request`.
+  const bareRequest = request ? null : decode(payload.request);
   const bookingId =
-    readBookingId(response) ||
-    readBookingId(request) ||
-    (typeof payload.bookingId === "string" ? payload.bookingId.trim() : null) ||
-    (typeof payload.booking_id === "string" ? payload.booking_id.trim() : null) ||
-    (typeof payload.data?.bookingId === "string" ? payload.data.bookingId.trim() : null) ||
-    (typeof payload.data?.booking_id === "string" ? payload.data.booking_id.trim() : null) ||
-    null;
-
-  const status =
-    readStatus(response) ||
-    (typeof payload.status === "string" ? payload.status.trim() : null) ||
-    (typeof payload.data?.status === "string" ? payload.data.status.trim() : null) ||
-    null;
+    field(sources, ["bookingId", "booking_id"]) ??
+    (typeof bareRequest === "string" && bareRequest.trim() ? bareRequest.trim() : null);
+  const prebookId = field(sources, ["prebookId", "prebook_id"]);
+  const clientReference = field(sources, ["clientReference", "client_reference"]);
+  const status = field([response, responseData, payload.data, payload], ["status"]);
 
   let action: ParsedNuiteeWebhook["action"] = "ignore";
-  if (NUITEE_CANCEL_EVENTS.has(eventNameLower)) {
+  if (NUITEE_CONFIRM_EVENTS.has(eventName)) {
+    const normalized = status?.toUpperCase();
+    if (!normalized || normalized === "CONFIRMED") action = "confirm";
+  } else if (NUITEE_CANCEL_EVENTS.has(eventName)) {
     action = "cancel";
-  } else if (NUITEE_CONFIRM_EVENTS.has(eventNameLower)) {
-    action = "confirm";
-  } else if (status) {
-    const s = status.toLowerCase();
-    if (s === "cancelled" || s === "canceled") action = "cancel";
-    else if (s === "confirmed" || s === "booked" || s === "completed") action = "confirm";
+  } else if (NUITEE_FAIL_EVENTS.has(eventName)) {
+    action = "fail";
   }
 
-  return {
-    eventName,
-    eventNameLower,
-    bookingId,
-    status,
-    request,
-    response,
-    action,
-  };
+  return { eventName, bookingId, prebookId, clientReference, status, request, response, action };
 }

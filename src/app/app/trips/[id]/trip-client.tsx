@@ -14,10 +14,6 @@ import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app
 import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { ShareCodePanel } from "@/components/app/ShareCodePanel";
 import { Travis, TravisFab } from "@/components/travis/Travis";
-import {
-  BookingCheckoutSheet,
-  openBookingCheckout,
-} from "@/components/booking/BookingCheckoutSheet";
 import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
 import { useDemoStore } from "@/lib/demo-store";
 import { computeBalances, simplifyDebts, formatMoney } from "@/lib/finance";
@@ -648,23 +644,6 @@ export default function TripPage() {
                       </button>
                     ))}
                   </div>
-                  {(opt.type === "flight" || opt.type === "stay") &&
-                  /^[0-9a-f-]{36}$/i.test(opt.id) ? (
-                    <button
-                      type="button"
-                      className="mt-2 w-full rounded-xl py-2 text-sm font-bold text-[#073B30] underline-offset-2 hover:underline"
-                      onClick={() =>
-                        openBookingCheckout({
-                          tripId: trip.id,
-                          exploreItemId: opt.id,
-                          title: opt.title,
-                          bookingType: opt.type,
-                        })
-                      }
-                    >
-                      Book with Travis
-                    </button>
-                  ) : null}
                 </GlassCard>
               );
             })}
@@ -1169,7 +1148,6 @@ export default function TripPage() {
           </GlassCard>
         </div>
       )}
-      <BookingCheckoutSheet />
     </div>
   );
 }

@@ -85,6 +85,7 @@ export async function POST(request: NextRequest) {
       splits: (body.splits as LedgerSplit[]) ?? [],
       note: typeof body.note === "string" ? body.note : null,
       idempotencyKey,
+      actorUserId: session.user.id,
       amountToCapture:
         typeof body.amountToCapture === "number" ? body.amountToCapture : undefined,
     });

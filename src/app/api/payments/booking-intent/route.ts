@@ -5,6 +5,7 @@ import { createBookingHold } from "@/lib/payments/booking-flow";
 import {
   isOfferPricingError,
   resolveExploreItemPrice,
+  type PricedOffer,
 } from "@/lib/payments/offer-pricing";
 import { isStripeConfigured } from "@/lib/payments/stripe";
 import {
@@ -18,10 +19,7 @@ import {
   paymentsUnavailable,
   paymentsUnprocessable,
 } from "@/lib/payments/responses";
-import {
-  findTripMembership,
-  resolveTripBySlugOrId,
-} from "@/lib/trips/access";
+import { findTripMembership, resolveTripBySlugOrId } from "@/lib/trips/access";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -32,18 +30,30 @@ type Body = {
   /** Optional client display amount. Rejected when it disagrees with the server quote. */
   expectedAmountCents?: unknown;
   expectedCurrency?: unknown;
-  /** @deprecated Ignored. Server re-prices from the explore item / live provider. */
+  /** Legacy fields, treated only as an expected quote to verify. */
   amountCents?: unknown;
-  /** @deprecated Ignored. */
   currency?: unknown;
-  description?: unknown;
 };
+
+function publicPricing(priced: PricedOffer) {
+  return {
+    offerAmountCents: priced.offerAmountCents,
+    platformFeeCents: priced.platformFeeCents,
+    taxCents: priced.taxCents,
+    totalCents: priced.totalCents,
+    currency: priced.currency,
+    title: priced.title,
+    provider: priced.provider,
+    bookingType: priced.bookingType,
+    cancellationLabel: priced.cancellationLabel,
+    dateLabel: typeof priced.metadataJson.dateLabel === "string" ? priced.metadataJson.dateLabel : null,
+  };
+}
 
 /**
  * POST /api/payments/booking-intent
  * Creates a manual-capture PaymentIntent hold + pending_auth booking row.
- * Price and currency are resolved server-side from explore_items / live provider quote.
- * Client-submitted amountCents is never trusted.
+ * Price and currency are resolved server-side from a live provider quote.
  */
 export async function POST(request: NextRequest) {
   await connection();
@@ -59,12 +69,11 @@ export async function POST(request: NextRequest) {
     const session = await getAuth().api.getSession({ headers: request.headers });
     if (!session?.user?.id) return paymentsUnauthorized();
 
-    const body = (await request.json()) as Body;
+    const body = ((await request.json()) ?? {}) as Body;
     const tripRef = typeof body.tripId === "string" ? body.tripId.trim() : "";
     if (!tripRef) return paymentsBadRequest("tripId is required");
 
-    const exploreItemId =
-      typeof body.exploreItemId === "string" ? body.exploreItemId.trim() : "";
+    const exploreItemId = typeof body.exploreItemId === "string" ? body.exploreItemId.trim() : "";
     if (!UUID_RE.test(exploreItemId)) {
       return paymentsBadRequest("exploreItemId must be a UUID");
     }
@@ -78,29 +87,19 @@ export async function POST(request: NextRequest) {
       return paymentsForbidden("Trip membership required to start checkout");
     }
 
-    let priced;
+    let priced: PricedOffer;
     try {
       priced = await resolveExploreItemPrice(db, {
         exploreItemId,
         tripId: trip.id,
         offerId: typeof body.offerId === "string" ? body.offerId : null,
-        expectedAmountCents:
-          typeof body.expectedAmountCents === "number"
-            ? body.expectedAmountCents
-            : typeof body.amountCents === "number"
-              ? body.amountCents
-              : null,
-        expectedCurrency:
-          typeof body.expectedCurrency === "string"
-            ? body.expectedCurrency
-            : typeof body.currency === "string"
-              ? body.currency
-              : null,
+        expectedAmountCents: body.expectedAmountCents ?? body.amountCents,
+        expectedCurrency: body.expectedCurrency ?? body.currency,
       });
     } catch (error) {
       if (isOfferPricingError(error)) {
         return error.status === 409
-          ? paymentsConflict(error.message, error.code)
+          ? paymentsConflict(error.message, error.code, error.quote ? { pricing: publicPricing(error.quote) } : undefined)
           : paymentsUnprocessable(error.message, error.code);
       }
       throw error;
@@ -126,27 +125,14 @@ export async function POST(request: NextRequest) {
         cancellationLabel: priced.cancellationLabel,
       },
       refundableUntil: priced.refundableUntil,
-      description:
-        typeof body.description === "string"
-          ? body.description
-          : `Travis · ${priced.title}`,
+      description: `Travis · ${priced.title}`,
     });
 
     return paymentsOk({
       bookingId: result.bookingId,
       paymentIntentId: result.paymentIntentId,
       clientSecret: result.clientSecret,
-      pricing: {
-        offerAmountCents: priced.offerAmountCents,
-        platformFeeCents: priced.platformFeeCents,
-        taxCents: priced.taxCents,
-        totalCents: priced.totalCents,
-        currency: priced.currency,
-        title: priced.title,
-        provider: priced.provider,
-        bookingType: priced.bookingType,
-        cancellationLabel: priced.cancellationLabel,
-      },
+      pricing: publicPricing(priced),
     });
   } catch (error) {
     return paymentsError(error, "Failed to create booking PaymentIntent");

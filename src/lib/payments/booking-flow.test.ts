@@ -47,7 +47,7 @@ import {
 } from "./booking-flow";
 
 vi.mock("@/lib/email/booking-confirmation", () => ({
-  sendBookingConfirmationForBooking: vi.fn().mockResolvedValue({ sent: false }),
+  notifyBookingConfirmed: vi.fn().mockResolvedValue(undefined),
 }));
 
 type Row = Record<string, unknown>;
@@ -394,6 +394,15 @@ describe("assertLedgerIdempotencyOwnership", () => {
         { tripId: "t1", bookingId: "b1", entryType: "refund" },
       ),
     ).not.toThrow();
+  });
+
+  it("rejects a replay onto an entry with no booking", () => {
+    expect(() =>
+      assertLedgerIdempotencyOwnership(
+        { tripId: "t1", bookingId: null, entryType: "refund" },
+        { tripId: "t1", bookingId: "b1", entryType: "refund" },
+      ),
+    ).toThrow(IdempotencyOwnershipError);
   });
 
   it("rejects cross-trip collisions", () => {
