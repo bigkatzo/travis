@@ -1,0 +1,92 @@
+/**
+ * Server helpers for /t/[code] pages: load Postgres trip metadata for the join UI.
+ */
+import { asc, eq } from "drizzle-orm";
+import { cookies, headers } from "next/headers";
+import { cache } from "react";
+import { getDb, schema } from "@/db";
+import { GUEST_COOKIE_NAME } from "@/lib/guest-session";
+import { findActorMembership, resolveActorFrom } from "@/lib/trips/membership";
+import { resolveShareLink } from "@/lib/trips/resolve-share";
+import { findTripByShareCode } from "@/lib/trips/share-lookup";
+
+export type ResolvedTripView = {
+  id: string;
+  slug: string;
+  title: string;
+  destination: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  currency: string;
+  status: string;
+  coverImageUrl: string | null;
+  members: Array<{
+    id: string;
+    displayName: string;
+    role: string;
+    avatarUrl: string | null;
+    color: string;
+  }>;
+  viewer: { memberId: string; displayName: string; role: string } | null;
+  suggestedName: string;
+  signedIn: boolean;
+};
+
+const MEMBER_COLORS = [
+  "#19C76B",
+  "#65B8F5",
+  "#A58BF6",
+  "#FF9B62",
+  "#FFDA55",
+  "#073B30",
+  "#E85D75",
+  "#2BBBAD",
+];
+
+export const loadShareLink = cache(async (code: string) => {
+  const db = getDb();
+  if (!db) return { kind: "unconfigured" as const };
+  return resolveShareLink(code, (raw) => findTripByShareCode(db, raw));
+});
+
+export async function loadResolvedTripView(
+  trip: typeof schema.trips.$inferSelect,
+): Promise<ResolvedTripView> {
+  const db = getDb()!;
+  const cookieStore = await cookies();
+  const rawGuest = cookieStore.get(GUEST_COOKIE_NAME)?.value || null;
+  const [members, actor] = await Promise.all([
+    db
+      .select()
+      .from(schema.tripMembers)
+      .where(eq(schema.tripMembers.tripId, trip.id))
+      .orderBy(asc(schema.tripMembers.createdAt)),
+    resolveActorFrom(new Headers(await headers()), rawGuest),
+  ]);
+  const membership = await findActorMembership(db, trip.id, actor, rawGuest);
+  const meta = (trip.metadata || {}) as Record<string, unknown>;
+
+  return {
+    id: trip.id,
+    slug: trip.slug,
+    title: trip.title,
+    destination: trip.destination,
+    startDate: trip.startDate,
+    endDate: trip.endDate,
+    currency: trip.currency,
+    status: trip.status,
+    coverImageUrl: typeof meta.coverImageUrl === "string" ? meta.coverImageUrl : null,
+    members: members.map((m, i) => ({
+      id: m.id,
+      displayName: m.displayName,
+      role: m.role,
+      avatarUrl: m.avatarUrl,
+      color: MEMBER_COLORS[i % MEMBER_COLORS.length]!,
+    })),
+    viewer: membership
+      ? { memberId: membership.id, displayName: membership.displayName, role: membership.role }
+      : null,
+    suggestedName: actor?.displayName || "",
+    signedIn: actor?.kind === "user",
+  };
+}

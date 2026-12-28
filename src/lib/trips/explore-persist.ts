@@ -380,7 +380,7 @@ export function exploreItemsToLivePayload(input: {
         ),
         buckets: meta.buckets || [],
       };
-      flights.push(ui);
+      flights.push({ ...ui, exploreItemId: item.id });
       const buckets = (meta.buckets as FlightBucketKey[] | undefined) || [];
       for (const b of buckets) {
         if (flightBuckets[b] && ui.id) flightBuckets[b].push(String(ui.id));
@@ -399,7 +399,7 @@ export function exploreItemsToLivePayload(input: {
         ),
         buckets: meta.buckets || [],
       };
-      stays.push(ui);
+      stays.push({ ...ui, exploreItemId: item.id });
       const buckets = (meta.buckets as StayBucketKey[] | undefined) || [];
       for (const b of buckets) {
         if (stayBuckets[b] && ui.id) stayBuckets[b].push(String(ui.id));

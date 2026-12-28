@@ -2,7 +2,7 @@
  * Trip resolution and membership / booking-mutation access checks.
  */
 import { and, eq, inArray } from "drizzle-orm";
-import type { TravisDb } from "@/db";
+import type { TravisDb, TravisTx } from "@/db";
 import { schema } from "@/db";
 import { canonicalizeShareCode } from "@/lib/share-code";
 
@@ -47,7 +47,7 @@ export async function resolveTripBySlugOrId(
 
 /** Signed-in user must have a trip_members row for this trip. */
 export async function findTripMembership(
-  db: TravisDb,
+  db: TravisDb | TravisTx,
   tripId: string,
   userId: string,
 ): Promise<typeof schema.tripMembers.$inferSelect | null> {

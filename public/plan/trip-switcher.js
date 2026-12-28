@@ -30,6 +30,7 @@ function canonicalizeShareCodeLocal(raw) {
     /^([23456789abcdefghjkmnpqrstuvwxyz]{3})-([23456789abcdefghjkmnpqrstuvwxyz]{8})$/,
   );
   if (m) return `${m[1]}-${m[2]}`;
+  if (/^[a-z0-9]+-[a-z0-9]+$/.test(dashed)) return dashed;
   if (key.length === 11) return `${key.slice(0, 3)}-${key.slice(3)}`;
   return key;
 }
@@ -170,6 +171,36 @@ function buildTripList(activeTrip) {
   const activeId = resolveActiveTripId();
   const madridActive =
     activeId === MADRID_CANONICAL_ID || ACTIVE_PLAN_IDS.has(activeId);
+
+  if (activeTrip?.liveSlug) {
+    const href = `/t/${activeTrip.liveSlug}`;
+    const current = {
+      id: activeTrip.liveSlug,
+      shortName: activeTrip.location || activeTrip.name || "Trip",
+      title: activeTrip.name || "Trip",
+      dates: activeTrip.dateLabel || "Dates TBD",
+      cover: activeTrip.coverUrl || null,
+      color: "#19C76B",
+      plan: true,
+      active: true,
+      href,
+    };
+    const others = readStoreTrips()
+      .filter((t) => !ACTIVE_PLAN_IDS.has(t.id) && !isMadridStoreTrip(t))
+      .filter((t) => t.id !== activeTrip.liveSlug && t.shareCode !== activeTrip.liveSlug)
+      .map((t) => ({
+        id: t.id,
+        shortName: shortLabel(t),
+        title: t.name || shortLabel(t),
+        dates: formatRange(t.startDate, t.endDate, "Dates TBD"),
+        cover: t.coverImageUrl && !String(t.coverImageUrl).includes("og-image") ? t.coverImageUrl : null,
+        color: "#65B8F5",
+        plan: false,
+        active: false,
+        href: workspaceHrefForTrip(t),
+      }));
+    return [current, ...others];
+  }
 
   const madrid = {
     id: MADRID_CANONICAL_ID,

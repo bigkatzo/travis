@@ -2,6 +2,10 @@ import { connection } from "next/server";
 import { type NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, requireDb } from "@/db";
 import { MADRID_SHARE_CODE, codesMatch } from "@/lib/share-code";
+import {
+  findActorMembership,
+  resolveTripActor,
+} from "@/lib/trips/membership";
 import { loadTripExploreBySlug } from "@/lib/trips/persist";
 
 const HEADERS = { "Cache-Control": "no-store" };
@@ -12,10 +16,10 @@ const HEADERS = { "Cache-Control": "no-store" };
  * explore_items (plus live Explore UI payloads for ranked buckets).
  *
  * Keeps the `[slug]` dynamic segment name so it coexists with
- * `/api/trips/[slug]/ledger` and `/api/trips/[slug]/claim`.
+ * `/api/trips/[slug]/ledger`, `/join`, `/votes`, and `/claim`.
  */
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ slug: string }> },
 ) {
   await connection();
@@ -54,7 +58,8 @@ export async function GET(
   }
 
   try {
-    const payload = await loadTripExploreBySlug(requireDb(), slug);
+    const db = requireDb();
+    const payload = await loadTripExploreBySlug(db, slug);
     if (!payload) {
       return NextResponse.json(
         { ok: false, error: "Trip not found" },
@@ -62,12 +67,27 @@ export async function GET(
       );
     }
 
+    const { actor, rawGuest } = await resolveTripActor(request);
+    const membership = await findActorMembership(
+      db,
+      payload.trip.id,
+      actor,
+      rawGuest,
+    );
+
     return NextResponse.json(
       {
         ok: true,
         configured: true,
         demo: false,
         ...payload,
+        viewer: membership
+          ? {
+              memberId: membership.id,
+              displayName: membership.displayName,
+              role: membership.role,
+            }
+          : null,
       },
       { status: 200, headers: HEADERS },
     );

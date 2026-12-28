@@ -78,6 +78,12 @@ function AuthInner() {
         setNote(result.error.message || "Invalid code. Try again.");
         return;
       }
+      // Migrate any travis_guest trip seats onto this Better Auth user.
+      try {
+        await fetch("/api/trips/claim", { method: "POST" });
+      } catch {
+        /* claim is best-effort; trip seats stay claimable later */
+      }
       router.push(next);
       router.refresh();
     } catch (err) {

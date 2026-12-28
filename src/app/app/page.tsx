@@ -206,6 +206,7 @@ function AppHomePage() {
   const [splashDone, setSplashDone] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
   const [apiTrips, setApiTrips] = useState<HubTrip[]>([]);
+  const [postgresTrips, setPostgresTrips] = useState(false);
   const [apiLoading, setApiLoading] = useState(true);
 
   const signedIn = Boolean(session?.user || currentUser);
@@ -220,6 +221,7 @@ function AppHomePage() {
       };
       if (res.ok && json.ok && Array.isArray(json.trips)) {
         setApiTrips(json.trips.map(apiTripToHub));
+        setPostgresTrips(true);
       } else {
         setApiTrips([]);
       }
@@ -318,7 +320,8 @@ function AppHomePage() {
     }
 
     // Local demo-store trips (non-Madrid) for unsigned preview fallbacks.
-    for (const t of myTrips()) {
+    // With Postgres, /t/<code> only resolves stored trips.
+    for (const t of postgresTrips ? [] : myTrips()) {
       if (t.id === MADRID_DEMO.id) continue;
       if (t.shareCode && seenCodes.has(t.shareCode)) continue;
       if (t.shareCode) seenCodes.add(t.shareCode);
@@ -335,7 +338,7 @@ function AppHomePage() {
     }
 
     return out;
-  }, [apiTrips, getMembers, getTrip, myTrips]);
+  }, [apiTrips, postgresTrips, getMembers, getTrip, myTrips]);
 
   if (!ready) {
     return (
