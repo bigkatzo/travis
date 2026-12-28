@@ -1,17 +1,12 @@
 import { connection } from "next/server";
 import { NextResponse } from "next/server";
-import { AiGatewayAuthError, isAiGatewayConfigured } from "@/lib/ai/gateway";
+import { AiGatewayAuthError, type IntelligenceTier } from "@/lib/ai/gateway";
+import { planFromChat } from "@/lib/ai/plan-from-chat";
 import { runSearchOrchestrator } from "@/lib/ai/search-orchestrator";
 import {
-  applyPlanPatch,
-  draftToPartialPlan,
-  parsePlanPatchFromChat,
-  parseTripDraftFromChat,
   TripQueryPlanSchema,
   type TripQueryPlan,
 } from "@/lib/ai/trip-planner";
-import { resolveLocation } from "@/lib/ai/search-orchestrator";
-import { nanoid } from "nanoid";
 
 const HEADERS = { "Cache-Control": "no-store" };
 
@@ -21,6 +16,8 @@ type Body = {
   tripId?: string;
   currency?: string;
   hideTestInventory?: boolean;
+  /** Optional explicit intelligence tier. Defaults to structured, auto-escalates to deep. */
+  tier?: IntelligenceTier;
 };
 
 /**
@@ -48,50 +45,29 @@ export async function POST(req: Request) {
     );
   }
 
+  if (body.tier && !["fast", "structured", "deep"].includes(body.tier)) {
+    return NextResponse.json(
+      { ok: false, error: 'tier must be "fast" | "structured" | "deep"' },
+      { status: 400, headers: HEADERS },
+    );
+  }
+
   try {
-    let plan: TripQueryPlan;
-    let usedLlm = false;
-    let model = "local-heuristic";
-
     if (body.existingPlan) {
-      const existing = TripQueryPlanSchema.parse(body.existingPlan);
-      const patched = await parsePlanPatchFromChat({
-        message,
-        plan: existing,
-      });
-      usedLlm = patched.usedLlm;
-      model = patched.model;
-      plan = applyPlanPatch(existing, patched.patch);
-    } else {
-      const parsed = await parseTripDraftFromChat(message);
-      usedLlm = parsed.usedLlm;
-      model = parsed.model;
-      const tripId = body.tripId?.trim() || `trip_${nanoid(10)}`;
-      const partial = draftToPartialPlan(parsed.draft, tripId);
-      if (body.currency) partial.currency = body.currency.toUpperCase();
-
-      const [origin, destination] = await Promise.all([
-        resolveLocation(
-          partial.originRaw,
-          "flight_origin",
-          partial.originCountryHint,
-        ),
-        resolveLocation(
-          partial.destinationRaw,
-          "flight_destination",
-          partial.destinationCountryHint,
-        ),
-      ]);
-
-      plan = TripQueryPlanSchema.parse({
-        ...partial,
-        origin,
-        destination,
-      });
+      TripQueryPlanSchema.parse(body.existingPlan);
     }
 
+    const { plan, meta } = await planFromChat({
+      message,
+      existingPlan: body.existingPlan,
+      tripId: body.tripId,
+      currency: body.currency,
+      tier: body.tier,
+    });
+
     const result = await runSearchOrchestrator(plan, {
-      hideTestInventory: body.hideTestInventory ?? process.env.NODE_ENV === "production",
+      hideTestInventory:
+        body.hideTestInventory ?? process.env.NODE_ENV === "production",
     });
 
     return NextResponse.json(
@@ -103,9 +79,14 @@ export async function POST(req: Request) {
         advocacyHighlights: result.advocacyHighlights,
         providerStatus: result.providerStatus,
         meta: {
-          usedLlm,
-          model,
-          aiGatewayConfigured: isAiGatewayConfigured(),
+          usedLlm: meta.usedLlm,
+          tier: meta.tier,
+          model: meta.model,
+          latencyMs: meta.latencyMs,
+          usage: meta.usage,
+          attempts: meta.attempts,
+          aiGatewayConfigured: meta.aiGatewayConfigured,
+          fallbackReason: meta.fallbackReason,
         },
       },
       { status: 200, headers: HEADERS },

@@ -3,7 +3,13 @@
  * ranking buckets, date savings, per-person math, cancellation advocacy.
  */
 
-import { generateStructured, getPlannerModel } from "@/lib/ai/gateway";
+import {
+  generateStructured,
+  sanitizeErrorMessage,
+  type IntelligenceTier,
+  type ModelAttemptFailure,
+  type TokenUsage,
+} from "@/lib/ai/gateway";
 import {
   DatePairSchema,
   IsoDate,
@@ -18,6 +24,22 @@ import {
 } from "@/lib/ai/schemas";
 import type { NormalizedFlightOffer } from "@/lib/providers/duffel";
 import type { NormalizedStayOption } from "@/lib/providers/nuitee";
+
+export type ParseFromChatMeta = {
+  draft?: TripQueryDraft;
+  patch?: TripQueryPlanPatch;
+  model: string;
+  usedLlm: boolean;
+  tier: IntelligenceTier | null;
+  latencyMs: number;
+  usage: TokenUsage;
+  attempts: ModelAttemptFailure[];
+  fallbackReason: string | null;
+};
+
+function emptyUsage(): TokenUsage {
+  return { inputTokens: undefined, outputTokens: undefined };
+}
 
 export {
   TripQueryDraftSchema,
@@ -708,26 +730,50 @@ Rules from docs/PROVIDER_PLAYBOOK.md:
 - Do not use long em dashes in clarifyingQuestion.
 - Dates must be YYYY-MM-DD. Currency ISO 4217 uppercase.`;
 
-export async function parseTripDraftFromChat(message: string): Promise<{
+export async function parseTripDraftFromChat(
+  message: string,
+  options: { tier?: IntelligenceTier } = {},
+): Promise<{
   draft: TripQueryDraft;
   model: string;
   usedLlm: boolean;
+  tier: IntelligenceTier | null;
+  latencyMs: number;
+  usage: TokenUsage;
+  attempts: ModelAttemptFailure[];
+  fallbackReason: string | null;
 }> {
+  const tier = options.tier ?? "structured";
+  const started = Date.now();
   try {
     const result = await generateStructured({
       schema: TripQueryDraftSchema,
       system: PLAN_SYSTEM,
       prompt: message,
-      model: getPlannerModel(),
+      tier,
     });
-    return { draft: result.object, model: result.model, usedLlm: true };
-  } catch {
+    return {
+      draft: result.object,
+      model: result.model,
+      usedLlm: true,
+      tier: result.tier,
+      latencyMs: result.latencyMs,
+      usage: result.usage,
+      attempts: result.attempts,
+      fallbackReason: null,
+    };
+  } catch (error) {
     // Local / CI heuristic fallback when gateway is unset or fails.
     const draft = heuristicDraftFromMessage(message);
     return {
       draft,
       model: "local-heuristic",
       usedLlm: false,
+      tier: null,
+      latencyMs: Date.now() - started,
+      usage: emptyUsage(),
+      attempts: [],
+      fallbackReason: sanitizeErrorMessage(error),
     };
   }
 }
@@ -740,7 +786,19 @@ Never invent IATA codes or prices.`;
 export async function parsePlanPatchFromChat(input: {
   message: string;
   plan: TripQueryPlan;
-}): Promise<{ patch: TripQueryPlanPatch; model: string; usedLlm: boolean }> {
+  tier?: IntelligenceTier;
+}): Promise<{
+  patch: TripQueryPlanPatch;
+  model: string;
+  usedLlm: boolean;
+  tier: IntelligenceTier | null;
+  latencyMs: number;
+  usage: TokenUsage;
+  attempts: ModelAttemptFailure[];
+  fallbackReason: string | null;
+}> {
+  const tier = input.tier ?? "structured";
+  const started = Date.now();
   try {
     const result = await generateStructured({
       schema: TripQueryPlanPatchSchema,
@@ -760,7 +818,7 @@ export async function parsePlanPatchFromChat(input: {
           vibe: input.plan.vibe,
         },
       }),
-      model: getPlannerModel(),
+      tier,
     });
     const patch = {
       ...result.object,
@@ -770,10 +828,24 @@ export async function parsePlanPatchFromChat(input: {
       patch: TripQueryPlanPatchSchema.parse(patch),
       model: result.model,
       usedLlm: true,
+      tier: result.tier,
+      latencyMs: result.latencyMs,
+      usage: result.usage,
+      attempts: result.attempts,
+      fallbackReason: null,
     };
-  } catch {
+  } catch (error) {
     const patch = heuristicPatchFromMessage(input.message, input.plan);
-    return { patch, model: "local-heuristic", usedLlm: false };
+    return {
+      patch,
+      model: "local-heuristic",
+      usedLlm: false,
+      tier: null,
+      latencyMs: Date.now() - started,
+      usage: emptyUsage(),
+      attempts: [],
+      fallbackReason: sanitizeErrorMessage(error),
+    };
   }
 }
 
