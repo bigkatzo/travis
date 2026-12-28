@@ -3570,6 +3570,7 @@ async function hydrateLiveExplore() {
       TRIP.coverUrl = liveCoverUrl(t.metadata?.coverImageUrl, t.destination);
       TRIP.dateLabel = "Dates TBD";
       if (t.startDate && t.endDate) {
+        rebuildLiveDateWindows(t.startDate, t.endDate);
         const fmt = (iso) => {
           const [y, m, d] = String(iso).split("-").map(Number);
           const dt = new Date(Date.UTC(y, m - 1, d));
@@ -3595,6 +3596,7 @@ async function hydrateLiveExplore() {
     }
 
     applyTripChrome();
+    try { renderDateStrip(); } catch { /* strip may not be mounted yet */ }
     return json;
   } catch {
     if (live.enabled) return LIVE_EXPLORE;
@@ -3647,11 +3649,63 @@ function embeddedLiveSlug() {
 function liveCoverUrl(cover, destination) {
   if (typeof cover === "string" && cover && !/og-image|travis-body|\.svg$/.test(cover)) return cover;
   const dest = String(destination || "");
-  if (/madrid|toledo/i.test(dest)) return "/images/trips/madrid-wedding-cover.jpg";
-  if (/lisbon|lisboa|portugal/i.test(dest)) return "/images/trips/destination-coast.jpg";
-  if (/tokyo|japan|kyoto|reykjav|iceland/i.test(dest)) return "/images/trips/destination-garden.jpg";
+  if (/madrid|toledo|viñuelas|vinuelas/i.test(dest)) return "/images/trips/madrid-wedding-cover.jpg";
+  if (/tulum|cancun|cancún|mexico|cabo|riviera maya|playa del carmen|cozumel|lisbon|lisboa|portugal|ibiza|mallorca/i.test(dest)) {
+    return "/images/trips/destination-coast.jpg";
+  }
+  if (/tokyo|japan|kyoto|reykjav|iceland|bali|bangkok/i.test(dest)) return "/images/trips/destination-garden.jpg";
   if (/spain|barcelona|seville|granada/i.test(dest)) return "/images/trips/destination-madrid.jpg";
-  return "/images/trips/destination-plaza.jpg";
+  // Brand-styled coast fallback for non-Madrid trips (never Plaza Mayor).
+  return "/images/trips/destination-coast.jpg";
+}
+
+/** Rebuild Explore date chips from the live trip's real start/end (+/- 1 day). */
+function rebuildLiveDateWindows(startDate, endDate) {
+  const arrive = normalizeIsoDate(startDate);
+  const depart = normalizeIsoDate(endDate);
+  if (!arrive || !depart) return false;
+  const shiftIso = (iso, days) => {
+    const [y, m, d] = String(iso).split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + days));
+    const yy = dt.getUTCFullYear();
+    const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(dt.getUTCDate()).padStart(2, "0");
+    return `${yy}-${mm}-${dd}`;
+  };
+  const nights = Math.max(1, nightsBetweenIso(arrive, depart) || 1);
+  const windows = [
+    { key: "all", label: "All dates", nights },
+    {
+      key: "anchor",
+      label: formatRangeChipLabel(arrive, depart, nights),
+      short: true,
+      nights,
+      arrive,
+      depart,
+    },
+    {
+      key: "flex-m1",
+      label: formatRangeChipLabel(shiftIso(arrive, -1), shiftIso(depart, -1), nights),
+      short: true,
+      nights,
+      arrive: shiftIso(arrive, -1),
+      depart: shiftIso(depart, -1),
+    },
+    {
+      key: "flex-p1",
+      label: formatRangeChipLabel(shiftIso(arrive, 1), shiftIso(depart, 1), nights),
+      short: true,
+      nights,
+      arrive: shiftIso(arrive, 1),
+      depart: shiftIso(depart, 1),
+    },
+  ];
+  DATE_WINDOWS.length = 0;
+  DATE_WINDOWS.push(...windows);
+  if (!DATE_WINDOWS.some((w) => w.key === state.dates) && state.dates !== "custom") {
+    state.dates = "anchor";
+  }
+  return true;
 }
 
 function rankBadgeHtml(item) {
@@ -5244,7 +5298,7 @@ function buildHomeSummaryHtml() {
   const personal = homePersonalTodos();
   const todoCount = personal.length || actions.filter(a => !String(a.id || "").startsWith("event-")).length;
   const cdCls = status.phase === "active" ? "is-active" : status.phase === "past" ? "is-past" : "";
-  const heroPhoto = (live.enabled && TRIP.coverUrl) || PHOTOS.granVia || PHOTOS.plazaMayor || PHOTOS.centro;
+  const heroPhoto = (live.enabled && TRIP.coverUrl) || "/images/trips/destination-coast.jpg";
   const tripName = (TRIP && TRIP.name) || "Rafa & Maia · Madrid";
   const tripMeta = ((TRIP && TRIP.dateLabel) || "May 2027") + " · " + ((TRIP && TRIP.location) || "Madrid");
   const balCls = !exp.me ? "zero" : exp.myBal > 0 ? "pos" : exp.myBal < 0 ? "neg" : "zero";
@@ -11544,14 +11598,14 @@ const shareTrip = createShareTripController({
       return {
         title: row.name || dest || "Trip",
         meta: `${dates}${dest ? ` · ${dest}` : ""}`,
-        coverUrl: row.coverImageUrl || PHOTOS.granVia || PHOTOS.plazaMayor || PHOTOS.centro,
+        coverUrl: row.coverImageUrl || liveCoverUrl(null, row.destination || row.name),
         shareCode,
       };
     }
     return {
       title: (TRIP && TRIP.name) || "Rafa & Maia · Madrid",
       meta: ((TRIP && TRIP.dateLabel) || "May 2027") + " · " + ((TRIP && TRIP.location) || "Madrid"),
-      coverUrl: (live.enabled && TRIP.coverUrl) || PHOTOS.granVia || PHOTOS.plazaMayor || PHOTOS.centro,
+      coverUrl: (live.enabled && TRIP.coverUrl) || liveCoverUrl(TRIP.coverUrl, TRIP.location || TRIP.city),
       shareCode: shareCode || MADRID_SHARE_CODE,
     };
   },
@@ -13133,9 +13187,8 @@ function setTravelerType(id, type) {
 /* ================= Settings / profile sheet ================= */
 var settingsOpen = false;
 const PFP_STUB_COVERS = [
-  "/images/trips/destination-plaza.jpg",
-  "/images/trips/destination-madrid.jpg",
   "/images/trips/destination-coast.jpg",
+  "/images/trips/destination-madrid.jpg",
   "/images/trips/destination-garden.jpg",
   "/plan/avatars/arik.jpg",
 ];

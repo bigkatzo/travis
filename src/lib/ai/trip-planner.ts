@@ -899,11 +899,21 @@ export function heuristicDraftFromMessage(message: string): TripQueryDraft {
 
   const couplesMatch = lower.match(/(\d+)\s+couples?/);
   const friendsMatch = lower.match(/(\d+)\s+(?:friends?|solos?)/);
+  const travelersMatch = lower.match(
+    /(\d+)\s*(?:people|friends|guys|girls|of us|travelers?|pax)\b/,
+  );
+  const currencyMatch = message.match(/\b(USD|EUR|GBP|ILS|AED|CAD|AUD|MXN)\b/i);
   const couples = couplesMatch ? Number(couplesMatch[1]) : 0;
   const solos = friendsMatch ? Number(friendsMatch[1]) : 0;
   const travelers =
     couples * 2 + solos ||
+    (travelersMatch ? Number(travelersMatch[1]) : 0) ||
     (lower.includes("solo") ? 1 : 2);
+  const mexicoDest =
+    /mexico|tulum|cancun|cancún|cabo|oaxaca|riviera maya|playa del carmen/i.test(
+      message,
+    );
+  const currency = (currencyMatch?.[1] || (mexicoDest ? "MXN" : "USD")).toUpperCase();
 
   const flex = /give or take|flex|around|plus or minus|\+\/-|\+\/\-|day either/i.test(
     message,
@@ -937,7 +947,7 @@ export function heuristicDraftFromMessage(message: string): TripQueryDraft {
     travelers,
     couples,
     solos,
-    currency: "USD",
+    currency,
     refundablePreference: /free cancellation|refundable/i.test(message)
       ? "prefer"
       : "prefer",

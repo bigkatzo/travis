@@ -239,7 +239,9 @@ export default function CreateTripPage() {
           destination,
           startDate: plan.dates.anchorDepart,
           endDate: plan.dates.anchorReturn,
-          currency: plan.currency || brief.currency,
+          // Prefer the approved brief currency (e.g. MXN) over plan default USD.
+          currency: brief.currency || plan.currency,
+          travelers: brief.travelerCount || plan.party?.travelers,
           displayName: "Captain",
           status: "planning",
           plan: snapshot.plan,
@@ -249,6 +251,7 @@ export default function CreateTripPage() {
           metadata: {
             ...planSnapshotMetadata(snapshot),
             intakeProfile: brief.profile,
+            travelerCount: brief.travelerCount || plan.party?.travelers,
             source: "intake-chat",
           },
           exploreItems: recommendationsToExploreItems(snapshot),

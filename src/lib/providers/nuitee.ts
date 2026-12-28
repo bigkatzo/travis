@@ -94,6 +94,34 @@ export type StaySearchInput = {
   roomMapping?: boolean;
 };
 
+/**
+ * Build the hotels/rates location fields. When placeId is set, omit lat/lng
+ * (Nuitee returns 0 results when both are combined).
+ */
+export function stayLocationParams(input: {
+  placeId?: string;
+  cityName?: string;
+  countryCode?: string;
+  latitude?: number;
+  longitude?: number;
+  radius?: number;
+}): Record<string, string | number> {
+  const out: Record<string, string | number> = {};
+  if (input.placeId) {
+    out.placeId = input.placeId;
+  } else if (
+    typeof input.latitude === "number" &&
+    typeof input.longitude === "number"
+  ) {
+    out.latitude = input.latitude;
+    out.longitude = input.longitude;
+    out.radius = input.radius ?? 5000;
+  }
+  if (input.cityName) out.cityName = input.cityName;
+  if (input.countryCode) out.countryCode = input.countryCode;
+  return out;
+}
+
 type CancelPolicyInfoRaw = {
   cancelTime?: string | null;
   amount?: number | null;
@@ -471,14 +499,18 @@ export async function listHotelCatalog(input: {
     const query: Record<string, string | number | undefined> = {
       limit: input.limit ?? 50,
     };
-    if (input.placeId) query.placeId = input.placeId;
-    if (input.cityName) query.cityName = input.cityName;
-    if (input.countryCode) query.countryCode = input.countryCode;
-    if (typeof input.latitude === "number" && typeof input.longitude === "number") {
+    if (input.placeId) {
+      query.placeId = input.placeId;
+    } else if (
+      typeof input.latitude === "number" &&
+      typeof input.longitude === "number"
+    ) {
       query.latitude = input.latitude;
       query.longitude = input.longitude;
       query.radius = input.radius ?? 5000;
     }
+    if (input.cityName) query.cityName = input.cityName;
+    if (input.countryCode) query.countryCode = input.countryCode;
 
     const response = await nuiteeRequest<{
       data?: Array<{
@@ -650,12 +682,17 @@ export async function searchStays(input: StaySearchInput): Promise<NormalizedSta
     if (hotelIds.length) body.hotelIds = hotelIds;
     if (input.cityName) body.cityName = input.cityName;
     if (input.countryCode) body.countryCode = input.countryCode;
-    if (typeof input.latitude === "number" && typeof input.longitude === "number") {
+    // placeId alone returns live stays; combining it with lat/lng yields 0 hits.
+    if (input.placeId) {
+      body.placeId = input.placeId;
+    } else if (
+      typeof input.latitude === "number" &&
+      typeof input.longitude === "number"
+    ) {
       body.latitude = input.latitude;
       body.longitude = input.longitude;
       body.radius = input.radius ?? 5000;
     }
-    if (input.placeId) body.placeId = input.placeId;
 
     const response = await nuiteeRequest<{
       data?: HotelRatesRaw[];

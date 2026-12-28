@@ -22,6 +22,8 @@ export type CreateTripInput = {
   startDate?: string | null;
   endDate?: string | null;
   currency?: string;
+  /** Planned traveler count for the invite / party (not just joined members). */
+  travelers?: number;
   displayName?: string;
   status?: "draft" | "planning" | "booking" | "active" | "archived";
   metadata?: Record<string, unknown>;
@@ -120,10 +122,21 @@ export async function createTripWithCaptain(
     input.destination?.split(",")[0]?.trim() ||
     "Trip";
   const destination = input.destination?.trim() || null;
-  const currency = (input.currency || "USD").toUpperCase();
+  const plan = input.planSnapshot?.plan;
+  const currency = (
+    input.currency ||
+    plan?.currency ||
+    "USD"
+  ).toUpperCase();
   const displayName =
     actor.displayName.trim() ||
     (actor.kind === "guest" ? "Guest" : "Captain");
+  const travelers = Math.max(
+    1,
+    input.travelers ||
+      plan?.party.travelers ||
+      1,
+  );
 
   const exploreFromPlan = input.planSnapshot
     ? recommendationsToExploreItems(input.planSnapshot)
@@ -142,6 +155,7 @@ export async function createTripWithCaptain(
     metadata.advocacyHighlights = input.planSnapshot.advocacyHighlights;
     metadata.perPerson = input.planSnapshot.recommendations.perPerson;
   }
+  metadata.travelerCount = travelers;
   if (actor.kind === "guest") {
     metadata.guestOwnerId = actor.guestId;
   }
@@ -154,7 +168,6 @@ export async function createTripWithCaptain(
     }
 
     const slug = await mintUniqueShareCode(tx, destination || title);
-    const plan = input.planSnapshot?.plan;
     const startDate =
       input.startDate ||
       plan?.dates.anchorDepart ||
@@ -186,7 +199,7 @@ export async function createTripWithCaptain(
         userId: ownerUserId,
         displayName,
         role: "captain",
-        partySize: Math.max(1, plan?.party.travelers || 1),
+        partySize: travelers,
         claimedAt: actor.kind === "user" ? new Date() : null,
       })
       .returning();
@@ -294,7 +307,9 @@ export async function listTripsForActor(
 
   const roleByTrip = new Map(memberships.map((m) => [m.tripId, m.role]));
 
-  return trips.map((trip) => {
+  return trips
+    .filter((trip) => trip.status !== "archived")
+    .map((trip) => {
     const tripMembers = members
       .filter((m) => m.tripId === trip.id)
       .map((m, i) => ({
