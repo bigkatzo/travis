@@ -10,6 +10,7 @@ import {
   type ModelAttemptFailure,
   type TokenUsage,
 } from "@/lib/ai/gateway";
+import { buildPlanDraftSystemPrompt } from "@/lib/ai/prompts";
 import {
   DatePairSchema,
   IsoDate,
@@ -24,6 +25,19 @@ import {
 } from "@/lib/ai/schemas";
 import type { NormalizedFlightOffer } from "@/lib/providers/duffel";
 import type { NormalizedStayOption } from "@/lib/providers/nuitee";
+
+/** Thrown when draft parsing cannot fill origin, destination, or dates. */
+export class TripDraftIncompleteError extends Error {
+  readonly code = "missing_fields" as const;
+  readonly missingFields: string[];
+
+  constructor(missingFields: string[]) {
+    const fields = missingFields.length ? missingFields.join(", ") : "details";
+    super(`Need more trip details before searching: ${fields}`);
+    this.name = "TripDraftIncompleteError";
+    this.missingFields = missingFields;
+  }
+}
 
 export type ParseFromChatMeta = {
   draft?: TripQueryDraft;
@@ -720,16 +734,6 @@ export function draftToPartialPlan(
   };
 }
 
-const PLAN_SYSTEM = `You are Travis, a group trip planner. Parse the traveler message into a structured trip draft.
-Rules from docs/PROVIDER_PLAYBOOK.md:
-- Never invent IATA codes, hotel IDs, or prices.
-- Fill raw place names only (originRaw, destinationRaw).
-- Cap flexibilityDays at 0-3. Prefer +/- 1 day when they say "give or take a day".
-- Infer couples and solos from phrases like "3 couples and 2 friends".
-- Ask at most one clarifyingQuestion when a required field is missing or a place is ambiguous.
-- Do not use long em dashes in clarifyingQuestion.
-- Dates must be YYYY-MM-DD. Currency ISO 4217 uppercase.`;
-
 export async function parseTripDraftFromChat(
   message: string,
   options: { tier?: IntelligenceTier } = {},
@@ -748,10 +752,14 @@ export async function parseTripDraftFromChat(
   try {
     const result = await generateStructured({
       schema: TripQueryDraftSchema,
-      system: PLAN_SYSTEM,
+      system: buildPlanDraftSystemPrompt(),
       prompt: message,
       tier,
     });
+    const missing = missingDraftFields(result.object);
+    if (missing.length) {
+      throw new TripDraftIncompleteError(missing);
+    }
     return {
       draft: result.object,
       model: result.model,
@@ -763,7 +771,9 @@ export async function parseTripDraftFromChat(
       fallbackReason: null,
     };
   } catch (error) {
-    // Local / CI heuristic fallback when gateway is unset or fails.
+    if (error instanceof TripDraftIncompleteError) throw error;
+    // Local / CI heuristic when gateway is unset or fails.
+    // Never invent Madrid / Tel Aviv / demo dates when fields are missing.
     const draft = heuristicDraftFromMessage(message);
     return {
       draft,
@@ -849,13 +859,43 @@ export async function parsePlanPatchFromChat(input: {
   }
 }
 
-/** Lightweight local parser so CI / demos work without AI Gateway keys. */
+function missingDraftFields(draft: {
+  originRaw?: string;
+  destinationRaw?: string;
+  anchorDepart?: string;
+  anchorReturn?: string;
+}): string[] {
+  const missing: string[] = [];
+  if (!draft.originRaw?.trim()) missing.push("origin");
+  if (!draft.destinationRaw?.trim()) missing.push("destination");
+  if (!draft.anchorDepart || !IsoDate.safeParse(draft.anchorDepart).success) {
+    missing.push("dates");
+  } else if (
+    !draft.anchorReturn ||
+    !IsoDate.safeParse(draft.anchorReturn).success
+  ) {
+    if (!missing.includes("dates")) missing.push("dates");
+  }
+  return missing;
+}
+
+/**
+ * Lightweight local parser so CI / demos work without AI Gateway keys.
+ * Does NOT invent Madrid, Tel Aviv, or demo dates. Throws TripDraftIncompleteError
+ * when origin, destination, or dates are genuinely missing.
+ */
 export function heuristicDraftFromMessage(message: string): TripQueryDraft {
   const lower = message.toLowerCase();
   const dateMatches = message.match(/\d{4}-\d{2}-\d{2}/g) ?? [];
-  const toMatch = lower.match(/([\w\s]+?)\s+to\s+([\w\s]+?)(?:\s+for|\s+around|,|$)/i);
-  const originRaw = toMatch?.[1]?.trim() || "Tel Aviv";
-  const destinationRaw = toMatch?.[2]?.trim() || "Madrid";
+  const toMatch = message.match(
+    /\b([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24})?)\s+to\s+([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24})?)\b/,
+  );
+  const skipPlace =
+    /^(We|I|You|They|Want|Need|Family|Trip|Bachelor|Friends|Wedding|Somewhere|Europe|Plan)$/i;
+  const originRaw =
+    toMatch && !skipPlace.test(toMatch[1]!.trim()) ? toMatch[1]!.trim() : "";
+  const destinationRaw =
+    toMatch && !skipPlace.test(toMatch[2]!.trim()) ? toMatch[2]!.trim() : "";
 
   const couplesMatch = lower.match(/(\d+)\s+couples?/);
   const friendsMatch = lower.match(/(\d+)\s+(?:friends?|solos?)/);
@@ -873,10 +913,20 @@ export function heuristicDraftFromMessage(message: string): TripQueryDraft {
 
   const depart = IsoDate.safeParse(dateMatches[0]).success
     ? dateMatches[0]!
-    : "2027-05-26";
+    : "";
   const ret = IsoDate.safeParse(dateMatches[1]).success
     ? dateMatches[1]!
-    : "2027-05-31";
+    : "";
+
+  const missing = missingDraftFields({
+    originRaw,
+    destinationRaw,
+    anchorDepart: depart,
+    anchorReturn: ret,
+  });
+  if (missing.length) {
+    throw new TripDraftIncompleteError(missing);
+  }
 
   return TripQueryDraftSchema.parse({
     originRaw,

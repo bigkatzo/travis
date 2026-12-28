@@ -4,6 +4,7 @@ import { AiGatewayAuthError, type IntelligenceTier } from "@/lib/ai/gateway";
 import { planFromChat } from "@/lib/ai/plan-from-chat";
 import { runSearchOrchestrator } from "@/lib/ai/search-orchestrator";
 import {
+  TripDraftIncompleteError,
   TripQueryPlanSchema,
   type TripQueryPlan,
 } from "@/lib/ai/trip-planner";
@@ -92,6 +93,17 @@ export async function POST(req: Request) {
       { status: 200, headers: HEADERS },
     );
   } catch (error) {
+    if (error instanceof TripDraftIncompleteError) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: error.message,
+          code: error.code,
+          missingFields: error.missingFields,
+        },
+        { status: 422, headers: HEADERS },
+      );
+    }
     if (error instanceof AiGatewayAuthError) {
       return NextResponse.json(
         { ok: false, error: error.message, code: "ai_gateway_unconfigured" },

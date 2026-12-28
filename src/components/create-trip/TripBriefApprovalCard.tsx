@@ -1,0 +1,85 @@
+"use client";
+
+import type { TripBrief } from "@/lib/ai/trip-profile";
+
+type Props = {
+  brief: TripBrief;
+  onApprove: () => void;
+  onKeepTweaking: () => void;
+  approving?: boolean;
+};
+
+function Row({ label, value }: { label: string; value: string }) {
+  if (!value.trim()) return null;
+  return (
+    <div className="ios-row">
+      <span className="ios-label">{label}</span>
+      <span className="ios-value leading-snug">{value}</span>
+    </div>
+  );
+}
+
+/**
+ * Minimal Trip Brief Approval Card shown inside /app/create chat
+ * when intake-chat returns readyForApproval.
+ */
+export function TripBriefApprovalCard({
+  brief,
+  onApprove,
+  onKeepTweaking,
+  approving,
+}: Props) {
+  const activities =
+    brief.activities.length > 0 ? brief.activities.join(", ") : "";
+
+  return (
+    <div className="space-y-4">
+      <div className="overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)]">
+        <div className="border-b border-[var(--border)] px-4 py-3 sm:px-5">
+          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">
+            Trip brief
+          </p>
+          <h2 className="mt-1 font-display text-xl font-bold tracking-tight">
+            {brief.title}
+          </h2>
+        </div>
+        <div>
+          <Row label="Route" value={brief.route} />
+          <Row
+            label="Dates"
+            value={[brief.datesLabel, brief.flexibilityLabel]
+              .filter((v) => v && v !== "Flexibility TBD")
+              .join(" · ")}
+          />
+          <Row label="Travelers" value={brief.travelersLabel} />
+          <Row label="Rooms" value={brief.roomsLabel} />
+          <Row label="Vibe" value={brief.vibePurpose} />
+          <Row label="Stay" value={brief.stayStyle} />
+          <Row label="Budget" value={brief.budgetCurrency} />
+          {activities ? (
+            <Row label="Activities" value={activities} />
+          ) : null}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2.5">
+        <button
+          type="button"
+          disabled={approving}
+          onClick={onApprove}
+          className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] disabled:opacity-45"
+        >
+          {approving ? "Searching…" : "Approve & Search"}
+        </button>
+        <button
+          type="button"
+          disabled={approving}
+          onClick={onKeepTweaking}
+          className="flex h-11 w-full items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[14px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))] disabled:opacity-45"
+        >
+          Keep tweaking
+        </button>
+      </div>
+    </div>
+  );
+}
