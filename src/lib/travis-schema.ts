@@ -1,8 +1,8 @@
 /**
- * Travis core domain contracts.
- * Mirrors supabase/migrations/0001_travis_core.sql
- * plus additive 0002_pm_audit.sql (proposed_time, itinerary_items, split_mode, share_weight).
- * Pure types + helpers. No Supabase/Stripe client or env wiring.
+ * Travis core domain contracts (product types + pure helpers).
+ * Live Postgres / Drizzle tables for Step 1 live in src/db/schema.ts and
+ * supabase/migrations/0001_travis_core.sql (Better Auth + trip_id-first core).
+ * This module stays free of Supabase/Stripe client or env wiring.
  *
  * Architecture: docs/architecture-schema.md
  */

@@ -1,6 +1,6 @@
 # Travis Core Architecture: Auth, Schema, Payments, AI Visuals, and Agent Memory
 
-Skull-only blueprint. No runtime env vars or SDKs wired in this PR. Domain contracts live in `src/lib/travis-schema.ts`; the production migrations are `supabase/migrations/0001_travis_core.sql` then additive `supabase/migrations/0002_pm_audit.sql`. Wire credentials only when external infra turns on.
+Skull-only blueprint. Domain contracts live in `src/lib/travis-schema.ts`; the blueprint SQL described here is kept in `supabase/blueprint/0001_travis_core.sql` and `supabase/blueprint/0002_pm_audit.sql`. The live Step 1 schema is `src/db/schema.ts`, applied by `supabase/migrations/0001_travis_core.sql`, and uses Better Auth in place of Supabase Auth.
 
 This document is the product source of truth for hybrid identity, universal trips across chat and app, agentic payments, AI-generated trip covers / traveler PFPs, and Trip Intelligence memory. Existing demo-mode tables in `supabase/schema.sql` remain for localStorage prototyping; the migration below is the path once Postgres is live.
 
@@ -259,7 +259,7 @@ Channel webhooks and app actions both call the same provider so WhatsApp `"no re
 
 ---
 
-## 6. Data Model (migrations `0001_travis_core.sql` + `0002_pm_audit.sql`)
+## 6. Data Model (blueprint `0001_travis_core.sql` + `0002_pm_audit.sql`)
 
 | Table | Responsibility |
 | --- | --- |
@@ -399,7 +399,7 @@ Next.js App Router handlers (contracts only; implement when infra is on).
 ## 8. Wiring Checklist (later; not this PR)
 
 - [ ] Apply `supabase/migrations/0001_travis_core.sql`
-- [ ] Apply `supabase/migrations/0002_pm_audit.sql` (`proposed_time`, `itinerary_items`, `split_mode`, `share_weight`)
+- [ ] Port remaining blueprint tables from `supabase/blueprint/` into later migrations
 - [ ] Set Supabase URL / anon / service role; enable Realtime `trip:<id>` + Storage
 - [ ] Set Stripe secret, webhook secret, Connect flags
 - [ ] Set Resend API key
@@ -407,7 +407,7 @@ Next.js App Router handlers (contracts only; implement when infra is on).
 - [ ] Configure HydraDB (`HydraDbMemoryConfig`) with Postgres `agent_memories` mirror
 - [ ] Wire Vercel Workflows/Queues consumers for `agent_jobs`
 - [ ] Implement the route handlers above against `travis-schema` types
-- [ ] Sign guest cookies with a server secret (`TRAVIS_GUEST_COOKIE_SECRET`)
+- [ ] Sign guest cookies with `src/lib/guest-session.ts` (keyed from `BETTER_AUTH_SECRET`)
 - [ ] Bind first WhatsApp / Telegram test chats via `channel_bindings`
 
 Until then: demo mode and localStorage continue to power `/app` and `/plan`. These files are the skull they plug into.
