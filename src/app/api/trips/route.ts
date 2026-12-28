@@ -51,6 +51,8 @@ type PostBody = {
   startDate?: string;
   endDate?: string;
   currency?: string;
+  /** Planned party size (persisted on captain membership + metadata). */
+  travelers?: number;
   displayName?: string;
   status?: "draft" | "planning" | "booking" | "active" | "archived";
   metadata?: Record<string, unknown>;
@@ -211,6 +213,7 @@ export async function POST(request: NextRequest) {
       startDate: body.startDate,
       endDate: body.endDate,
       currency: body.currency,
+      travelers: body.travelers,
       displayName: actor.displayName,
       status: body.status,
       metadata,

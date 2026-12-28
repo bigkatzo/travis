@@ -338,6 +338,21 @@ function roomsFor(profile: TripProfile): {
   };
 }
 
+/** Infer a local display currency from destination when the brief has none. */
+export function currencyForDestination(destination?: string | null): string | null {
+  const d = (destination || "").toLowerCase();
+  if (!d || d.includes("tbd") || d.includes("open")) return null;
+  if (/mexico|tulum|cancun|cancún|cdmx|oaxaca|cabo|guadalajara|monterrey|playa del carmen|cozumel|riviera maya|puerto vallarta/.test(d)) {
+    return "MXN";
+  }
+  if (/israel|tel aviv|jerusalem|eilat/.test(d)) return "ILS";
+  if (/uk|london|edinburgh|britain|england|scotland/.test(d)) return "GBP";
+  if (/euro|paris|madrid|barcelona|rome|milan|lisbon|lisboa|berlin|amsterdam|athens|ibiza/.test(d)) {
+    return "EUR";
+  }
+  return null;
+}
+
 /** Compile a TripBrief for the Approval Card + plan-from-chat summary. */
 export function buildTripBrief(profile: TripProfile): TripBrief {
   const origin = profile.origin || profile.origins[0] || "Origin TBD";
@@ -351,7 +366,11 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
     couples * 2 + solos ||
     profile.attendees.adults ||
     2;
-  const currency = (profile.budget?.currency || "USD").toUpperCase();
+  const currency = (
+    profile.budget?.currency ||
+    currencyForDestination(destination) ||
+    "USD"
+  ).toUpperCase();
   const datesLabel =
     profile.dates.start && profile.dates.end
       ? `${profile.dates.start} → ${profile.dates.end}`

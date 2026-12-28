@@ -1,0 +1,47 @@
+/**
+ * Provider-agnostic stay option used by ranking, Explore, and aggregators.
+ * Nuitee and Travala both normalize into this shape.
+ */
+
+export type StayPaymentMethod = "card" | "crypto";
+
+export type StayRefundableTag = "RFN" | "NRFN";
+
+export type StayCancelPolicy = {
+  refundableTag: StayRefundableTag;
+  cancelTime: string | null;
+  amount: number | null;
+  currency: string | null;
+  timezone: string | null;
+};
+
+export type StayRate = {
+  offerId: string | null;
+  name: string | null;
+  boardName: string | null;
+  boardType: string | null;
+  totalAmount: number | null;
+  currency: string | null;
+  cancellationPolicies: StayCancelPolicy;
+};
+
+export type StayOption = {
+  provider: "nuitee" | "travala";
+  hotelId: string;
+  offerId: string | null;
+  name: string | null;
+  address: string | null;
+  city: string | null;
+  country: string | null;
+  starRating: number | null;
+  rating: number | null;
+  latitude: number | null;
+  longitude: number | null;
+  mainPhoto: string | null;
+  rates: StayRate[];
+  refundableDelta: number | null;
+  currency: string | null;
+  paymentMethods: StayPaymentMethod[];
+  /** Mode A handoff / deep-link URL when Travis does not book in-app. */
+  bookingUrl: string | null;
+};

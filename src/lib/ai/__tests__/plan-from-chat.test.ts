@@ -14,6 +14,20 @@ describe("plan-from-chat tier selection", () => {
     expect(resolvePlanTier({ message }).tier).toBe("structured");
   });
 
+  it("does not escalate single-destination Tulum prose to multi-stop deep", () => {
+    const message = "Tulum with the friends";
+    expect(countTripStops(message)).toBe(1);
+    expect(detectPlanComplexity(message).escalate).toBe(false);
+    expect(resolvePlanTier({ message }).tier).toBe("structured");
+    expect(resolvePlanTier({ message }).reason).toBeNull();
+  });
+
+  it("ignores English want-to / go-to when counting stops", () => {
+    const message = "I want to go to Tulum with the friends for a week";
+    expect(countTripStops(message)).toBe(1);
+    expect(resolvePlanTier({ message }).tier).toBe("structured");
+  });
+
   it("escalates to deep for 3+ city chains", () => {
     const message = "NYC to Paris to Rome to Athens in May, keep it walkable";
     expect(countTripStops(message)).toBeGreaterThanOrEqual(3);

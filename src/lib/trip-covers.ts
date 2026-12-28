@@ -2,12 +2,17 @@
 
 export const MADRID_WEDDING_COVER = "/images/trips/madrid-wedding-cover.jpg";
 
-export const DEFAULT_TRIP_COVER = "/images/trips/destination-plaza.jpg";
+/** Brand-styled fallback for non-Madrid trips (not Plaza Mayor). */
+export const DEFAULT_TRIP_COVER = "/images/trips/destination-coast.jpg";
 
 const DESTINATION_PRESETS: Array<{ match: RegExp; url: string }> = [
   { match: /madrid|viñuelas|vinuelas|toledo/i, url: MADRID_WEDDING_COVER },
-  { match: /lisbon|lisboa|portugal/i, url: "/images/trips/destination-coast.jpg" },
-  { match: /tokyo|japan|kyoto/i, url: "/images/trips/destination-garden.jpg" },
+  {
+    match: /tulum|cancun|cancún|riviera maya|playa del carmen|cozumel|cabo|puerto vallarta|mexico/i,
+    url: "/images/trips/destination-coast.jpg",
+  },
+  { match: /lisbon|lisboa|portugal|ibiza|mallorca|faro|algarve/i, url: "/images/trips/destination-coast.jpg" },
+  { match: /tokyo|japan|kyoto|bali|bangkok|phuket/i, url: "/images/trips/destination-garden.jpg" },
   { match: /reykjav|iceland/i, url: "/images/trips/destination-garden.jpg" },
   { match: /spain|barcelona|seville|granada/i, url: "/images/trips/destination-madrid.jpg" },
 ];
@@ -16,7 +21,6 @@ const DESTINATION_PRESETS: Array<{ match: RegExp; url: string }> = [
 export const GENERATED_COVER_PRESETS = [
   MADRID_WEDDING_COVER,
   "/images/trips/destination-madrid.jpg",
-  "/images/trips/destination-plaza.jpg",
   "/images/trips/destination-coast.jpg",
   "/images/trips/destination-garden.jpg",
 ];

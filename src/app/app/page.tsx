@@ -65,69 +65,84 @@ function formatTripRange(startDate?: string, endDate?: string) {
 function TripCard({
   trip,
   members,
+  onArchive,
 }: {
   trip: Trip;
   members: HubMember[];
+  onArchive?: (shareCode: string) => void;
 }) {
   const coverSrc = resolveTripCover({
     coverImageUrl: trip.coverImageUrl,
     destination: trip.destination,
   });
   return (
-    <a
-      href={tripWorkspacePath(trip)}
-      className="group flex flex-col overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)] transition-[transform,background-color,box-shadow] active:scale-[0.99] [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--muted)_22%,var(--card))] [@media(hover:hover)]:hover:shadow-[var(--shadow-float)]"
-    >
-      <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={coverSrc}
-          alt=""
-          width={640}
-          height={400}
-          className="h-full w-full object-cover transition-transform duration-500 [@media(hover:hover)]:group-hover:scale-[1.03]"
-        />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/65 via-black/25 to-transparent" />
-        <p className="absolute bottom-3 left-4 right-4 truncate font-display text-lg font-bold text-white drop-shadow">
-          {(trip.destination || trip.name).split(",")[0]}
-        </p>
-      </div>
-      <div className="flex flex-1 flex-col gap-3 p-4 sm:p-5">
-        <div className="min-w-0">
-          <h3 className="truncate font-display text-lg font-bold tracking-tight">{trip.name}</h3>
-          <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
-            {formatTripRange(trip.startDate, trip.endDate)}
+    <div className="group relative flex flex-col overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)] transition-[transform,background-color,box-shadow] active:scale-[0.99] [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--muted)_22%,var(--card))] [@media(hover:hover)]:hover:shadow-[var(--shadow-float)]">
+      <a href={tripWorkspacePath(trip)} className="flex flex-1 flex-col">
+        <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={coverSrc}
+            alt=""
+            width={640}
+            height={400}
+            className="h-full w-full object-cover transition-transform duration-500 [@media(hover:hover)]:group-hover:scale-[1.03]"
+          />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/65 via-black/25 to-transparent" />
+          <p className="absolute bottom-3 left-4 right-4 truncate font-display text-lg font-bold text-white drop-shadow">
+            {(trip.destination || trip.name).split(",")[0]}
           </p>
         </div>
-        <div className="mt-auto flex items-center justify-between gap-3">
-          <div className="flex -space-x-2">
-            {members.slice(0, 5).map((m) => (
-              <span
-                key={m.id}
-                className="grid h-8 w-8 place-items-center rounded-full border-2 border-[var(--card)] text-[11px] font-bold text-white"
-                style={{ background: m.color }}
-                title={m.displayName}
-              >
-                {m.photoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={m.photoUrl} alt="" className="h-full w-full rounded-full object-cover" />
-                ) : (
-                  m.displayName.slice(0, 1)
-                )}
-              </span>
-            ))}
-            {members.length > 5 && (
-              <span className="grid h-8 w-8 place-items-center rounded-full border-2 border-[var(--card)] bg-[var(--muted)] text-[10px] font-bold text-[var(--foreground)]">
-                +{members.length - 5}
-              </span>
-            )}
+        <div className="flex flex-1 flex-col gap-3 p-4 sm:p-5">
+          <div className="min-w-0">
+            <h3 className="truncate font-display text-lg font-bold tracking-tight">{trip.name}</h3>
+            <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
+              {formatTripRange(trip.startDate, trip.endDate)}
+              {trip.currency ? ` · ${trip.currency}` : ""}
+            </p>
           </div>
-          <span className="text-lg font-light text-[var(--muted-foreground)]" aria-hidden>
-            ›
-          </span>
+          <div className="mt-auto flex items-center justify-between gap-3">
+            <div className="flex -space-x-2">
+              {members.slice(0, 5).map((m) => (
+                <span
+                  key={m.id}
+                  className="grid h-8 w-8 place-items-center rounded-full border-2 border-[var(--card)] text-[11px] font-bold text-white"
+                  style={{ background: m.color }}
+                  title={m.displayName}
+                >
+                  {m.photoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={m.photoUrl} alt="" className="h-full w-full rounded-full object-cover" />
+                  ) : (
+                    m.displayName.slice(0, 1)
+                  )}
+                </span>
+              ))}
+              {members.length > 5 && (
+                <span className="grid h-8 w-8 place-items-center rounded-full border-2 border-[var(--card)] bg-[var(--muted)] text-[10px] font-bold text-[var(--foreground)]">
+                  +{members.length - 5}
+                </span>
+              )}
+            </div>
+            <span className="text-lg font-light text-[var(--muted-foreground)]" aria-hidden>
+              ›
+            </span>
+          </div>
         </div>
-      </div>
-    </a>
+      </a>
+      {onArchive ? (
+        <button
+          type="button"
+          className="absolute right-3 top-3 rounded-full border border-white/25 bg-black/45 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur transition hover:bg-black/65"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onArchive(trip.shareCode);
+          }}
+        >
+          Archive
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -239,6 +254,23 @@ function AppHomePage() {
     await loadApiTrips();
     await new Promise((r) => setTimeout(r, 420));
   }, [reloadFromStorage, loadApiTrips]);
+
+  const archiveTrip = useCallback(
+    async (shareCode: string) => {
+      if (!shareCode) return;
+      if (!window.confirm("Archive this trip?")) return;
+      try {
+        const res = await fetch(`/api/trips/${encodeURIComponent(shareCode)}`, {
+          method: "DELETE",
+        });
+        const json = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+        if (res.ok && json?.ok) await loadApiTrips();
+      } catch {
+        /* ignore */
+      }
+    },
+    [loadApiTrips],
+  );
 
   usePullToRefresh({
     onRefresh: onPullRefresh,
@@ -414,7 +446,12 @@ function AppHomePage() {
             </h1>
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
               {trips.map((row) => (
-                <TripCard key={`${row.source}:${row.trip.id}`} trip={row.trip} members={row.members} />
+                <TripCard
+                  key={`${row.source}:${row.trip.id}`}
+                  trip={row.trip}
+                  members={row.members}
+                  onArchive={row.source === "postgres" ? archiveTrip : undefined}
+                />
               ))}
             </div>
           </section>

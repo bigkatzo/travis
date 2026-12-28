@@ -5,6 +5,7 @@ import {
   isGoogleMapsConfigured,
   isMapboxConfigured,
   isNuiteeConfigured,
+  isTravalaConfigured,
   getPublicMapboxToken,
 } from "@/lib/providers/env";
 
@@ -23,6 +24,7 @@ export async function GET() {
       providers: {
         duffel: isDuffelConfigured(),
         nuitee: isNuiteeConfigured(),
+        travala: isTravalaConfigured(),
         googleMaps: isGoogleMapsConfigured(),
         mapbox: isMapboxConfigured(),
         upstashRedis: isUpstashConfigured(),

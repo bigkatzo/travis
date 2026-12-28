@@ -33,6 +33,7 @@ import {
   searchFlights,
   type NormalizedFlightOffer,
 } from "@/lib/providers/duffel";
+import { flightSearchDestinations } from "@/lib/providers/flight-hubs";
 import {
   isGoogleMapsConfigured,
   searchPlaces,
@@ -44,6 +45,9 @@ import {
   searchStays,
   type NormalizedStayOption,
 } from "@/lib/providers/nuitee";
+import { searchAllStays, stayOptionToNormalized } from "@/lib/providers/stays";
+import { isTravalaConfigured } from "@/lib/providers/travala";
+import type { StayOption } from "@/lib/providers/stay-types";
 import type { ResolvedPlace } from "@/lib/ai/schemas";
 
 export type CuratedPlacePin = Omit<NormalizedPlacePin, "source"> & {
@@ -116,37 +120,6 @@ function inferDietsFromPlan(plan: TripQueryPlan): DietaryProfile[] {
   return diets;
 }
 
-export type ProviderUnitStatus =
-  | "ok"
-  | "empty"
-  | "timeout"
-  | "rate_limited"
-  | "error"
-  | "not_enabled"
-  | "skipped";
-
-export type ProviderUnitResult<T> = {
-  status: ProviderUnitStatus;
-  provider: string;
-  datePairId?: string;
-  results: T;
-  fetchedAt: string;
-  error?: string;
-};
-
-export type OrchestratorRecommendations = {
-  flights: ReturnType<typeof rankFlightOffers>;
-  stays: ReturnType<typeof rankStayOptions>;
-  places: CuratedPlacePin[];
-  friendPicks: CuratedPlacePin[];
-  diningHandoffs: CuratedPickHandoff[];
-  perPerson: {
-    cheapestFlight: number | null;
-    cheapestStay: number | null;
-    tripEstimate: number | null;
-  };
-};
-
 /** Pure helper: tag a Places hit as a friend recommendation with booking handoff. */
 export function tagFriendRecommendationPin(
   pin: NormalizedPlacePin,
@@ -203,7 +176,6 @@ export async function resolveFriendRecommendations(input: {
       }
     }
 
-    // Never block off-engine gems: keep the friend pick with booking handoff links.
     const handoff = buildCuratedPickHandoff({
       name: placeName,
       city,
@@ -257,6 +229,59 @@ export function collectUserRecommendationsFromPlan(
   return out;
 }
 
+/** Cap parallel Nuitee date-matrix calls to avoid "Rate limit exceeded for nuitee". */
+const NUITEE_DATE_CONCURRENCY = 2;
+
+async function mapPool<T, R>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  const results = new Array<R>(items.length);
+  let next = 0;
+  async function run() {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await worker(items[i]!, i);
+    }
+  }
+  await Promise.all(Array.from({ length: limit }, () => run()));
+  return results;
+}
+
+export type ProviderUnitStatus =
+  | "ok"
+  | "empty"
+  | "timeout"
+  | "rate_limited"
+  | "error"
+  | "not_enabled"
+  | "skipped";
+
+export type ProviderUnitResult<T> = {
+  status: ProviderUnitStatus;
+  provider: string;
+  datePairId?: string;
+  results: T;
+  fetchedAt: string;
+  error?: string;
+};
+
+export type OrchestratorRecommendations = {
+  flights: ReturnType<typeof rankFlightOffers>;
+  stays: ReturnType<typeof rankStayOptions>;
+  places: CuratedPlacePin[];
+  friendPicks: CuratedPlacePin[];
+  diningHandoffs: CuratedPickHandoff[];
+  perPerson: {
+    cheapestFlight: number | null;
+    cheapestStay: number | null;
+    tripEstimate: number | null;
+  };
+};
+
 export type OrchestratorResult = {
   plan: TripQueryPlan;
   recommendations: OrchestratorRecommendations;
@@ -265,6 +290,8 @@ export type OrchestratorResult = {
   providerStatus: ProviderUnitResult<unknown>[];
   flightsByDate: Record<string, NormalizedFlightOffer[]>;
   staysByDate: Record<string, NormalizedStayOption[]>;
+  /** Aggregated Nuitee + Travala stays (provider-tagged StayOption). */
+  stayOptionsByDate: Record<string, StayOption[]>;
 };
 
 export async function resolveLocation(
@@ -419,6 +446,7 @@ export async function runSearchOrchestrator(
   const providerStatus: ProviderUnitResult<unknown>[] = [];
   const flightsByDate: Record<string, NormalizedFlightOffer[]> = {};
   const staysByDate: Record<string, NormalizedStayOption[]> = {};
+  const stayOptionsByDate: Record<string, StayOption[]> = {};
   const flightTotals: Record<string, number | null> = {};
   const stayTotals: Record<string, number | null> = {};
 
@@ -428,67 +456,107 @@ export async function runSearchOrchestrator(
   const adults = plan.party.adults;
   const childrenAges = plan.party.childrenAges;
 
-  const flightUnits = plan.dates.matrix.map((pair) =>
-    settledUnit("duffel", pair.id, async () => {
-      if (!isDuffelConfigured() || !originIata || !destIata) {
-        throw new Error("Duffel not configured or places unresolved");
-      }
-      const passengers: Array<{
-        type: "adult" | "child" | "infant_without_seat";
-        age?: number;
-      }> = [
-        ...Array.from({ length: adults }, () => ({ type: "adult" as const })),
-        ...childrenAges.map((age) =>
-          age < 2
-            ? { type: "infant_without_seat" as const, age }
-            : { type: "child" as const, age },
-        ),
-      ];
-      const offers = await searchFlights({
-        slices: [
-          {
-            origin: originIata,
-            destination: destIata,
-            departureDate: pair.depart,
-          },
-          {
-            origin: destIata,
-            destination: originIata,
-            departureDate: pair.return,
-          },
-        ],
-        passengers,
-        cabinClass: plan.flights.cabinClass,
-        maxConnections: plan.flights.maxConnections ?? undefined,
-      });
-      return options.hideTestInventory
-        ? offers.filter((o) => !o.isTestInventory)
-        : offers;
-    }),
+  const passengers: Array<{
+    type: "adult" | "child" | "infant_without_seat";
+    age?: number;
+  }> = [
+    ...Array.from({ length: adults }, () => ({ type: "adult" as const })),
+    ...childrenAges.map((age) =>
+      age < 2
+        ? { type: "infant_without_seat" as const, age }
+        : { type: "child" as const, age },
+    ),
+  ];
+
+  const destCandidates = flightSearchDestinations(destIata);
+
+  const flightResults = await Promise.all(
+    plan.dates.matrix.map((pair) =>
+      settledUnit("duffel", pair.id, async () => {
+        if (!isDuffelConfigured() || !originIata || destCandidates.length === 0) {
+          throw new Error("Duffel not configured or places unresolved");
+        }
+        let best: NormalizedFlightOffer[] = [];
+        for (const destination of destCandidates) {
+          const offers = await searchFlights({
+            slices: [
+              {
+                origin: originIata,
+                destination,
+                departureDate: pair.depart,
+              },
+              {
+                origin: destination,
+                destination: originIata,
+                departureDate: pair.return,
+              },
+            ],
+            passengers,
+            cabinClass: plan.flights.cabinClass,
+            maxConnections: plan.flights.maxConnections ?? undefined,
+          });
+          const filtered = options.hideTestInventory
+            ? offers.filter((o) => !o.isTestInventory)
+            : offers;
+          if (filtered.length > 0) {
+            best = filtered;
+            break;
+          }
+          // Keep test inventory from the primary airport if hubs also empty.
+          if (!options.hideTestInventory && offers.length > 0 && best.length === 0) {
+            best = offers;
+          }
+        }
+        return best;
+      }),
+    ),
   );
 
-  const stayUnits = plan.dates.matrix.map((pair) =>
-    settledUnit("nuitee", pair.id, async () => {
-      if (!isNuiteeConfigured()) {
-        throw new Error("Nuitee not configured");
-      }
-      return searchStays({
-        checkin: pair.depart,
-        checkout: pair.return,
-        currency: plan.currency,
-        occupancies: plan.party.rooms.map((r) => ({
-          adults: r.adults,
-          children: r.children,
-        })),
-        placeId: placeId ?? undefined,
-        cityName: placeId ? undefined : plan.destination.raw,
-        countryCode: plan.destination.countryCode ?? undefined,
-        latitude: plan.destination.nuitee?.latitude ?? undefined,
-        longitude: plan.destination.nuitee?.longitude ?? undefined,
-        limit: 20,
-        roomMapping: true,
-      });
-    }),
+  // placeId alone returns live stays; sending lat/lng with placeId makes Nuitee
+  // return 0 results. Only fall back to coords when placeId is absent.
+  const stayCoords =
+    placeId
+      ? { latitude: undefined, longitude: undefined }
+      : {
+          latitude: plan.destination.nuitee?.latitude ?? undefined,
+          longitude: plan.destination.nuitee?.longitude ?? undefined,
+        };
+
+  const stayResults = await mapPool(
+    plan.dates.matrix,
+    NUITEE_DATE_CONCURRENCY,
+    (pair) =>
+      settledUnit(
+        isNuiteeConfigured() || isTravalaConfigured() ? "stays" : "nuitee",
+        pair.id,
+        async () => {
+          if (!isNuiteeConfigured() && !isTravalaConfigured()) {
+            throw new Error("No stay providers configured");
+          }
+          const aggregated = await searchAllStays({
+            checkin: pair.depart,
+            checkout: pair.return,
+            currency: plan.currency,
+            occupancies: plan.party.rooms.map((r) => ({
+              adults: r.adults,
+              children: r.children,
+            })),
+            placeId: placeId ?? undefined,
+            cityName: placeId ? undefined : plan.destination.raw,
+            countryCode: plan.destination.countryCode ?? undefined,
+            latitude: stayCoords.latitude,
+            longitude: stayCoords.longitude,
+            location: plan.destination.label || plan.destination.raw,
+            limit: 20,
+            roomMapping: true,
+            providers: [
+              ...(isNuiteeConfigured() ? (["nuitee"] as const) : []),
+              ...(isTravalaConfigured() ? (["travala"] as const) : []),
+            ],
+          });
+          return aggregated.stays;
+        },
+      ),
   );
 
   const pinUnit = settledUnit("nuitee:min-rates", plan.dates.matrix[0]?.id, async () => {
@@ -507,6 +575,8 @@ export async function runSearchOrchestrator(
       placeId: placeId ?? undefined,
       cityName: placeId ? undefined : plan.destination.raw,
       countryCode: plan.destination.countryCode ?? undefined,
+      latitude: stayCoords.latitude,
+      longitude: stayCoords.longitude,
       minRatesOnly: true,
       limit: 30,
     });
@@ -524,10 +594,10 @@ export async function runSearchOrchestrator(
       throw new Error("Google Maps not configured");
     }
     const queries = buildPlacesSearchQueries(plan);
-    const primary = queries[0]?.q
-      || `${plan.destination.label} Michelin Bib Gourmand restaurants`;
+    const primary =
+      queries[0]?.q ||
+      `${plan.destination.label} Michelin Bib Gourmand restaurants`;
     const places = await searchPlaces({ q: primary });
-    // Tag results with discovery mix + regional dining booking handoffs.
     const tag = queries[0]?.tag;
     const cue = queries[0]?.editorialCue;
     return places.map((p) => {
@@ -566,14 +636,11 @@ export async function runSearchOrchestrator(
     }),
   );
 
-  const [flightResults, stayResults, pinResult, placesResult, friendResult] =
-    await Promise.all([
-      Promise.all(flightUnits),
-      Promise.all(stayUnits),
-      pinUnit,
-      placesUnit,
-      friendUnit,
-    ]);
+  const [pinResult, placesResult, friendResult] = await Promise.all([
+    pinUnit,
+    placesUnit,
+    friendUnit,
+  ]);
 
   for (const unit of flightResults) {
     providerStatus.push(unit);
@@ -591,23 +658,26 @@ export async function runSearchOrchestrator(
   for (const unit of stayResults) {
     providerStatus.push(unit);
     if (unit.datePairId && unit.status === "ok") {
-      let stays = unit.results as NormalizedStayOption[];
+      let stayOptions = unit.results as StayOption[];
       if (plan.stays.refundablePreference === "required") {
-        stays = stays.filter((s) =>
+        stayOptions = stayOptions.filter((s) =>
           s.rates.some((r) => r.cancellationPolicies.refundableTag === "RFN"),
         );
       }
       if (typeof plan.stays.minStars === "number") {
-        stays = stays.filter(
+        stayOptions = stayOptions.filter(
           (s) => (s.starRating ?? 0) >= (plan.stays.minStars ?? 0),
         );
       }
+      stayOptionsByDate[unit.datePairId] = stayOptions;
+      const stays = stayOptions.map(stayOptionToNormalized);
       staysByDate[unit.datePairId] = stays;
       const prices = stays
         .flatMap((s) => s.rates.map((r) => r.totalAmount))
         .filter((n): n is number => typeof n === "number");
       stayTotals[unit.datePairId] = prices.length ? Math.min(...prices) : null;
     } else if (unit.datePairId) {
+      stayOptionsByDate[unit.datePairId] = [];
       staysByDate[unit.datePairId] = [];
       stayTotals[unit.datePairId] = null;
     }
@@ -678,7 +748,6 @@ export async function runSearchOrchestrator(
             }))
         : [];
 
-  // Friend picks always float to the top; never blocked if unbookable in-app.
   const places = [...friendPicks, ...editorialPlaces];
   const diningHandoffs = places
     .map((p) => p.handoff)
@@ -712,5 +781,6 @@ export async function runSearchOrchestrator(
     providerStatus,
     flightsByDate,
     staysByDate,
+    stayOptionsByDate,
   };
 }

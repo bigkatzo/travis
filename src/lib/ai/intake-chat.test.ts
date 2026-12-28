@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  contextChipsForBeat,
   extractProfilePatchFromText,
+  normalizeNullableProfilePatch,
+  parseIntakeLlmObject,
   runIntakeChatTurn,
 } from "@/lib/ai/intake-chat";
 import {
@@ -40,6 +43,206 @@ describe("TripProfile extraction", () => {
     expect(patch.destinations || []).toHaveLength(0);
     expect(patch.vibe).toBe("chill_beach");
     expect(patch.attendees?.travelerCount).toBe(4);
+    expect(patch.audience).toBe("friends");
+  });
+
+  it('recognizes "Tulum with the friends" destination and audience', () => {
+    const patch = extractProfilePatchFromText(
+      "Tulum with the friends",
+      createEmptyTripProfile(),
+    );
+    expect(patch.destination).toBe("Tulum");
+    expect(patch.destinations).toEqual(["Tulum"]);
+    expect(patch.audience).toBe("friends");
+  });
+
+  it("recognizes known destinations and audience phrases", () => {
+    expect(
+      extractProfilePatchFromText("trip to Kyoto", createEmptyTripProfile())
+        .destination,
+    ).toBe("Kyoto");
+    expect(
+      extractProfilePatchFromText("going to Cartagena", createEmptyTripProfile())
+        .destination,
+    ).toBe("Cartagena");
+    expect(
+      extractProfilePatchFromText("Ibiza boys trip", createEmptyTripProfile()),
+    ).toMatchObject({ destination: "Ibiza", purpose: "boys_trip" });
+    expect(
+      extractProfilePatchFromText("Bali girls trip", createEmptyTripProfile()),
+    ).toMatchObject({ destination: "Bali", purpose: "girls_trip" });
+    expect(
+      extractProfilePatchFromText("solo Aspen", createEmptyTripProfile()),
+    ).toMatchObject({ destination: "Aspen", audience: "solo" });
+    expect(
+      extractProfilePatchFromText(
+        "family trip to Cancun",
+        createEmptyTripProfile(),
+      ),
+    ).toMatchObject({ destination: "Cancun", audience: "family" });
+  });
+
+  it('extracts origin from "from / flying from / out of" phrases', () => {
+    expect(
+      extractProfilePatchFromText(
+        "from Mexico City",
+        createEmptyTripProfile(),
+      ),
+    ).toMatchObject({ origin: "Mexico City", origins: ["Mexico City"] });
+    expect(
+      extractProfilePatchFromText(
+        "flying from CDMX",
+        createEmptyTripProfile(),
+      ).origin,
+    ).toBe("Mexico City");
+    expect(
+      extractProfilePatchFromText(
+        "leaving from Miami",
+        createEmptyTripProfile(),
+      ).origin,
+    ).toBe("Miami");
+    expect(
+      extractProfilePatchFromText("out of NYC", createEmptyTripProfile())
+        .origin,
+    ).toBe("New York");
+    expect(
+      extractProfilePatchFromText(
+        "Tulum with friends, flying from CDMX",
+        createEmptyTripProfile(),
+      ),
+    ).toMatchObject({
+      destination: "Tulum",
+      origin: "Mexico City",
+      audience: "friends",
+    });
+  });
+});
+
+describe("intake meta.fallbackReason", () => {
+  it("reports ai-gateway-not-configured when offline", async () => {
+    const turn = await runIntakeChatTurn({
+      messages: [{ role: "user", content: "Tulum with the friends" }],
+    });
+    expect(turn.meta.usedLlm).toBe(false);
+    expect(turn.meta.fallbackReason).toBe("ai-gateway-not-configured");
+  });
+});
+
+describe("Tulum with the friends intake turn", () => {
+  it("does not ask Where are we headed and keeps concierge chips", async () => {
+    const turn = await runIntakeChatTurn({
+      messages: [{ role: "user", content: "Tulum with the friends" }],
+    });
+
+    expect(turn.profile.destination).toBe("Tulum");
+    expect(turn.profile.audience).toBe("friends");
+    expect(turn.assistantMessage.toLowerCase()).toContain("tulum");
+    expect(turn.assistantMessage).not.toMatch(/Where are we headed/i);
+    expect(turn.assistantMessage.toLowerCase()).toMatch(
+      /aldea zama|la veleta|beach club|cenote|cun|tqo|villa/,
+    );
+    expect(turn.suggestions).toHaveLength(3);
+    expect(turn.suggestions.join(" ")).not.toMatch(/Lisbon|Mexico City|somewhere warm/i);
+    expect(turn.suggestions).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/Beach clubs \+ cenotes|Quiet villa week|Mix of both/i),
+      ]),
+    );
+  });
+
+  it("switches chips by beat after vibe is known", async () => {
+    const first = await runIntakeChatTurn({
+      messages: [{ role: "user", content: "Tulum with the friends" }],
+    });
+    const second = await runIntakeChatTurn({
+      messages: [
+        { role: "user", content: "Tulum with the friends" },
+        { role: "assistant", content: first.assistantMessage },
+        { role: "user", content: "Quiet villa week" },
+      ],
+      profile: first.profile,
+    });
+    expect(second.profile.vibe).toBeTruthy();
+    expect(second.suggestions).toHaveLength(3);
+    expect(second.suggestions.join(" ")).not.toMatch(
+      /Lisbon|Mexico City|somewhere warm/i,
+    );
+    // After vibe, local arc asks headcount or dates with matching chips.
+    expect(
+      second.suggestions.some((s) =>
+        /friends|couples|weekend|days|month|just us/i.test(s),
+      ),
+    ).toBe(true);
+  });
+
+  it("includes Mexico City on Tulum origin chips", () => {
+    const chips = contextChipsForBeat("origin", {
+      ...createEmptyTripProfile(),
+      destination: "Tulum",
+      destinations: ["Tulum"],
+      audience: "friends",
+    });
+    expect(chips).toEqual(["Mexico City", "New York", "Miami"]);
+  });
+});
+
+describe("nullable LLM schema normalization", () => {
+  it("parses partial nullable structured responses without wiping fields", () => {
+    const parsed = parseIntakeLlmObject({
+      assistantMessage: "Tulum with friends. Want a villa week or beach clubs?",
+      profilePatch: {
+        purpose: null,
+        vibe: null,
+        activities: null,
+        audience: "friends",
+        attendees: null,
+        origin: null,
+        origins: null,
+        destination: "Tulum",
+        destinations: ["Tulum"],
+        destinationOpen: false,
+        dates: null,
+        budget: null,
+        stayStyle: null,
+        nonNegotiables: null,
+        title: null,
+      },
+      suggestions: ["Beach clubs + cenotes", "Chill villa week", "4-5 days"],
+      readyForApproval: false,
+    });
+
+    expect(parsed.profilePatch.destination).toBe("Tulum");
+    expect(parsed.profilePatch.audience).toBe("friends");
+    expect(parsed.profilePatch.origin).toBeNull();
+    expect(parsed.profilePatch.dates).toBeNull();
+
+    const patch = normalizeNullableProfilePatch(parsed.profilePatch);
+    expect(patch.destination).toBe("Tulum");
+    expect(patch.audience).toBe("friends");
+    expect(patch.origin).toBeUndefined();
+    expect(patch.dates).toBeUndefined();
+
+    const prior = mergeTripProfile(createEmptyTripProfile(), {
+      origin: "New York",
+      origins: ["New York"],
+    });
+    const merged = mergeTripProfile(prior, patch);
+    expect(merged.origin).toBe("New York");
+    expect(merged.destination).toBe("Tulum");
+    expect(merged.audience).toBe("friends");
+  });
+
+  it("accepts sparse objects missing nested keys via parseIntakeLlmObject", () => {
+    const parsed = parseIntakeLlmObject({
+      assistantMessage: "Got the friends trip vibe.",
+      profilePatch: {
+        destination: "Cabo",
+      },
+      suggestions: ["4-5 days"],
+    });
+    expect(parsed.profilePatch.destination).toBe("Cabo");
+    expect(parsed.profilePatch.audience).toBeNull();
+    expect(parsed.readyForApproval).toBe(false);
   });
 });
 

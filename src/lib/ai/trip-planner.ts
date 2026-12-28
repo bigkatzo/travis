@@ -136,7 +136,6 @@ export function ensureFutureDateRange(
   let depart = start;
   let ret = end;
   let bumped = false;
-  // Keep the span; shift whole range forward one year until depart is not in the past.
   while (depart < today) {
     const startDate = parseIso(depart);
     const endDate = parseIso(ret);
@@ -145,7 +144,6 @@ export function ensureFutureDateRange(
     depart = formatIso(startDate);
     ret = formatIso(endDate);
     bumped = true;
-    // Safety: avoid infinite loops on malformed clocks.
     if (startDate.getUTCFullYear() > parseIso(today).getUTCFullYear() + 5) break;
   }
   if (ret <= depart) {
@@ -177,7 +175,7 @@ export function resolveFuzzyMonthRange(
 
   const explicitYear = lower.match(/\b(20\d{2})\b/)?.[1];
   const todayDate = parseIso(today);
-  let year = explicitYear
+  const year = explicitYear
     ? Number(explicitYear)
     : todayDate.getUTCFullYear();
 
@@ -195,16 +193,10 @@ export function resolveFuzzyMonthRange(
   };
 
   let range = build(year);
-  if (!explicitYear) {
-    const guarded = ensureFutureDateRange(range.start, range.end, today);
-    range = { start: guarded.start, end: guarded.end };
-  } else {
-    const guarded = ensureFutureDateRange(range.start, range.end, today);
-    range = { start: guarded.start, end: guarded.end };
-  }
+  const guarded = ensureFutureDateRange(range.start, range.end, today);
+  range = { start: guarded.start, end: guarded.end };
 
-  const monthLabel =
-    monthKey.charAt(0).toUpperCase() + monthKey.slice(1);
+  const monthLabel = monthKey.charAt(0).toUpperCase() + monthKey.slice(1);
   const label = [qualifier, monthLabel, range.start.slice(0, 4)]
     .filter(Boolean)
     .join(" ")
@@ -215,10 +207,9 @@ export function resolveFuzzyMonthRange(
 }
 
 /** Apply future-year guard to any draft-like date pair. */
-export function guardDraftDates<T extends {
-  anchorDepart: string;
-  anchorReturn: string;
-}>(draft: T, today: string = todayUtcIso()): T {
+export function guardDraftDates<
+  T extends { anchorDepart: string; anchorReturn: string },
+>(draft: T, today: string = todayUtcIso()): T {
   const guarded = ensureFutureDateRange(
     draft.anchorDepart,
     draft.anchorReturn,
@@ -230,6 +221,33 @@ export function guardDraftDates<T extends {
     anchorDepart: guarded.start,
     anchorReturn: guarded.end,
   };
+}
+
+/**
+ * Strip fabricated couples unless the user explicitly mentioned couples.
+ * "6 of us" / "Tulum with the friends" must stay friends, never "3 couples".
+ */
+export function sanitizePartyAssumptions<
+  T extends { couples?: number; solos?: number; travelers?: number },
+>(draft: T, message: string): T {
+  const lower = message.toLowerCase();
+  const explicitCouples =
+    /\b\d+\s+couples?\b/.test(lower) ||
+    /\bcouple\b/.test(lower) ||
+    /\bhoneymoon\b|\banniversary\b|\bromantic\b/.test(lower);
+  if (explicitCouples) return draft;
+  if ((draft.couples ?? 0) > 0) {
+    const travelers =
+      draft.travelers ??
+      (draft.couples || 0) * 2 + (draft.solos || 0);
+    return {
+      ...draft,
+      couples: 0,
+      solos: travelers || draft.solos || 0,
+      travelers,
+    };
+  }
+  return draft;
 }
 
 /**
@@ -946,33 +964,6 @@ export async function parseTripDraftFromChat(
   }
 }
 
-/**
- * Strip fabricated couples unless the user explicitly mentioned couples.
- * "6 of us" / "Tulum with the friends" must stay friends, never "3 couples".
- */
-export function sanitizePartyAssumptions<
-  T extends { couples?: number; solos?: number; travelers?: number },
->(draft: T, message: string): T {
-  const lower = message.toLowerCase();
-  const explicitCouples =
-    /\b\d+\s+couples?\b/.test(lower) ||
-    /\bcouple\b/.test(lower) ||
-    /\bhoneymoon\b|\banniversary\b|\bromantic\b/.test(lower);
-  if (explicitCouples) return draft;
-  if ((draft.couples ?? 0) > 0) {
-    const travelers =
-      draft.travelers ??
-      (draft.couples || 0) * 2 + (draft.solos || 0);
-    return {
-      ...draft,
-      couples: 0,
-      solos: travelers || draft.solos || 0,
-      travelers,
-    };
-  }
-  return draft;
-}
-
 const PATCH_SYSTEM = `You are Travis. Produce a TripQueryPlanPatch for a follow-up chat message.
 Only include fields that change. Set baseRevision exactly as provided.
 reason should be a short restatement for the chat reply. No long em dashes.
@@ -1088,19 +1079,25 @@ export function heuristicDraftFromMessage(
 
   const couplesMatch = lower.match(/(\d+)\s+couples?/);
   const friendsMatch = lower.match(/(\d+)\s+(?:friends?|solos?)/);
-  const peopleMatch =
-    lower.match(/\b(\d{1,2})\s*(?:people|of us|travelers|pax)\b/) ||
-    lower.match(/\b(?:group of|party of|crew of)\s*(\d{1,2})\b/);
+  const travelersMatch = lower.match(
+    /(\d+)\s*(?:people|friends|guys|girls|of us|travelers?|pax)\b/,
+  );
+  const currencyMatch = message.match(/\b(USD|EUR|GBP|ILS|AED|CAD|AUD|MXN)\b/i);
   const couples = couplesMatch ? Number(couplesMatch[1]) : 0;
   const solos = friendsMatch
     ? Number(friendsMatch[1])
-    : couples === 0 && peopleMatch
-      ? Number(peopleMatch[1])
+    : couples === 0 && travelersMatch
+      ? Number(travelersMatch[1])
       : 0;
   const travelers =
     couples * 2 + solos ||
-    (peopleMatch ? Number(peopleMatch[1]) : 0) ||
+    (travelersMatch ? Number(travelersMatch[1]) : 0) ||
     (lower.includes("solo") ? 1 : 0);
+  const mexicoDest =
+    /mexico|tulum|cancun|cancún|cabo|oaxaca|riviera maya|playa del carmen/i.test(
+      message,
+    );
+  const currency = (currencyMatch?.[1] || (mexicoDest ? "MXN" : "USD")).toUpperCase();
 
   const flex = /give or take|flex|around|plus or minus|\+\/-|\+\/\-|day either/i.test(
     message,
@@ -1140,10 +1137,7 @@ export function heuristicDraftFromMessage(
     throw new TripDraftIncompleteError(missing);
   }
 
-  // travelers still required for schema; if unknown leave a safe 2 only when dates/places exist
-  // and the user said nothing about party size? Prefer explicit count.
   const safeTravelers = travelers > 0 ? travelers : 2;
-
   const friendRecs = extractUserRecommendations(message);
 
   return TripQueryDraftSchema.parse({
@@ -1154,8 +1148,11 @@ export function heuristicDraftFromMessage(
     flexibilityDays: flex,
     travelers: safeTravelers,
     couples,
-    solos: couples > 0 ? solos : solos || (safeTravelers > 0 && couples === 0 ? safeTravelers : 0),
-    currency: "USD",
+    solos:
+      couples > 0
+        ? solos
+        : solos || (safeTravelers > 0 && couples === 0 ? safeTravelers : 0),
+    currency,
     refundablePreference: /free cancellation|refundable/i.test(message)
       ? "prefer"
       : "prefer",

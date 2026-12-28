@@ -58,11 +58,17 @@ const nextConfig: NextConfig = {
         value: "public, max-age=3600, stale-while-revalidate=86400",
       },
     ];
-    // Production security headers. No CSP here so Stripe Elements, Mapbox,
-    // Google Maps, and Supabase assets keep working without allowlist drift.
+    // Production security headers. frame-ancestors 'self' + SAMEORIGIN so the
+    // Captain workspace can embed same-origin /plan while still blocking
+    // cross-origin framing. Broader CSP script/style allowlists stay out so
+    // Stripe Elements, Mapbox, Google Maps, and Supabase assets keep working.
     const securityHeaders = [
       { key: "X-Content-Type-Options", value: "nosniff" },
-      { key: "X-Frame-Options", value: "DENY" },
+      { key: "X-Frame-Options", value: "SAMEORIGIN" },
+      {
+        key: "Content-Security-Policy",
+        value: "frame-ancestors 'self'",
+      },
       {
         key: "Referrer-Policy",
         value: "strict-origin-when-cross-origin",

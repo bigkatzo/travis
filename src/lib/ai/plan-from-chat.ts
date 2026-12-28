@@ -40,17 +40,49 @@ export type PlanFromChatResult = {
 const COMPLEX_SIGNAL =
   /\b(multi[- ]?city|multi[- ]?stop|visa|dietary|kosher|halal|vegan|allerg(?:y|ies)|trade[- ]?off|tradeoff|group budget|conflicting|itinerary across|stopover)\b/i;
 
+/** English "to" that is not a city-chain separator (want to / go to / need to…). */
+const ENGLISH_TO =
+  /\b(?:want|going|need|like|have|plan|hoping|looking|ought|used|able|try|trying|get|ready|about|how|where|when|what|who|something|nothing|everything|anything)\s+to\b/gi;
+
 /**
- * Count distinct city / stop mentions (via "X to Y to Z", arrows,
- * or explicit "N cities/stops").
+ * Count distinct destination cities / stops the traveler actually asked for.
+ * Origin -> destination alone is one leg (2 place tokens) and is not multi-stop.
+ * Triggers only for 2+ destination cities (3+ place tokens in a city chain),
+ * explicit "N cities/stops", or arrow chains.
+ *
+ * Avoids false positives from English "want to go to Tulum with the friends".
  */
 export function countTripStops(message: string): number {
   const withoutDates = message.replace(/\d{4}-\d{2}-\d{2}/g, " ");
   const listed = withoutDates.match(/\b(\d+)\s+(?:cities|stops|destinations)\b/i);
   if (listed) return Number(listed[1]);
 
-  const segments = withoutDates
-    .split(/\s*(?:->|→|➜)\s*|\s+to\s+/i)
+  // Neutralize English infinitive "to" before splitting city chains.
+  const normalized = withoutDates.replace(ENGLISH_TO, " ");
+
+  const arrowParts = normalized
+    .split(/\s*(?:->|→|➜)\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (arrowParts.length >= 2) {
+    return countPlaceTokens(arrowParts.join(" to "));
+  }
+
+  // Require a clear City to City (+ to City…) pattern with capitalized place names
+  // or IATA-like tokens; ignore prose "trip to Tulum with friends".
+  const chain = normalized.match(
+    /\b([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,32}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,32}){0,2})\s+to\s+([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,32}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,32}){0,2}(?:\s+to\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,32}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,32}){0,2})*)\b/,
+  );
+  if (!chain) return 1;
+
+  return countPlaceTokens(`${chain[1]} to ${chain[2]}`);
+}
+
+function countPlaceTokens(chain: string): number {
+  const skip =
+    /^(for|the|a|an|and|with|around|give|take|day|days|from|our|my|we|us|group|then|via|trip|plan|want|go|going|need|like|have|friends?|family|wedding|somewhere|europe|week|nights?)$/i;
+  const segments = chain
+    .split(/\s+to\s+/i)
     .map((s) =>
       s
         .trim()
@@ -62,13 +94,7 @@ export function countTripStops(message: string): number {
       if (s.length < 2 || s.length > 48) return false;
       if (!/[A-Za-zÀ-ÿ]/.test(s)) return false;
       if (/^\d/.test(s)) return false;
-      if (
-        /^(for|the|a|an|and|with|around|give|take|day|days|from|our|my|we|us|group|then|via)$/i.test(
-          s,
-        )
-      ) {
-        return false;
-      }
+      if (skip.test(s)) return false;
       return true;
     });
 
@@ -77,7 +103,7 @@ export function countTripStops(message: string): number {
     const key = seg.toLowerCase();
     if (!unique.includes(key)) unique.push(key);
   }
-  return unique.length;
+  return Math.max(1, unique.length);
 }
 
 /** Heuristic: escalate structured -> deep for complex multi-city / trade-off planning. */
@@ -87,6 +113,7 @@ export function detectPlanComplexity(message: string): {
 } {
   const reasons: string[] = [];
   const stops = countTripStops(message);
+  // Origin + 2 destinations (or 3+ place tokens) is a real multi-stop itinerary.
   if (stops >= 3) {
     reasons.push(`multi-stop itinerary (${stops} stops)`);
   }
