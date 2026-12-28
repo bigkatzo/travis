@@ -8,6 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "verify:plan-layout": "node scripts/verify-plan-layout.mjs",
@@ -27,6 +29,7 @@
     "@supabase/supabase-js": "^2.121.0",
     "@ui-sdk/core": "^0.1.0-beta.13",
     "@ui-sdk/react": "^0.1.0-beta.13",
+    "@upstash/redis": "^1.41.1",
     "better-auth": "1.7.32",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -57,7 +60,8 @@
     "eslint-config-next": "16.5.3",
     "playwright": "^1.66.1",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.4"
   },
-  "description": "Travis \u2014 travel, made multiplayer"
+  "description": "Travis - travel, made multiplayer"
 }
