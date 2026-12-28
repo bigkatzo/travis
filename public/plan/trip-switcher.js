@@ -171,13 +171,12 @@ function buildTripList(activeTrip) {
   const madridActive =
     activeId === MADRID_CANONICAL_ID || ACTIVE_PLAN_IDS.has(activeId);
 
-  const live = typeof window !== "undefined" ? window.__TRAVIS_LIVE_TRIP : null;
   const madrid = {
     id: MADRID_CANONICAL_ID,
-    shortName: live ? live.madrid.location : activeTrip.location || activeTrip.city || "Madrid",
-    title: live ? live.madrid.name : activeTrip.name || "Rafa & Maia · Madrid",
-    dates: live ? live.madrid.dateLabel : activeTrip.dateLabel || "May 2027",
-    cover: live ? live.madrid.cover : madridCover(activeTrip),
+    shortName: activeTrip.location || activeTrip.city || "Madrid",
+    title: activeTrip.name || "Rafa & Maia · Madrid",
+    dates: activeTrip.dateLabel || "May 2027",
+    cover: madridCover(activeTrip),
     color: "#19C76B",
     plan: true,
     active: madridActive,
@@ -205,20 +204,6 @@ function buildTripList(activeTrip) {
     });
   }
 
-  if (live) {
-    const current = {
-      id: live.slug,
-      shortName: live.place,
-      title: activeTrip.name || live.place,
-      dates: formatRange(live.start, live.end, activeTrip.dateLabel),
-      cover: live.cover,
-      color: "#65B8F5",
-      plan: true,
-      active: true,
-      href: `/t/${live.slug}`,
-    };
-    return [current, madrid, ...others.filter((t) => t.id !== live.slug)];
-  }
   return [madrid, ...others];
 }
 

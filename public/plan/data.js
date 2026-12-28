@@ -3040,24 +3040,3 @@ export const ACTIVITY_SLOTS = [
   { "id": "sun-day", "label": "Sun 30 May · daytime", "when": "Before the wedding (18:30)", "date": "2027-05-30", "options": ["route-coffee","rec-mr-clima-cafecito","route-retiro","route-art","rec-mr-federal-cafe","rec-mr-casa-dani"] },
   { "id": "departure", "label": "Departure day", "when": "Before the flight home", "edge": "departure", "options": ["route-coffee","rec-mr-nuna-coffee-shop","rec-mr-alma-nomad-bakery","route-retiro","route-shopping"] }
 ];
-
-/* Live Postgres trips replace these catalogs before any importer evaluates. */
-export let LIVE_TRIP = null;
-if (typeof window !== "undefined" && typeof location !== "undefined") {
-  let loc = location;
-  try { if (window.top && window.top !== window && window.top.location.origin === location.origin) loc = window.top.location; } catch {}
-  const m = loc.pathname.match(/^\/t\/([A-Za-z0-9_-]+)/);
-  const key = m ? m[1].toLowerCase().replace(/[\s_-]+/g, "") : "";
-  if (key && key !== "mad9k4x7p2q" && key !== "madr27") {
-    const { liveCodeFromLocation, hydrateLiveTrip } = await import("/plan/live-trip.js");
-    const code = liveCodeFromLocation(loc);
-    if (!code) document.documentElement.classList.remove("live-trip-pending");
-    if (code) {
-      LIVE_TRIP = await hydrateLiveTrip(code, {
-        TRIP, PROFILES, DATE_WINDOWS, PHOTOS, FLIGHTS, STAYS, PACKAGES, DEMO_EXPENSES,
-        VENUE, ATTRACTIONS, EXPLORE_ACTIVITIES, RECOMMENDATIONS, COUPLE_ROUTES,
-        WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS,
-      });
-    }
-  }
-}

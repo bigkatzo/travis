@@ -64,7 +64,7 @@ export function loadCalendarStore() {
   try {
     let text = localStorage.getItem(CAL_STORAGE_KEY);
     // Migrate pre-#48 unscoped calendar once into the trip-scoped key.
-    if (text == null && !window.__TRAVIS_LIVE_TRIP) {
+    if (text == null) {
       const legacy = localStorage.getItem("travis_calendar_v1");
       if (legacy != null) {
         try { localStorage.setItem(CAL_STORAGE_KEY, legacy); } catch {}
