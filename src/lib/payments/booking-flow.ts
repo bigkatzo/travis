@@ -7,9 +7,11 @@ import type { TravisDb } from "@/db";
 import { schema } from "@/db";
 import {
   assertPositiveIntegerCents,
+  LedgerValidationError,
   type LedgerSplit,
   validateSplits,
 } from "@/lib/ledger/tab";
+import { sendBookingConfirmationForBooking } from "@/lib/email/booking-confirmation";
 import {
   capturePaymentIntent,
   createManualCapturePaymentIntent,
@@ -23,6 +25,47 @@ import {
 import type Stripe from "stripe";
 
 type StripeClient = Stripe;
+
+export class IdempotencyOwnershipError extends LedgerValidationError {
+  constructor(message = "idempotencyKey is already in use for another booking or trip") {
+    super(message);
+    this.name = "IdempotencyOwnershipError";
+  }
+}
+
+/** Ensure an existing ledger row belongs to the same trip + booking. */
+export function assertLedgerIdempotencyOwnership(
+  existing: {
+    tripId: string;
+    bookingId?: string | null;
+    entryType?: string;
+  },
+  expected: {
+    tripId: string;
+    bookingId: string;
+    entryType?: string;
+  },
+): void {
+  if (existing.tripId !== expected.tripId) {
+    throw new IdempotencyOwnershipError(
+      "idempotencyKey is already in use for another trip",
+    );
+  }
+  if (existing.bookingId && existing.bookingId !== expected.bookingId) {
+    throw new IdempotencyOwnershipError(
+      "idempotencyKey is already in use for another booking",
+    );
+  }
+  if (
+    expected.entryType &&
+    existing.entryType &&
+    existing.entryType !== expected.entryType
+  ) {
+    throw new IdempotencyOwnershipError(
+      "idempotencyKey is already in use for a different ledger entry type",
+    );
+  }
+}
 
 export type CreateBookingHoldInput = {
   tripId: string;
@@ -140,7 +183,14 @@ export async function captureBookingHold(
       .from(schema.ledgerEntries)
       .where(eq(schema.ledgerEntries.idempotencyKey, input.idempotencyKey))
       .limit(1);
-    if (existing) return { booking, ledgerId: existing.id };
+    if (existing) {
+      assertLedgerIdempotencyOwnership(existing, {
+        tripId: booking.tripId,
+        bookingId: booking.id,
+        entryType: "booking_charge",
+      });
+      return { booking, ledgerId: existing.id };
+    }
   }
 
   const amountCents = input.amountToCapture ?? booking.amountCents;
@@ -169,6 +219,14 @@ export async function captureBookingHold(
     note: input.note ?? null,
     idempotencyKey: input.idempotencyKey,
   });
+
+  // Confirmation email is also triggered from the Stripe webhook; fire here so
+  // Captains who capture via the API still get a confirmation when webhooks lag.
+  try {
+    await sendBookingConfirmationForBooking(db, updated);
+  } catch (error) {
+    console.error("[travis/payments] confirmation email failed", error);
+  }
 
   return { booking: updated, ledgerId };
 }
@@ -228,17 +286,25 @@ export async function refundBooking(
   }
 
   // Idempotency: return an already-recorded refund before calling Stripe again.
+  // Ownership check prevents cross-trip / cross-booking key collisions.
   const [existingRefund] = await db
     .select()
     .from(schema.ledgerEntries)
     .where(eq(schema.ledgerEntries.idempotencyKey, input.idempotencyKey))
     .limit(1);
-  if (existingRefund && existingRefund.entryType === "refund") {
-    return {
-      booking,
-      refundId: existingRefund.stripeRefundId ?? "",
-      ledgerId: existingRefund.id,
-    };
+  if (existingRefund) {
+    assertLedgerIdempotencyOwnership(existingRefund, {
+      tripId: booking.tripId,
+      bookingId: booking.id,
+      entryType: "refund",
+    });
+    if (existingRefund.entryType === "refund") {
+      return {
+        booking,
+        refundId: existingRefund.stripeRefundId ?? "",
+        ledgerId: existingRefund.id,
+      };
+    }
   }
 
   const amountCents = input.amountCents ?? booking.amountCents;
@@ -278,7 +344,7 @@ export async function refundBooking(
   return { booking: updated, refundId: refund.id, ledgerId };
 }
 
-async function insertLedgerIdempotent(
+export async function insertLedgerIdempotent(
   db: TravisDb,
   values: typeof schema.ledgerEntries.$inferInsert,
 ): Promise<string> {
@@ -291,11 +357,22 @@ async function insertLedgerIdempotent(
     const err = error as { code?: string; cause?: { code?: string } };
     if (err?.code !== "23505" && err?.cause?.code !== "23505") throw error;
     const [existing] = await db
-      .select({ id: schema.ledgerEntries.id })
+      .select()
       .from(schema.ledgerEntries)
-      .where(eq(schema.ledgerEntries.idempotencyKey, values.idempotencyKey))
+      .where(eq(schema.ledgerEntries.idempotencyKey, values.idempotencyKey!))
       .limit(1);
     if (!existing) throw error;
+    if (values.tripId && values.bookingId) {
+      assertLedgerIdempotencyOwnership(existing, {
+        tripId: values.tripId,
+        bookingId: values.bookingId,
+        entryType: values.entryType,
+      });
+    } else if (values.tripId && existing.tripId !== values.tripId) {
+      throw new IdempotencyOwnershipError(
+        "idempotencyKey is already in use for another trip",
+      );
+    }
     return existing.id;
   }
 }

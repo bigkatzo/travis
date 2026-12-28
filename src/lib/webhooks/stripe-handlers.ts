@@ -4,6 +4,7 @@
 import type Stripe from "stripe";
 import type { TravisDb } from "@/db";
 import { schema } from "@/db";
+import { sendBookingConfirmationForPaymentIntent } from "@/lib/email/booking-confirmation";
 import {
   markBookingAuthorizedByPaymentIntent,
   markBookingCancelledByPaymentIntent,
@@ -59,6 +60,11 @@ export async function handleStripeEvent(
     case "payment_intent.succeeded": {
       const pi = event.data.object as Stripe.PaymentIntent;
       await markBookingConfirmedByPaymentIntent(db, pi.id);
+      try {
+        await sendBookingConfirmationForPaymentIntent(db, pi.id);
+      } catch (error) {
+        console.error("[travis/webhooks/stripe] confirmation email failed", error);
+      }
       return "processed";
     }
     case "payment_intent.payment_failed": {

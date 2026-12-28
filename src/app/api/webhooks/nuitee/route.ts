@@ -1,6 +1,11 @@
 import { and, eq } from "drizzle-orm";
 import { connection, type NextRequest } from "next/server";
 import { isDatabaseConfigured, requireDb, schema } from "@/db";
+import { sendBookingConfirmationForBooking } from "@/lib/email/booking-confirmation";
+import {
+  parseNuiteeWebhookPayload,
+  type NuiteeWebhookPayload,
+} from "@/lib/webhooks/nuitee-payload";
 import {
   claimWebhookEvent,
   markWebhookProcessed,
@@ -13,102 +18,55 @@ function getNuiteeWebhookSecret(): string | null {
   return process.env.NUITEE_WEBHOOK_SECRET?.trim() || null;
 }
 
-type NuiteePayload = {
-  id?: string;
-  event_id?: string;
-  type?: string;
-  event?: string;
-  event_type?: string;
-  event_name?: string;
-  status?: string;
-  bookingId?: string;
-  booking_id?: string;
-  data?: {
-    bookingId?: string;
-    booking_id?: string;
-    status?: string;
-    [key: string]: unknown;
-  };
-  [key: string]: unknown;
-};
-
-function resolveNuiteeEventName(payload: NuiteePayload): string {
-  const candidates = [
-    payload.event_name,
-    payload.event,
-    payload.type,
-    payload.event_type,
-  ];
-  for (const value of candidates) {
-    if (typeof value === "string" && value.trim()) return value.trim();
-  }
-  return "";
-}
-
 async function handleNuiteeEvent(
   db: ReturnType<typeof requireDb>,
-  payload: NuiteePayload,
+  payload: NuiteeWebhookPayload,
 ): Promise<"processed" | "ignored"> {
-  const type = resolveNuiteeEventName(payload).toLowerCase();
-  const status = (
-    payload.status ||
-    payload.data?.status ||
-    ""
-  ).toLowerCase();
-  const orderId =
-    payload.bookingId ||
-    payload.booking_id ||
-    payload.data?.bookingId ||
-    payload.data?.booking_id ||
-    null;
+  const parsed = parseNuiteeWebhookPayload(payload);
+  if (!parsed.bookingId) return "ignored";
+  if (parsed.action === "ignore") return "ignored";
 
-  if (!orderId || typeof orderId !== "string") return "ignored";
-
-  const cancelled =
-    type.includes("cancel") ||
-    status === "cancelled" ||
-    status === "canceled";
-  const confirmed =
-    type.includes("confirm") ||
-    type === "booking.book" ||
-    type.endsWith(".book") ||
-    status === "confirmed" ||
-    status === "booked" ||
-    status === "completed";
-
-  if (cancelled) {
+  if (parsed.action === "cancel") {
     await db
       .update(schema.bookings)
       .set({ status: "cancelled", updatedAt: new Date() })
       .where(
         and(
           eq(schema.bookings.provider, "nuitee"),
-          eq(schema.bookings.providerOrderId, orderId),
+          eq(schema.bookings.providerOrderId, parsed.bookingId),
         ),
       );
     return "processed";
   }
 
-  if (confirmed) {
-    await db
-      .update(schema.bookings)
-      .set({ status: "confirmed", updatedAt: new Date() })
-      .where(
-        and(
-          eq(schema.bookings.provider, "nuitee"),
-          eq(schema.bookings.providerOrderId, orderId),
-        ),
-      );
-    return "processed";
+  // confirm
+  const [updated] = await db
+    .update(schema.bookings)
+    .set({ status: "confirmed", updatedAt: new Date() })
+    .where(
+      and(
+        eq(schema.bookings.provider, "nuitee"),
+        eq(schema.bookings.providerOrderId, parsed.bookingId),
+      ),
+    )
+    .returning();
+
+  if (updated) {
+    try {
+      await sendBookingConfirmationForBooking(db, updated);
+    } catch (error) {
+      console.error("[travis/webhooks/nuitee] confirmation email failed", error);
+    }
   }
 
-  return "ignored";
+  return "processed";
 }
 
 /**
  * POST /api/webhooks/nuitee
  * Accepts LiteAPI Authorization token and/or X-Nuitee-Signature, then syncs
- * booking confirmation / cancellation (dispatches on event_name / event / type).
+ * booking confirmation / cancellation. Parses JSON-stringified request/response
+ * and matches exact event names (booking.book, booking.cancel, …).
  */
 export async function POST(request: NextRequest) {
   await connection();
@@ -150,14 +108,15 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let payload: NuiteePayload;
+  let payload: NuiteeWebhookPayload;
   try {
-    payload = JSON.parse(rawBody) as NuiteePayload;
+    payload = JSON.parse(rawBody) as NuiteeWebhookPayload;
   } catch {
     return Response.json({ ok: false, error: "Invalid JSON" }, { status: 400, headers: HEADERS });
   }
 
-  const eventName = resolveNuiteeEventName(payload);
+  const parsed = parseNuiteeWebhookPayload(payload);
+  const eventName = parsed.eventName;
   const eventId =
     (typeof payload.event_id === "string" && payload.event_id) ||
     (typeof payload.id === "string" && payload.id) ||

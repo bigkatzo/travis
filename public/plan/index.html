@@ -3216,6 +3216,14 @@
       gap: 4px;
     }
     .sheet-foot-cta:active { transform: scale(0.98); }
+    .sheet-foot-cta-book {
+      background: #073B30;
+      color: #F6F5EF !important;
+    }
+    .sheet-foot:has(.sheet-foot-cta-book) .sheet-foot-cta {
+      max-width: none;
+      flex: 1 1 auto;
+    }
     .pick-review-line {
       font-size: 14.5px;
       font-weight: 800;

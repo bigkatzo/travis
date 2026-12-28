@@ -783,4 +783,71 @@ export async function listEsimPackages(destinationCode: string): Promise<unknown
 /** Book base exported for Step 3 booking routes. */
 export const NUITEE_BOOK_BASE = BOOK_BASE;
 
+const PREBOOK_TIMEOUT_MS = 25_000;
+
+export type NuiteePrebookResult = {
+  prebookId: string;
+  price: number;
+  currency: string;
+  priceDifferencePercent: number | null;
+  cancellationChanged: boolean;
+  boardChanged: boolean;
+  raw: Record<string, unknown>;
+};
+
+/**
+ * POST /rates/prebook — live re-quote before Stripe authorization.
+ * offerId must come from roomTypes[].offerId (never a rate id).
+ */
+export async function prebookStayOffer(
+  offerId: string,
+): Promise<NuiteePrebookResult> {
+  if (!isNuiteeConfigured()) {
+    throw new Error("NUITEE_API_KEY / NUITEE_SANDBOX_API_KEY not configured");
+  }
+  const id = offerId.trim();
+  if (!id) throw new Error("offerId is required for Nuitee prebook");
+
+  const response = await nuiteeRequest<{
+    data?: {
+      prebookId?: string;
+      price?: number;
+      currency?: string;
+      priceDifferencePercent?: number;
+      cancellationChanged?: boolean;
+      boardChanged?: boolean;
+      [key: string]: unknown;
+    };
+  }>(BOOK_BASE, "/rates/prebook", {
+    method: "POST",
+    timeoutMs: PREBOOK_TIMEOUT_MS,
+    body: { offerId: id, usePaymentSdk: false },
+  });
+
+  const data = response.data ?? {};
+  const prebookId = typeof data.prebookId === "string" ? data.prebookId.trim() : "";
+  const price = typeof data.price === "number" ? data.price : Number(data.price);
+  const currency =
+    typeof data.currency === "string" && data.currency.trim()
+      ? data.currency.trim().toUpperCase()
+      : "USD";
+
+  if (!prebookId || !Number.isFinite(price) || price <= 0) {
+    throw new Error("Nuitee prebook returned an incomplete price payload");
+  }
+
+  return {
+    prebookId,
+    price,
+    currency,
+    priceDifferencePercent:
+      typeof data.priceDifferencePercent === "number"
+        ? data.priceDifferencePercent
+        : null,
+    cancellationChanged: Boolean(data.cancellationChanged),
+    boardChanged: Boolean(data.boardChanged),
+    raw: data as Record<string, unknown>,
+  };
+}
+
 export { isNuiteeConfigured };

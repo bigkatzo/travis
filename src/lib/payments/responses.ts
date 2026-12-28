@@ -27,6 +27,20 @@ export function paymentsNotFound(error = "Not found") {
   return NextResponse.json({ ok: false, error }, { status: 404, headers: HEADERS });
 }
 
+export function paymentsConflict(error: string, code?: string) {
+  return NextResponse.json(
+    { ok: false, error, ...(code ? { code } : {}) },
+    { status: 409, headers: HEADERS },
+  );
+}
+
+export function paymentsUnprocessable(error: string, code?: string) {
+  return NextResponse.json(
+    { ok: false, error, ...(code ? { code } : {}) },
+    { status: 422, headers: HEADERS },
+  );
+}
+
 export function paymentsError(error: unknown, fallback = "Payment request failed") {
   if (error instanceof LedgerValidationError) {
     return paymentsBadRequest(error.message);

@@ -6911,18 +6911,71 @@ function sheetFootHtml(id, ctaHtml) {
     (ctaHtml || "") +
     "</div>";
 }
+function sheetFootCtaBook(item, bookingType) {
+  const exploreItemId =
+    item?.exploreItemId ||
+    live.idMap?.toDb?.get?.(String(item?.id || "")) ||
+    "";
+  const tripRef =
+    embeddedLiveSlug() ||
+    live.slug ||
+    LIVE_EXPLORE?.trip?.slug ||
+    LIVE_EXPLORE?.trip?.id ||
+    "";
+  if (!exploreItemId || !tripRef) return "";
+  return (
+    '<button type="button" class="sheet-foot-cta sheet-foot-cta-book" data-travis-book' +
+    ' data-explore-item-id="' + esc(exploreItemId) + '"' +
+    ' data-trip-id="' + esc(tripRef) + '"' +
+    ' data-booking-type="' + esc(bookingType) + '"' +
+    ' data-title="' + esc(item?.name || item?.airline || item?.title || "Booking") + '"' +
+    (item?.offerId ? ' data-offer-id="' + esc(item.offerId) + '"' : "") +
+    ">Book with Travis</button>"
+  );
+}
 function sheetFootCtaListing(stay) {
+  const book = sheetFootCtaBook(stay, "stay");
   const url = listingUrl(stay);
-  if (!url) return "";
-  return '<a class="sheet-foot-cta" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" data-listing-link aria-label="Open listing on ' + esc(listingSiteName(url)) + ' (opens in a new tab)">Open listing <span aria-hidden="true">↗</span></a>';
+  const listing = url
+    ? '<a class="sheet-foot-cta" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" data-listing-link aria-label="Open listing on ' + esc(listingSiteName(url)) + ' (opens in a new tab)">Open listing <span aria-hidden="true">↗</span></a>'
+    : "";
+  return book + listing;
 }
 function sheetFootCtaFlight(f) {
+  const book = sheetFootCtaBook(f, "flight");
   const d = flightDatesIso(f);
-  if (!d) return "";
+  if (!d) return book;
   const gq = `Flights from TLV to MAD on ${d.out} through ${d.ret}`;
   const google = `https://www.google.com/travel/flights?q=${encodeURIComponent(gq)}&hl=en&curr=USD`;
-  return '<a class="sheet-foot-cta" href="' + esc(google) + '" target="_blank" rel="noopener noreferrer" data-engine-link>Google Flights <span aria-hidden="true">↗</span></a>';
+  return book + '<a class="sheet-foot-cta" href="' + esc(google) + '" target="_blank" rel="noopener noreferrer" data-engine-link>Google Flights <span aria-hidden="true">↗</span></a>';
 }
+function openTravisBookingCheckout(btn) {
+  const exploreItemId = btn.getAttribute("data-explore-item-id") || "";
+  const tripId = btn.getAttribute("data-trip-id") || "";
+  if (!exploreItemId || !tripId) return;
+  const payload = {
+    type: "travis:booking-checkout",
+    tripId,
+    exploreItemId,
+    offerId: btn.getAttribute("data-offer-id") || undefined,
+    title: btn.getAttribute("data-title") || undefined,
+    bookingType: btn.getAttribute("data-booking-type") || undefined,
+  };
+  try {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(payload, window.location.origin);
+      return;
+    }
+  } catch { /* fall through */ }
+  window.dispatchEvent(new CustomEvent("travis:booking-checkout", { detail: payload }));
+}
+document.addEventListener("click", (e) => {
+  const btn = e.target?.closest?.("[data-travis-book]");
+  if (!btn) return;
+  e.preventDefault();
+  e.stopPropagation();
+  openTravisBookingCheckout(btn);
+}, true);
 /** @deprecated Prefer sheetAvsRow + sheetFootHtml */
 function sheetVoteBlock(id) {
   return sheetFootHtml(id, "");
