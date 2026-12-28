@@ -1,8 +1,11 @@
 /**
  * Shared invite-poster copy for /t/[code] OG images + generateMetadata.
  * Never uses the dark-green + yellow Travis placeholder as a cover.
+ * Prefer cached AI covers from trips.metadata.coverImageUrl when present.
  */
 
+import { isDatabaseConfigured, requireDb } from "@/db";
+import { readTripCoverMeta } from "@/lib/media/trip-cover";
 import {
   canonicalizeShareCode,
   displayShareCode,
@@ -16,6 +19,7 @@ import {
   resolveTripCover,
 } from "./trip-covers";
 import { isMadridShareCode, MADRID_DEMO } from "./trip-project";
+import { resolveTripBySlugOrId } from "@/lib/trips/access";
 
 export type TripInvitePoster = {
   code: string;
@@ -23,14 +27,21 @@ export type TripInvitePoster = {
   destination: string;
   dateLine: string | null;
   going: number | null;
-  /** Public path under /public, e.g. /images/trips/….jpg */
+  /**
+   * Cover source for OG rendering:
+   * - public path under /public (e.g. /images/trips/….jpg)
+   * - or absolute https CDN URL from travis-assets
+   */
   coverPath: string;
   known: boolean;
   shareUrl: string;
   hostPath: string;
 };
 
-function formatInviteDateRange(startDate?: string, endDate?: string): string | null {
+export function formatInviteDateRange(
+  startDate?: string | null,
+  endDate?: string | null,
+): string | null {
   if (!startDate || !endDate) return null;
   const fmt = (iso: string) => {
     const [y, m, d] = iso.split("-").map(Number);
@@ -45,28 +56,25 @@ function formatInviteDateRange(startDate?: string, endDate?: string): string | n
   return `${fmt(startDate)} – ${fmt(endDate)}`;
 }
 
-/** Seeded / known trips that have rich invite posters without localStorage. */
-export function resolveTripInvitePoster(rawCode: string): TripInvitePoster {
+function madridPoster(): TripInvitePoster {
+  return {
+    code: MADRID_SHARE_CODE,
+    title: MADRID_DEMO.name,
+    destination: MADRID_DEMO.destination,
+    dateLine: formatInviteDateRange(MADRID_DEMO.startDate, MADRID_DEMO.endDate),
+    going: 7,
+    coverPath: MADRID_WEDDING_COVER,
+    known: true,
+    shareUrl: shareUrlForCode(MADRID_SHARE_CODE, SITE_URL),
+    hostPath: `travis.run/t/${MADRID_SHARE_CODE}`,
+  };
+}
+
+function fallbackPoster(rawCode: string): TripInvitePoster {
   const code = canonicalizeShareCode(rawCode);
   const safeCode = code || "trip";
   const shareUrl = shareUrlForCode(safeCode, SITE_URL);
   const hostPath = `travis.run/t/${safeCode}`;
-
-  if (code && isMadridShareCode(code)) {
-    return {
-      code: MADRID_SHARE_CODE,
-      title: MADRID_DEMO.name,
-      destination: MADRID_DEMO.destination,
-      dateLine: formatInviteDateRange(MADRID_DEMO.startDate, MADRID_DEMO.endDate),
-      going: 7,
-      coverPath: MADRID_WEDDING_COVER,
-      known: true,
-      shareUrl: shareUrlForCode(MADRID_SHARE_CODE, SITE_URL),
-      hostPath: `travis.run/t/${MADRID_SHARE_CODE}`,
-    };
-  }
-
-  // Unknown / custom codes: tasteful atmospheric cover, never the green+mascot placeholder.
   const coverPath = resolveTripCover({
     coverImageUrl: null,
     destination: code?.slice(0, 3) || "travel",
@@ -83,6 +91,68 @@ export function resolveTripInvitePoster(rawCode: string): TripInvitePoster {
     shareUrl,
     hostPath,
   };
+}
+
+/** Seeded / known trips that have rich invite posters without localStorage. */
+export function resolveTripInvitePoster(rawCode: string): TripInvitePoster {
+  const code = canonicalizeShareCode(rawCode);
+  if (code && isMadridShareCode(code)) return madridPoster();
+  return fallbackPoster(rawCode);
+}
+
+/**
+ * Async poster resolution: loads live trip title/destination/dates/cover from Postgres
+ * when DATABASE_URL is configured. Falls back to the sync poster otherwise.
+ */
+export async function resolveTripInvitePosterAsync(
+  rawCode: string,
+): Promise<TripInvitePoster> {
+  const code = canonicalizeShareCode(rawCode);
+  if (code && isMadridShareCode(code)) return madridPoster();
+
+  const base = fallbackPoster(rawCode);
+  if (!code || !isDatabaseConfigured()) return base;
+
+  try {
+    const trip = await resolveTripBySlugOrId(requireDb(), code);
+    if (!trip) return base;
+
+    const cover = readTripCoverMeta(
+      (trip.metadata || {}) as Record<string, unknown>,
+    );
+    const coverPath = resolveTripCover({
+      coverImageUrl: cover.coverImageUrl,
+      destination: trip.destination,
+    });
+
+    let going: number | null = null;
+    try {
+      const { schema } = await import("@/db");
+      const { eq, count } = await import("drizzle-orm");
+      const db = requireDb();
+      const [row] = await db
+        .select({ n: count() })
+        .from(schema.tripMembers)
+        .where(eq(schema.tripMembers.tripId, trip.id));
+      going = Number(row?.n) || null;
+    } catch {
+      going = null;
+    }
+
+    return {
+      code: trip.slug,
+      title: trip.title || base.title,
+      destination: trip.destination || base.destination,
+      dateLine: formatInviteDateRange(trip.startDate, trip.endDate),
+      going,
+      coverPath: coverPath || DEFAULT_TRIP_COVER,
+      known: true,
+      shareUrl: shareUrlForCode(trip.slug, SITE_URL),
+      hostPath: `travis.run/t/${trip.slug}`,
+    };
+  } catch {
+    return base;
+  }
 }
 
 export function invitePosterDescription(poster: TripInvitePoster): string {

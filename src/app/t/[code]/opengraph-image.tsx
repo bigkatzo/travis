@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
-import { resolveTripInvitePoster } from "@/lib/trip-invite-og";
+import { resolveTripInvitePosterAsync } from "@/lib/trip-invite-og";
 
 export const alt = "Travis trip invite";
 export const size = { width: 1200, height: 630 };
@@ -18,8 +18,11 @@ const EYE_L =
 const EYE_R =
   "M78 47 A6 6 0 0 1 84 53 V65 A6 6 0 0 1 72 65 V53 A6 6 0 0 1 78 47 Z";
 
-async function loadCoverDataUrl(publicPath: string): Promise<string> {
-  const rel = publicPath.replace(/^\//, "");
+async function loadCoverSrc(coverPath: string): Promise<string> {
+  if (/^https?:\/\//i.test(coverPath) || coverPath.startsWith("data:")) {
+    return coverPath;
+  }
+  const rel = coverPath.replace(/^\//, "");
   const buf = await readFile(join(process.cwd(), "public", rel));
   const lower = rel.toLowerCase();
   const mime = lower.endsWith(".png")
@@ -33,16 +36,21 @@ async function loadCoverDataUrl(publicPath: string): Promise<string> {
 type Props = { params: Promise<{ code: string }> };
 
 /**
- * Movie-poster invite card for WhatsApp / iMessage / X.
- * Full-bleed cover + cinematic scrim. Never the dark-green + yellow mascot placeholder.
+ * WhatsApp / iMessage / X link preview (1200x630).
+ * Warm Travis canvas framing, deep-forest accents, green pill badge,
+ * and the trip's cached cover (AI CDN or curated public asset).
  */
 export default async function TripInviteOpenGraphImage({ params }: Props) {
   const { code: rawCode } = await params;
-  const poster = resolveTripInvitePoster(rawCode);
-  const coverSrc = await loadCoverDataUrl(poster.coverPath);
+  const poster = await resolveTripInvitePosterAsync(rawCode);
+  const coverSrc = await loadCoverSrc(poster.coverPath);
 
-  const metaLine = [poster.destination, poster.dateLine].filter(Boolean).join(" · ");
-  const goingLabel = poster.going != null ? `${poster.going} going` : null;
+  const metaBits = [poster.destination, poster.dateLine].filter(Boolean);
+  const metaLine = metaBits.join(" · ");
+  const goingLabel =
+    poster.going != null
+      ? `${poster.going} ${poster.going === 1 ? "traveler" : "travelers"}`
+      : null;
 
   return new ImageResponse(
     (
@@ -54,62 +62,87 @@ export default async function TripInviteOpenGraphImage({ params }: Props) {
           position: "relative",
           overflow: "hidden",
           fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif",
-          background: "#0B1210",
+          background: "#F6F5EF",
         }}
       >
-        {/* Full-bleed cover */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={coverSrc}
-          alt=""
-          width={1200}
-          height={630}
-          style={{
-            position: "absolute",
-            inset: 0,
-            width: "100%",
-            height: "100%",
-            objectFit: "cover",
-          }}
-        />
-
-        {/* Cinematic gradient scrim */}
+        {/* Warm canvas field */}
         <div
           style={{
             position: "absolute",
             inset: 0,
             display: "flex",
             background:
-              "linear-gradient(180deg, rgba(7,12,18,0.42) 0%, rgba(7,12,18,0.18) 34%, rgba(7,12,18,0.55) 58%, rgba(7,12,18,0.92) 100%)",
+              "linear-gradient(145deg, #F6F5EF 0%, #E8F5EE 48%, #F6F5EF 100%)",
           }}
         />
+
+        {/* Deep forest left rail */}
         <div
           style={{
             position: "absolute",
             left: 0,
-            right: 0,
+            top: 0,
             bottom: 0,
-            height: "58%",
+            width: 18,
             display: "flex",
-            background:
-              "linear-gradient(180deg, transparent 0%, rgba(7,12,18,0.5) 42%, rgba(7,12,18,0.94) 100%)",
+            background: "#073B30",
           }}
         />
 
-        {/* Top brand row: Travis + JOIN TRIP */}
+        {/* Cover plane */}
         <div
           style={{
             position: "absolute",
-            top: 44,
-            left: 56,
-            right: 56,
+            top: 36,
+            right: 36,
+            bottom: 36,
+            left: 54,
+            display: "flex",
+            borderRadius: 28,
+            overflow: "hidden",
+            boxShadow: "0 24px 60px rgba(7, 59, 48, 0.18)",
+            border: "2px solid rgba(7, 59, 48, 0.12)",
+          }}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={coverSrc}
+            alt=""
+            width={1110}
+            height={558}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+            }}
+          />
+
+          {/* Soft warm scrim for copy legibility */}
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "flex",
+              background:
+                "linear-gradient(180deg, rgba(7,59,48,0.28) 0%, rgba(7,59,48,0.08) 36%, rgba(7,59,48,0.55) 68%, rgba(7,59,48,0.92) 100%)",
+            }}
+          />
+        </div>
+
+        {/* Top brand row */}
+        <div
+          style={{
+            position: "absolute",
+            top: 58,
+            left: 82,
+            right: 64,
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <svg width="56" height="56" viewBox="0 0 128 128" fill="none">
+            <svg width="52" height="52" viewBox="0 0 128 128" fill="none">
               <g transform="rotate(-9 64 64)">
                 <path d={HULL} fill="#19C76B" fillRule="evenodd" />
                 <path d={RING_L} fill="#19C76B" fillRule="evenodd" />
@@ -120,11 +153,15 @@ export default async function TripInviteOpenGraphImage({ params }: Props) {
             </svg>
             <div
               style={{
-                fontSize: 28,
+                display: "flex",
+                alignItems: "center",
+                padding: "10px 18px",
+                borderRadius: 999,
+                background: "#19C76B",
+                color: "#073B30",
+                fontSize: 22,
                 fontWeight: 800,
-                letterSpacing: -0.4,
-                color: "#FFFFFF",
-                lineHeight: 1,
+                letterSpacing: 0.2,
               }}
             >
               Travis
@@ -135,27 +172,27 @@ export default async function TripInviteOpenGraphImage({ params }: Props) {
             style={{
               display: "flex",
               alignItems: "center",
-              padding: "12px 22px",
+              padding: "12px 20px",
               borderRadius: 999,
-              background: "rgba(255,255,255,0.14)",
-              border: "1px solid rgba(255,255,255,0.28)",
-              color: "#FFFFFF",
+              background: "rgba(246,245,239,0.92)",
+              border: "1px solid rgba(7,59,48,0.14)",
+              color: "#073B30",
               fontSize: 18,
               fontWeight: 800,
-              letterSpacing: 1.6,
+              letterSpacing: 1.4,
             }}
           >
             JOIN TRIP
           </div>
         </div>
 
-        {/* Bottom copy block */}
+        {/* Bottom copy */}
         <div
           style={{
             position: "absolute",
-            left: 56,
-            right: 56,
-            bottom: 48,
+            left: 82,
+            right: 64,
+            bottom: 62,
             display: "flex",
             flexDirection: "column",
           }}
@@ -163,13 +200,12 @@ export default async function TripInviteOpenGraphImage({ params }: Props) {
           <div
             style={{
               display: "flex",
-              fontSize: poster.known ? 54 : 48,
+              fontSize: poster.known ? 52 : 46,
               fontWeight: 800,
-              letterSpacing: -1.2,
-              color: "#FFFFFF",
+              letterSpacing: -1.1,
+              color: "#F6F5EF",
               lineHeight: 1.08,
-              maxWidth: 1000,
-              textShadow: "0 2px 24px rgba(0,0,0,0.35)",
+              maxWidth: 980,
             }}
           >
             {poster.title}
@@ -179,10 +215,10 @@ export default async function TripInviteOpenGraphImage({ params }: Props) {
             <div
               style={{
                 display: "flex",
-                marginTop: 14,
-                fontSize: 28,
+                marginTop: 12,
+                fontSize: 26,
                 fontWeight: 600,
-                color: "rgba(255,255,255,0.9)",
+                color: "rgba(246,245,239,0.92)",
                 lineHeight: 1.2,
               }}
             >
@@ -195,7 +231,7 @@ export default async function TripInviteOpenGraphImage({ params }: Props) {
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
-              marginTop: goingLabel || metaLine ? 22 : 18,
+              marginTop: goingLabel || metaLine ? 20 : 16,
               gap: 24,
             }}
           >
@@ -206,8 +242,8 @@ export default async function TripInviteOpenGraphImage({ params }: Props) {
                   alignItems: "center",
                   padding: "10px 18px",
                   borderRadius: 999,
-                  background: "rgba(25,199,107,0.22)",
-                  border: "1px solid rgba(25,199,107,0.55)",
+                  background: "rgba(25,199,107,0.28)",
+                  border: "1px solid rgba(25,199,107,0.7)",
                   color: "#E8FFF2",
                   fontSize: 22,
                   fontWeight: 700,
@@ -224,7 +260,7 @@ export default async function TripInviteOpenGraphImage({ params }: Props) {
                 display: "flex",
                 fontSize: 22,
                 fontWeight: 600,
-                color: "rgba(255,255,255,0.72)",
+                color: "rgba(246,245,239,0.78)",
                 letterSpacing: 0.2,
               }}
             >

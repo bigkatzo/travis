@@ -1,4 +1,4 @@
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { type NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, requireDb } from "@/db";
 import { getAuth, isAuthConfigured } from "@/lib/auth";
@@ -9,6 +9,7 @@ import {
   resolveGuestIdentity,
   verifyGuestIdentity,
 } from "@/lib/guest-session";
+import { maybeGenerateTripCoverInBackground } from "@/lib/media/trip-cover";
 import type { TripPlanSnapshot } from "@/lib/trips/explore-persist";
 import {
   createTripWithCaptain,
@@ -181,6 +182,11 @@ export async function POST(request: NextRequest) {
       metadata: body.metadata,
       exploreItems,
       planSnapshot,
+    });
+
+    // Non-blocking cover generation when destination is set and no AI cover yet.
+    after(async () => {
+      await maybeGenerateTripCoverInBackground(requireDb(), result.trip);
     });
 
     const response = NextResponse.json(

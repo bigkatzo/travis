@@ -8,7 +8,7 @@ import {
   invitePosterDescription,
   invitePosterTitle,
   inviteTabTitle,
-  resolveTripInvitePoster,
+  resolveTripInvitePosterAsync,
 } from "@/lib/trip-invite-og";
 import { isDatabaseConfigured } from "@/db";
 import { TripNotFoundScreen } from "@/components/brand/TripNotFoundScreen";
@@ -25,15 +25,22 @@ type Props = {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { code, section } = await params;
-  if (TRIP_SECTIONS.has(section) && isDatabaseConfigured() && !isMadridDemoCode(code)) {
-    const link = await loadShareLink(code);
-    if (link.kind !== "trip") return { title: "Trip not found", robots: NOINDEX_ROBOTS };
-    return { title: link.trip.title, robots: NOINDEX_ROBOTS };
-  }
-  if (!TRIP_SECTIONS.has(section) || (!isValidShareCodeFormat(code) && !isMadridDemoCode(code))) {
+  if (!TRIP_SECTIONS.has(section)) {
     return { title: "Not found", robots: NOINDEX_ROBOTS };
   }
-  const poster = resolveTripInvitePoster(isValidShareCodeFormat(code) ? code : MADRID_SHARE_CODE);
+  if (!isValidShareCodeFormat(code) && !isMadridDemoCode(code)) {
+    if (isDatabaseConfigured()) {
+      const link = await loadShareLink(code);
+      if (link.kind !== "trip") {
+        return { title: "Trip not found", robots: NOINDEX_ROBOTS };
+      }
+    } else {
+      return { title: "Not found", robots: NOINDEX_ROBOTS };
+    }
+  }
+  const poster = await resolveTripInvitePosterAsync(
+    isValidShareCodeFormat(code) ? code : MADRID_SHARE_CODE,
+  );
   return {
     title: inviteTabTitle(poster),
     description: invitePosterDescription(poster),
