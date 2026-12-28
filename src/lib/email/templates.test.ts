@@ -89,6 +89,26 @@ describe("email templates", () => {
     expect(email.subject).toContain("sign-in code");
   });
 
+  it("renderOtpSignInEmail includes 1-click confirm button and code together", () => {
+    const confirmUrl =
+      "https://travis.run/api/auth/otp-click?t=abc.def%2Bghi";
+    const email = renderOtpSignInEmail({
+      code: "654321",
+      expiresMinutes: 5,
+      recipientName: "Sam",
+      confirmUrl,
+    });
+    expectValidEmail(email);
+    expect(email.html).toContain("Confirm &amp; sign in");
+    expect(email.html).toContain(confirmUrl);
+    expect(email.html).toContain("654 321");
+    expect(email.text).toContain(`Confirm & sign in: ${confirmUrl}`);
+    expect(email.text).toContain("654 321");
+    expect(email.html).toContain(EMAIL_BRAND.accent);
+    // URL encoding in the query string is preserved as provided.
+    expect(email.html).toContain("t=abc.def%2Bghi");
+  });
+
   it("renderMagicLinkEmail includes CTA and fallback link", () => {
     const url = "https://travis.run/api/auth/magic-link/verify?token=abc";
     const email = renderMagicLinkEmail({

@@ -8,6 +8,7 @@ import { Travis } from "@/components/travis/Travis";
 import { AppearanceControl } from "@/components/AppearanceControl";
 import { ProfilePhotoControl } from "@/components/app/ProfilePhotoControl";
 import { authClient, useSession } from "@/lib/auth-client";
+import { rememberAuthNext } from "@/lib/auth/auth-next-cookie";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import { useDemoStore } from "@/lib/demo-store";
 
@@ -17,6 +18,7 @@ function AuthInner() {
   const router = useRouter();
   const params = useSearchParams();
   const next = useMemo(() => safeNextPath(params.get("next")), [params]);
+  const linkError = params.get("error") === "otp_link";
   const { data: session, isPending } = useSession();
   const { currentUser, signOut: demoSignOut, updateProfileAvatar } = useDemoStore();
 
@@ -24,13 +26,18 @@ function AuthInner() {
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(
+    linkError
+      ? "That confirm link expired or was already used. Enter a fresh code, or request a new one."
+      : null,
+  );
 
   const authUser = session?.user ?? null;
 
   useEffect(() => {
+    if (linkError) return;
     setNote(null);
-  }, [step, email]);
+  }, [step, email, linkError]);
 
   async function sendCode(e: FormEvent) {
     e.preventDefault();
@@ -42,6 +49,7 @@ function AuthInner() {
     setBusy(true);
     setNote(null);
     try {
+      rememberAuthNext(next);
       const result = await authClient.emailOtp.sendVerificationOtp({
         email: trimmed,
         type: "sign-in",
@@ -52,7 +60,7 @@ function AuthInner() {
       }
       setEmail(trimmed);
       setStep("otp");
-      setNote("Check your email for a 6-digit code.");
+      setNote("Check your email for a confirm link or 6-digit code.");
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Could not send code.");
     } finally {
