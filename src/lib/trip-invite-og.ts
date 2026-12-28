@@ -23,8 +23,10 @@ export type TripInvitePoster = {
   destination: string;
   dateLine: string | null;
   going: number | null;
-  /** Public path under /public, e.g. /images/trips/….jpg */
+  /** Curated public path under /public, or a travis-assets CDN URL. */
   coverPath: string;
+  /** Changes when the cover is regenerated, so share previews refresh. */
+  coverVersion?: string | null;
   known: boolean;
   shareUrl: string;
   hostPath: string;
@@ -85,13 +87,54 @@ export function resolveTripInvitePoster(rawCode: string): TripInvitePoster {
   };
 }
 
+/** Replace em dashes in user-written copy shown on share previews. */
+export function withoutEmDashes(value: string): string {
+  return value.replace(/\s*—\s*/g, ", ").trim();
+}
+
+export type LiveTripPosterInput = {
+  slug: string;
+  title: string;
+  destination: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  travelers: number | null;
+  coverPath: string;
+  coverVersion?: string | null;
+};
+
+/** Poster for a Postgres trip resolved from /t/<slug>. */
+export function buildLiveTripPoster(input: LiveTripPosterInput): TripInvitePoster {
+  const destination = withoutEmDashes(input.destination || "");
+  const title = withoutEmDashes(input.title || "") || destination || "Trip";
+  return {
+    code: input.slug,
+    title,
+    destination,
+    dateLine: formatInviteDateRange(input.startDate || undefined, input.endDate || undefined),
+    going: input.travelers && input.travelers > 0 ? input.travelers : null,
+    coverPath: input.coverPath,
+    coverVersion: input.coverVersion ?? null,
+    known: true,
+    shareUrl: `${SITE_URL}/t/${input.slug}`,
+    hostPath: `travis.run/t/${input.slug}`,
+  };
+}
+
+export function invitePosterImageUrl(poster: TripInvitePoster): string {
+  const base = `${SITE_URL}/t/${poster.code || "trip"}/opengraph-image`;
+  return poster.coverVersion ? `${base}?v=${encodeURIComponent(poster.coverVersion)}` : base;
+}
+
 export function invitePosterDescription(poster: TripInvitePoster): string {
   if (!poster.known) {
     return "Join a shared Travis trip with a short invite code.";
   }
-  return [poster.destination, poster.dateLine, poster.going != null ? `${poster.going} going` : null]
-    .filter(Boolean)
-    .join(" · ");
+  return (
+    [poster.destination, poster.dateLine, poster.going != null ? `${poster.going} going` : null]
+      .filter(Boolean)
+      .join(" · ") || "Plan this trip together on Travis."
+  );
 }
 
 /** Social / OG headline for invite posters (not the browser tab title). */

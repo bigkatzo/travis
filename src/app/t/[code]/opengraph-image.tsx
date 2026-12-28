@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
-import { resolveTripInvitePoster } from "@/lib/trip-invite-og";
+import { fetchTravisAsset } from "@/lib/media/storage";
+import { resolveInvitePoster } from "@/lib/media/trip-poster";
+import { coverForDestination, GENERATED_COVER_PRESETS } from "@/lib/trip-covers";
 
 export const alt = "Travis trip invite";
 export const size = { width: 1200, height: 630 };
@@ -18,31 +20,43 @@ const EYE_L =
 const EYE_R =
   "M78 47 A6 6 0 0 1 84 53 V65 A6 6 0 0 1 72 65 V53 A6 6 0 0 1 78 47 Z";
 
-async function loadCoverDataUrl(publicPath: string): Promise<string> {
-  const rel = publicPath.replace(/^\//, "");
-  const buf = await readFile(join(process.cwd(), "public", rel));
-  const lower = rel.toLowerCase();
-  const mime = lower.endsWith(".png")
-    ? "image/png"
-    : lower.endsWith(".webp")
-      ? "image/webp"
-      : "image/jpeg";
-  return `data:${mime};base64,${buf.toString("base64")}`;
+async function loadCoverSrc(coverPath: string, destination: string): Promise<string> {
+  if (!GENERATED_COVER_PRESETS.includes(coverPath)) {
+    const asset = await fetchTravisAsset(coverPath);
+    if (asset) return `data:${asset.contentType};base64,${asset.bytes.toString("base64")}`;
+  }
+  const local = GENERATED_COVER_PRESETS.includes(coverPath)
+    ? coverPath
+    : coverForDestination(destination);
+  const buf = await readFile(join(process.cwd(), "public", local.slice(1)));
+  return `data:image/jpeg;base64,${buf.toString("base64")}`;
+}
+
+function clip(value: string, max: number): string {
+  return value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
 }
 
 type Props = { params: Promise<{ code: string }> };
 
 /**
- * Movie-poster invite card for WhatsApp / iMessage / X.
- * Full-bleed cover + cinematic scrim. Never the dark-green + yellow mascot placeholder.
+ * WhatsApp / iMessage / X link preview (1200x630).
+ * Warm Travis canvas framing, deep-forest accents, green pill badge,
+ * and the trip's cached cover (AI CDN or curated public asset).
  */
 export default async function TripInviteOpenGraphImage({ params }: Props) {
   const { code: rawCode } = await params;
-  const poster = resolveTripInvitePoster(rawCode);
-  const coverSrc = await loadCoverDataUrl(poster.coverPath);
+  const poster = await resolveInvitePoster(rawCode);
+  if (!poster) return new Response("Not found", { status: 404 });
+  const coverSrc = await loadCoverSrc(poster.coverPath, poster.destination);
 
-  const metaLine = [poster.destination, poster.dateLine].filter(Boolean).join(" · ");
-  const goingLabel = poster.going != null ? `${poster.going} going` : null;
+  const goingLabel =
+    poster.going != null
+      ? `${poster.going} ${poster.going === 1 ? "traveler" : "travelers"}`
+      : null;
+  const title = clip(poster.title, 48);
+  const details = [clip(poster.destination, 36), poster.dateLine, goingLabel].filter(
+    (line): line is string => Boolean(line),
+  );
 
   return new ImageResponse(
     (
@@ -51,64 +65,22 @@ export default async function TripInviteOpenGraphImage({ params }: Props) {
           width: "100%",
           height: "100%",
           display: "flex",
-          position: "relative",
-          overflow: "hidden",
+          padding: 28,
+          background: "#F6F5EF",
           fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif",
-          background: "#0B1210",
         }}
       >
-        {/* Full-bleed cover */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={coverSrc}
-          alt=""
-          width={1200}
-          height={630}
+        <div
           style={{
-            position: "absolute",
-            inset: 0,
-            width: "100%",
+            width: 470,
             height: "100%",
-            objectFit: "cover",
-          }}
-        />
-
-        {/* Cinematic gradient scrim */}
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
             display: "flex",
-            background:
-              "linear-gradient(180deg, rgba(7,12,18,0.42) 0%, rgba(7,12,18,0.18) 34%, rgba(7,12,18,0.55) 58%, rgba(7,12,18,0.92) 100%)",
-          }}
-        />
-        <div
-          style={{
-            position: "absolute",
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: "58%",
-            display: "flex",
-            background:
-              "linear-gradient(180deg, transparent 0%, rgba(7,12,18,0.5) 42%, rgba(7,12,18,0.94) 100%)",
-          }}
-        />
-
-        {/* Top brand row: Travis + JOIN TRIP */}
-        <div
-          style={{
-            position: "absolute",
-            top: 44,
-            left: 56,
-            right: 56,
-            display: "flex",
-            alignItems: "center",
+            flexDirection: "column",
             justifyContent: "space-between",
+            padding: "16px 36px 16px 16px",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <svg width="56" height="56" viewBox="0 0 128 128" fill="none">
               <g transform="rotate(-9 64 64)">
                 <path d={HULL} fill="#19C76B" fillRule="evenodd" />
@@ -120,117 +92,84 @@ export default async function TripInviteOpenGraphImage({ params }: Props) {
             </svg>
             <div
               style={{
-                fontSize: 28,
+                display: "flex",
+                alignItems: "center",
+                padding: "8px 20px",
+                borderRadius: 999,
+                background: "#19C76B",
+                color: "#073B30",
+                fontSize: 24,
                 fontWeight: 800,
-                letterSpacing: -0.4,
-                color: "#FFFFFF",
-                lineHeight: 1,
               }}
             >
               Travis
             </div>
           </div>
 
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              padding: "12px 22px",
-              borderRadius: 999,
-              background: "rgba(255,255,255,0.14)",
-              border: "1px solid rgba(255,255,255,0.28)",
-              color: "#FFFFFF",
-              fontSize: 18,
-              fontWeight: 800,
-              letterSpacing: 1.6,
-            }}
-          >
-            JOIN TRIP
-          </div>
-        </div>
-
-        {/* Bottom copy block */}
-        <div
-          style={{
-            position: "absolute",
-            left: 56,
-            right: 56,
-            bottom: 48,
-            display: "flex",
-            flexDirection: "column",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              fontSize: poster.known ? 54 : 48,
-              fontWeight: 800,
-              letterSpacing: -1.2,
-              color: "#FFFFFF",
-              lineHeight: 1.08,
-              maxWidth: 1000,
-              textShadow: "0 2px 24px rgba(0,0,0,0.35)",
-            }}
-          >
-            {poster.title}
-          </div>
-
-          {metaLine ? (
+          <div style={{ display: "flex", flexDirection: "column" }}>
             <div
               style={{
                 display: "flex",
-                marginTop: 14,
-                fontSize: 28,
-                fontWeight: 600,
-                color: "rgba(255,255,255,0.9)",
-                lineHeight: 1.2,
+                fontSize: title.length > 24 ? 46 : 58,
+                fontWeight: 800,
+                letterSpacing: -1.2,
+                color: "#073B30",
+                lineHeight: 1.1,
+                wordBreak: "break-word",
               }}
             >
-              {metaLine}
+              {title}
             </div>
-          ) : null}
+            <div style={{ display: "flex", flexDirection: "column", marginTop: 22, gap: 6 }}>
+              {details.map((line) => (
+                <div
+                  key={line}
+                  style={{ display: "flex", fontSize: 26, color: "rgba(7,59,48,0.78)" }}
+                >
+                  {line}
+                </div>
+              ))}
+            </div>
+          </div>
 
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              marginTop: goingLabel || metaLine ? 22 : 18,
-              gap: 24,
-            }}
-          >
-            {goingLabel ? (
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  padding: "10px 18px",
-                  borderRadius: 999,
-                  background: "rgba(25,199,107,0.22)",
-                  border: "1px solid rgba(25,199,107,0.55)",
-                  color: "#E8FFF2",
-                  fontSize: 22,
-                  fontWeight: 700,
-                }}
-              >
-                {goingLabel}
-              </div>
-            ) : (
-              <div style={{ display: "flex" }} />
-            )}
-
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <div
               style={{
                 display: "flex",
+                alignSelf: "flex-start",
+                padding: "12px 24px",
+                borderRadius: 999,
+                background: "#073B30",
+                color: "#F6F5EF",
                 fontSize: 22,
-                fontWeight: 600,
-                color: "rgba(255,255,255,0.72)",
-                letterSpacing: 0.2,
+                fontWeight: 700,
               }}
             >
+              Join the trip
+            </div>
+            <div style={{ display: "flex", fontSize: 20, color: "rgba(7,59,48,0.6)" }}>
               {poster.hostPath}
             </div>
           </div>
+        </div>
+
+        <div
+          style={{
+            flex: 1,
+            height: "100%",
+            display: "flex",
+            borderRadius: 28,
+            overflow: "hidden",
+            background: "#073B30",
+          }}
+        >
+          <img
+            src={coverSrc}
+            alt=""
+            width={674}
+            height={574}
+            style={{ width: 674, height: 574, objectFit: "cover", borderRadius: 28 }}
+          />
         </div>
       </div>
     ),

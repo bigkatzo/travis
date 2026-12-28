@@ -3458,8 +3458,33 @@ async function writeLiveLedger(bodies) {
   void refreshLiveTrip();
 }
 
+/** Pick up the generated trip cover once background generation finishes. */
+function watchLiveCover(trip, attempt = 0) {
+  const meta = trip?.metadata || {};
+  const pending = meta.coverStatus === "queued" || meta.coverStatus === "generating";
+  const started = Date.parse(meta.coverStartedAt || "");
+  if (!pending || attempt >= 12 || !(Date.now() - started < 3 * 60_000)) return;
+  setTimeout(async () => {
+    try {
+      const res = await fetch(`/api/trips/${encodeURIComponent(live.slug)}`, { cache: "no-store" });
+      const json = res.ok ? await res.json() : null;
+      const next = json?.trip;
+      if (!next) return;
+      if (next.metadata?.coverStatus === "ready" && next.metadata.coverImageUrl) {
+        TRIP.coverUrl = liveCoverUrl(next.metadata.coverImageUrl, next.destination);
+        TRIP.splash = { ...(TRIP.splash || {}), poster: TRIP.coverUrl };
+        applyTripChrome();
+        document.querySelectorAll("img.home-hero-img").forEach((img) => { img.src = TRIP.coverUrl; });
+        return;
+      }
+      watchLiveCover(next, attempt + 1);
+    } catch { /* keep the curated cover */ }
+  }, 5000);
+}
+
 function startLiveTrip() {
   if (!live.enabled || live.poller) return;
+  watchLiveCover(LIVE_EXPLORE?.trip);
   live.poller = createVisiblePoller({ intervalMs: 5000, run: refreshLiveTrip });
   window.addEventListener("pagehide", (e) => {
     if (!e.persisted) live.poller?.stop();

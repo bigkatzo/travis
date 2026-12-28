@@ -8,6 +8,7 @@ import {
   invitePosterDescription,
   invitePosterTitle,
   inviteTabTitle,
+  withoutEmDashes,
   resolveTripInvitePoster,
 } from "@/lib/trip-invite-og";
 import { isDatabaseConfigured } from "@/db";
@@ -28,7 +29,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (TRIP_SECTIONS.has(section) && isDatabaseConfigured() && !isMadridDemoCode(code)) {
     const link = await loadShareLink(code);
     if (link.kind !== "trip") return { title: "Trip not found", robots: NOINDEX_ROBOTS };
-    return { title: link.trip.title, robots: NOINDEX_ROBOTS };
+    return { title: withoutEmDashes(link.trip.title), robots: NOINDEX_ROBOTS };
   }
   if (!TRIP_SECTIONS.has(section) || (!isValidShareCodeFormat(code) && !isMadridDemoCode(code))) {
     return { title: "Not found", robots: NOINDEX_ROBOTS };

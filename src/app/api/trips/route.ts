@@ -1,4 +1,4 @@
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { type NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, requireDb } from "@/db";
 import { getAuth, isAuthConfigured } from "@/lib/auth";
@@ -9,6 +9,13 @@ import {
   resolveGuestIdentity,
   verifyGuestIdentity,
 } from "@/lib/guest-session";
+import { withRateLimit } from "@/lib/cache/redis";
+import {
+  hasCachedAiCover,
+  isTripCoverGenerationConfigured,
+  maybeGenerateTripCoverInBackground,
+  shouldGenerateTripCover,
+} from "@/lib/media/trip-cover";
 import type { TripPlanSnapshot } from "@/lib/trips/explore-persist";
 import {
   createTripWithCaptain,
@@ -17,7 +24,25 @@ import {
 } from "@/lib/trips/persist";
 import { shareUrlForCode } from "@/lib/share-code";
 
+export const maxDuration = 180;
+
 const HEADERS = { "Cache-Control": "no-store" };
+
+const SERVER_COVER_KEYS = [
+  "coverStatus",
+  "coverSource",
+  "coverPrompt",
+  "coverModel",
+  "coverGeneratedAt",
+  "coverStartedAt",
+];
+
+function clientMetadata(raw: unknown): Record<string, unknown> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const meta = { ...(raw as Record<string, unknown>) };
+  for (const key of SERVER_COVER_KEYS) delete meta[key];
+  return meta;
+}
 
 type PostBody = {
   title?: string;
@@ -169,6 +194,16 @@ export async function POST(request: NextRequest) {
     };
   }
 
+  let metadata = clientMetadata(body.metadata);
+  if (
+    isTripCoverGenerationConfigured() &&
+    typeof body.destination === "string" &&
+    body.destination.trim() &&
+    !hasCachedAiCover(metadata)
+  ) {
+    metadata = { ...metadata, coverStatus: "queued", coverStartedAt: new Date().toISOString() };
+  }
+
   try {
     const result = await createTripWithCaptain(requireDb(), actor, {
       title: body.title || body.name,
@@ -178,10 +213,28 @@ export async function POST(request: NextRequest) {
       currency: body.currency,
       displayName: actor.displayName,
       status: body.status,
-      metadata: body.metadata,
+      metadata,
       exploreItems,
       planSnapshot,
     });
+
+    // Non-blocking cover generation when destination is set and no AI cover yet.
+    if (shouldGenerateTripCover(result.trip)) {
+      const ip =
+        request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+        request.headers.get("x-real-ip") ||
+        "unknown";
+      after(async () => {
+        try {
+          await withRateLimit(
+            { name: `trip-cover-create:${ip}`, maxRequests: 10, windowMs: 60 * 60_000 },
+            () => maybeGenerateTripCoverInBackground(requireDb(), result.trip),
+          );
+        } catch {
+          /* rate limited: the trip keeps its curated cover */
+        }
+      });
+    }
 
     const response = NextResponse.json(
       {
