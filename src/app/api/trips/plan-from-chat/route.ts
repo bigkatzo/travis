@@ -85,6 +85,7 @@ export async function POST(req: Request) {
     return finalizeAnonAiCredit({
       guard: creditGuard,
       endpoint: "plan-from-chat",
+      costMicrocents: meta.costMicrocents ?? 0,
       body: {
         ok: true,
         plan: result.plan,
@@ -102,6 +103,7 @@ export async function POST(req: Request) {
           attempts: meta.attempts,
           aiGatewayConfigured: meta.aiGatewayConfigured,
           fallbackReason: meta.fallbackReason,
+          costMicrocents: meta.costMicrocents ?? 0,
         },
       },
       headers: HEADERS,

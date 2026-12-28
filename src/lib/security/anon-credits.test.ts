@@ -1,18 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  MICROCENTS_PER_CENT,
+  microcentsToDisplayCents,
+  usdToMicrocents,
+} from "@/lib/ai/metering";
 import { __resetCacheForTests } from "@/lib/cache/redis";
 import { signGuestIdentity } from "@/lib/guest-session";
 import {
   ANON_CREDIT_LIMIT_CODE,
   ANON_CREDIT_LIMIT_MESSAGE,
-  ANON_CREDIT_COSTS,
   DEFAULT_ANON_CREDIT_LIMIT_CENTS,
   __resetAnonCreditsForTests,
   __seedAnonCreditForTests,
   anonCreditLimitResponse,
   buildAnonCreditIdentityKey,
-  costForEndpoint,
-  enforceAnonAiCredit,
   getAnonCreditLimitCents,
+  getAnonCreditLimitMicrocents,
   hashClientIp,
   peekAnonCredit,
   recordAnonCreditSpend,
@@ -33,15 +36,11 @@ describe("anon credit config", () => {
     clearEnv();
   });
 
-  it("defaults to a ~4-6 turn allowance", () => {
+  it("defaults to a $0.75 real-spend allowance", () => {
     clearEnv();
     expect(getAnonCreditLimitCents()).toBe(DEFAULT_ANON_CREDIT_LIMIT_CENTS);
-    expect(
-      Math.floor(DEFAULT_ANON_CREDIT_LIMIT_CENTS / ANON_CREDIT_COSTS["intake-chat"]),
-    ).toBeGreaterThanOrEqual(4);
-    expect(
-      Math.floor(DEFAULT_ANON_CREDIT_LIMIT_CENTS / ANON_CREDIT_COSTS["intake-chat"]),
-    ).toBeLessThanOrEqual(6);
+    expect(DEFAULT_ANON_CREDIT_LIMIT_CENTS).toBe(75);
+    expect(getAnonCreditLimitMicrocents()).toBe(75 * MICROCENTS_PER_CENT);
   });
 
   it("reads TRAVIS_ANON_CREDIT_LIMIT_CENTS", () => {
@@ -49,14 +48,9 @@ describe("anon credit config", () => {
     expect(getAnonCreditLimitCents()).toBe(180);
   });
 
-  it("treats TRAVIS_ANON_CREDIT_LIMIT as intake-chat turn units", () => {
+  it("treats TRAVIS_ANON_CREDIT_LIMIT as legacy turn units (~10¢)", () => {
     process.env.TRAVIS_ANON_CREDIT_LIMIT = "4";
-    expect(getAnonCreditLimitCents()).toBe(4 * ANON_CREDIT_COSTS["intake-chat"]);
-  });
-
-  it("exposes deterministic per-endpoint costs", () => {
-    expect(costForEndpoint("intake-chat")).toBe(45);
-    expect(costForEndpoint("plan-from-chat")).toBe(80);
+    expect(getAnonCreditLimitCents()).toBe(40);
   });
 });
 
@@ -90,13 +84,13 @@ describe("anon credit identity", () => {
   });
 });
 
-describe("anon credit tracking + enforcement", () => {
+describe("anon credit real-spend tracking + enforcement", () => {
   beforeEach(() => {
     __resetAnonCreditsForTests();
     __resetCacheForTests();
     clearEnv();
     process.env.BETTER_AUTH_SECRET = "test-secret-for-anon-credits";
-    process.env.TRAVIS_ANON_CREDIT_LIMIT_CENTS = "90";
+    process.env.TRAVIS_ANON_CREDIT_LIMIT_CENTS = "75";
   });
 
   afterEach(() => {
@@ -106,35 +100,71 @@ describe("anon credit tracking + enforcement", () => {
     vi.restoreAllMocks();
   });
 
-  it("tracks spend and blocks once the rolling limit is exceeded", async () => {
+  it("accumulates sub-cent microcents without rounding to zero", async () => {
     const key = buildAnonCreditIdentityKey("g1", hashClientIp("10.0.0.1"));
-    const first = await peekAnonCredit(key, "intake-chat");
+    const slice = usdToMicrocents(0.002); // $0.002 = 0.2¢
+    expect(slice).toBe(2_000);
+
+    await recordAnonCreditSpend(key, slice);
+    await recordAnonCreditSpend(key, slice);
+    const peek = await peekAnonCredit(key);
+    expect(peek.allowed).toBe(true);
+    expect(peek.snapshot.usedMicrocents).toBe(4_000);
+    expect(peek.snapshot.usedCents).toBe(0.4);
+    expect(peek.snapshot.remainingCents).toBe(74.6);
+  });
+
+  it("records 0 for local-heuristic turns and stays under the cap", async () => {
+    const key = buildAnonCreditIdentityKey("g-h", hashClientIp("10.0.0.8"));
+    const snap = await recordAnonCreditSpend(key, 0);
+    expect(snap.usedMicrocents).toBe(0);
+    expect(snap.usedCents).toBe(0);
+    expect(snap.costCents).toBe(0);
+    const peek = await peekAnonCredit(key);
+    expect(peek.allowed).toBe(true);
+  });
+
+  it("blocks once real spend hits the 75¢ cap", async () => {
+    const key = buildAnonCreditIdentityKey("g2", hashClientIp("10.0.0.2"));
+    const first = await peekAnonCredit(key);
     expect(first.allowed).toBe(true);
-    await recordAnonCreditSpend(key, "intake-chat");
-    await recordAnonCreditSpend(key, "intake-chat");
-    const blocked = await peekAnonCredit(key, "intake-chat");
+
+    await recordAnonCreditSpend(key, 75 * MICROCENTS_PER_CENT);
+    const blocked = await peekAnonCredit(key);
     expect(blocked.allowed).toBe(false);
-    expect(blocked.snapshot.usedCents).toBe(90);
+    expect(blocked.snapshot.usedCents).toBe(75);
     expect(blocked.snapshot.remainingCents).toBe(0);
+    expect(blocked.snapshot.limitCents).toBe(75);
   });
 
   it("returns ANON_CREDIT_LIMIT_REACHED with the product copy", async () => {
-    const key = buildAnonCreditIdentityKey("g2", hashClientIp("10.0.0.2"));
-    await __seedAnonCreditForTests(key, 90);
+    const key = buildAnonCreditIdentityKey("g3", hashClientIp("10.0.0.3"));
+    await __seedAnonCreditForTests(key, 75 * MICROCENTS_PER_CENT);
     const response = anonCreditLimitResponse({
-      limitCents: 90,
-      usedCents: 90,
+      limitCents: 75,
+      usedCents: 75,
       remainingCents: 0,
       windowSeconds: 86_400,
-      costCents: 45,
+      costCents: 0,
+      usedMicrocents: 75 * MICROCENTS_PER_CENT,
+      costMicrocents: 0,
+      limitMicrocents: 75 * MICROCENTS_PER_CENT,
     });
     expect(response.status).toBe(402);
     const body = await response.json();
     expect(body.code).toBe(ANON_CREDIT_LIMIT_CODE);
     expect(body.message).toBe(ANON_CREDIT_LIMIT_MESSAGE);
     expect(body.requiresAuth).toBe(true);
+    expect(body.anonCredits.usedCents).toBe(75);
   });
 
+  it("exposes 4-decimal usedCents for fractional spend", async () => {
+    const key = buildAnonCreditIdentityKey("g4", hashClientIp("10.0.0.4"));
+    await recordAnonCreditSpend(key, 2_400); // 0.24¢
+    const peek = await peekAnonCredit(key);
+    expect(peek.snapshot.usedCents).toBe(0.24);
+    expect(microcentsToDisplayCents(2_400)).toBe(0.24);
+  });
 });
 
 describe("enforceAnonAiCredit authenticated bypass (mocked auth)", () => {
@@ -143,7 +173,7 @@ describe("enforceAnonAiCredit authenticated bypass (mocked auth)", () => {
     __resetCacheForTests();
     clearEnv();
     process.env.BETTER_AUTH_SECRET = "test-secret-for-anon-credits";
-    process.env.TRAVIS_ANON_CREDIT_LIMIT_CENTS = "45";
+    process.env.TRAVIS_ANON_CREDIT_LIMIT_CENTS = "75";
     vi.resetModules();
   });
 
@@ -206,7 +236,7 @@ describe("enforceAnonAiCredit authenticated bypass (mocked auth)", () => {
       },
     });
     const { identityKey } = resolve(req);
-    await seed(identityKey, 45);
+    await seed(identityKey, 75 * MICROCENTS_PER_CENT);
 
     const result = await enforce(req, "intake-chat");
     expect(result.ok).toBe(false);

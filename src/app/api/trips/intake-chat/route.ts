@@ -14,6 +14,9 @@ import {
   RATE_LIMITS,
 } from "@/lib/security/rate-limit";
 
+/** Headroom for multi-model structured + text fallback attempts (15s + 12s). */
+export const maxDuration = 60;
+
 function corsHeaders(): HeadersInit {
   return {
     "Access-Control-Allow-Origin": "*",
@@ -95,6 +98,7 @@ export async function POST(req: NextRequest) {
     return finalizeAnonAiCredit({
       guard: creditGuard,
       endpoint: "intake-chat",
+      costMicrocents: response.meta.costMicrocents ?? 0,
       body: { ok: true, ...response },
       headers: corsHeaders(),
     });

@@ -925,6 +925,7 @@ export async function parseTripDraftFromChat(
   usage: TokenUsage;
   attempts: ModelAttemptFailure[];
   fallbackReason: string | null;
+  costMicrocents: number;
 }> {
   const tier = options.tier ?? "structured";
   const today = options.today ?? todayUtcIso();
@@ -961,6 +962,7 @@ export async function parseTripDraftFromChat(
       usage: result.usage,
       attempts: result.attempts,
       fallbackReason: null,
+      costMicrocents: result.costMicrocents,
     };
   } catch (error) {
     if (error instanceof TripDraftIncompleteError) throw error;
@@ -979,6 +981,7 @@ export async function parseTripDraftFromChat(
       usage: emptyUsage(),
       attempts: [],
       fallbackReason: sanitizeErrorMessage(error),
+      costMicrocents: 0,
     };
   }
 }
@@ -1001,6 +1004,7 @@ export async function parsePlanPatchFromChat(input: {
   usage: TokenUsage;
   attempts: ModelAttemptFailure[];
   fallbackReason: string | null;
+  costMicrocents: number;
 }> {
   const tier = input.tier ?? "structured";
   const started = Date.now();
@@ -1038,6 +1042,7 @@ export async function parsePlanPatchFromChat(input: {
       usage: result.usage,
       attempts: result.attempts,
       fallbackReason: null,
+      costMicrocents: result.costMicrocents,
     };
   } catch (error) {
     const patch = heuristicPatchFromMessage(input.message, input.plan);
@@ -1050,6 +1055,7 @@ export async function parsePlanPatchFromChat(input: {
       usage: emptyUsage(),
       attempts: [],
       fallbackReason: sanitizeErrorMessage(error),
+      costMicrocents: 0,
     };
   }
 }

@@ -76,12 +76,17 @@ export type IntakeChatResponse = {
     tier: IntelligenceTier | null;
     /** null when structured LLM succeeded; concise reason when falling back. */
     fallbackReason: string | null;
+    /** Real AI spend for this turn in microcents (0 for local-heuristic). */
+    costMicrocents: number;
   };
 };
 
-/** Per-attempt timeouts so multi-model failure cannot burn ~16s. */
-const STRUCTURED_ATTEMPT_TIMEOUT_MS = 4_500;
-const TEXT_FALLBACK_TIMEOUT_MS = 4_000;
+/**
+ * Per-attempt timeouts. Live Vercel AI Gateway structured calls routinely need
+ * >4.5s to finish the intake JSON schema; short aborts forced local-heuristic.
+ */
+const STRUCTURED_ATTEMPT_TIMEOUT_MS = 15_000;
+const TEXT_FALLBACK_TIMEOUT_MS = 12_000;
 
 const DateFlexEnum = z.enum([
   "strict",
@@ -1709,6 +1714,7 @@ function localTurn(
         model: "local-heuristic",
         tier: null,
         fallbackReason,
+        costMicrocents: 0,
       },
     };
   }
@@ -1733,6 +1739,7 @@ function localTurn(
       model: "local-heuristic",
       tier: null,
       fallbackReason,
+      costMicrocents: 0,
     },
   };
 }
@@ -1805,6 +1812,7 @@ function finalizeLlmTurn(input: {
   model: string;
   tier: IntelligenceTier;
   fallbackReason?: string | null;
+  costMicrocents?: number;
 }): IntakeChatResponse {
   const { request, prior, llmObject, model, tier } = input;
   const rawPatch = normalizeNullableProfilePatch(llmObject.profilePatch);
@@ -1858,6 +1866,7 @@ function finalizeLlmTurn(input: {
       model,
       tier,
       fallbackReason: input.fallbackReason ?? null,
+      costMicrocents: input.costMicrocents ?? 0,
     },
   };
 }
@@ -1885,6 +1894,7 @@ async function tryStructuredIntake(
     llmObject,
     model: result.model,
     tier: result.tier,
+    costMicrocents: result.costMicrocents,
   });
 }
 
@@ -1934,6 +1944,7 @@ async function tryTextJsonFallback(
         model: result.model,
         tier: result.tier,
         fallbackReason,
+        costMicrocents: result.costMicrocents,
       },
     };
   }
@@ -1946,6 +1957,7 @@ async function tryTextJsonFallback(
     model: result.model,
     tier: result.tier,
     fallbackReason,
+    costMicrocents: result.costMicrocents,
   });
 }
 

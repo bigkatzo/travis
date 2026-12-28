@@ -115,6 +115,8 @@ export interface IntakeTurnRequest {
 }
 
 export interface IntakeTurnResponse {
+  /** Real AI spend for this turn in microcents (0 when local planner). */
+  costMicrocents?: number;
   assistantMessage: string;
   extractedPatch: Partial<TripIntakeContext>;
   widget: IntakeWidgetPayload | null;

@@ -125,6 +125,7 @@ describe("intake meta.fallbackReason", () => {
     });
     expect(turn.meta.usedLlm).toBe(false);
     expect(turn.meta.fallbackReason).toBe("ai-gateway-not-configured");
+    expect(turn.meta.costMicrocents).toBe(0);
   });
 });
 
