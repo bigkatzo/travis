@@ -65,24 +65,34 @@ function seedFromSnapshot(): StoreState {
   }
 }
 
-function load(): StoreState {
+/** Live trips pass ?trip=<code> so their ballots never mix with the Madrid demo. */
+function cacheFor(req: NextRequest): string {
+  const trip = req.nextUrl.searchParams.get("trip");
+  if (trip && /^[a-z0-9]{3}-[a-z0-9]{8}$/.test(trip) && trip !== "mad-9k4x7p2q") {
+    return join("/tmp", `travis-trip-votes-${trip}.json`);
+  }
+  return CACHE;
+}
+
+function load(file: string): StoreState {
   try {
-    if (existsSync(CACHE)) {
-      const parsed = JSON.parse(readFileSync(CACHE, "utf8")) as StoreState;
+    if (existsSync(file)) {
+      const parsed = JSON.parse(readFileSync(file, "utf8")) as StoreState;
       return { ...emptyState(), ...parsed, ok: true, storage: "tmp" };
     }
   } catch {
     /* ignore */
   }
+  if (file !== CACHE) return emptyState();
   const seeded = seedFromSnapshot();
-  save(seeded);
+  write(file, seeded);
   return seeded;
 }
 
-function save(state: StoreState) {
+function write(file: string, state: StoreState) {
   try {
     mkdirSync("/tmp", { recursive: true });
-    writeFileSync(CACHE, JSON.stringify(state));
+    writeFileSync(file, JSON.stringify(state));
   } catch {
     /* ignore */
   }
@@ -119,7 +129,7 @@ export async function OPTIONS() {
 
 export async function GET(req: NextRequest) {
   const profile = req.nextUrl.searchParams.get("profile");
-  const state = load();
+  const state = load(cacheFor(req));
   return cors(NextResponse.json(publicResponse(state, profile)));
 }
 
@@ -131,7 +141,9 @@ export async function POST(req: NextRequest) {
     return cors(NextResponse.json({ ok: false, error: "Invalid JSON" }, { status: 400 }));
   }
 
-  const state = load();
+  const file = cacheFor(req);
+  const save = (next: StoreState) => write(file, next);
+  const state = load(file);
   const action = typeof body.action === "string" ? body.action : "vote";
   const voter = String(body.voter || "").slice(0, 64);
   if (!voter && action !== "vote") {
