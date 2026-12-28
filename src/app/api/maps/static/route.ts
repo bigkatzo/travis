@@ -53,10 +53,20 @@ export async function GET(req: NextRequest) {
     `${overlayPath}${centerSafe},${zoom},0/` +
     `${width}x${height}@2x?access_token=${encodeURIComponent(token)}`;
 
+  // Mapbox token URL allowlist requires a matching Referer (travis.run).
+  const refererBase = (process.env.BETTER_AUTH_URL || "https://travis.run").replace(
+    /\/+$/,
+    "",
+  );
+  const referer = `${refererBase}/`;
+
   try {
     const upstream = await fetch(url, {
       method: "GET",
-      headers: { Accept: "image/*" },
+      headers: {
+        Accept: "image/*",
+        Referer: referer,
+      },
       cache: "force-cache",
     });
     if (!upstream.ok) {

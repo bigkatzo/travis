@@ -62,4 +62,18 @@ describe("GET /api/maps/static", () => {
     expect(url).not.toMatch(/%2C/);
     expect(url).toMatch(/pin-l-1\+073B30\(-43\.21,-22\.99\)/);
   });
+
+  it("sends Referer so Mapbox URL-restricted tokens accept the request", async () => {
+    const fetchMock = vi.mocked(fetch);
+    const { GET } = await import("./route");
+    const req = new NextRequest(
+      "http://localhost/api/maps/static?center=-43.2,-22.95&zoom=11&w=720&h=360",
+    );
+    await GET(req);
+    expect(fetchMock).toHaveBeenCalled();
+    const init = fetchMock.mock.calls[0]![1] as RequestInit;
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Referer).toMatch(/^https:\/\/.+\//);
+    expect(headers.Referer.endsWith("/")).toBe(true);
+  });
 });

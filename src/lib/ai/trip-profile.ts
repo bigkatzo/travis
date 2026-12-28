@@ -96,6 +96,9 @@ export type TripProfile = {
   budget?: {
     tier?: "smart" | "balanced" | "splurge" | string;
     perPerson?: number | null;
+    /** Total trip budget when the user did not say per person. */
+    total?: number | null;
+    scope?: "per_person" | "total";
     currency?: string;
   };
   stayStyle?: StayStylePreference | string;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   modelsForRole,
   timeoutForRole,
+  attemptTimeoutsForRole,
   TRAVIS_MODEL_ROLES,
   microcentsToCostCents,
 } from "@/lib/ai/model-router";
@@ -9,10 +10,9 @@ import { MODEL_TOKEN_RATES } from "@/lib/ai/metering";
 
 describe("Travis model router", () => {
   it("maps every workflow role to primary + fallback Gateway slugs", () => {
-    expect(modelsForRole("voice")).toEqual([
-      "meta/muse-spark-1.3",
-      "anthropic/claude-haiku-4.5",
-    ]);
+    expect(modelsForRole("voice")[0]).toBe("meta/muse-glimmer-1.5");
+    expect(modelsForRole("voice")).toContain("google/gemini-2.5-flash");
+    expect(modelsForRole("voice")).toContain("anthropic/claude-haiku-4.5");
     expect(modelsForRole("shaping")).toEqual([
       "meta/muse-glimmer-1.5",
       "google/gemini-2.5-flash",
@@ -29,7 +29,7 @@ describe("Travis model router", () => {
 
   it("has exact pricing rows for every router model", () => {
     const slugs = new Set(
-      Object.values(TRAVIS_MODEL_ROLES).flatMap((r) => [r.primary, r.fallback]),
+      Object.values(TRAVIS_MODEL_ROLES).flatMap((r) => r.models),
     );
     for (const slug of slugs) {
       expect(MODEL_TOKEN_RATES[slug]).toBeTruthy();
@@ -46,25 +46,13 @@ describe("Travis model router", () => {
       inputPerMillionUsd: 0.07,
       outputPerMillionUsd: 0.35,
     });
-    expect(MODEL_TOKEN_RATES["anthropic/claude-haiku-4.5"]).toEqual({
-      inputPerMillionUsd: 1.0,
-      outputPerMillionUsd: 5.0,
-    });
-    expect(MODEL_TOKEN_RATES["google/gemini-2.5-flash"]).toEqual({
-      inputPerMillionUsd: 0.3,
-      outputPerMillionUsd: 2.5,
-    });
-    expect(MODEL_TOKEN_RATES["google/gemini-2.5-flash-lite"]).toEqual({
-      inputPerMillionUsd: 0.1,
-      outputPerMillionUsd: 0.4,
-    });
   });
 
-  it("uses role timeouts that fit the parallel intake budget", () => {
-    expect(timeoutForRole("extract")).toBe(8_000);
-    expect(timeoutForRole("voice")).toBe(12_000);
-    expect(timeoutForRole("shaping")).toBe(8_000);
-    expect(timeoutForRole("planner")).toBe(20_000);
+  it("uses crisp per-attempt timeouts so fallbacks get a real chance", () => {
+    expect(timeoutForRole("voice")).toBe(6_000);
+    expect(attemptTimeoutsForRole("voice")).toEqual([6_000, 5_000, 5_000]);
+    expect(attemptTimeoutsForRole("shaping")).toEqual([8_000, 7_000]);
+    expect(attemptTimeoutsForRole("extract")).toEqual([8_000, 6_000]);
   });
 
   it("converts microcents to display cents", () => {

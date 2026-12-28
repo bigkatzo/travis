@@ -213,6 +213,13 @@ export function extractGuestRosterFromText(
   const found: GuestRosterEntry[] = [];
   const push = (entry: GuestRosterEntry) => {
     if (!entry.name || entry.name.length < 2) return;
+    if (
+      /^(user|partner|friend|guest|traveler|traveller|someone|person)$/i.test(
+        entry.name,
+      )
+    ) {
+      return;
+    }
     if (found.some((f) => f.name.toLowerCase() === entry.name.toLowerCase())) {
       return;
     }

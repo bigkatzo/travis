@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { stripEmDashes } from "@/lib/ai/text-sanitize";
 import {
   resolveAreaPhotos,
   type ResolvedAreaPhoto,
@@ -45,14 +46,25 @@ export type AreaGuideWithPhotos = {
   whatsappPollOptions: string[];
 };
 
-/** Tight word budget so vibe lines stay visual-card friendly. */
-export function clipVibeLine(text: string, maxWords = 5): string {
+/**
+ * Soft-cap vibe / bestFor lines at a complete phrase (default 10 words).
+ * Never hard-slice mid-phrase on articles/prepositions ("Quieter upscale stretch of the").
+ */
+export function clipVibeLine(text: string, maxWords = 10): string {
   const words = text
-    .replace(/\u2014/g, "-")
+    .replace(/\s*[\u2014\u2013]\s*/g, ", ")
     .trim()
     .split(/\s+/)
     .filter(Boolean);
-  return words.slice(0, maxWords).join(" ");
+  if (words.length <= maxWords) return words.join(" ");
+  let n = maxWords;
+  while (
+    n > 4 &&
+    /^(of|the|a|an|and|or|to|for|near|with|in|on|at)$/i.test(words[n - 1] || "")
+  ) {
+    n -= 1;
+  }
+  return words.slice(0, n).join(" ");
 }
 
 function withWhatsappOptions(guide: AreaGuide): AreaGuide {
@@ -97,7 +109,7 @@ export function parseAreaGuide(raw: unknown): AreaGuide | null {
   if (!parsed.success) return null;
   const guide = withWhatsappOptions({
     city: parsed.data.city.trim(),
-    overview: parsed.data.overview.replace(/\u2014/g, "-").trim(),
+    overview: stripEmDashes(parsed.data.overview),
     areas: parsed.data.areas.map((a) => ({
       name: a.name.trim(),
       lat: a.lat,
@@ -315,17 +327,35 @@ export function curatedAreaGuide(destination?: string | null): AreaGuide | null 
   return guide ? withWhatsappOptions(structuredClone(guide)) : null;
 }
 
-/** User is asking to adjust neighborhoods / base, so re-show a refined guide. */
+/**
+ * User is asking to redraw / compare neighborhoods (not just confirming a pick).
+ * "Ipanema sounds right, keep it boutique" is CONFIRMING, not refining.
+ */
 export function signalsAreaGuideRefine(text?: string | null): boolean {
   const t = String(text || "").trim();
   if (!t) return false;
-  return (
-    /\b(?:closer to|near(?:er)?|quieter|louder|nightlife|center|centre|other areas|show me|what about|instead of|not that|somewhere (?:else|quieter|livelier)|more (?:central|chill|party)|less touristy)\b/i.test(
+
+  // Confirming vibe / neighborhood is not a map redraw.
+  const confirming =
+    /\b(?:sounds right|keep it|love (?:it|that)|that works|works for me|perfect|yes|yeah|yep|solid|let'?s (?:do|go with|lock)|go with|i'?ll take)\b/i.test(
       t,
-    ) ||
-    /\b(?:santa teresa|ipanema|leblon|copacabana|lapa|malasaña|malasana|chamber[ií]|shinjuku|shibuya|principe real|príncipe real|chiado|baixa)\b/i.test(
+    );
+  const explicitRedraw =
+    /\b(?:show me (?:how )?the areas|how the areas work|compare (?:the )?neighborhoods|show (?:me )?(?:a )?map|other areas|redraw|closer to|near(?:er)?(?:\s+to)?|quieter|louder|somewhere (?:else|quieter|livelier)|more (?:central|chill|party)|less touristy|what about|instead of|not that|how about)\b/i.test(
       t,
-    )
+    );
+
+  if (confirming && !explicitRedraw) return false;
+  if (explicitRedraw) return true;
+  return false;
+}
+
+/** Explicit ask to (re)show the area guide / map. */
+export function signalsExplicitAreaGuideRequest(text?: string | null): boolean {
+  const t = String(text || "").trim();
+  if (!t) return false;
+  return /\b(?:show me (?:how )?the areas|how the areas work|compare (?:the )?neighborhoods|show (?:me )?(?:a )?map|other areas|area guide)\b/i.test(
+    t,
   );
 }
 

@@ -132,11 +132,14 @@ describe("3-tier intelligence gateway", () => {
     expect(result.usage).toEqual({ inputTokens: 12, outputTokens: 4 });
     expect(result.costMicrocents).toBeGreaterThan(0);
     expect(result.latencyMs).toBeGreaterThanOrEqual(0);
-    expect(result.attempts).toHaveLength(2);
+    // Two failures + the successful attempt are recorded for telemetry.
+    expect(result.attempts).toHaveLength(3);
     expect(result.attempts[0]?.model).toBe("zai/glm-5.3-flash");
+    expect(result.attempts[0]?.ok).toBe(false);
     expect(result.attempts[0]?.error).not.toContain("sk-secret-value");
     expect(result.attempts[0]?.error).toContain("[redacted]");
     expect(result.attempts[1]?.model).toBe("zai/glm-5.4");
+    expect(result.attempts[2]?.ok).toBe(true);
 
     expect(generateText).toHaveBeenCalledTimes(3);
     const firstCall = generateText.mock.calls[0]?.[0] as {

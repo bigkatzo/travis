@@ -42,7 +42,8 @@ describe("TripProfile extraction", () => {
     expect(patch.destination).toBeUndefined();
     expect(patch.destinations || []).toHaveLength(0);
     expect(patch.vibe).toBe("chill_beach");
-    expect(patch.attendees?.travelerCount).toBe(4);
+    // "with 4 friends" includes the speaker => 5 travelers.
+    expect(patch.attendees?.travelerCount).toBe(5);
     expect(patch.audience).toBe("friends");
   });
 
@@ -362,7 +363,8 @@ describe("readyForApproval gating", () => {
     const first = await runIntakeChatTurn({
       messages: [{ role: "user", content: "We want to ski with 6 friends" }],
     });
-    expect(first.profile.attendees.travelerCount).toBe(6);
+    // "with 6 friends" includes the speaker => 7 travelers.
+    expect(first.profile.attendees.travelerCount).toBe(7);
     expect(first.readyForApproval).toBe(false);
 
     const second = await runIntakeChatTurn({

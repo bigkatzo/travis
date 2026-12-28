@@ -62,4 +62,36 @@ describe("intake extract date + recommendation fixes", () => {
     expect(patch.travelerMix?.travelerCount).toBe(8);
     expect(patch.attendees?.travelerCount).toBe(8);
   });
+
+  it("maps 5 days to nights=4 and with 4 friends to travelerCount=5", () => {
+    const patch = extractProfilePatchFromText(
+      "Tokyo for 5 days with 4 friends, great coffee",
+      createEmptyTripProfile(),
+    );
+    expect(patch.dates?.nights).toBe(4);
+    expect(patch.attendees?.travelerCount).toBe(5);
+    expect(patch.activities).toEqual(
+      expect.arrayContaining(["great coffee"]),
+    );
+    expect(patch.userRecommendations).toEqual(
+      expect.arrayContaining(["great coffee"]),
+    );
+  });
+
+  it("defaults bare $1500 budget to total scope, not per person", () => {
+    const total = extractProfilePatchFromText(
+      "Aspen with a $1500 budget",
+      createEmptyTripProfile(),
+    );
+    expect(total.budget?.scope).toBe("total");
+    expect(total.budget?.total).toBe(1500);
+    expect(total.budget?.perPerson).toBeUndefined();
+
+    const per = extractProfilePatchFromText(
+      "Aspen at $1500/person",
+      createEmptyTripProfile(),
+    );
+    expect(per.budget?.scope).toBe("per_person");
+    expect(per.budget?.perPerson).toBe(1500);
+  });
 });

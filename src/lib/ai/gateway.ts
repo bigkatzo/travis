@@ -34,6 +34,9 @@ export type TokenUsage = {
 export type ModelAttemptFailure = {
   model: string;
   error: string;
+  /** Per-attempt wall time in ms. */
+  ms?: number;
+  ok?: boolean;
 };
 
 export type TierRouteMeta = {
@@ -294,6 +297,13 @@ export async function generateStructured<T>(options: {
   models?: string[];
   /** Per-model attempt timeout. Keeps multi-model fallback from dragging. */
   timeoutMs?: number;
+  /** Optional per-index timeouts (fresh AbortSignal each attempt). */
+  perModelTimeoutMs?: number[];
+  /**
+   * When false, do not pass gateway.models fallbacks inside one request.
+   * Required so each model gets its own AbortSignal.timeout and a real retry.
+   */
+  useGatewayFallbacks?: boolean;
   /**
    * Absolute epoch ms deadline. When set, each attempt's timeout is clamped to
    * remaining time and further models are skipped once the budget is gone.
@@ -314,6 +324,7 @@ export async function generateStructured<T>(options: {
   let lastError: unknown;
   /** Honest metering: sum cost from every attempt that returned usage, including failures. */
   let accruedCostMicrocents = 0;
+  const useGatewayFallbacks = options.useGatewayFallbacks !== false;
 
   for (let i = 0; i < models.length; i++) {
     const model = models[i]!;
@@ -326,21 +337,28 @@ export async function generateStructured<T>(options: {
       attempts.push({
         model,
         error: `wall-clock budget exhausted (${remainingMs}ms left)`,
+        ms: 0,
+        ok: false,
       });
       lastError = new Error("wall-clock budget exhausted");
       break;
     }
+    const modelCap =
+      options.perModelTimeoutMs?.[i] ?? options.timeoutMs ?? remainingMs;
     const attemptTimeoutMs =
       remainingMs !== undefined
-        ? Math.min(options.timeoutMs ?? remainingMs, remainingMs)
-        : options.timeoutMs;
+        ? Math.min(modelCap ?? remainingMs, remainingMs)
+        : modelCap;
+    const attemptStarted = Date.now();
     try {
       const result = await generateText({
         model,
         system: options.system,
         prompt: options.prompt,
         output: Output.object({ schema: options.schema }),
-        providerOptions: gatewayProviderOptions(fallbacks),
+        providerOptions: useGatewayFallbacks
+          ? gatewayProviderOptions(fallbacks)
+          : undefined,
         abortSignal: abortSignalForTimeout(attemptTimeoutMs),
       });
 
@@ -352,6 +370,12 @@ export async function generateStructured<T>(options: {
       }
 
       const metered = meterSuccessfulCall(model, result);
+      attempts.push({
+        model,
+        error: "",
+        ms: Date.now() - attemptStarted,
+        ok: true,
+      });
       return {
         object: result.output as T,
         text: result.text,
@@ -375,15 +399,21 @@ export async function generateStructured<T>(options: {
           providerMetadata: usageFromError.providerMetadata,
         });
       }
-      attempts.push({ model, error: sanitizeErrorMessage(error) });
+      attempts.push({
+        model,
+        error: sanitizeErrorMessage(error),
+        ms: Date.now() - attemptStarted,
+        ok: false,
+      });
     }
   }
 
   const detail = sanitizeErrorMessage(lastError);
   const failure = new Error(
     `All ${tier} tier models failed after ${attempts.length} attempt(s): ${detail}`,
-  ) as Error & { costMicrocents?: number };
+  ) as Error & { costMicrocents?: number; attempts?: ModelAttemptFailure[] };
   failure.costMicrocents = accruedCostMicrocents;
+  failure.attempts = attempts;
   throw failure;
 }
 
@@ -402,6 +432,10 @@ export async function generateTravisText(options: {
   model?: string;
   models?: string[];
   timeoutMs?: number;
+  perModelTimeoutMs?: number[];
+  useGatewayFallbacks?: boolean;
+  /** Cap completion length (plain text voice replies). */
+  maxOutputTokens?: number;
   /** Absolute epoch ms deadline; clamps attempts and skips when exhausted. */
   deadlineAt?: number;
 }): Promise<TextGenerationResult> {
@@ -417,6 +451,8 @@ export async function generateTravisText(options: {
   const attempts: ModelAttemptFailure[] = [];
   const started = Date.now();
   let lastError: unknown;
+  let accruedCostMicrocents = 0;
+  const useGatewayFallbacks = options.useGatewayFallbacks !== false;
 
   for (let i = 0; i < models.length; i++) {
     const model = models[i]!;
@@ -429,20 +465,30 @@ export async function generateTravisText(options: {
       attempts.push({
         model,
         error: `wall-clock budget exhausted (${remainingMs}ms left)`,
+        ms: 0,
+        ok: false,
       });
       lastError = new Error("wall-clock budget exhausted");
       break;
     }
+    const modelCap =
+      options.perModelTimeoutMs?.[i] ?? options.timeoutMs ?? remainingMs;
     const attemptTimeoutMs =
       remainingMs !== undefined
-        ? Math.min(options.timeoutMs ?? remainingMs, remainingMs)
-        : options.timeoutMs;
+        ? Math.min(modelCap ?? remainingMs, remainingMs)
+        : modelCap;
+    const attemptStarted = Date.now();
     try {
       const result = await generateText({
         model,
         system: options.system,
         prompt: options.prompt,
-        providerOptions: gatewayProviderOptions(fallbacks),
+        ...(typeof options.maxOutputTokens === "number"
+          ? { maxOutputTokens: options.maxOutputTokens }
+          : {}),
+        providerOptions: useGatewayFallbacks
+          ? gatewayProviderOptions(fallbacks)
+          : undefined,
         abortSignal: abortSignalForTimeout(attemptTimeoutMs),
       });
       const text = (result.text || "").trim();
@@ -450,6 +496,12 @@ export async function generateTravisText(options: {
         throw new Error("AI Gateway returned empty text");
       }
       const metered = meterSuccessfulCall(model, result);
+      attempts.push({
+        model,
+        error: "",
+        ms: Date.now() - attemptStarted,
+        ok: true,
+      });
       return {
         text,
         tier,
@@ -457,19 +509,36 @@ export async function generateTravisText(options: {
         latencyMs: Date.now() - started,
         usage: metered.usage,
         providerMetadata: metered.providerMetadata,
-        costMicrocents: metered.costMicrocents,
+        costMicrocents: accruedCostMicrocents + metered.costMicrocents,
         attempts,
       };
     } catch (error) {
       lastError = error;
-      attempts.push({ model, error: sanitizeErrorMessage(error) });
+      const usageFromError = extractUsageFromUnknown(error);
+      if (usageFromError) {
+        accruedCostMicrocents += meterAiCallCostMicrocents({
+          usedLlm: true,
+          model,
+          usage: usageFromError.usage,
+          providerMetadata: usageFromError.providerMetadata,
+        });
+      }
+      attempts.push({
+        model,
+        error: sanitizeErrorMessage(error),
+        ms: Date.now() - attemptStarted,
+        ok: false,
+      });
     }
   }
 
   const detail = sanitizeErrorMessage(lastError);
-  throw new Error(
+  const failure = new Error(
     `All ${tier} tier text models failed after ${attempts.length} attempt(s): ${detail}`,
-  );
+  ) as Error & { costMicrocents?: number; attempts?: ModelAttemptFailure[] };
+  failure.costMicrocents = accruedCostMicrocents;
+  failure.attempts = attempts;
+  throw failure;
 }
 
 /**

@@ -137,7 +137,16 @@ describe("areaGuide schema", () => {
       }),
     ).toBe(false);
     expect(signalsAreaGuideRefine("what about Santa Teresa?")).toBe(true);
+    expect(signalsAreaGuideRefine("show me how the areas work")).toBe(true);
     expect(signalsAreaGuideRefine("4 friends")).toBe(false);
+    expect(
+      signalsAreaGuideRefine("Ipanema sounds right, keep it boutique"),
+    ).toBe(false);
+    expect(
+      signalsAreaGuideRefine(
+        "mostly beach and good food, maybe some nightlife",
+      ),
+    ).toBe(false);
   });
 
   it("refines curated Rio guide toward nightlife or Santa Teresa", () => {

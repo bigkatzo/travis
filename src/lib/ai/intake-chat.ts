@@ -8,6 +8,7 @@ import {
   parseAreaGuide,
   resolveAreaGuideForTurn,
   signalsAreaGuideRefine,
+  signalsExplicitAreaGuideRequest,
   type AreaGuideWithPhotos,
 } from "@/lib/ai/area-guide";
 import {
@@ -39,6 +40,7 @@ import {
   runShapingRole,
   runVoiceRole,
 } from "@/lib/ai/intake-roles";
+import { stripEmDashes } from "@/lib/ai/text-sanitize";
 import {
   buildTasteSlice,
   type DietaryProfile,
@@ -1174,14 +1176,21 @@ export function extractProfilePatchFromText(
     }
   }
 
-  const nights =
-    raw.match(/\b(\d{1,2})\s*nights?\b/i) ||
-    raw.match(/\b(\d{1,2})\s*days?\b/i);
-  const nightCountForFuzzy = nights
-    ? Number(nights[1])
-    : /\blong weekend\b/i.test(lower)
-      ? 3
-      : undefined;
+  const nightsMatch = raw.match(/\b(\d{1,2})\s*nights?\b/i);
+  const daysMatch = raw.match(/\b(\d{1,2})\s*days?\b/i);
+  const nightCountForFuzzy = nightsMatch
+    ? Number(nightsMatch[1])
+    : daysMatch
+      ? Math.max(1, Number(daysMatch[1]) - 1)
+      : /\blong weekend\b/i.test(lower)
+        ? 3
+        : undefined;
+  if (nightCountForFuzzy) {
+    patch.dates = {
+      ...(patch.dates || prior.dates || {}),
+      nights: nightCountForFuzzy,
+    };
+  }
 
   // Only use default mid-month fuzzy dates when the user gave a bare month
   // without specific days. Never overwrite explicit day ranges.
@@ -1233,12 +1242,12 @@ export function extractProfilePatchFromText(
       }),
     };
   }
-  if (nights) {
+  if (nightCountForFuzzy && !patch.dates?.nights) {
     patch.dates = {
       ...(patch.dates || prior.dates || {}),
-      nights: Number(nights[1]),
+      nights: nightCountForFuzzy,
     };
-  } else if (/\blong weekend\b/i.test(lower)) {
+  } else if (/\blong weekend\b/i.test(lower) && !patch.dates?.nights) {
     patch.dates = { ...(patch.dates || prior.dates || {}), nights: 3 };
   }
 
@@ -1269,6 +1278,7 @@ export function extractProfilePatchFromText(
 
   const couplesMatch = lower.match(/(\d+)\s+couples?/);
   const friendsMatch = lower.match(/(\d+)\s+(?:friends?|solos?|singles?)/);
+  const withFriendsMatch = lower.match(/\bwith\s+(\d{1,2})\s+friends?\b/);
   const peopleMatch =
     lower.match(
       /\b(\d{1,2})\s*(?:people|of us|travelers|pax|friends|boys|girls|guys)\b/,
@@ -1291,7 +1301,11 @@ export function extractProfilePatchFromText(
     attendees.solos = Number(friendsMatch[1]);
     touchedAttendees = true;
   }
-  if (peopleMatch) {
+  if (withFriendsMatch) {
+    // "with 4 friends" => user + 4 friends = 5
+    attendees.travelerCount = Number(withFriendsMatch[1]) + 1;
+    touchedAttendees = true;
+  } else if (peopleMatch) {
     attendees.travelerCount = Number(peopleMatch[1]);
     touchedAttendees = true;
   } else if (
@@ -1389,16 +1403,36 @@ export function extractProfilePatchFromText(
     patch.budget = { ...(prior.budget || {}), tier: "balanced" };
   }
   const perPersonMatch =
-    raw.match(/\$\s*([\d,]+(?:\.\d+)?)\s*(?:\/|\bper\b)\s*person/i) ||
-    raw.match(/\b([\d,]+(?:\.\d+)?)\s*(?:usd|dollars?)\s*(?:\/|\bper\b)\s*person/i);
+    raw.match(
+      /\$\s*([\d,]+(?:\.\d+)?)\s*(?:\/|\bper\b)\s*(?:person|pax)|\$\s*([\d,]+(?:\.\d+)?)\s*(?:each|pp)\b/i,
+    ) ||
+    raw.match(
+      /\b([\d,]+(?:\.\d+)?)\s*(?:usd|dollars?)\s*(?:\/|\bper\b)\s*person/i,
+    );
   if (perPersonMatch) {
-    const perPerson = Number(perPersonMatch[1]!.replace(/,/g, ""));
+    const perPerson = Number(
+      (perPersonMatch[1] || perPersonMatch[2] || "").replace(/,/g, ""),
+    );
     if (Number.isFinite(perPerson) && perPerson > 0) {
       patch.budget = {
         ...(patch.budget || prior.budget || {}),
         perPerson,
+        scope: "per_person",
         currency: (prior.budget?.currency || "USD").toUpperCase(),
       };
+    }
+  } else {
+    const totalMatch = raw.match(/\$\s*([\d,]+(?:\.\d+)?)\s*(?:budget|total)?\b/i);
+    if (totalMatch && !/\bper\s*person\b|\beach\b|\bpp\b/i.test(lower)) {
+      const total = Number(totalMatch[1]!.replace(/,/g, ""));
+      if (Number.isFinite(total) && total > 0) {
+        patch.budget = {
+          ...(patch.budget || prior.budget || {}),
+          total,
+          scope: "total",
+          currency: (prior.budget?.currency || "USD").toUpperCase(),
+        };
+      }
     }
   }
   const currency = raw.match(/\b(USD|EUR|GBP|ILS|AED|CAD|AUD)\b/i)?.[1];
@@ -1426,9 +1460,16 @@ export function extractProfilePatchFromText(
   if (/museum/i.test(lower)) activities.push("museums");
   if (/beach/i.test(lower)) activities.push("beach time");
   if (/ski/i.test(lower)) activities.push("skiing");
+  if (/great coffee|coffee|espresso|cafe\b|café\b/i.test(lower)) {
+    activities.push("great coffee");
+    if (!patch.vibe) patch.vibe = "food_and_wine";
+  }
   if (activities.length) patch.activities = activities;
 
-  const friendRecs = extractUserRecommendations(raw);
+  const friendRecs = [
+    ...extractUserRecommendations(raw),
+    ...(/great coffee/i.test(lower) ? ["great coffee"] : []),
+  ];
   if (friendRecs.length) {
     patch.userRecommendations = friendRecs;
     const withFriends = [
@@ -2105,16 +2146,29 @@ function applyHardClose(input: {
 
   // Keep the LLM's own closing reply when present. Never force slang overwrite.
   const llmReply = input.assistantMessage?.trim();
-  const honestCloser =
+  let honestCloser =
     llmReply && llmReply.length > 12
       ? llmReply
       : buildCloserMessage(profile);
+  // Closing means areaGuide is null: never claim we're dropping a neighborhood guide.
+  honestCloser = honestCloser
+    .replace(
+      /\b(?:dropping|showing|here(?:'?s| is)(?: a)?)\s+(?:a\s+)?(?:neighborhood|area)\s+guide\b[^.?!]*[.?!]?\s*/gi,
+      "",
+    )
+    .replace(/\b\d+-day\b/gi, (m) => {
+      // Don't invent trip lengths the user never stated.
+      const nights = profile.dates.nights;
+      if (nights && m === `${nights + 1}-day`) return m;
+      if (profile.dates.start && profile.dates.end) return m;
+      return "this trip";
+    });
 
   return {
     readyToBuild: true,
     readyForApproval: true,
     assistantMessage: stripEmDashes(honestCloser),
-    suggestions: closerSuggestionChips(true),
+    suggestions: closerSuggestionChips(true, profile),
     tripBrief: buildTripBrief(profile),
     profile,
     patch,
@@ -2277,9 +2331,7 @@ async function localTurn(
   };
 }
 
-function stripEmDashes(text: string): string {
-  return text.replace(/\u2014/g, "-").replace(/\s{2,}/g, " ").trim();
-}
+export { stripEmDashes as sanitizeEmDashes };
 
 function tasteContextFromProfile(profile: TripProfile, text?: string) {
   const taste = buildTasteSlice({
@@ -2605,6 +2657,7 @@ function mergeExtractWithLocal(
   localPatch: Partial<TripProfile>,
   extractPatch: Partial<TripProfile>,
   last: string,
+  prior: TripProfile = createEmptyTripProfile(),
 ): Partial<TripProfile> {
   const combined = sanitizeCouplesFromPatch(
     { ...localPatch, ...extractPatch },
@@ -2632,15 +2685,36 @@ function mergeExtractWithLocal(
   if (recs.length) combined.userRecommendations = recs;
   else delete combined.userRecommendations;
 
-  // Clean guest names ("Maia are" -> "Maia").
+  // Clean guest names ("Maia are" -> "Maia"); drop placeholders.
   if (combined.guestRoster?.length) {
-    combined.guestRoster = combined.guestRoster.map((g) => ({
-      ...g,
-      name: cleanGuestName(g.name),
-      partnerName: g.partnerName
-        ? cleanGuestName(g.partnerName)
-        : g.partnerName,
-    }));
+    combined.guestRoster = combined.guestRoster
+      .map((g) => ({
+        ...g,
+        name: cleanGuestName(g.name),
+        partnerName: g.partnerName
+          ? cleanGuestName(g.partnerName)
+          : g.partnerName,
+      }))
+      .filter(
+        (g) =>
+          g.name &&
+          !/^(user|partner|friend|guest|traveler|traveller|someone|person)$/i.test(
+            g.name,
+          ),
+      );
+  }
+
+  // Preserve prior couples when a later extract zeros them.
+  if (
+    (prior.attendees?.couples || 0) > 0 &&
+    combined.attendees &&
+    (combined.attendees.couples == null || combined.attendees.couples === 0) &&
+    !/\b0\s+couples?\b|\bno couples?\b/i.test(last)
+  ) {
+    combined.attendees = {
+      ...combined.attendees,
+      couples: prior.attendees.couples,
+    };
   }
 
   return combined;
@@ -2675,7 +2749,7 @@ async function runParallelIntakeRoles(
   const extractPatch = extractResult.object
     ? extractObjectToPatch(extractResult.object)
     : {};
-  let patch = mergeExtractWithLocal(localPatch, extractPatch, last);
+  let patch = mergeExtractWithLocal(localPatch, extractPatch, last, prior);
 
   // Guard dates.
   if (patch.dates?.start && patch.dates?.end) {
@@ -2696,17 +2770,84 @@ async function runParallelIntakeRoles(
   }
 
   let profile = mergeTripProfile(prior, patch);
+  // Never clobber previously extracted couples on later turns.
+  if (
+    (prior.attendees?.couples || 0) > 0 &&
+    (profile.attendees?.couples || 0) === 0 &&
+    !/\b0\s+couples?\b|\bno couples?\b/i.test(last)
+  ) {
+    profile = mergeTripProfile(profile, {
+      attendees: {
+        ...profile.attendees,
+        couples: prior.attendees.couples,
+        travelerCount:
+          profile.travelerMix?.travelerCount ||
+          profile.attendees.travelerCount ||
+          prior.attendees.travelerCount,
+        childrenAges: profile.attendees.childrenAges || [],
+      },
+    });
+    if (profile.travelerMix && prior.travelerMix) {
+      profile = mergeTripProfile(profile, {
+        travelerMix: {
+          ...profile.travelerMix,
+          couples: Math.max(
+            profile.travelerMix.couples,
+            prior.travelerMix.couples,
+          ),
+        },
+      });
+    }
+  }
+  // Keep travelerMix.travelerCount and attendees.travelerCount synchronized.
+  const syncedCount =
+    profile.travelerMix?.travelerCount ||
+    profile.attendees.travelerCount ||
+    0;
+  if (syncedCount > 0) {
+    if (profile.attendees.travelerCount !== syncedCount) {
+      profile = mergeTripProfile(profile, {
+        attendees: {
+          ...profile.attendees,
+          travelerCount: syncedCount,
+          childrenAges: profile.attendees.childrenAges || [],
+        },
+      });
+    }
+    if (
+      profile.travelerMix &&
+      profile.travelerMix.travelerCount !== syncedCount
+    ) {
+      profile = mergeTripProfile(profile, {
+        travelerMix: {
+          ...profile.travelerMix,
+          travelerCount: syncedCount,
+        },
+      });
+    }
+  }
+
   const voice = voiceResult.object;
   const voiceReady = Boolean(voice?.readyToBuild);
+  const takeLead =
+    signalsTakeTheLead(last) || userSignalsApproval(last);
+  const alreadyOriented = Boolean(prior.orientedCity);
+  const explicitGuideAsk =
+    signalsExplicitAreaGuideRequest(last) ||
+    signalsAreaGuideRefine(last);
+  // Never shape when closing / take-the-lead; don't re-shape unless first
+  // orientation or an explicit redraw/compare request.
   const showGuide =
-    Boolean(voice?.showAreaGuide) ||
-    signalsAreaGuideRefine(last) ||
-    (!prior.orientedCity &&
-      Boolean(profile.destination || profile.destinations[0]));
+    !voiceReady &&
+    !takeLead &&
+    (explicitGuideAsk ||
+      (!alreadyOriented &&
+        (Boolean(voice?.showAreaGuide) ||
+          Boolean(profile.destination || profile.destinations[0]))));
 
   // 2) shaping only when area guide should show and we are not already closing.
   let llmGuide: unknown = null;
-  if (showGuide && !voiceReady && remainingLlmBudgetMs(startedAt) > 500) {
+  if (showGuide && remainingLlmBudgetMs(startedAt) > 500) {
     const dest =
       profile.destination || profile.destinations[0] || "";
     if (dest) {
@@ -2811,9 +2952,9 @@ async function runParallelIntakeRoles(
     suggestions: closed.readyToBuild
       ? closed.suggestions
       : sanitizeSuggestionChips(
-          hasCloserEssentials(profile)
-            ? closerSuggestionChips(false)
-            : voice?.suggestions || closerSuggestionChips(false),
+          voice?.suggestions?.length
+            ? voice.suggestions
+            : closerSuggestionChips(false, profile),
           profile,
         ),
     areaGuide: guided.areaGuide,

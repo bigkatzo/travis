@@ -40,7 +40,7 @@ describe("intake-chat wall-clock budget helpers", () => {
     ).toBeLessThanOrEqual(TOTAL_LLM_BUDGET_MS);
   });
 
-  it("routes extract role through Muse Ember with Gemini flash-lite fallback", () => {
+  it("routes extract through Muse Ember and voice through Muse Glimmer", () => {
     const models = pickIntakeModels(
       INTAKE_STRUCTURED_PREFERRED,
       resolveTierModels("structured"),
@@ -48,7 +48,7 @@ describe("intake-chat wall-clock budget helpers", () => {
     expect(models).toHaveLength(2);
     expect(models[0]).toBe("meta/muse-ember-1.1");
     expect(models[1]).toBe("google/gemini-2.5-flash-lite");
-    expect(modelsForRole("voice")[0]).toBe("meta/muse-spark-1.3");
+    expect(modelsForRole("voice")[0]).toBe("meta/muse-glimmer-1.5");
     expect(modelsForRole("shaping")[0]).toBe("meta/muse-glimmer-1.5");
     expect(modelsForRole("planner")[0]).toBe("meta/muse-glimmer-1.5");
     // Full structured tier still has 4+ models; intake must not walk them all.
@@ -88,25 +88,29 @@ describe("intake-chat parallel roles never burn the full 60s on LLM failure", ()
     expect(turn.assistantMessage.length).toBeGreaterThan(0);
     expect(elapsed).toBeLessThan(5_000);
 
-    // extract + voice structured attempts (voice may also try text fallback)
-    expect(generateStructured.mock.calls.length).toBeGreaterThanOrEqual(2);
-    const modelChains = generateStructured.mock.calls.map(
-      (c) => (c[0] as { models: string[] }).models,
+    // extract uses structured; voice uses plain text
+    expect(generateStructured.mock.calls.length).toBeGreaterThanOrEqual(1);
+    expect(generateTravisText.mock.calls.length).toBeGreaterThanOrEqual(1);
+    const extractArgs = generateStructured.mock.calls[0]![0] as {
+      models: string[];
+      useGatewayFallbacks?: boolean;
+      perModelTimeoutMs?: number[];
+      deadlineAt: number;
+    };
+    expect(extractArgs.models[0]).toBe("meta/muse-ember-1.1");
+    expect(extractArgs.useGatewayFallbacks).toBe(false);
+    expect(extractArgs.perModelTimeoutMs?.[0]).toBeLessThanOrEqual(8_000);
+    expect(extractArgs.deadlineAt).toBeGreaterThanOrEqual(
+      before + TOTAL_LLM_BUDGET_MS - 50,
     );
-    expect(modelChains.some((m) => m[0] === "meta/muse-ember-1.1")).toBe(true);
-    expect(modelChains.some((m) => m[0] === "meta/muse-spark-1.3")).toBe(true);
-    for (const args of generateStructured.mock.calls) {
-      const structuredArgs = args[0] as {
-        models: string[];
-        timeoutMs: number;
-        deadlineAt: number;
-      };
-      expect(structuredArgs.models).toHaveLength(2);
-      expect(structuredArgs.timeoutMs).toBeLessThanOrEqual(12_000);
-      expect(structuredArgs.deadlineAt).toBeGreaterThanOrEqual(
-        before + TOTAL_LLM_BUDGET_MS - 50,
-      );
-    }
+    const voiceArgs = generateTravisText.mock.calls[0]![0] as {
+      models: string[];
+      maxOutputTokens?: number;
+      useGatewayFallbacks?: boolean;
+    };
+    expect(voiceArgs.models[0]).toBe("meta/muse-glimmer-1.5");
+    expect(voiceArgs.maxOutputTokens).toBe(280);
+    expect(voiceArgs.useGatewayFallbacks).toBe(false);
   });
 
   it("returns local-heuristic when parallel roles fail", async () => {

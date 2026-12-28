@@ -22,7 +22,7 @@ export function countUserTurns(messages: IntakeChatMessageLike[]): number {
 export function hasDestination(profile: TripProfile): boolean {
   return Boolean(
     profile.destination ||
-      profile.destinations[0] ||
+      profile.destinations?.[0] ||
       profile.destinationOpen,
   );
 }
@@ -128,14 +128,30 @@ export function buildCloserMessage(profile: TripProfile): string {
     "a solid home base";
   const hasOrigin = Boolean(profile.origin || profile.origins?.[0]);
   const logistics = hasOrigin
-    ? "Locking stays, flights, and the day-by-day blueprint now."
-    : "Locking stays and the itinerary blueprint now. Drop your departure city whenever and I'll add flights.";
+    ? "Locking stays, flights, and the day plan now."
+    : "Locking stays and the day plan now. Drop your departure city whenever and I'll add flights.";
   return `Got the shape for ${crew} in ${dest}. I'll lock ${home} and sequence the days so nobody wastes half a day on bad logistics. ${logistics}`;
 }
 
-export function closerSuggestionChips(readyToBuild: boolean): string[] {
+/** Contextual chips for the current closer state (not always the same 3). */
+export function closerSuggestionChips(
+  readyToBuild: boolean,
+  profile?: TripProfile | null,
+): string[] {
   if (readyToBuild) {
     return ["Build my trip", "Refine the stay", "Adjust dates"];
   }
-  return ["You take the lead", "Build my trip", "Open to ideas"];
+  const dest =
+    profile?.destination || profile?.destinations?.[0] || "";
+  const oriented = Boolean(profile?.orientedCity);
+  if (oriented && dest) {
+    return ["You take the lead", "Build my trip", "Show other areas"];
+  }
+  if (profile && hasCloserEssentials(profile)) {
+    return ["You take the lead", "Build my trip", "Tweak the vibe"];
+  }
+  if (dest) {
+    return ["You take the lead", "Build my trip", "Adjust dates"];
+  }
+  return ["You take the lead", "Open to ideas", "Lock dates"];
 }

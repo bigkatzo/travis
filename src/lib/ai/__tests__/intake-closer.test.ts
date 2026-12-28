@@ -91,8 +91,9 @@ describe("intake closer state machine", () => {
     expect(second.readyForApproval).toBe(true);
     expect(second.tripBrief).not.toBeNull();
     expect(second.assistantMessage.toLowerCase()).toMatch(
-      /blueprint|locking stays|home base|itinerary|sequence/,
+      /locking stays|home base|day plan|sequence|shape/,
     );
+    expect(second.assistantMessage.toLowerCase()).not.toMatch(/blueprint/);
     expect(second.assistantMessage).not.toMatch(
       /lapa vs|zona sul\?|cab or|ride-share|immediately brings|incredible experience/i,
     );
