@@ -122,6 +122,8 @@ Paired with the viral `/t/<hash>` invite loop (**~5 to 15** new travelers per ac
 
 ## 3. Business Model & Monetization
 
+Operator-grade unit economics, usage rails, Trip Pass / Travis Pro pricing, and verified AI COGS: `docs/BUSINESS_PLAN.md`.
+
 Travis monetizes the loop from **group decision → booking → payment → settlement**, not from locking the free ledger.
 
 ### How Travis makes money
