@@ -27,6 +27,8 @@ export type PendingCreateDraft = {
   brief: TripBrief | null;
   composer?: string;
   chipSuggestions?: string[];
+  /** Captain's display name captured before login / create. */
+  captainName?: string;
   /** What to do after a successful sign-in. */
   resumeAction: PendingCreateResumeAction;
 };
@@ -78,9 +80,11 @@ export function buildPendingCreateDraft(input: {
   brief?: TripBrief | null;
   composer?: string;
   chipSuggestions?: string[];
+  captainName?: string;
   resumeAction: PendingCreateResumeAction;
   savedAt?: number;
 }): PendingCreateDraft {
+  const captainName = input.captainName?.trim();
   return {
     version: 1,
     savedAt: input.savedAt ?? Date.now(),
@@ -95,6 +99,7 @@ export function buildPendingCreateDraft(input: {
     ...(input.chipSuggestions
       ? { chipSuggestions: input.chipSuggestions.slice(0, 6) }
       : {}),
+    ...(captainName ? { captainName } : {}),
     resumeAction: input.resumeAction,
   };
 }

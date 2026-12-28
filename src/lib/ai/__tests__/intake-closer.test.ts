@@ -8,6 +8,7 @@ import {
   hasTripLength,
   missingCoreJuice,
   shouldForceClose,
+  shouldSoftPropose,
   signalsTakeTheLead,
   unaskedMissingCoreJuice,
 } from "@/lib/ai/intake-closer";
@@ -48,7 +49,7 @@ describe("intake closer state machine", () => {
     expect(TRAVIS_VOICE_LAWS).not.toContain("\u2014");
   });
 
-  it("waits for curated juice before auto-closing on neighborhood confirm", () => {
+  it("soft-proposes when juice is ready; never auto-builds without user confirm", () => {
     const thin = mergeTripProfile(createEmptyTripProfile(), {
       destination: "Rio de Janeiro",
       destinations: ["Rio de Janeiro"],
@@ -76,9 +77,12 @@ describe("intake closer state machine", () => {
         ],
       }),
     ).toBe(false);
-    // Hard cap alone does NOT close without curated juice.
+    // Hard cap alone does NOT force-close without curated juice or user confirm.
     expect(
       shouldForceClose({ profile: thin, userTurnCount: CLOSER_HARD_CAP_TURN }),
+    ).toBe(false);
+    expect(
+      shouldSoftPropose({ profile: thin, userTurnCount: CLOSER_HARD_CAP_TURN }),
     ).toBe(false);
 
     const juicy = mergeTripProfile(thin, {
@@ -88,12 +92,27 @@ describe("intake closer state machine", () => {
       travelerMix: computeTravelerMix({ shared: 7, travelerCount: 7 }),
     });
     expect(hasEnoughCuratedJuice(juicy)).toBe(true);
+    // Juice + neighborhood confirm soft-proposes; does NOT force-close.
     expect(
       shouldForceClose({
         profile: juicy,
         userTurnCount: 2,
         userText: "Ipanema sounds right, keep it boutique",
       }),
+    ).toBe(false);
+    expect(
+      shouldSoftPropose({
+        profile: juicy,
+        userTurnCount: 2,
+        userText: "Ipanema sounds right, keep it boutique",
+      }),
+    ).toBe(true);
+    // Hard cap with juice still only soft-proposes.
+    expect(
+      shouldForceClose({ profile: juicy, userTurnCount: CLOSER_HARD_CAP_TURN }),
+    ).toBe(false);
+    expect(
+      shouldSoftPropose({ profile: juicy, userTurnCount: CLOSER_HARD_CAP_TURN }),
     ).toBe(true);
 
     // Bare month without nights is not trip length yet.
@@ -205,7 +224,7 @@ describe("intake closer state machine", () => {
     );
   });
 
-  it("keeps asking savvy juice at hard cap until curated or take-the-lead", async () => {
+  it("keeps asking savvy juice at hard cap until curated; soft-proposes then needs confirm", async () => {
     const profile = mergeTripProfile(createEmptyTripProfile(), {
       destination: "Rio de Janeiro",
       destinations: ["Rio de Janeiro"],
@@ -232,13 +251,37 @@ describe("intake closer state machine", () => {
       /nights|flying|hub|villa|rooms|splurge|dinner|rhythm|early|late|bloco|sambadrome|guatap/,
     );
 
-    const closed = await runIntakeChatTurn({
+    const juicy = mergeTripProfile(profile, {
+      origin: "New York",
+      stayDynamic: "shared_villa",
+      splurgeFocus: "nightlife",
+      travelerMix: computeTravelerMix({ shared: 7, travelerCount: 7 }),
+    });
+    const proposed = await runIntakeChatTurn({
       messages: [
         { role: "user", content: "7 boys rio carnival february" },
         { role: "assistant", content: turn.assistantMessage },
+        {
+          role: "user",
+          content: "NYC hub, shared villa, go big on nightlife",
+        },
+      ],
+      profile: juicy,
+    });
+    expect(proposed.readyToBuild).toBe(false);
+    expect(proposed.readyForApproval).toBe(true);
+    expect(proposed.tripBrief).not.toBeNull();
+    expect(proposed.assistantMessage.toLowerCase()).toMatch(
+      /build|tweak|trip card|lock/,
+    );
+
+    const closed = await runIntakeChatTurn({
+      messages: [
+        { role: "user", content: "7 boys rio carnival february" },
+        { role: "assistant", content: proposed.assistantMessage },
         { role: "user", content: "Build it" },
       ],
-      profile,
+      profile: juicy,
     });
     expect(closed.readyToBuild).toBe(true);
   });

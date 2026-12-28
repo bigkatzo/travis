@@ -112,6 +112,11 @@ export function TravisChatThread({
             role={m.role}
             content={m.content}
             expression={m.role === "assistant" ? "celebrating" : undefined}
+            paced={
+              m.role === "assistant" &&
+              i === messages.length - 1 &&
+              !drafting
+            }
           >
             {m.role === "assistant" ? m.inlineCard : null}
           </TravisChatBubble>

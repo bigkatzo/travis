@@ -14,6 +14,7 @@ import {
 import {
   buildCloserMessage,
   buildCoreJuiceAskMessage,
+  buildSoftProposeMessage,
   closerSuggestionChips,
   coreJuiceSuggestionChips,
   countUserTurns,
@@ -25,12 +26,14 @@ import {
   missingCoreJuice,
   prioritizeJuiceAsks,
   shouldForceClose,
+  shouldSoftPropose,
   signalsNeighborhoodOrStayConfirm,
   signalsTakeTheLead,
   unaskedMissingCoreJuice,
   type CoreJuiceKey,
   type IntakeChatMessageLike,
 } from "@/lib/ai/intake-closer";
+import { humanizeTravisReply } from "@/lib/ai/humanize-reply";
 import {
   buildIntakeChatSystemPrompt,
 } from "@/lib/ai/prompts";
@@ -2276,6 +2279,16 @@ function applyHardClose(input: {
     (hasCloserEssentials(input.profile) &&
       (takeLead || Boolean(input.request.forceApproval)));
 
+  const softPropose =
+    !readyToBuild &&
+    shouldSoftPropose({
+      profile: input.profile,
+      userTurnCount,
+      userText: input.last,
+      refiningAreas: refiningAreas && !takeLead,
+      messages: input.request.messages,
+    });
+
   if (!readyToBuild) {
     const juiceMissing = prioritizeAskableJuice(
       input.profile,
@@ -2286,10 +2299,31 @@ function applyHardClose(input: {
       !hasEnoughCuratedJuice(input.profile) &&
       juiceMissing.length > 0 &&
       !takeLead;
+
+    if (softPropose) {
+      const llmReply = input.assistantMessage?.trim();
+      const propose =
+        llmReply && /build|tweak|trip card|lock/i.test(llmReply) && llmReply.length > 12
+          ? llmReply
+          : buildSoftProposeMessage(input.profile);
+      return {
+        readyToBuild: false,
+        readyForApproval: true,
+        assistantMessage: humanizeTravisReply(propose),
+        suggestions: sanitizeSuggestionChips(
+          closerSuggestionChips(false, input.profile, { softPropose: true }),
+          input.profile,
+        ),
+        tripBrief: buildTripBrief(input.profile),
+        profile: input.profile,
+        patch: input.patch,
+      };
+    }
+
     return {
       readyToBuild: false,
       readyForApproval: false,
-      assistantMessage: stripEmDashes(
+      assistantMessage: humanizeTravisReply(
         askJuice
           ? buildCoreJuiceAskMessage(input.profile, juiceMissing)
           : input.assistantMessage ||
@@ -2347,7 +2381,7 @@ function applyHardClose(input: {
   return {
     readyToBuild: true,
     readyForApproval: true,
-    assistantMessage: stripEmDashes(honestCloser),
+    assistantMessage: humanizeTravisReply(honestCloser),
     suggestions: closerSuggestionChips(true, profile),
     tripBrief: buildTripBrief(profile),
     profile,
@@ -2382,6 +2416,29 @@ async function localTurn(
       missingFields: missing,
       readyForApproval: true,
       readyToBuild: true,
+      tripBrief: closed.tripBrief,
+      suggestions: closed.suggestions,
+      areaGuide: null,
+      meta: {
+        usedLlm: false,
+        model: "local-heuristic",
+        tier: null,
+        fallbackReason,
+        latencyMs: 0,
+        costMicrocents: 0,
+      },
+    };
+  }
+
+  // Soft propose: juice ready, traveler still confirms before build.
+  if (closed.readyForApproval) {
+    return {
+      assistantMessage: closed.assistantMessage,
+      profile,
+      profilePatch: closed.patch,
+      missingFields: missing,
+      readyForApproval: true,
+      readyToBuild: false,
       tripBrief: closed.tripBrief,
       suggestions: closed.suggestions,
       areaGuide: null,
@@ -2696,7 +2753,8 @@ async function finalizeLlmTurn(input: {
   profile = closed.profile;
   patch = closed.patch;
 
-  const guided = closed.readyToBuild
+  const skipGuide = closed.readyToBuild || closed.readyForApproval;
+  const guided = skipGuide
     ? { areaGuide: null as AreaGuideWithPhotos | null, profile, profilePatch: {} }
     : await attachAreaGuide(
         profile,
@@ -2719,7 +2777,7 @@ async function finalizeLlmTurn(input: {
     readyForApproval: closed.readyForApproval,
     readyToBuild: closed.readyToBuild,
     tripBrief: closed.tripBrief,
-    suggestions: closed.readyToBuild
+    suggestions: skipGuide
       ? closed.suggestions
       : sanitizeSuggestionChips(
           hasCloserEssentials(profile)
@@ -2827,9 +2885,10 @@ async function tryTextJsonFallback(
       assistantMessage: result.text,
     });
     profile = closed.profile;
-    const guided = closed.readyToBuild
-      ? { areaGuide: null as AreaGuideWithPhotos | null, profilePatch: {} }
-      : await attachAreaGuide(profile, null, false, last);
+    const guided =
+      closed.readyToBuild || closed.readyForApproval
+        ? { areaGuide: null as AreaGuideWithPhotos | null, profilePatch: {} }
+        : await attachAreaGuide(profile, null, false, last);
     profile = mergeTripProfile(profile, guided.profilePatch);
     logIntakeSuccess({
       model: result.model,
@@ -3222,7 +3281,8 @@ async function runParallelIntakeRoles(
   profile = closed.profile;
   patch = closed.patch;
 
-  const guided = closed.readyToBuild
+  const skipGuide = closed.readyToBuild || closed.readyForApproval;
+  const guided = skipGuide
     ? {
         areaGuide: null as AreaGuideWithPhotos | null,
         profile,
@@ -3289,14 +3349,14 @@ async function runParallelIntakeRoles(
   });
 
   return {
-    assistantMessage: stripEmDashes(enforceFirstPersonVoice(assistantMessage)),
+    assistantMessage: humanizeTravisReply(assistantMessage),
     profile,
     profilePatch: patch,
     missingFields: missingSearchFields(profile),
     readyForApproval: closed.readyForApproval,
     readyToBuild: closed.readyToBuild,
     tripBrief: closed.tripBrief,
-    suggestions: closed.readyToBuild
+    suggestions: skipGuide
       ? closed.suggestions.filter((s) => !isBadSuggestionChip(s))
       : sanitizeSuggestionChips(
           voice?.suggestions?.length

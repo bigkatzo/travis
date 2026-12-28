@@ -208,10 +208,10 @@ export function unaskedMissingCoreJuice(
   return missingCoreJuice(profile).filter((key) => !asked[key]);
 }
 
-/** Highest-signal missing juice to ask this turn (cap at 3). */
+/** Highest-signal missing juice to ask this turn (cap at 2 for short texts). */
 export function prioritizeJuiceAsks(
   missing: CoreJuiceKey[],
-  limit = 3,
+  limit = 2,
 ): CoreJuiceKey[] {
   const order: CoreJuiceKey[] = [
     "length",
@@ -271,7 +271,7 @@ export function buildCoreJuiceAskMessage(
       ? `I'd lock ${place} around ${base}`
       : `I'd shape ${place} around a walkable home base with a clear energy arc`);
 
-  const asks = prioritizeJuiceAsks(missing, 3);
+  const asks = prioritizeJuiceAsks(missing, 2);
   const parts: string[] = [];
 
   for (const key of asks) {
@@ -281,27 +281,27 @@ export function buildCoreJuiceAskMessage(
         break;
       case "departure":
         parts.push(
-          "whether the crew flies from one hub or different cities",
+          "one hub or different cities",
         );
         break;
       case "stay_dynamic":
         parts.push(
-          "shared villa under one roof vs separate boutique rooms",
+          "shared villa vs separate boutique rooms",
         );
         break;
       case "splurge_focus":
         parts.push(
-          "whether you splurge on the stay or go big on dinners, beach clubs, or a private boat day",
+          "splurge on the stay or go big on dinners and nights out",
         );
         break;
       case "daily_rhythm":
         parts.push(
-          "early-riser mornings vs late-night slow starts",
+          "early mornings or late-night slow starts",
         );
         break;
       case "taste":
         parts.push(
-          "sceney rooftops and VIP tables vs local gems and hidden bars, plus any dietary musts",
+          "sceney rooftops vs local gems",
         );
         break;
       default:
@@ -315,16 +315,13 @@ export function buildCoreJuiceAskMessage(
   if (parts.length === 1) {
     return `${opinion}. Quick one: ${parts[0]}?`;
   }
-  if (parts.length === 2) {
-    return `${opinion}. Two things that change the curation: ${parts[0]}, and ${parts[1]}?`;
-  }
-  return `${opinion}. The three calls that actually change the trip: ${parts[0]}, ${parts[1]}, and ${parts[2]}?`;
+  return `${opinion}. Two that change the trip: ${parts[0]}, and ${parts[1]}?`;
 }
 
 export function coreJuiceSuggestionChips(
   missing: CoreJuiceKey[],
 ): string[] {
-  const asks = prioritizeJuiceAsks(missing, 3);
+  const asks = prioritizeJuiceAsks(missing, 2);
   const chips: string[] = [];
   for (const key of asks) {
     switch (key) {
@@ -427,10 +424,33 @@ function cleanAreaLabel(label: string): string {
 }
 
 /**
+ * Soft propose: enough curated juice to offer the trip card, but user still decides.
+ * Never auto-builds. Neighborhood confirm alone is not enough without juice.
+ */
+export function shouldSoftPropose(input: {
+  profile: TripProfile;
+  userTurnCount: number;
+  userText?: string;
+  refiningAreas?: boolean;
+  messages?: IntakeChatMessageLike[];
+}): boolean {
+  if (!hasCloserEssentials(input.profile)) return false;
+  if (input.refiningAreas) return false;
+  if (!hasEnoughCuratedJuice(input.profile)) return false;
+  // Give at least a couple user turns so the chat does not feel rushed.
+  if (input.userTurnCount < 2) return false;
+  // Soft propose once juice is in, or at the hard-cap beat.
+  if (input.userTurnCount >= CLOSER_HARD_CAP_TURN) return true;
+  if (signalsNeighborhoodOrStayConfirm(input.userText)) return true;
+  // Juice complete after 2+ turns: offer to build (user still confirms).
+  return true;
+}
+
+/**
  * Hard close rules:
- * - Lead-take / build chips always close when essentials exist.
- * - Auto-close only when enough curated juice exists (length, departure or flexible,
- *   stay dynamic, vibe/spend) plus neighborhood confirm or hard-cap turn.
+ * - Lead-take / build chips / forceApproval close when essentials exist.
+ * - NEVER auto-close just because juice + hard-cap or neighborhood confirm exist.
+ *   Those only soft-propose so the traveler stays in control of card creation.
  * - Do NOT auto-close on Turn 1/2 just because destination+month+crew exist.
  * - Neighborhood refine turns do not close; they re-show a refined area guide first.
  * - Micro-logistics A/B loops stay banned; this is only real trip juice.
@@ -446,23 +466,28 @@ export function shouldForceClose(input: {
   if (input.forceApproval) return true;
   if (!hasCloserEssentials(input.profile)) return false;
   if (signalsTakeTheLead(input.userText || "")) return true;
-  // Let the user refine the map before we slam the close.
-  if (input.refiningAreas) return false;
-
-  // Not enough curated juice yet: keep gathering (unless take-the-lead above).
-  if (!hasEnoughCuratedJuice(input.profile)) {
-    return false;
-  }
-
-  if (input.userTurnCount >= CLOSER_HARD_CAP_TURN) return true;
-
-  if (
-    input.userTurnCount >= 2 &&
-    signalsNeighborhoodOrStayConfirm(input.userText)
-  ) {
-    return true;
-  }
+  // User confirmation only. Soft propose handles juice-complete beats.
   return false;
+}
+
+/** Short offer when juice is ready but the traveler has not confirmed build yet. */
+export function buildSoftProposeMessage(profile: TripProfile): string {
+  const dest =
+    profile.destination ||
+    profile.destinations[0] ||
+    "this trip";
+  const base =
+    preferredBaseLabel(profile) ||
+    profile.stayStyle ||
+    null;
+  const stay = profile.stayDynamic
+    ? String(profile.stayDynamic).replace(/_/g, " ")
+    : null;
+  const shape = [base, stay].filter(Boolean).join(", ");
+  if (shape) {
+    return `I'd lock ${dest} around ${shape}. Want me to build the trip card, or tweak one piece first?`;
+  }
+  return `I've got enough to shape ${dest}. Want me to build the trip card, or tweak one piece first?`;
 }
 
 const TAKE_THE_LEAD =
@@ -586,13 +611,14 @@ function compareAreaChip(dest: string, base: string | null): string {
 export function closerSuggestionChips(
   readyToBuild: boolean,
   profile?: TripProfile | null,
+  opts?: { softPropose?: boolean },
 ): string[] {
   const dest =
     profile?.destination || profile?.destinations?.[0] || "";
   const base = preferredBaseLabel(profile);
   const hasOrigin = Boolean(profile?.origin || profile?.origins?.[0]);
 
-  if (readyToBuild) {
+  if (readyToBuild || opts?.softPropose) {
     const buildChip = base
       ? `Build my ${base} trip`
       : dest

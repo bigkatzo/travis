@@ -26,7 +26,7 @@ describe("Travis prompt modules", () => {
     expect(TRAVIS_CORE_SOUL).toMatch(/small colorful cultural delights/);
     expect(TRAVIS_CORE_SOUL).toMatch(/epic unforgettable group experiences/);
     expect(TRAVIS_CORE_SOUL).not.toContain("\u2014");
-    expect(TRAVIS_VOICE_LAWS).toMatch(/2 to 3/);
+    expect(TRAVIS_VOICE_LAWS).toMatch(/1 to 2/);
     expect(TRAVIS_VOICE_LAWS).toMatch(/Zero sales pressure/);
     expect(TRAVIS_VOICE_LAWS).toMatch(/First person only/);
     expect(TRAVIS_VOICE_LAWS.toLowerCase()).toMatch(/mochilero/);
@@ -49,7 +49,7 @@ describe("Travis prompt modules", () => {
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/Carnival|Sambadrome|blocos/);
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/micro-logistics/);
     expect(TRAVIS_INTAKE_CONVERSATION.toLowerCase()).toMatch(/mochilero/);
-    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/2 to 3 crisp sentences/);
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/1 to 2 short sentences/);
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/REFINED/);
     expect(TRAVIS_INTAKE_CONVERSATION).not.toContain("\u2014");
     expect(TRAVIS_VOICE_LAWS).toMatch(/Understood/);

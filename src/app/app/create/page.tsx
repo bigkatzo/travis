@@ -13,6 +13,7 @@ import {
 } from "@/components/travis-chat";
 import { AreaGuideCard } from "@/components/create-trip/AreaGuideCard";
 import { AnonCreditGateCard } from "@/components/create-trip/AnonCreditGateCard";
+import { CreateCaptainNameGate } from "@/components/create-trip/CreateCaptainNameGate";
 import { CreateLoginGate } from "@/components/create-trip/CreateLoginGate";
 import { TripBriefApprovalCard } from "@/components/create-trip/TripBriefApprovalCard";
 import type { AreaGuideWithPhotos } from "@/lib/ai/area-guide";
@@ -51,6 +52,7 @@ type Step =
   | "chat"
   | "brief"
   | "searching"
+  | "name_gate"
   | "login_gate"
   | "error";
 
@@ -100,6 +102,7 @@ export default function CreateTripPage() {
   );
   const [creditGated, setCreditGated] = useState(false);
   const [turnError, setTurnError] = useState(false);
+  const [captainName, setCaptainName] = useState("");
   const resumeHandled = useRef(false);
   const createInFlight = useRef(false);
   const turnInFlight = useRef(false);
@@ -108,6 +111,46 @@ export default function CreateTripPage() {
     profile: TripProfile;
     forceApproval?: boolean;
   } | null>(null);
+
+  /** Prefer an explicitly captured Captain name for this create flow. */
+  function resolveCaptainName(fallback?: string | null): string {
+    const fromState = captainName.trim();
+    if (fromState.length >= 2) return fromState;
+    const fromFallback = fallback?.trim();
+    if (
+      fromFallback &&
+      fromFallback.length >= 2 &&
+      !/^(captain|leader|user|guest|traveler)$/i.test(fromFallback)
+    ) {
+      return fromFallback;
+    }
+    return "";
+  }
+
+  function sessionNamePrefill(): string {
+    const fromSession = session?.user?.name?.trim() || "";
+    if (!fromSession || fromSession.includes("@")) return "";
+    if (/^(captain|leader|user|guest|traveler)$/i.test(fromSession)) return "";
+    return fromSession;
+  }
+
+  /** Name first, then login (if needed), then create. Never skip the trip gate. */
+  function enterTripGate(activeBrief: TripBrief) {
+    setBrief(activeBrief);
+    persistDraft("create_trip", { brief: activeBrief });
+    // Always ask for Captain name once per create flow (session name only prefills).
+    if (!captainName.trim()) {
+      setBeat(0);
+      setStep("name_gate");
+      return;
+    }
+    if (!isAuthenticated) {
+      setBeat(0);
+      setStep("login_gate");
+      return;
+    }
+    void finishCreateTrip(activeBrief, captainName.trim());
+  }
 
   const fade = reduceMotion
     ? undefined
@@ -127,6 +170,7 @@ export default function CreateTripPage() {
       messages?: TravisChatThreadMessage[];
       profile?: TripProfile;
       brief?: TripBrief | null;
+      captainName?: string;
     },
   ) {
     savePendingCreateDraft(
@@ -136,6 +180,7 @@ export default function CreateTripPage() {
         brief: overrides?.brief !== undefined ? overrides.brief : brief,
         composer,
         chipSuggestions,
+        captainName: overrides?.captainName ?? captainName,
         resumeAction,
       }),
     );
@@ -180,28 +225,13 @@ export default function CreateTripPage() {
         Array.isArray(turn.suggestions) ? turn.suggestions.slice(0, 3) : [],
       );
 
-      const readyToBuild = Boolean(
-        turn.readyToBuild || (turn.readyForApproval && turn.tripBrief),
-      );
-      if (readyToBuild && turn.tripBrief) {
+      // Soft propose / brief ready: show the trip card. Never auto-create.
+      // readyToBuild only means the traveler confirmed build in chat; still
+      // land on the brief so they control the Approve → name → login gate.
+      if (turn.tripBrief && (turn.readyToBuild || turn.readyForApproval)) {
         setBrief(turn.tripBrief);
         setAreaGuide(null);
         setAreaGuideMessageId(null);
-        // Decisive closer: skip endless brief looping and build immediately.
-        if (turn.readyToBuild) {
-          if (!isAuthenticated) {
-            persistDraft("create_trip", {
-              messages: [...nextMessages, assistantMsg],
-              profile: turn.profile,
-              brief: turn.tripBrief,
-            });
-            setBeat(0);
-            setStep("login_gate");
-            return;
-          }
-          await finishCreateTrip(turn.tripBrief);
-          return;
-        }
         setStep("brief");
       } else {
         setBrief(turn.tripBrief);
@@ -292,8 +322,29 @@ export default function CreateTripPage() {
     await runTurn(nextMessages, profile);
   }
 
-  async function finishCreateTrip(activeBrief: TripBrief) {
+  async function finishCreateTrip(
+    activeBrief: TripBrief,
+    nameOverride?: string,
+  ) {
     if (createInFlight.current) return;
+
+    // Hard trip gate: name + auth before plan-from-chat / Postgres create.
+    const displayName = resolveCaptainName(nameOverride);
+    if (!displayName) {
+      setBrief(activeBrief);
+      setStep("name_gate");
+      return;
+    }
+    if (!isAuthenticated) {
+      persistDraft("create_trip", {
+        brief: activeBrief,
+        captainName: displayName,
+      });
+      setBeat(0);
+      setStep("login_gate");
+      return;
+    }
+
     createInFlight.current = true;
     setStep("searching");
     setBeat(0);
@@ -324,7 +375,10 @@ export default function CreateTripPage() {
         planJson.code === ANON_CREDIT_LIMIT_CODE
       ) {
         setCreditGated(true);
-        persistDraft("create_trip", { brief: activeBrief });
+        persistDraft("create_trip", {
+          brief: activeBrief,
+          captainName: displayName,
+        });
         setStep("login_gate");
         return;
       }
@@ -364,7 +418,7 @@ export default function CreateTripPage() {
           // Prefer the approved brief currency (e.g. MXN) over plan default USD.
           currency: activeBrief.currency || plan.currency,
           travelers: activeBrief.travelerCount || plan.party?.travelers,
-          displayName: "Captain",
+          displayName,
           status: "planning",
           plan: snapshot.plan,
           recommendations: snapshot.recommendations,
@@ -375,6 +429,7 @@ export default function CreateTripPage() {
             intakeProfile: activeBrief.profile,
             travelerCount: activeBrief.travelerCount || plan.party?.travelers,
             source: "intake-chat",
+            captainName: displayName,
           },
           exploreItems: recommendationsToExploreItems(snapshot),
         }),
@@ -428,15 +483,7 @@ export default function CreateTripPage() {
 
   async function onApproveAndSearch() {
     if (!brief || drafting) return;
-
-    if (!isAuthenticated) {
-      persistDraft("create_trip");
-      setBeat(0);
-      setStep("login_gate");
-      return;
-    }
-
-    await finishCreateTrip(brief);
+    enterTripGate(brief);
   }
 
   // After Better Auth redirect (or in-place OTP), restore draft and finish.
@@ -460,10 +507,16 @@ export default function CreateTripPage() {
     setBrief(draft.brief);
     setComposer(draft.composer || "");
     setChipSuggestions(draft.chipSuggestions || []);
+    if (draft.captainName) setCaptainName(draft.captainName);
     setCreditGated(false);
 
     if (resume.shouldCreateTrip && draft.brief) {
-      void finishCreateTrip(draft.brief);
+      const name = draft.captainName?.trim() || resolveCaptainName();
+      if (!name) {
+        setStep("name_gate");
+        return;
+      }
+      void finishCreateTrip(draft.brief, name);
       return;
     }
 
@@ -492,6 +545,10 @@ export default function CreateTripPage() {
           className="mb-4 self-start text-[15px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
           onClick={() => {
             if (step === "login_gate") {
+              setStep(captainName.trim() ? "brief" : "name_gate");
+              return;
+            }
+            if (step === "name_gate") {
               setStep("brief");
               return;
             }
@@ -643,6 +700,27 @@ export default function CreateTripPage() {
           </motion.div>
         )}
 
+        {step === "name_gate" && (
+          <CreateCaptainNameGate
+            initialName={captainName || sessionNamePrefill()}
+            onSubmit={(name) => {
+              setCaptainName(name);
+              persistDraft("create_trip", { captainName: name });
+              if (!isAuthenticated) {
+                setBeat(0);
+                setStep("login_gate");
+                return;
+              }
+              if (!brief) {
+                setStep("brief");
+                return;
+              }
+              void finishCreateTrip(brief, name);
+            }}
+            onDismiss={() => setStep("brief")}
+          />
+        )}
+
         {step === "login_gate" && (
           <CreateLoginGate
             thinkingLabel={SEARCH_BEATS[beat] || "Building your trip"}
@@ -652,10 +730,17 @@ export default function CreateTripPage() {
                 setStep("brief");
                 return;
               }
-              persistDraft("create_trip");
-              void finishCreateTrip(brief);
+              const name = resolveCaptainName();
+              if (!name) {
+                setStep("name_gate");
+                return;
+              }
+              persistDraft("create_trip", { captainName: name });
+              void finishCreateTrip(brief, name);
             }}
-            onDismiss={() => setStep("brief")}
+            onDismiss={() =>
+              setStep(captainName.trim() ? "brief" : "name_gate")
+            }
           />
         )}
 
