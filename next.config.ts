@@ -13,13 +13,18 @@ const nextConfig: NextConfig = {
     },
   },
   // beforeFiles so /plan wins over the public/plan directory trailing-slash hop.
-  // `/t/:code` is rewritten in proxy.ts (bots still hit App Router for OG).
+  // `/t/:code` (+ explore/plan/tab/votes) is rewritten in proxy.ts (bots still hit App Router for OG).
   async rewrites() {
     return {
       beforeFiles: [
         { source: "/plan", destination: "/plan/index.html" },
         { source: "/plan/", destination: "/plan/index.html" },
-        // Always serve the canonical Travis Travis mark (never a stale default).
+        // In-app history roots for the bare Madrid `/plan` shell (refresh-safe).
+        { source: "/plan/explore", destination: "/plan/index.html" },
+        { source: "/plan/plan", destination: "/plan/index.html" },
+        { source: "/plan/tab", destination: "/plan/index.html" },
+        { source: "/plan/votes", destination: "/plan/index.html" },
+        // Always serve the canonical Travis mark (never a stale default).
         { source: "/plan/favicon.ico", destination: "/favicon.ico" },
         { source: "/plan/favicon-32.png", destination: "/favicon-32x32.png" },
         { source: "/plan/apple-touch-icon.png", destination: "/apple-touch-icon.png" },
@@ -63,6 +68,10 @@ const nextConfig: NextConfig = {
       { source: "/plan/favicon.ico", headers: faviconHeaders },
       { source: "/plan/index.html", headers: htmlCache },
       { source: "/plan", headers: htmlCache },
+      { source: "/plan/explore", headers: htmlCache },
+      { source: "/plan/plan", headers: htmlCache },
+      { source: "/plan/tab", headers: htmlCache },
+      { source: "/plan/votes", headers: htmlCache },
       { source: "/plan/:path*.html", headers: htmlCache },
       { source: "/plan/:path*.js", headers: scriptCache },
       { source: "/plan/:path*.css", headers: scriptCache },

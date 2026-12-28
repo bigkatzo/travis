@@ -85,7 +85,7 @@ export function parseTripJoinInput(input) {
   if (!raw) return null;
 
   const pathMatch = raw.match(
-    /(?:https?:\/\/[^\s/]+)?\/(?:t|join)\/([A-Za-z0-9_-]+)\/?(?:(\?[^\s#]*)|(#[^\s]*))?/i,
+    /(?:https?:\/\/[^\s/]+)?\/(?:t|join)\/([A-Za-z0-9_-]+)(?:\/(?:explore|plan|tab|votes))?\/?(?:(\?[^\s#]*)|(#[^\s]*))?/i,
   );
   if (pathMatch?.[1]) {
     const code = canonicalizeShareCode(pathMatch[1]);

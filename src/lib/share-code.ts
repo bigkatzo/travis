@@ -263,7 +263,7 @@ export function parseTripJoinInput(input: string): TripJoinParse | null {
   // `/t/<code>` or `/join/<code>` anywhere in pasted text (host optional).
   // Examples: travis.run/t/mad-9k4x7p2q, https://localhost:3000/t/mad-9k4x7p2q?tab=votes
   const pathMatch = raw.match(
-    /(?:https?:\/\/[^\s/]+)?\/(?:t|join)\/([A-Za-z0-9_-]+)\/?(?:(\?[^\s#]*)|(#[^\s]*))?/i,
+    /(?:https?:\/\/[^\s/]+)?\/(?:t|join)\/([A-Za-z0-9_-]+)(?:\/(?:explore|plan|tab|votes))?\/?(?:(\?[^\s#]*)|(#[^\s]*))?/i,
   );
   if (pathMatch?.[1]) {
     const code = canonicalizeShareCode(pathMatch[1]);
@@ -288,7 +288,9 @@ export function parseTripJoinInput(input: string): TripJoinParse | null {
         : "";
     if (candidate) {
       const url = new URL(candidate.split(/\s+/)[0] || candidate);
-      const m = url.pathname.match(/^\/(?:t|join)\/([A-Za-z0-9_-]+)\/?$/i);
+      const m = url.pathname.match(
+        /^\/(?:t|join)\/([A-Za-z0-9_-]+)(?:\/(?:explore|plan|tab|votes))?\/?$/i,
+      );
       if (m?.[1]) {
         const code = canonicalizeShareCode(m[1]);
         if (!code) return null;

@@ -3,6 +3,12 @@
  * Opened after the trip switcher closes so sheets never nest.
  */
 import { parseTripJoinInput } from "/plan/share-code.js";
+import {
+  dismissOverlayViaHistory,
+  isApplyingHistory,
+  noteOverlayClosed,
+  pushOverlayHistory,
+} from "/plan/nav-history.js";
 
 const CLOSE_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>`;
 
@@ -140,11 +146,15 @@ export function openJoinCodeModal() {
   bindOnce();
   const { bd, sheet, input, closeBtn } = els();
   if (!bd || !sheet || closing) return;
+  const wasHidden = bd.classList.contains("hidden");
   setError("");
   if (input) input.value = "";
   if (closeBtn && !closeBtn.innerHTML.trim()) closeBtn.innerHTML = CLOSE_SVG;
   bd.classList.remove("hidden");
   bd.setAttribute("aria-hidden", "false");
+  if (wasHidden && !isApplyingHistory()) {
+    pushOverlayHistory("join-code");
+  }
   const M = window.Motion;
   const anim = M?.animate;
   if (M && anim) {
@@ -158,9 +168,13 @@ export function closeJoinCodeModal() {
   close();
 }
 
-function close() {
+function close(opts = {}) {
   const { bd, sheet, input } = els();
   if (!bd || bd.classList.contains("hidden") || closing) return;
+  if (!opts.fromPopstate && !isApplyingHistory()) {
+    if (dismissOverlayViaHistory("join-code")) return;
+  }
+  noteOverlayClosed("join-code");
   const done = () => {
     closing = false;
     bd.classList.add("hidden");
