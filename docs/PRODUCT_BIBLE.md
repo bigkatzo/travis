@@ -297,6 +297,36 @@ Travis should feel native next to the calendars, wallets, maps, chats, and settl
 
 Engineering protocols and feed formats live in `docs/TECHNICAL_MASTERPLAN.md`.
 
+### 5.6 Interactive Live Trip Map (`/map`)
+
+Privacy-first, opt-in live friend meetups. Day-1 ships as a **standalone App Router route** at `/map` (Madrid demo). Existing trip screens (`/`, `/app`, `/plan`, `/t/*`) stay unchanged: no Summary card, dock tab, or header entry yet.
+
+- **Full-screen Live Map:** Shows where everyone is right now with friend avatar pins and a compact Live share control.
+- **Share location (Off by default):** Compact `Live` / `Share` pill with duration popover (`Off · 2h · Today · Trip`). Location is never on by default and never persisted as a history trail.
+- **Live friend avatar pins:** Crisp circular avatars with name badges. Tap a pin for freshness, distance/area, plus 1-tap **Meet here** and **Directions**.
+- **Clean filter chips:** Single floating overlay (`All · Friends · Stays · Plan`) over the map. No stacked list-filter pill rows.
+- **Visual-first craft:** Leaflet 1-finger pan / 2-finger pinch-zoom, no two-finger overlay, unified 36px circular close controls.
+
+Value: travelers already in the city can find each other and meet without dumping pins into the group chat.
+
+### 5.7 Trip Wallet (`/wallet`) and Booking Codes (`/keys`)
+
+One cohesive Trip Wallet for payments, traveler secrets, bookings, linked apps, and activity, plus a focused Booking Codes surface. Day-1 ships as **standalone App Router routes** at `/wallet` and `/keys`. No hub menu, dock tab, badge, or Summary wiring on existing trip screens yet; those screens match `main`.
+
+Five Wallet pillars (`/wallet`):
+
+1. **Payments:** Balance hero (respects active currency) with **Fund**, **Withdraw**, and **Send** (P2P to trip members). Live balance + Activity ledger updates.
+2. **Vault Secrets:** Private traveler info aligned with `docs/SECURITY_VAULT_ARCHITECTURE.md` (passport, KTN, frequent flyer, saved card last-4, dietary/medical, emergency contact). Masked by default, tap-to-reveal + Copy, Edit/Add. Demo Vault values labeled clearly.
+3. **Linked & Synced Apps:** Connect/unlink payment apps (Apple Pay, Venmo, Wise, Mercado Pago, Bank / Debit, USDC / Solana) used as Fund/Withdraw rails. Sync toggles for Email Trip Sync, Apple Wallet, Google Calendar, Airline Loyalty Sync.
+4. **Booking Details:** Visual booking cards (flight pass, stay key, car/transfer key, wedding/event pass) with detail sheets for PNR, door PIN, Wi-Fi, Show to Driver. Architecture leaves a clean stage for future Three.js tactile 3D objects (no placeholder badges).
+5. **Transactions / Activity:** Chronological ledger of booking charges, pot top-ups, withdrawals, and P2P sends with status pills (Settled / Pending).
+
+`/keys` surfaces the same booking codes as physical-feel preview cards (check-in PIN, Wi-Fi, flight PNR + QR, Show to Driver, wedding/event passes) with 1-tap Copy, ready for later 3D collectibles without placeholder footer copy.
+
+Offline-first local cache keeps the Madrid demo usable on weak roaming. Sensitive reveals stay tap-gated; no plaintext dump of the whole Wallet.
+
+Value: one trusted Wallet for money moves, traveler secrets, and every door code the group needs, without cluttering the dock.
+
 ---
 
 ## 6. Expansion Roadmap Across Industries
