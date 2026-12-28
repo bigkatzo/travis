@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { Travis } from "@/components/travis/Travis";
 import type {
   IntakeChatMessage,
   IntakeWidgetPayload,
@@ -94,7 +95,7 @@ export function TravisChatThread({
     } catch {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages, activeWidget, drafting]);
+  }, [messages, activeWidget, drafting, footer]);
 
   return (
     <div className={`flex min-h-0 flex-1 flex-col ${className}`}>
@@ -113,11 +114,24 @@ export function TravisChatThread({
         ))}
 
         {drafting ? (
-          <TravisChatBubble
-            role="assistant"
-            content="One sec..."
-            expression="thinking"
-          />
+          <div
+            className="flex items-start gap-2.5"
+            aria-live="polite"
+            aria-label="Travis is typing"
+          >
+            <div className="relative mt-0.5 shrink-0">
+              <div
+                aria-hidden
+                className="pointer-events-none absolute left-1/2 top-1/2 h-10 w-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[color-mix(in_srgb,#19C76B_18%,transparent)] blur-lg"
+              />
+              <Travis size={36} expression="thinking" pose="hover" />
+            </div>
+            <div className="flex items-center gap-1.5 rounded-2xl rounded-tl-md bg-[var(--card)] px-4 py-3 shadow-[var(--shadow-soft)]">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--muted-foreground)]" />
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--muted-foreground)] [animation-delay:150ms]" />
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--muted-foreground)] [animation-delay:300ms]" />
+            </div>
+          </div>
         ) : null}
 
         {activeWidget && !widgetDisabled && !drafting ? (
@@ -133,7 +147,7 @@ export function TravisChatThread({
 
       {!hideComposer || footer ? (
         <div className="shrink-0 space-y-2 pt-1">
-          {footer}
+          {!drafting ? footer : null}
           {!hideComposer ? (
             <TravisChatComposer
               value={composerValue}

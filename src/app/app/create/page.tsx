@@ -106,6 +106,8 @@ export default function CreateTripPage() {
     nextProfile: TripProfile,
     opts?: { forceApproval?: boolean },
   ) {
+    // Clear stale chips immediately so a prior question never sits above the input.
+    setChipSuggestions([]);
     setDrafting(true);
     setError(null);
     try {
@@ -115,7 +117,6 @@ export default function CreateTripPage() {
         forceApproval: opts?.forceApproval,
       });
       setProfile(turn.profile);
-      setChipSuggestions(turn.suggestions || []);
 
       const assistantMsg: TravisChatThreadMessage = {
         role: "assistant",
@@ -123,6 +124,10 @@ export default function CreateTripPage() {
         id: `a_${Date.now()}`,
       };
       setMessages([...nextMessages, assistantMsg]);
+      // Replace chips only after the new assistant reply lands.
+      setChipSuggestions(
+        Array.isArray(turn.suggestions) ? turn.suggestions.slice(0, 3) : [],
+      );
 
       if (turn.readyForApproval && turn.tripBrief) {
         setBrief(turn.tripBrief);
@@ -132,6 +137,7 @@ export default function CreateTripPage() {
         setStep("chat");
       }
     } catch {
+      setChipSuggestions([]);
       setMessages([
         ...nextMessages,
         {
@@ -158,6 +164,7 @@ export default function CreateTripPage() {
     setMessages(nextMessages);
     setRaw("");
     setComposer("");
+    setChipSuggestions([]);
     setStep("chat");
     await runTurn(nextMessages, createEmptyTripProfile());
   }
@@ -356,21 +363,23 @@ export default function CreateTripPage() {
               onWidgetSubmit={() => undefined}
               composerPlaceholder="Reply to Travis"
               footer={
-                chipSuggestions.length ? (
-                  <div className="flex flex-wrap gap-2">
+                drafting ? null : chipSuggestions.length ? (
+                  <div
+                    className="flex flex-wrap gap-2"
+                    aria-label="Quick replies"
+                  >
                     {chipSuggestions.map((chip) => (
                       <button
                         key={chip}
                         type="button"
-                        disabled={drafting}
                         onClick={() => void onChatSend(chip)}
-                        className="rounded-full border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[13px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))] disabled:opacity-40"
+                        className="rounded-full border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[13px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))]"
                       >
                         {chip}
                       </button>
                     ))}
                   </div>
-                ) : brief && !drafting ? (
+                ) : brief ? (
                   <button
                     type="button"
                     className="w-full text-center text-[13px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
