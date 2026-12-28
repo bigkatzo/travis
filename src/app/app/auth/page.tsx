@@ -13,15 +13,39 @@ import { useDemoStore } from "@/lib/demo-store";
 
 type AuthStep = "email" | "otp";
 
+/** Lets the static /plan workspace know a Better Auth session exists. */
+const SIGNED_IN_KEY = "travis_signed_in";
+
+function markSignedIn(on: boolean) {
+  try {
+    if (on) localStorage.setItem(SIGNED_IN_KEY, "1");
+    else localStorage.removeItem(SIGNED_IN_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+function isStaticWorkspace(path: string) {
+  return /^\/(t|plan)(\/|\?|#|$)/.test(path);
+}
+
+function authError(error: { message?: string; status?: number }, fallback: string) {
+  if (error.status === 503) return "Sign in is unavailable right now.";
+  if (error.status === 429) return "Too many tries. Wait a moment.";
+  return error.message || fallback;
+}
+
 function AuthInner() {
   const router = useRouter();
   const params = useSearchParams();
   const next = useMemo(() => safeNextPath(params.get("next")), [params]);
-  const { data: session, isPending } = useSession();
+  const { data: session, isPending, refetch } = useSession();
   const { currentUser, signOut: demoSignOut, updateProfileAvatar } = useDemoStore();
 
   const [step, setStep] = useState<AuthStep>("email");
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [redirecting, setRedirecting] = useState(false);
   const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -29,11 +53,20 @@ function AuthInner() {
   const authUser = session?.user ?? null;
 
   useEffect(() => {
-    setNote(null);
-  }, [step, email]);
+    if (!isPending) markSignedIn(Boolean(authUser));
+  }, [isPending, authUser]);
 
-  async function sendCode(e: FormEvent) {
-    e.preventDefault();
+  function goNext() {
+    if (isStaticWorkspace(next)) {
+      window.location.assign(next);
+      return;
+    }
+    router.push(next);
+    router.refresh();
+  }
+
+  async function sendCode(e?: FormEvent) {
+    e?.preventDefault();
     const trimmed = email.trim().toLowerCase();
     if (!trimmed || !trimmed.includes("@")) {
       setNote("Enter a valid email.");
@@ -47,14 +80,15 @@ function AuthInner() {
         type: "sign-in",
       });
       if (result.error) {
-        setNote(result.error.message || "Could not send code. Try again.");
+        setNote(authError(result.error, "Could not send code. Try again."));
         return;
       }
       setEmail(trimmed);
+      setOtp("");
+      if (step === "otp") setNote("New code sent.");
       setStep("otp");
-      setNote("Check your email for a 6-digit code.");
-    } catch (err) {
-      setNote(err instanceof Error ? err.message : "Could not send code.");
+    } catch {
+      setNote("Could not send code. Try again.");
     } finally {
       setBusy(false);
     }
@@ -73,16 +107,24 @@ function AuthInner() {
       const result = await authClient.signIn.emailOtp({
         email: email.trim().toLowerCase(),
         otp: code,
+        ...(name.trim() ? { name: name.trim() } : {}),
       });
       if (result.error) {
-        setNote(result.error.message || "Invalid code. Try again.");
+        setNote(authError(result.error, "Invalid code. Try again."));
+        setBusy(false);
         return;
       }
-      router.push(next);
-      router.refresh();
-    } catch (err) {
-      setNote(err instanceof Error ? err.message : "Could not verify code.");
-    } finally {
+      const confirmed = await authClient.getSession();
+      if (!confirmed.data?.user) {
+        setNote("Could not start your session. Try again.");
+        setBusy(false);
+        return;
+      }
+      markSignedIn(true);
+      setRedirecting(true);
+      goNext();
+    } catch {
+      setNote("Could not verify code. Try again.");
       setBusy(false);
     }
   }
@@ -91,7 +133,9 @@ function AuthInner() {
     setBusy(true);
     try {
       await authClient.signOut();
+      markSignedIn(false);
       demoSignOut();
+      await refetch();
       setStep("email");
       setOtp("");
       router.refresh();
@@ -100,14 +144,14 @@ function AuthInner() {
     }
   }
 
-  if (isPending) {
+  if (isPending || redirecting) {
     return <TravisBrandSplash className="min-h-dvh w-full" />;
   }
 
-  if (authUser || currentUser) {
-    const name = authUser?.name || currentUser?.displayName || "Traveler";
-    const mail = authUser?.email || currentUser?.email;
-    const avatar = authUser?.image || currentUser?.avatarUrl;
+  if (authUser) {
+    const displayName = authUser.name || authUser.email.split("@")[0] || "Traveler";
+    const mail = authUser.email;
+    const avatar = currentUser?.avatarUrl || authUser.image || undefined;
 
     return (
       <div className="app-signin-shell flex min-h-dvh flex-col items-center justify-center px-5 py-10">
@@ -115,7 +159,7 @@ function AuthInner() {
           <div className="flex flex-col items-center text-center">
             <Travis size={72} expression="found" />
             <h1 className="mt-4 font-display text-2xl font-bold tracking-tight">Settings</h1>
-            <p className="mt-1 text-[15px] text-[var(--muted-foreground)]">{name}</p>
+            <p className="mt-1 text-[15px] text-[var(--muted-foreground)]">{displayName}</p>
             {mail ? (
               <p className="text-sm text-[var(--muted-foreground)]">{mail}</p>
             ) : null}
@@ -125,7 +169,7 @@ function AuthInner() {
               <div className="ios-group">
                 <div className="px-3 py-3">
                   <ProfilePhotoControl
-                    name={name}
+                    name={displayName}
                     avatarUrl={avatar}
                     onChange={(url) => updateProfileAvatar(url)}
                   />
@@ -140,7 +184,7 @@ function AuthInner() {
             <button
               type="button"
               className="auth-continue-btn flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
-              onClick={() => router.push(next)}
+              onClick={goNext}
             >
               Continue
             </button>
@@ -166,16 +210,25 @@ function AuthInner() {
           <h1 className="mt-4 font-display text-[1.75rem] font-bold tracking-tight text-[var(--foreground)] sm:text-3xl">
             Sign in
           </h1>
-          <p className="mt-2 text-[15px] text-[var(--muted-foreground)]">
-            {step === "email"
-              ? "Email a 6-digit code. No password."
-              : `Code sent to ${email}`}
-          </p>
+          {step === "otp" ? (
+            <p className="mt-2 text-[15px] text-[var(--muted-foreground)]">Code sent to {email}</p>
+          ) : null}
         </div>
 
         {step === "email" ? (
           <form className="mt-8 space-y-4" onSubmit={(e) => void sendCode(e)}>
             <div className="ios-group">
+              <label className="ios-row">
+                <span className="ios-label">Name</span>
+                <input
+                  className="ios-control min-w-0 flex-1"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Optional"
+                  autoComplete="name"
+                  maxLength={80}
+                />
+              </label>
               <label className="ios-row">
                 <span className="ios-label">Email</span>
                 <input
@@ -231,9 +284,18 @@ function AuthInner() {
               onClick={() => {
                 setStep("email");
                 setOtp("");
+                setNote(null);
               }}
             >
               Use a different email
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className="!mt-0 flex h-9 w-full items-center justify-center text-[14px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
+              onClick={() => void sendCode()}
+            >
+              Resend code
             </button>
           </form>
         )}
@@ -248,6 +310,12 @@ function AuthInner() {
         <p className="mt-6 text-center text-sm text-[var(--muted-foreground)]">
           <Link
             href={next}
+            prefetch={isStaticWorkspace(next) ? false : undefined}
+            onClick={(e) => {
+              if (!isStaticWorkspace(next)) return;
+              e.preventDefault();
+              window.location.assign(next);
+            }}
             className="font-semibold text-[var(--foreground)] underline-offset-2 hover:underline"
           >
             Continue as guest

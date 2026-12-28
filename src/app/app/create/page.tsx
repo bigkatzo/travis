@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
@@ -8,6 +8,12 @@ import { Travis } from "@/components/travis/Travis";
 import { TravisChatHero } from "@/components/travis-chat";
 import { useDemoStore } from "@/lib/demo-store";
 import { coverForDestination } from "@/lib/trip-covers";
+import { tripWorkspacePath } from "@/lib/trip-project";
+import {
+  planSnapshotMetadata,
+  recommendationsToExploreItems,
+  type TripPlanSnapshot,
+} from "@/lib/trips/explore-persist";
 
 type Phase = "compose" | "planning" | "saving" | "error";
 
@@ -42,6 +48,7 @@ export default function CreateTripPage() {
   const [raw, setRaw] = useState("");
   const [beat, setBeat] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef(false);
 
   const fade = reduceMotion
     ? undefined
@@ -50,14 +57,15 @@ export default function CreateTripPage() {
   useEffect(() => {
     if (phase !== "planning" && phase !== "saving") return;
     const timer = window.setInterval(() => {
-      setBeat((b) => (b + 1) % PLAN_BEATS.length);
-    }, 1400);
+      setBeat((b) => Math.min(b + 1, PLAN_BEATS.length - 1));
+    }, 2200);
     return () => window.clearInterval(timer);
   }, [phase]);
 
   async function onComposeSend() {
     const text = raw.trim();
-    if (text.length < 8) return;
+    if (text.length < 8 || inFlight.current) return;
+    inFlight.current = true;
     setError(null);
     setPhase("planning");
     setBeat(0);
@@ -68,100 +76,74 @@ export default function CreateTripPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: text }),
       });
-      const planJson = (await planRes.json()) as {
+      const planJson = (await planRes.json().catch(() => ({}))) as Partial<TripPlanSnapshot> & {
         ok?: boolean;
-        error?: string;
-        plan?: unknown;
-        recommendations?: unknown;
-        dateMatrix?: unknown;
-        advocacyHighlights?: unknown;
       };
-
       if (!planRes.ok || !planJson.ok || !planJson.plan || !planJson.recommendations) {
-        throw new Error(planJson.error || "Could not plan this trip");
+        throw new Error("Travis could not plan that trip. Try adding a city and dates.");
       }
 
-      setPhase("saving");
+      const snapshot: TripPlanSnapshot = {
+        plan: planJson.plan,
+        recommendations: planJson.recommendations,
+        dateMatrix: planJson.dateMatrix || [],
+        advocacyHighlights: planJson.advocacyHighlights || [],
+      };
+      const { plan } = snapshot;
+      const destination = plan.destination.label || plan.destination.raw || "Trip";
+      const title = destination.split(",")[0]!.trim() || "Trip";
 
+      setPhase("saving");
       const persistRes = await fetch("/api/trips", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title:
-            (planJson.plan as { destination?: { label?: string } })?.destination
-              ?.label || "Trip",
-          destination:
-            (planJson.plan as { destination?: { label?: string } })?.destination
-              ?.label || undefined,
-          startDate:
-            (planJson.plan as { dates?: { anchorDepart?: string } })?.dates
-              ?.anchorDepart || undefined,
-          endDate:
-            (planJson.plan as { dates?: { anchorReturn?: string } })?.dates
-              ?.anchorReturn || undefined,
-          currency:
-            (planJson.plan as { currency?: string })?.currency || "USD",
+          title,
+          destination,
+          startDate: plan.dates.anchorDepart,
+          endDate: plan.dates.anchorReturn,
+          currency: plan.currency,
           metadata: {
-            coverImageUrl: coverForDestination(
-              (planJson.plan as { destination?: { label?: string } })?.destination
-                ?.label,
-            ),
+            ...planSnapshotMetadata(snapshot),
+            coverImageUrl: coverForDestination(destination),
             intakeRawText: text,
           },
-          plan: planJson.plan,
-          recommendations: planJson.recommendations,
-          dateMatrix: planJson.dateMatrix || [],
-          advocacyHighlights: planJson.advocacyHighlights || [],
+          explore_items: recommendationsToExploreItems(snapshot),
         }),
       });
-      const persistJson = (await persistRes.json()) as {
+      const persistJson = (await persistRes.json().catch(() => ({}))) as {
         ok?: boolean;
         configured?: boolean;
-        error?: string;
-        href?: string;
-        trip?: { shareCode?: string; slug?: string; id?: string };
+        trip?: { shareCode?: string; slug?: string };
       };
 
-      if (persistRes.status === 503 || persistJson.configured === false) {
-        // Preview / local without Postgres: keep zero-wall create via demo store.
-        const dest =
-          (planJson.plan as { destination?: { label?: string } })?.destination
-            ?.label || "Trip";
+      if (persistRes.status === 503 && persistJson.configured === false) {
+        // Local builds without Postgres keep the demo-store create path.
         const { trip } = createTripFromIntake(text, {
-          name: dest,
-          destination: dest,
-          travelerCount:
-            (planJson.plan as { party?: { travelers?: number } })?.party
-              ?.travelers || 2,
-          dateRange: {
-            start:
-              (planJson.plan as { dates?: { anchorDepart?: string } })?.dates
-                ?.anchorDepart,
-            end:
-              (planJson.plan as { dates?: { anchorReturn?: string } })?.dates
-                ?.anchorReturn,
-          },
+          name: title,
+          destination,
+          travelerCount: plan.party.travelers,
+          dateRange: { start: plan.dates.anchorDepart, end: plan.dates.anchorReturn },
         });
         finalizeTrip(trip.id);
-        window.location.assign(
-          trip.shareCode ? `/t/${trip.shareCode}` : `/plan?trip=${trip.id}`,
-        );
+        window.location.assign(tripWorkspacePath(trip));
         return;
       }
 
-      if (!persistRes.ok || !persistJson.ok) {
-        throw new Error(persistJson.error || "Could not save trip");
+      const code = persistJson.trip?.shareCode || persistJson.trip?.slug;
+      if (!persistRes.ok || !persistJson.ok || !code) {
+        throw new Error("Could not save your trip. Try again.");
       }
-
-      const href =
-        persistJson.href ||
-        (persistJson.trip?.shareCode || persistJson.trip?.slug
-          ? `/t/${persistJson.trip.shareCode || persistJson.trip.slug}`
-          : null);
-      if (!href) throw new Error("Trip saved without a share link");
-      window.location.assign(href);
+      // Hard navigation so the proxy can rewrite `/t/<code>` to the plan workspace.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign(`/t/${code}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went sideways");
+      inFlight.current = false;
+      setError(
+        err instanceof Error && err.message && !(err instanceof TypeError)
+          ? err.message
+          : "Something went sideways. Try again.",
+      );
       setPhase("error");
     }
   }
@@ -205,7 +187,7 @@ export default function CreateTripPage() {
         )}
 
         {(phase === "planning" || phase === "saving") && (
-          <div className="flex min-h-[50vh] flex-col items-center justify-center text-center">
+          <div className="flex min-h-[50vh] flex-col items-center justify-center text-center" role="status" aria-live="polite">
             <Travis
               size={96}
               expression={phase === "saving" ? "found" : "searching"}
@@ -214,15 +196,12 @@ export default function CreateTripPage() {
             <p className="mt-5 font-display text-xl font-bold tracking-tight">
               {phase === "saving" ? "Saving your trip" : PLAN_BEATS[beat]}
             </p>
-            <p className="mt-2 max-w-xs text-[15px] text-[var(--muted-foreground)]">
-              Best · Cheapest · Fastest · Free Cancel
-            </p>
             <div
               className="mt-6 h-1.5 w-40 overflow-hidden rounded-full bg-[var(--muted)]"
               aria-hidden
             >
               <div
-                className="h-full w-1/2 animate-pulse rounded-full bg-[#19C76B]"
+                className="h-full rounded-full bg-[#19C76B]"
                 style={{
                   width: phase === "saving" ? "90%" : `${22 + beat * 18}%`,
                   transition: "width 0.6s ease",

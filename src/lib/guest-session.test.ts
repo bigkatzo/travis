@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   GUEST_COOKIE_NAME,
   GUEST_SESSION_TTL_SECONDS,
@@ -22,6 +22,7 @@ describe("travis_guest identity cookie", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     if (prevSecret === undefined) delete process.env.BETTER_AUTH_SECRET;
     else process.env.BETTER_AUTH_SECRET = prevSecret;
   });
@@ -82,9 +83,21 @@ describe("travis_guest identity cookie", () => {
     expect(GUEST_COOKIE_NAME).toBe("travis_guest");
     expect(opts.httpOnly).toBe(true);
     expect(opts.sameSite).toBe("lax");
-    expect(opts.secure).toBe(process.env.NODE_ENV === "production");
+    expect(opts.secure).toBe(false);
     expect(opts.path).toBe("/");
     expect(opts.maxAge).toBe(GUEST_SESSION_TTL_SECONDS);
+    vi.stubEnv("NODE_ENV", "production");
+    expect(guestCookieOptions().secure).toBe(true);
+  });
+
+  it("refuses the dev fallback secret in production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("BETTER_AUTH_SECRET", "");
+    expect(() => signGuestIdentity({ guestId: createGuestId() })).toThrow();
+  });
+
+  it("rejects a signed identity whose guest id is not a UUID", () => {
+    expect(verifyGuestIdentity(signGuestIdentity({ guestId: "admin" }))).toBeNull();
   });
 });
 

@@ -9,6 +9,8 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { requireDb, schema } from "@/db";
 
 export const GUEST_COOKIE_NAME = "travis_guest";
+/** Reserved domain for shadow guest owner rows. */
+export const GUEST_EMAIL_DOMAIN = "guests.travis.invalid";
 /** Identity guest TTL: 90 days. */
 export const GUEST_SESSION_TTL_SECONDS = 60 * 60 * 24 * 90;
 /** Trip-join guest TTL (shorter; claim happens sooner). */
@@ -86,6 +88,8 @@ export function createGuestToken(): string {
   return randomBytes(32).toString("base64url");
 }
 
+const GUEST_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function createGuestId(): string {
   return randomUUID();
 }
@@ -111,7 +115,7 @@ export function signGuestIdentity(
     v: 2,
     guestId: payload.guestId,
     ...(payload.displayName?.trim()
-      ? { displayName: payload.displayName.trim() }
+      ? { displayName: payload.displayName.trim().slice(0, 80) }
       : {}),
     exp: payload.exp ?? Math.floor(Date.now() / 1000) + ttlSeconds,
   };
@@ -125,7 +129,7 @@ export function verifyGuestIdentity(
   if (!key) return null;
   const parsed = decodeSigned(raw ?? "", key) as Partial<GuestIdentityPayload> | null;
   if (!parsed || parsed.v !== 2) return null;
-  if (typeof parsed.guestId !== "string" || !parsed.guestId) return null;
+  if (typeof parsed.guestId !== "string" || !GUEST_ID_RE.test(parsed.guestId)) return null;
   if (typeof parsed.exp !== "number") return null;
   if (parsed.exp <= Math.floor(Date.now() / 1000)) return null;
   return {
@@ -201,7 +205,7 @@ export function resolveGuestIdentity(
 ): { identity: GuestIdentityPayload; cookieValue: string; isNew: boolean } {
   const existing = verifyGuestIdentity(rawCookie);
   if (existing) {
-    const nextName = displayName?.trim() || existing.displayName;
+    const nextName = displayName?.trim().slice(0, 80) || existing.displayName;
     if (nextName && nextName !== existing.displayName) {
       const cookieValue = signGuestIdentity({
         guestId: existing.guestId,
