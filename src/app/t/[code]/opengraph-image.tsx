@@ -49,12 +49,14 @@ export default async function TripInviteOpenGraphImage({ params }: Props) {
   if (!poster) return new Response("Not found", { status: 404 });
   const coverSrc = await loadCoverSrc(poster.coverPath, poster.destination);
 
-  const metaBits = [clip(poster.destination, 40), poster.dateLine].filter(Boolean);
-  const metaLine = metaBits.join(" · ");
   const goingLabel =
     poster.going != null
       ? `${poster.going} ${poster.going === 1 ? "traveler" : "travelers"}`
       : null;
+  const title = clip(poster.title, 48);
+  const details = [clip(poster.destination, 36), poster.dateLine, goingLabel].filter(
+    (line): line is string => Boolean(line),
+  );
 
   return new ImageResponse(
     (
@@ -63,89 +65,23 @@ export default async function TripInviteOpenGraphImage({ params }: Props) {
           width: "100%",
           height: "100%",
           display: "flex",
-          position: "relative",
-          overflow: "hidden",
-          fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif",
+          padding: 28,
           background: "#F6F5EF",
+          fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif",
         }}
       >
-        {/* Warm canvas field */}
         <div
           style={{
-            position: "absolute",
-            inset: 0,
+            width: 470,
+            height: "100%",
             display: "flex",
-            background:
-              "linear-gradient(145deg, #F6F5EF 0%, #E8F5EE 48%, #F6F5EF 100%)",
-          }}
-        />
-
-        {/* Deep forest left rail */}
-        <div
-          style={{
-            position: "absolute",
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: 18,
-            display: "flex",
-            background: "#073B30",
-          }}
-        />
-
-        {/* Cover plane */}
-        <div
-          style={{
-            position: "absolute",
-            top: 36,
-            right: 36,
-            bottom: 36,
-            left: 54,
-            display: "flex",
-            borderRadius: 28,
-            overflow: "hidden",
-            boxShadow: "0 24px 60px rgba(7, 59, 48, 0.18)",
-            border: "2px solid rgba(7, 59, 48, 0.12)",
-          }}
-        >
-          <img
-            src={coverSrc}
-            alt=""
-            width={1110}
-            height={558}
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-            }}
-          />
-
-          {/* Soft warm scrim for copy legibility */}
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              display: "flex",
-              background:
-                "linear-gradient(180deg, rgba(7,59,48,0.28) 0%, rgba(7,59,48,0.08) 36%, rgba(7,59,48,0.55) 68%, rgba(7,59,48,0.92) 100%)",
-            }}
-          />
-        </div>
-
-        {/* Top brand row */}
-        <div
-          style={{
-            position: "absolute",
-            top: 58,
-            left: 82,
-            right: 64,
-            display: "flex",
-            alignItems: "center",
+            flexDirection: "column",
             justifyContent: "space-between",
+            padding: "16px 36px 16px 16px",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <svg width="52" height="52" viewBox="0 0 128 128" fill="none">
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <svg width="56" height="56" viewBox="0 0 128 128" fill="none">
               <g transform="rotate(-9 64 64)">
                 <path d={HULL} fill="#19C76B" fillRule="evenodd" />
                 <path d={RING_L} fill="#19C76B" fillRule="evenodd" />
@@ -158,118 +94,82 @@ export default async function TripInviteOpenGraphImage({ params }: Props) {
               style={{
                 display: "flex",
                 alignItems: "center",
-                padding: "10px 18px",
+                padding: "8px 20px",
                 borderRadius: 999,
                 background: "#19C76B",
                 color: "#073B30",
-                fontSize: 22,
+                fontSize: 24,
                 fontWeight: 800,
-                letterSpacing: 0.2,
               }}
             >
               Travis
             </div>
           </div>
 
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              padding: "12px 20px",
-              borderRadius: 999,
-              background: "rgba(246,245,239,0.92)",
-              border: "1px solid rgba(7,59,48,0.14)",
-              color: "#073B30",
-              fontSize: 18,
-              fontWeight: 800,
-              letterSpacing: 1.4,
-            }}
-          >
-            JOIN TRIP
-          </div>
-        </div>
-
-        {/* Bottom copy */}
-        <div
-          style={{
-            position: "absolute",
-            left: 82,
-            right: 64,
-            bottom: 62,
-            display: "flex",
-            flexDirection: "column",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              fontSize: poster.known ? 52 : 46,
-              fontWeight: 800,
-              letterSpacing: -1.1,
-              color: "#F6F5EF",
-              lineHeight: 1.08,
-              maxWidth: 980,
-            }}
-          >
-            {clip(poster.title, 48)}
-          </div>
-
-          {metaLine ? (
+          <div style={{ display: "flex", flexDirection: "column" }}>
             <div
               style={{
                 display: "flex",
-                marginTop: 12,
-                fontSize: 26,
-                fontWeight: 600,
-                color: "rgba(246,245,239,0.92)",
-                lineHeight: 1.2,
+                fontSize: title.length > 24 ? 46 : 58,
+                fontWeight: 800,
+                letterSpacing: -1.2,
+                color: "#073B30",
+                lineHeight: 1.1,
+                wordBreak: "break-word",
               }}
             >
-              {metaLine}
+              {title}
             </div>
-          ) : null}
+            <div style={{ display: "flex", flexDirection: "column", marginTop: 22, gap: 6 }}>
+              {details.map((line) => (
+                <div
+                  key={line}
+                  style={{ display: "flex", fontSize: 26, color: "rgba(7,59,48,0.78)" }}
+                >
+                  {line}
+                </div>
+              ))}
+            </div>
+          </div>
 
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              marginTop: goingLabel || metaLine ? 20 : 16,
-              gap: 24,
-            }}
-          >
-            {goingLabel ? (
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  padding: "10px 18px",
-                  borderRadius: 999,
-                  background: "rgba(25,199,107,0.28)",
-                  border: "1px solid rgba(25,199,107,0.7)",
-                  color: "#E8FFF2",
-                  fontSize: 22,
-                  fontWeight: 700,
-                }}
-              >
-                {goingLabel}
-              </div>
-            ) : (
-              <div style={{ display: "flex" }} />
-            )}
-
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <div
               style={{
                 display: "flex",
+                alignSelf: "flex-start",
+                padding: "12px 24px",
+                borderRadius: 999,
+                background: "#073B30",
+                color: "#F6F5EF",
                 fontSize: 22,
-                fontWeight: 600,
-                color: "rgba(246,245,239,0.78)",
-                letterSpacing: 0.2,
+                fontWeight: 700,
               }}
             >
+              Join the trip
+            </div>
+            <div style={{ display: "flex", fontSize: 20, color: "rgba(7,59,48,0.6)" }}>
               {poster.hostPath}
             </div>
           </div>
+        </div>
+
+        <div
+          style={{
+            flex: 1,
+            height: "100%",
+            display: "flex",
+            borderRadius: 28,
+            overflow: "hidden",
+            background: "#073B30",
+          }}
+        >
+          <img
+            src={coverSrc}
+            alt=""
+            width={674}
+            height={574}
+            style={{ width: 674, height: 574, objectFit: "cover", borderRadius: 28 }}
+          />
         </div>
       </div>
     ),
