@@ -361,37 +361,43 @@ export function expandDateMatrix(input: {
 }
 
 /**
- * Group room occupancy splits: couples -> double rooms, solos -> singles
- * (or shared doubles when solosShareRooms).
+ * Group room occupancy splits:
+ * couple -> 1 private double, solo -> 1 private single,
+ * shared -> paired doubles (or leftover single).
+ * Legacy solosShareRooms maps solos into the shared bucket.
  */
 export function buildRoomOccupancies(input: {
   couples?: number;
   solos?: number;
+  shared?: number;
   adults?: number;
   childrenAges?: number[];
   solosShareRooms?: boolean;
 }): RoomOccupancy[] {
   const couples = input.couples ?? 0;
-  const solos = input.solos ?? 0;
+  let solos = input.solos ?? 0;
+  let shared = input.shared ?? 0;
+  if (input.solosShareRooms && shared === 0 && solos > 0) {
+    shared = solos;
+    solos = 0;
+  }
   const rooms: RoomOccupancy[] = [];
 
   for (let i = 0; i < couples; i += 1) {
     rooms.push({ adults: 2, children: [], label: "couple" });
   }
 
-  if (input.solosShareRooms) {
-    let remaining = solos;
-    while (remaining >= 2) {
-      rooms.push({ adults: 2, children: [], label: "shared" });
-      remaining -= 2;
-    }
-    if (remaining === 1) {
-      rooms.push({ adults: 1, children: [], label: "solo" });
-    }
-  } else {
-    for (let i = 0; i < solos; i += 1) {
-      rooms.push({ adults: 1, children: [], label: "solo" });
-    }
+  for (let i = 0; i < solos; i += 1) {
+    rooms.push({ adults: 1, children: [], label: "solo" });
+  }
+
+  let remainingShared = shared;
+  while (remainingShared >= 2) {
+    rooms.push({ adults: 2, children: [], label: "shared" });
+    remainingShared -= 2;
+  }
+  if (remainingShared === 1) {
+    rooms.push({ adults: 1, children: [], label: "shared" });
   }
 
   if (rooms.length === 0) {

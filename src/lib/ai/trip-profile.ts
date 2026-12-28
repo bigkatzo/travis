@@ -7,6 +7,14 @@ import type {
   DiscoveryStyle,
   TripArchetype,
 } from "@/lib/ai/taste-engine";
+import {
+  computeTravelerMix,
+  emptyTravelerMix,
+  mergeGuestRoster,
+  mergeTravelerMix,
+  type GuestRosterEntry,
+  type TravelerMix,
+} from "@/lib/ai/traveler-mix";
 
 export type TripPurpose =
   | "wedding"
@@ -58,10 +66,21 @@ export type TripProfile = {
     travelerCount?: number;
     couples?: number;
     solos?: number;
+    /** Shared-room friends (open to splitting). Distinct from private-room solos. */
+    shared?: number;
     adults?: number;
     childrenAges: number[];
     notes?: string;
   };
+  /**
+   * Live traveler mix: couples / solos / shared with room + Tab math.
+   * Updates incrementally as intake reveals details.
+   */
+  travelerMix?: TravelerMix;
+  /** Named guests with travelerType for Captain mapping + invite claim. */
+  guestRoster?: GuestRosterEntry[];
+  /** True when headcount is known but rooming preference is still open. */
+  needsRoomingProbe?: boolean;
   origin?: string;
   origins: string[];
   destination?: string;
@@ -210,6 +229,16 @@ export function mergeTripProfile(
         ? [...patch.attendees.childrenAges]
         : base.attendees?.childrenAges || [],
     },
+    travelerMix: patch.travelerMix
+      ? mergeTravelerMix(base.travelerMix, patch.travelerMix)
+      : base.travelerMix,
+    guestRoster: patch.guestRoster
+      ? mergeGuestRoster(base.guestRoster || [], patch.guestRoster)
+      : base.guestRoster,
+    needsRoomingProbe:
+      typeof patch.needsRoomingProbe === "boolean"
+        ? patch.needsRoomingProbe
+        : base.needsRoomingProbe,
     dates: {
       ...base.dates,
       ...patch.dates,
@@ -249,8 +278,11 @@ export function missingSearchFields(profile: TripProfile): string[] {
     Boolean(profile.dates.start) ||
     Boolean(profile.dates.label);
   const travelers =
+    profile.travelerMix?.travelerCount ||
     profile.attendees.travelerCount ||
-    (profile.attendees.couples || 0) * 2 + (profile.attendees.solos || 0) ||
+    (profile.attendees.couples || 0) * 2 +
+      (profile.attendees.solos || 0) +
+      (profile.attendees.shared || 0) ||
     profile.attendees.adults ||
     0;
 
@@ -305,18 +337,35 @@ function flexDays(flex?: DateFlexibility): number {
 function roomsFor(profile: TripProfile): {
   couples: number;
   solos: number;
+  shared: number;
   rooms: number;
   assumedFriends: boolean;
+  mix: TravelerMix;
 } {
+  if (profile.travelerMix && profile.travelerMix.travelerCount > 0) {
+    const mix = profile.travelerMix;
+    return {
+      couples: mix.couples,
+      solos: mix.solos,
+      shared: mix.shared,
+      rooms: Math.max(1, mix.privateRooms + Math.ceil(mix.sharedSpots / 2)),
+      assumedFriends: mix.couples === 0 && mix.travelerCount > 1,
+      mix,
+    };
+  }
+
   const couples = profile.attendees.couples || 0;
   const solos = profile.attendees.solos || 0;
-  // Only treat people as couples when the user explicitly said so.
-  if (couples > 0 || solos > 0) {
+  const shared = profile.attendees.shared || 0;
+  if (couples > 0 || solos > 0 || shared > 0) {
+    const mix = computeTravelerMix({ couples, solos, shared });
     return {
       couples,
       solos,
-      rooms: Math.max(1, couples + solos),
-      assumedFriends: false,
+      shared,
+      rooms: Math.max(1, mix.privateRooms + Math.ceil(mix.sharedSpots / 2)),
+      assumedFriends: couples === 0,
+      mix,
     };
   }
   const count =
@@ -324,17 +373,39 @@ function roomsFor(profile: TripProfile): {
     profile.attendees.adults ||
     0;
   if (count <= 0) {
-    return { couples: 0, solos: 0, rooms: 1, assumedFriends: false };
+    return {
+      couples: 0,
+      solos: 0,
+      shared: 0,
+      rooms: 1,
+      assumedFriends: false,
+      mix: emptyTravelerMix(),
+    };
   }
   if (count === 1) {
-    return { couples: 0, solos: 1, rooms: 1, assumedFriends: false };
+    const mix = computeTravelerMix({ solos: 1 });
+    return {
+      couples: 0,
+      solos: 1,
+      shared: 0,
+      rooms: 1,
+      assumedFriends: false,
+      mix,
+    };
   }
-  // Friends / unspecified crew: never invent "N couples" from an even headcount.
+  // Friends / unspecified crew: never invent couples; rooming still open.
   return {
     couples: 0,
-    solos: count,
+    solos: 0,
+    shared: 0,
     rooms: count,
     assumedFriends: true,
+    mix: {
+      ...emptyTravelerMix(),
+      travelerCount: count,
+      summary: `${count} travelers · rooming TBD`,
+      roomsLabel: "Confirm rooming",
+    },
   };
 }
 
@@ -360,10 +431,12 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
     profile.destination ||
     profile.destinations.join(" · ") ||
     (profile.destinationOpen ? "Open destination" : "Destination TBD");
-  const { couples, solos, rooms, assumedFriends } = roomsFor(profile);
+  const { couples, solos, shared, rooms, assumedFriends, mix } =
+    roomsFor(profile);
   const travelerCount =
+    mix.travelerCount ||
     profile.attendees.travelerCount ||
-    couples * 2 + solos ||
+    couples * 2 + solos + shared ||
     profile.attendees.adults ||
     2;
   const currency = (
@@ -398,19 +471,21 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
     profile.archetype === "bachelor_bachelorette" ||
     profile.archetype === "party_nightlife";
   const travelersLabel =
-    couples > 0
-      ? `${travelerCount} travelers (${couples} couples${solos ? `, ${solos} solos` : ""})`
+    mix.couples || mix.solos || mix.shared
+      ? mix.summary.split(" · ")[0] || `${travelerCount} travelers`
       : friendsSignal && travelerCount > 1
         ? `${travelerCount} friends`
         : `${travelerCount} travelers`;
   const roomsLabel =
-    couples > 0
-      ? rooms === 1
-        ? "1 room"
-        : `${rooms} rooms (1 per couple / solo unit)`
-      : rooms === 1
-        ? "1 room"
-        : `${rooms} rooms (confirm sharing)`;
+    mix.roomsLabel && mix.roomsLabel !== "Rooms TBD"
+      ? mix.roomsLabel
+      : couples > 0 || solos > 0
+        ? rooms === 1
+          ? "1 private room"
+          : `${rooms} private rooms`
+        : rooms === 1
+          ? "1 room"
+          : `${rooms} rooms (confirm sharing)`;
 
   const summaryParts = [
     `${title}: ${origin} to ${destination}`,
@@ -464,7 +539,9 @@ export function tripBriefToSearchMessage(brief: TripBrief): string {
   if (brief.flexibilityDays > 0) {
     bits.push(`give or take ${brief.flexibilityDays} day${brief.flexibilityDays > 1 ? "s" : ""}`);
   }
-  if (brief.couples > 0) {
+  if (brief.profile.travelerMix?.travelerCount) {
+    bits.push(brief.profile.travelerMix.summary.split(" · ")[0]!);
+  } else if (brief.couples > 0) {
     const party: string[] = [`${brief.couples} couples`];
     if (brief.solos) party.push(`${brief.solos} friends`);
     bits.push(party.join(" and "));
@@ -475,6 +552,17 @@ export function tripBriefToSearchMessage(brief: TripBrief): string {
     bits.push(`${brief.travelerCount} friends`);
   } else {
     bits.push(`${brief.travelerCount} travelers`);
+  }
+  if (brief.profile.guestRoster?.length) {
+    bits.push(
+      `crew: ${brief.profile.guestRoster
+        .map((g) =>
+          g.travelerType === "couple" && g.partnerName
+            ? `${g.name} & ${g.partnerName}`
+            : `${g.name} (${g.travelerType})`,
+        )
+        .join(", ")}`,
+    );
   }
   if (brief.profile.archetype) {
     bits.push(String(brief.profile.archetype).replace(/_/g, " "));

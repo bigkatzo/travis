@@ -22,6 +22,16 @@ import {
   type TripArchetype,
 } from "@/lib/ai/taste-engine";
 import {
+  computeTravelerMix,
+  extractGuestRosterFromText,
+  inferTravelerMixFromText,
+  roomingProbeChips,
+  roomingProbeMessage,
+  type GuestRosterEntry,
+  type TravelerMix,
+  type TravelerType,
+} from "@/lib/ai/traveler-mix";
+import {
   ensureFutureDateRange,
   resolveFuzzyMonthRange,
 } from "@/lib/ai/trip-planner";
@@ -158,6 +168,25 @@ const IntakeProfilePatchLlmSchema = z.object({
   stayStyle: z.string().nullable(),
   nonNegotiables: z.array(z.string()).nullable(),
   userRecommendations: z.array(z.string()).nullable(),
+  travelerMix: z
+    .object({
+      couples: z.number().int().min(0).nullable(),
+      solos: z.number().int().min(0).nullable(),
+      shared: z.number().int().min(0).nullable(),
+    })
+    .nullable(),
+  guestRoster: z
+    .array(
+      z.object({
+        name: z.string(),
+        travelerType: z.enum(["solo", "shared", "couple"]),
+        partnerName: z.string().nullable(),
+        notes: z.string().nullable(),
+        dietary: z.string().nullable(),
+      }),
+    )
+    .nullable(),
+  needsRoomingProbe: z.boolean().nullable(),
   title: z.string().nullable(),
 });
 
@@ -272,6 +301,38 @@ export function normalizeNullableProfilePatch(
   takeStringArray("nonNegotiables");
   takeStringArray("userRecommendations");
   takeBoolean("destinationOpen");
+  takeBoolean("needsRoomingProbe");
+
+  if (src.travelerMix && typeof src.travelerMix === "object") {
+    const m = src.travelerMix as Record<string, unknown>;
+    const couples = typeof m.couples === "number" ? m.couples : 0;
+    const solos = typeof m.solos === "number" ? m.solos : 0;
+    const shared = typeof m.shared === "number" ? m.shared : 0;
+    patch.travelerMix = computeTravelerMix({ couples, solos, shared });
+  }
+  if (Array.isArray(src.guestRoster)) {
+    const roster: GuestRosterEntry[] = [];
+    for (const raw of src.guestRoster) {
+      if (!raw || typeof raw !== "object") continue;
+      const g = raw as Record<string, unknown>;
+      if (typeof g.name !== "string" || !g.name.trim()) continue;
+      const travelerType = String(g.travelerType || "shared");
+      if (!["solo", "shared", "couple"].includes(travelerType)) continue;
+      roster.push({
+        id:
+          typeof g.id === "string"
+            ? g.id
+            : `guest:${g.name.toLowerCase().replace(/\s+/g, "-")}`,
+        name: g.name.trim(),
+        travelerType: travelerType as TravelerType,
+        partnerName:
+          typeof g.partnerName === "string" ? g.partnerName : undefined,
+        notes: typeof g.notes === "string" ? g.notes : undefined,
+        dietary: typeof g.dietary === "string" ? g.dietary : undefined,
+      });
+    }
+    if (roster.length) patch.guestRoster = roster;
+  }
 
   if (
     typeof src.archetype === "string" &&
@@ -518,6 +579,41 @@ export function parseIntakeLlmObject(raw: unknown): IntakeLlmObject {
       stayStyle: nullableString(patchRaw.stayStyle),
       nonNegotiables: nullableStringArray(patchRaw.nonNegotiables),
       userRecommendations: nullableStringArray(patchRaw.userRecommendations),
+      travelerMix:
+        patchRaw.travelerMix && typeof patchRaw.travelerMix === "object"
+          ? {
+              couples: nullableNumber(
+                (patchRaw.travelerMix as Record<string, unknown>).couples,
+              ),
+              solos: nullableNumber(
+                (patchRaw.travelerMix as Record<string, unknown>).solos,
+              ),
+              shared: nullableNumber(
+                (patchRaw.travelerMix as Record<string, unknown>).shared,
+              ),
+            }
+          : null,
+      guestRoster: Array.isArray(patchRaw.guestRoster)
+        ? patchRaw.guestRoster
+            .filter(
+              (g): g is Record<string, unknown> =>
+                Boolean(g) && typeof g === "object",
+            )
+            .map((g) => ({
+              name: String(g.name || "").trim(),
+              travelerType: (["solo", "shared", "couple"].includes(
+                String(g.travelerType),
+              )
+                ? String(g.travelerType)
+                : "shared") as TravelerType,
+              partnerName:
+                typeof g.partnerName === "string" ? g.partnerName : null,
+              notes: typeof g.notes === "string" ? g.notes : null,
+              dietary: typeof g.dietary === "string" ? g.dietary : null,
+            }))
+            .filter((g) => g.name)
+        : null,
+      needsRoomingProbe: nullableBoolean(patchRaw.needsRoomingProbe),
       title: nullableString(patchRaw.title),
     },
     suggestions: Array.isArray(base.suggestions)
@@ -979,7 +1075,9 @@ export function extractProfilePatchFromText(
     patch.discoveryStyle = taste.discoveryStyle as DiscoveryStyle;
   }
   if (
-    /with the friends|friend group|friends weekend|\bof us\b/i.test(lower) &&
+    /with the friends|friend group|friends weekend|\bof us\b|\bboys\b|\bguys\b/i.test(
+      lower,
+    ) &&
     !couplesMatch
   ) {
     patch.audience = patch.audience || "friends";
@@ -1000,6 +1098,71 @@ export function extractProfilePatchFromText(
     }
   }
 
+  // Traveler types + named guest roster (solo / shared / couple).
+  const roster = extractGuestRosterFromText(raw, prior.guestRoster || []);
+  const mixSlice = inferTravelerMixFromText(raw, {
+    prior: prior.travelerMix,
+    roster: roster.length ? roster : prior.guestRoster,
+    travelerCountHint:
+      patch.attendees?.travelerCount || prior.attendees.travelerCount,
+  });
+  if (roster.length) patch.guestRoster = roster;
+  else if (mixSlice.guestRoster?.length) {
+    patch.guestRoster = mixSlice.guestRoster;
+  }
+  if (mixSlice.travelerMix) {
+    patch.travelerMix = mixSlice.travelerMix;
+    patch.attendees = {
+      ...(patch.attendees || prior.attendees),
+      couples: mixSlice.travelerMix.couples,
+      solos: mixSlice.travelerMix.solos,
+      shared: mixSlice.travelerMix.shared,
+      travelerCount:
+        mixSlice.travelerMix.travelerCount ||
+        patch.attendees?.travelerCount ||
+        prior.attendees.travelerCount,
+      childrenAges:
+        patch.attendees?.childrenAges || prior.attendees.childrenAges || [],
+    };
+  }
+  if (typeof mixSlice.needsRoomingProbe === "boolean") {
+    patch.needsRoomingProbe = mixSlice.needsRoomingProbe;
+  }
+  if (mixSlice.flexibleLodging && !patch.stayStyle) {
+    if (/chalet|luxury chalet/i.test(lower)) patch.stayStyle = "airbnb_villa";
+    else if (/hostel|bunk/i.test(lower)) patch.stayStyle = "hostel";
+  }
+  if (/we(?:'re| are)? sharing|all sharing/i.test(lower) && !patch.stayStyle) {
+    // Leave stay open; chips will offer hostel vs chalet.
+  }
+  if (/luxury chalet/i.test(lower)) patch.stayStyle = "airbnb_villa";
+  if (/^own rooms$/i.test(raw.trim()) || /\bown rooms\b/i.test(lower)) {
+    // Chip: convert remaining headcount to solos when no roster.
+    const count =
+      patch.attendees?.travelerCount ||
+      prior.attendees.travelerCount ||
+      mixSlice.travelerMix?.travelerCount ||
+      0;
+    if (count > 0 && !(patch.guestRoster?.length || prior.guestRoster?.length)) {
+      const mix = inferTravelerMixFromText("everyone wants their own room", {
+        travelerCountHint: count,
+      }).travelerMix;
+      if (mix) {
+        patch.travelerMix = mix;
+        patch.attendees = {
+          ...(patch.attendees || prior.attendees),
+          couples: mix.couples,
+          solos: mix.solos,
+          shared: mix.shared,
+          travelerCount: mix.travelerCount,
+          childrenAges:
+            patch.attendees?.childrenAges || prior.attendees.childrenAges || [],
+        };
+        patch.needsRoomingProbe = false;
+      }
+    }
+  }
+
   return patch;
 }
 
@@ -1008,6 +1171,7 @@ type ChipBeat =
   | "vibe"
   | "dates"
   | "travelers"
+  | "rooming"
   | "origin"
   | "budget"
   | "stay"
@@ -1108,7 +1272,7 @@ export function contextChipsForBeat(
       return takeThree(["Long weekend", "5-7 days", "Next month"]);
     case "travelers":
       if (profile.audience === "friends") {
-        return takeThree(["4 friends", "6 friends", "3 couples"]);
+        return takeThree(["4 friends", "6 friends", "8 friends"]);
       }
       if (profile.audience === "couple") {
         return takeThree(["Just us two", "Plus kids", "With friends"]);
@@ -1116,7 +1280,14 @@ export function contextChipsForBeat(
       if (profile.audience === "family") {
         return takeThree(["Family of 4", "Family of 6", "Multi-gen"]);
       }
-      return takeThree(["Just us two", "6 friends", "3 couples"]);
+      return takeThree(["Just us two", "6 friends", "8 friends"]);
+    case "rooming": {
+      const ski =
+        isSkiDest(dest, profile.vibe) ||
+        profile.archetype === "ski" ||
+        /ski/i.test(String(profile.purpose || ""));
+      return takeThree(roomingProbeChips({ ski }));
+    }
     case "origin":
       if (/tulum|cancun|cabo|mexico/.test(dest)) {
         return takeThree(["Mexico City", "New York", "Miami"]);
@@ -1304,7 +1475,7 @@ function nextQuestion(profile: TripProfile): {
   if (missing.includes("travelers")) {
     return {
       message:
-        "How many people are coming? Couples versus singles helps with rooms.",
+        "How many people are coming? I'll sort private rooms vs shared once I know the crew.",
       suggestions: contextChipsForBeat("travelers", profile),
       beat: "travelers",
     };
@@ -1331,6 +1502,37 @@ function nextQuestion(profile: TripProfile): {
       message: "Where is everyone flying from?",
       suggestions: contextChipsForBeat("origin", profile),
       beat: "origin",
+    };
+  }
+
+  const roomingOpen =
+    Boolean(profile.needsRoomingProbe) ||
+    (Boolean(profile.attendees.travelerCount || profile.travelerMix?.travelerCount) &&
+      !(
+        (profile.travelerMix?.couples || 0) +
+          (profile.travelerMix?.solos || 0) +
+          (profile.travelerMix?.shared || 0) >
+        0
+      ) &&
+      (profile.audience === "friends" ||
+        profile.archetype === "friends_weekend" ||
+        profile.archetype === "ski" ||
+        profile.archetype === "bachelor_bachelorette" ||
+        profile.purpose === "boys_trip" ||
+        profile.purpose === "girls_trip"));
+
+  if (roomingOpen) {
+    return {
+      message: roomingProbeMessage({
+        travelerCount:
+          profile.travelerMix?.travelerCount ||
+          profile.attendees.travelerCount,
+        purpose: String(profile.purpose || ""),
+        vibe: String(profile.vibe || profile.archetype || ""),
+        destination: dest,
+      }),
+      suggestions: contextChipsForBeat("rooming", profile),
+      beat: "rooming",
     };
   }
 
@@ -1511,6 +1713,9 @@ function tasteContextFromProfile(profile: TripProfile, text?: string) {
   return {
     taste,
     destination: profile.destination || profile.destinations[0],
+    travelerMix: profile.travelerMix,
+    guestRoster: profile.guestRoster,
+    needsRoomingProbe: profile.needsRoomingProbe,
   };
 }
 

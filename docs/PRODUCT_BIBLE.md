@@ -252,6 +252,25 @@ That means:
 - Travis must feel like the sharpest, best-traveled friend in the group chat: the one who knows which questions actually change the trip, and where the real sauce is.
 - Zero long em dashes in product copy and prompts.
 
+#### Three traveler types & dynamic room mix
+
+Every traveler is one of three types (never invent couples from a bare headcount):
+
+| Type | Meaning | Lodging | Tab |
+| --- | --- | --- | --- |
+| **solo** | 1 person who wants their own private room or bed | 1 private room | 1 expense unit |
+| **shared** | 1 person open to splitting a room/bed with a friend | Shared spots (can unlock chalets, hostels, bunks, big houses, sofas/floors when the crew is mostly shared) | 1 expense unit |
+| **couple** | 2 people who share expenses and need privacy | 1 private room | 1 expense unit (shared) |
+
+Live **travelerMix** updates as chat reveals details, e.g. `1 couple, 1 solo, 3 shared` → 6 travelers, 2 private rooms + 3 shared spots (couple = 2 people / 1 Tab unit). Named **guestRoster** entries (`name`, `travelerType`, `partnerName?`, dietary/notes) feed Travis's memory so he feels like one of the gang.
+
+Friend-style intake example: `"ski trip with the boys, we are 8"` → infer flexible friends, **do not** assume couples, ask *"Sounds awesome. Are we all sharing rooms or does anyone want their own? Thinking hostels, or a nice luxury chalet?"* with chips like We're sharing / Some want own rooms / Luxury chalet. Follow-ups like `"Eitan is solo, Rafa travels with Maia, the rest of us can share"` update mix + roster immediately.
+
+#### Guest roster, Captain mapping & claim flows
+
+- **Web / App:** Captain creates from `/app/create`; Travis persists the mapped guest roster onto trip members / metadata. Captain can add/edit guests and types (solo / shared / couple + pairing) in a minimal visual editor before or after sharing `/t/<slug>`. Invited guests pick and claim their mapped profile (Netflix-style seat picker) on the invite page.
+- **WhatsApp:** Trip creation maps each traveler by WhatsApp phone (`phoneNumber` / `whatsappPhone`). Because every inbound WhatsApp message carries the sender's phone number, Travis **automatically attributes** that person's individual requests (room preference, solo/shared/couple status, dietary needs, budget notes, bring-your-own friend recs, votes) directly to their guest profile by phone. Zero form needed. Web/App guests still attribute via the claimed profile seat after picker claim.
+
 #### Trip Archetype Matrix
 
 Travis detects and adapts to distinct trip archetypes (not a single generic "group trip" template):

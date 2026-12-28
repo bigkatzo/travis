@@ -39,23 +39,33 @@ export async function POST(
     return json({ ok: false, configured: false, error: "Database is not configured" }, 503);
   }
 
-  const body = (await request.json().catch(() => null)) as { displayName?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as {
+    displayName?: unknown;
+    memberId?: unknown;
+  } | null;
   if (!body || typeof body !== "object") {
     return json({ ok: false, error: "Invalid JSON body" }, 400);
   }
 
   try {
     const { actor, rawGuest } = await resolveTripActor(request);
+    const memberId =
+      typeof body.memberId === "string" && body.memberId.trim()
+        ? body.memberId.trim()
+        : null;
     const displayName =
       normalizeDisplayName(body.displayName) ||
       (actor?.kind === "user" ? normalizeDisplayName(actor.displayName) : "");
-    if (!displayName) return json({ ok: false, error: "displayName is required" }, 400);
+    if (!displayName && !memberId) {
+      return json({ ok: false, error: "displayName is required" }, 400);
+    }
 
     const result = await joinTripBySlug(requireDb(), {
       slug,
       displayName,
       userId: actor?.kind === "user" ? actor.userId : null,
       rawGuestCookie: rawGuest,
+      memberId,
     });
     if (!result.ok) return json({ ok: false, error: result.error }, result.status);
 

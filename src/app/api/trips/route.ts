@@ -207,6 +207,13 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const metaGuestRoster = Array.isArray(metadata?.guestRoster)
+      ? metadata.guestRoster
+      : undefined;
+    const metaTravelerMix =
+      metadata?.travelerMix && typeof metadata.travelerMix === "object"
+        ? metadata.travelerMix
+        : undefined;
     const result = await createTripWithCaptain(requireDb(), actor, {
       title: body.title || body.name,
       destination: body.destination,
@@ -219,6 +226,12 @@ export async function POST(request: NextRequest) {
       metadata,
       exploreItems,
       planSnapshot,
+      guestRoster: metaGuestRoster as
+        | import("@/lib/ai/traveler-mix").GuestRosterEntry[]
+        | undefined,
+      travelerMix: metaTravelerMix as
+        | import("@/lib/ai/traveler-mix").TravelerMix
+        | undefined,
     });
 
     // Non-blocking cover generation when destination is set and no AI cover yet.

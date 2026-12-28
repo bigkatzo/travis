@@ -87,7 +87,58 @@ describe("travis-assets storage helper", () => {
     expect((init.headers as Record<string, string>).Authorization).toBe(
       "Bearer service-role-secret",
     );
+    expect((init.headers as Record<string, string>).apikey).toBe(
+      "service-role-secret",
+    );
     expect((init.headers as Record<string, string>)["x-upsert"]).toBe("true");
+  });
+
+  it("sends sb_secret_ keys as apikey only (no Authorization Bearer)", async () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "sb_secret_test_key_abc";
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      text: async () => "",
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const { uploadTravisAsset } = await import("@/lib/media/storage");
+    const result = await uploadTravisAsset({
+      path: "trips/x/cover.webp",
+      bytes: new Uint8Array([1, 2, 3]),
+      contentType: "image/webp",
+    });
+
+    expect(result.ok).toBe(true);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const headers = init.headers as Record<string, string>;
+    expect(headers.apikey).toBe("sb_secret_test_key_abc");
+    expect(headers.Authorization).toBeUndefined();
+  });
+
+  it("keeps Authorization Bearer for legacy JWT service-role keys", async () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+    const legacyKey = "legacy-service-role-key";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = legacyKey;
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      text: async () => "",
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const { uploadTravisAsset } = await import("@/lib/media/storage");
+    await uploadTravisAsset({
+      path: "trips/y/cover.webp",
+      bytes: new Uint8Array([4, 5, 6]),
+      contentType: "image/webp",
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const headers = init.headers as Record<string, string>;
+    expect(headers.apikey).toBe(legacyKey);
+    expect(headers.Authorization).toBe(`Bearer ${legacyKey}`);
   });
 
   it("returns skipped upload_failed without throwing on HTTP errors", async () => {

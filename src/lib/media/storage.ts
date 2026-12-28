@@ -152,15 +152,19 @@ export async function uploadTravisAsset(
   const endpoint = `${base}/storage/v1/object/${TRAVIS_ASSETS_BUCKET}/${path}`;
 
   try {
+    const headers: Record<string, string> = {
+      apikey: key,
+      "Content-Type": input.contentType,
+      "x-upsert": upsert ? "true" : "false",
+      "cache-control": "max-age=31536000",
+    };
+    // sb_secret_ keys are not JWTs; Authorization: Bearer rejects them.
+    if (!key.startsWith("sb_secret_")) {
+      headers.Authorization = `Bearer ${key}`;
+    }
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        apikey: key,
-        "Content-Type": input.contentType,
-        "x-upsert": upsert ? "true" : "false",
-        "cache-control": "max-age=31536000",
-      },
+      headers,
       body: Buffer.from(bytes),
       signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS),
     });

@@ -13,6 +13,11 @@ import {
   type LiveExplorePayload,
   type TripPlanSnapshot,
 } from "@/lib/trips/explore-persist";
+import type { GuestRosterEntry, TravelerMix } from "@/lib/ai/traveler-mix";
+import {
+  rosterSeatLabel,
+  rosterSeatPartySize,
+} from "@/lib/ai/traveler-mix";
 
 const GUEST_EMAIL_DOMAIN = "guests.travis.local";
 
@@ -30,6 +35,9 @@ export type CreateTripInput = {
   exploreItems?: ExploreItemInsert[];
   /** When set, ranked recommendations are flattened into explore_items. */
   planSnapshot?: TripPlanSnapshot;
+  /** Named guest roster from intake (persisted as open claim seats). */
+  guestRoster?: GuestRosterEntry[];
+  travelerMix?: TravelerMix;
 };
 
 export type CreateTripActor =
@@ -156,6 +164,18 @@ export async function createTripWithCaptain(
     metadata.perPerson = input.planSnapshot.recommendations.perPerson;
   }
   metadata.travelerCount = travelers;
+  const rosterFromMeta = Array.isArray(metadata.guestRoster)
+    ? (metadata.guestRoster as GuestRosterEntry[])
+    : [];
+  const guestRoster = input.guestRoster?.length
+    ? input.guestRoster
+    : rosterFromMeta;
+  const travelerMix =
+    input.travelerMix ||
+    (metadata.travelerMix as TravelerMix | undefined) ||
+    undefined;
+  if (guestRoster.length) metadata.guestRoster = guestRoster;
+  if (travelerMix) metadata.travelerMix = travelerMix;
   if (actor.kind === "guest") {
     metadata.guestOwnerId = actor.guestId;
   }
@@ -200,9 +220,47 @@ export async function createTripWithCaptain(
         displayName,
         role: "captain",
         partySize: travelers,
+        travelerType: null,
         claimedAt: actor.kind === "user" ? new Date() : null,
       })
       .returning();
+
+    // Persist mapped roster as open guest seats for Netflix-style claim on /t/<slug>.
+    // Columns are additive; if the migration is not applied yet, insert without them.
+    if (guestRoster.length) {
+      const rosterRows = guestRoster.map((g) => ({
+        tripId: trip.id,
+        userId: null as string | null,
+        displayName: rosterSeatLabel(g),
+        role: "guest" as const,
+        partySize: rosterSeatPartySize(g),
+        travelerType: g.travelerType,
+        phoneNumber: g.phoneNumber ?? null,
+        whatsappPhone: g.whatsappPhone ?? null,
+        claimedAt: null as Date | null,
+      }));
+      try {
+        const inserted = await tx
+          .insert(schema.tripMembers)
+          .values(rosterRows)
+          .returning();
+        const byLabel = new Map(
+          inserted.map((row) => [row.displayName.toLowerCase(), row.id]),
+        );
+        metadata.guestRoster = guestRoster.map((g) => ({
+          ...g,
+          memberId: byLabel.get(rosterSeatLabel(g).toLowerCase()) || g.memberId,
+          claimStatus: g.claimStatus || "open",
+        }));
+        await tx
+          .update(schema.trips)
+          .set({ metadata })
+          .where(eq(schema.trips.id, trip.id));
+      } catch {
+        // Migration not applied yet: keep roster in metadata only.
+        metadata.guestRoster = guestRoster;
+      }
+    }
 
     let insertedExplore: Array<typeof schema.exploreItems.$inferSelect> = [];
     if (exploreItems.length) {

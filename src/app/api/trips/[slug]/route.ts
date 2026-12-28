@@ -37,6 +37,8 @@ type PatchBody = {
   currency?: string;
   vibe?: string | null;
   notes?: string | null;
+  guestRoster?: unknown;
+  travelerMix?: unknown;
   status?: "draft" | "planning" | "booking" | "active" | "archived";
   /** Re-run plan-from-chat with existingPlan to refresh flights/stays. */
   replan?: boolean;
@@ -238,6 +240,8 @@ export async function PATCH(
       currency: body.currency,
       vibe: body.vibe,
       notes: body.notes,
+      guestRoster: body.guestRoster,
+      travelerMix: body.travelerMix,
       status: body.status,
       planSnapshot,
     });

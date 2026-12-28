@@ -252,8 +252,12 @@ export default function CreateTripPage() {
             ...planSnapshotMetadata(snapshot),
             intakeProfile: brief.profile,
             travelerCount: brief.travelerCount || plan.party?.travelers,
+            travelerMix: brief.profile.travelerMix,
+            guestRoster: brief.profile.guestRoster || [],
             source: "intake-chat",
           },
+          guestRoster: brief.profile.guestRoster || [],
+          travelerMix: brief.profile.travelerMix,
           exploreItems: recommendationsToExploreItems(snapshot),
         }),
       });

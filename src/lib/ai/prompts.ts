@@ -8,6 +8,11 @@ import {
   buildTasteEnginePromptBlock,
   type TasteProfileSlice,
 } from "@/lib/ai/taste-engine";
+import {
+  buildTravelerMixPromptBlock,
+  type GuestRosterEntry,
+  type TravelerMix,
+} from "@/lib/ai/traveler-mix";
 
 /**
  * North Star ethos: friend first, never a salesperson.
@@ -111,16 +116,33 @@ export type PromptTasteContext = {
   taste?: TasteProfileSlice;
   destination?: string;
   country?: string;
+  travelerMix?: TravelerMix;
+  guestRoster?: GuestRosterEntry[];
+  needsRoomingProbe?: boolean;
 };
+
+function asPromptTasteContext(
+  tasteOrContext?: TasteProfileSlice | PromptTasteContext,
+): PromptTasteContext {
+  if (!tasteOrContext) return {};
+  if (
+    "taste" in (tasteOrContext as PromptTasteContext) ||
+    "travelerMix" in (tasteOrContext as PromptTasteContext) ||
+    "guestRoster" in (tasteOrContext as PromptTasteContext) ||
+    "destination" in (tasteOrContext as PromptTasteContext) ||
+    "country" in (tasteOrContext as PromptTasteContext) ||
+    "needsRoomingProbe" in (tasteOrContext as PromptTasteContext)
+  ) {
+    return tasteOrContext as PromptTasteContext;
+  }
+  return { taste: tasteOrContext as TasteProfileSlice };
+}
 
 /** Compose the full system prompt for intake-chat turns. */
 export function buildIntakeChatSystemPrompt(
   tasteOrContext?: TasteProfileSlice | PromptTasteContext,
 ): string {
-  const ctx: PromptTasteContext =
-    tasteOrContext && "taste" in (tasteOrContext as PromptTasteContext)
-      ? (tasteOrContext as PromptTasteContext)
-      : { taste: tasteOrContext as TasteProfileSlice | undefined };
+  const ctx = asPromptTasteContext(tasteOrContext);
   return [
     TRAVIS_NORTH_STAR_ETHOS,
     TRAVIS_CORE_SOUL,
@@ -129,6 +151,11 @@ export function buildIntakeChatSystemPrompt(
     buildTasteEnginePromptBlock(ctx.taste, {
       destination: ctx.destination,
       country: ctx.country,
+    }),
+    buildTravelerMixPromptBlock({
+      travelerMix: ctx.travelerMix,
+      guestRoster: ctx.guestRoster,
+      needsRoomingProbe: ctx.needsRoomingProbe,
     }),
     TRAVIS_TRUTHFULNESS_RULES,
     `Return ONLY valid JSON matching the intake-chat response schema the caller provides.`,
@@ -139,10 +166,7 @@ export function buildIntakeChatSystemPrompt(
 export function buildPlanDraftSystemPrompt(
   tasteOrContext?: TasteProfileSlice | PromptTasteContext,
 ): string {
-  const ctx: PromptTasteContext =
-    tasteOrContext && "taste" in (tasteOrContext as PromptTasteContext)
-      ? (tasteOrContext as PromptTasteContext)
-      : { taste: tasteOrContext as TasteProfileSlice | undefined };
+  const ctx = asPromptTasteContext(tasteOrContext);
   return [
     TRAVIS_NORTH_STAR_ETHOS,
     TRAVIS_CORE_SOUL,
@@ -152,11 +176,17 @@ export function buildPlanDraftSystemPrompt(
       destination: ctx.destination,
       country: ctx.country,
     }),
+    buildTravelerMixPromptBlock({
+      travelerMix: ctx.travelerMix,
+      guestRoster: ctx.guestRoster,
+      needsRoomingProbe: ctx.needsRoomingProbe,
+    }),
     `Parse the traveler message into a structured trip draft.
 - Never invent IATA codes, hotel IDs, or prices.
 - Fill raw place names only (originRaw, destinationRaw).
 - Cap flexibilityDays at 0-3. Prefer +/- 1 day when they say "give or take a day".
 - Infer couples and solos ONLY from phrases like "3 couples and 2 friends". Never invent couples from "6 of us" or "with the friends".
+- Prefer travelerMix { couples, solos, shared } and guestRoster names when present.
 - Ask at most one clarifyingQuestion when a required field is missing or a place is ambiguous.
 - Dates must be YYYY-MM-DD. Currency ISO 4217 uppercase.
 - If a month is given without a year (mid February, in May), resolve to the next upcoming future occurrence relative to today. Never return a past date range.

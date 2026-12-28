@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildTravelerMixPromptBlock,
+  computeTravelerMix,
+  extractGuestRosterFromText,
+  inferTravelerMixFromText,
+  roomOccupanciesFromMix,
+  roomingProbeChips,
+  roomingProbeMessage,
+} from "@/lib/ai/traveler-mix";
+import {
+  contextChipsForBeat,
+  extractProfilePatchFromText,
+} from "@/lib/ai/intake-chat";
+import { createEmptyTripProfile } from "@/lib/ai/trip-profile";
+import { buildIntakeChatSystemPrompt } from "@/lib/ai/prompts";
+import { buildRoomOccupancies } from "@/lib/ai/trip-planner";
+
+describe("traveler mix room math", () => {
+  it("maps 1 couple + 1 solo + 3 shared to 6 travelers and correct rooms", () => {
+    const mix = computeTravelerMix({ couples: 1, solos: 1, shared: 3 });
+    // People: 2 + 1 + 3 = 6. Tab units: 1 + 1 + 3 = 5.
+    expect(mix.travelerCount).toBe(6);
+    expect(mix.expenseUnits).toBe(5);
+    expect(mix.privateRooms).toBe(2);
+    expect(mix.sharedSpots).toBe(3);
+    expect(mix.summary).toMatch(/1 couple/);
+    expect(mix.summary).toMatch(/1 solo/);
+    expect(mix.summary).toMatch(/3 shared/);
+
+    const rooms = roomOccupanciesFromMix(mix);
+    expect(rooms.filter((r) => r.label === "couple")).toHaveLength(1);
+    expect(rooms.filter((r) => r.label === "solo")).toHaveLength(1);
+    expect(rooms.filter((r) => r.label === "shared")).toHaveLength(2); // 2+1
+  });
+
+  it("buildRoomOccupancies respects shared bucket and solosShareRooms legacy", () => {
+    const modern = buildRoomOccupancies({
+      couples: 1,
+      solos: 1,
+      shared: 2,
+    });
+    expect(modern).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ adults: 2, label: "couple" }),
+        expect.objectContaining({ adults: 1, label: "solo" }),
+        expect.objectContaining({ adults: 2, label: "shared" }),
+      ]),
+    );
+
+    const legacy = buildRoomOccupancies({
+      solos: 4,
+      solosShareRooms: true,
+    });
+    expect(legacy.filter((r) => r.label === "shared")).toHaveLength(2);
+  });
+});
+
+describe("named guest extraction", () => {
+  it("parses Eitan solo + Rafa/Maia couple + rest share", () => {
+    const text =
+      "We are 8. Eitan is solo, Rafa travels with Maia, the rest of us can share";
+    const roster = extractGuestRosterFromText(text);
+    expect(roster.find((g) => g.name === "Eitan")?.travelerType).toBe("solo");
+    const rafa = roster.find((g) => g.name === "Rafa");
+    expect(rafa?.travelerType).toBe("couple");
+    expect(rafa?.partnerName).toBe("Maia");
+
+    const slice = inferTravelerMixFromText(text, {
+      roster,
+      travelerCountHint: 8,
+    });
+    expect(slice.travelerMix?.couples).toBe(1);
+    expect(slice.travelerMix?.solos).toBe(1);
+    expect(slice.travelerMix?.shared).toBe(5); // 8 - 2 - 1
+    expect(slice.travelerMix?.travelerCount).toBe(8);
+  });
+});
+
+describe("friend-style rooming probe", () => {
+  it("probes rooming for ski boys of 8 without inventing couples", () => {
+    const prior = createEmptyTripProfile();
+    const patch = extractProfilePatchFromText(
+      "ski trip with the boys, we are 8",
+      prior,
+    );
+    expect(patch.attendees?.travelerCount).toBe(8);
+    expect(patch.attendees?.couples || 0).toBe(0);
+    expect(patch.needsRoomingProbe).toBe(true);
+
+    const msg = roomingProbeMessage({
+      travelerCount: 8,
+      vibe: "ski",
+      purpose: "boys_trip",
+    });
+    expect(msg).toMatch(/sharing rooms/i);
+    expect(msg).toMatch(/chalet|hostel/i);
+    expect(msg).not.toContain("\u2014");
+
+    const chips = roomingProbeChips({ ski: true });
+    expect(chips).toHaveLength(3);
+    expect(chips.join(" ")).toMatch(/sharing/i);
+
+    const profile = { ...prior, ...patch, audience: "friends" as const };
+    const beatChips = contextChipsForBeat("rooming", profile as never);
+    expect(beatChips).toHaveLength(3);
+  });
+
+  it("injects traveler mix into intake system prompt", () => {
+    const prompt = buildIntakeChatSystemPrompt({
+      travelerMix: computeTravelerMix({ couples: 1, solos: 1, shared: 4 }),
+      guestRoster: [
+        {
+          id: "guest:eitan",
+          name: "Eitan",
+          travelerType: "solo",
+        },
+        {
+          id: "guest:rafa",
+          name: "Rafa",
+          travelerType: "couple",
+          partnerName: "Maia",
+        },
+      ],
+    });
+    expect(prompt).toMatch(/Traveler types/);
+    expect(prompt).toMatch(/Eitan is solo/);
+    expect(prompt).toMatch(/Rafa travels with Maia/);
+    expect(prompt).not.toContain("\u2014");
+    expect(buildTravelerMixPromptBlock({})).toMatch(/solo:/);
+  });
+});
