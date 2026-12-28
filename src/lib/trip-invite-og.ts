@@ -89,7 +89,7 @@ export function resolveTripInvitePoster(rawCode: string): TripInvitePoster {
 
 /** Replace em dashes in user-written copy shown on share previews. */
 export function withoutEmDashes(value: string): string {
-  return value.replace(/\s*—\s*/g, ", ").trim();
+  return value.replace(/\s*\u2014\s*/g, ", ").trim();
 }
 
 export type LiveTripPosterInput = {

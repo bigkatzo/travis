@@ -144,6 +144,35 @@ describe("readyForApproval gating", () => {
   });
 });
 
+describe("taste engine intake wiring", () => {
+  it("detects friends weekend archetype without inventing couples", () => {
+    const patch = extractProfilePatchFromText(
+      "Tulum with the friends, 6 of us, mid February",
+      createEmptyTripProfile(),
+      { today: "2026-12-28" },
+    );
+    expect(patch.archetype).toBe("friends_weekend");
+    expect(patch.attendees?.travelerCount).toBe(6);
+    expect(patch.attendees?.couples || 0).toBe(0);
+    expect(patch.dates?.start).toMatch(/^2027-02-/);
+    const brief = buildTripBrief(
+      mergeTripProfile(createEmptyTripProfile(), patch),
+    );
+    expect(brief.travelersLabel.toLowerCase()).not.toMatch(/couples/);
+  });
+
+  it("detects mixed dietary group for Buenos Aires", () => {
+    const patch = extractProfilePatchFromText(
+      "Buenos Aires with a mixed group, two vegans",
+      createEmptyTripProfile(),
+    );
+    expect(patch.dietary?.mixedGroup).toBe(true);
+    expect(patch.dietary?.profiles).toEqual(
+      expect.arrayContaining(["vegan", "mixed_group"]),
+    );
+  });
+});
+
 describe("silent Madrid heuristic fallback is gone", () => {
   it("throws TripDraftIncompleteError instead of inventing Madrid dates", () => {
     expect(() => heuristicDraftFromMessage("we want a trip somewhere")).toThrow(

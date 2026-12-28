@@ -13,8 +13,20 @@ import {
   type IntelligenceTier,
 } from "@/lib/ai/gateway";
 import {
+  buildTasteSlice,
+  getArchetypePlaybook,
+  type DietaryProfile,
+  type DiscoveryStyle,
+  type TripArchetype,
+} from "@/lib/ai/taste-engine";
+import {
+  ensureFutureDateRange,
+  resolveFuzzyMonthRange,
+} from "@/lib/ai/trip-planner";
+import {
   buildTripBrief,
   createEmptyTripProfile,
+  extractUserRecommendations,
   isSearchReady,
   mergeTripProfile,
   missingSearchFields,
@@ -51,12 +63,45 @@ export type IntakeChatResponse = {
   };
 };
 
+const TripArchetypeSchema = z.enum([
+  "bachelor_bachelorette",
+  "honeymoon_romance",
+  "solo",
+  "friends_weekend",
+  "friends_couples",
+  "ski",
+  "adventure",
+  "party_nightlife",
+  "family",
+  "food_culture",
+]);
+
+const DietaryProfileSchema = z.enum([
+  "omnivore",
+  "vegan",
+  "vegetarian",
+  "pescatarian",
+  "kosher",
+  "halal",
+  "gluten_free",
+  "mixed_group",
+]);
+
 const IntakeLlmSchema = z.object({
   assistantMessage: z.string().min(1),
   profilePatch: z
     .object({
       purpose: z.string().optional(),
       vibe: z.string().optional(),
+      archetype: TripArchetypeSchema.optional(),
+      dietary: z
+        .object({
+          profiles: z.array(DietaryProfileSchema).default([]),
+          mixedGroup: z.boolean().default(false),
+          notes: z.string().optional(),
+        })
+        .optional(),
+      discoveryStyle: z.enum(["iconic", "balanced", "insider"]).optional(),
       activities: z.array(z.string()).optional(),
       audience: z.string().optional(),
       attendees: z
@@ -100,12 +145,15 @@ const IntakeLlmSchema = z.object({
         .optional(),
       stayStyle: z.string().optional(),
       nonNegotiables: z.array(z.string()).optional(),
+      userRecommendations: z.array(z.string()).optional(),
       title: z.string().optional(),
     })
     .default({}),
   suggestions: z.array(z.string()).default([]),
   readyForApproval: z.boolean().default(false),
 });
+
+export { extractUserRecommendations };
 
 function lastUserMessage(messages: IntakeChatMessage[]): string {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -114,14 +162,30 @@ function lastUserMessage(messages: IntakeChatMessage[]): string {
   return "";
 }
 
+function uniqueStrings(values: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const v of values) {
+    const t = v.trim();
+    if (!t) continue;
+    const key = t.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(t);
+  }
+  return out;
+}
+
 /** Local extractor so CI / demos work without AI Gateway keys. */
 export function extractProfilePatchFromText(
   text: string,
   prior: TripProfile,
+  options: { today?: string } = {},
 ): Partial<TripProfile> {
   const raw = text.trim();
   if (!raw) return {};
   const lower = raw.toLowerCase();
+  const today = options.today || new Date().toISOString().slice(0, 10);
   const patch: Partial<TripProfile> = {};
 
   const toMatch = raw.match(
@@ -159,13 +223,51 @@ export function extractProfilePatchFromText(
 
   const dates = raw.match(/\d{4}-\d{2}-\d{2}/g) || [];
   if (dates.length >= 2) {
+    const guarded = ensureFutureDateRange(dates[0]!, dates[1]!, today);
     patch.dates = {
       ...(prior.dates || {}),
-      start: dates[0],
-      end: dates[1],
+      start: guarded.start,
+      end: guarded.end,
     };
   } else if (dates.length === 1) {
-    patch.dates = { ...(prior.dates || {}), start: dates[0] };
+    const guarded = ensureFutureDateRange(
+      dates[0]!,
+      dates[0]!,
+      today,
+    );
+    patch.dates = { ...(prior.dates || {}), start: guarded.start };
+  }
+
+  const nights =
+    raw.match(/\b(\d{1,2})\s*nights?\b/i) ||
+    raw.match(/\b(\d{1,2})\s*days?\b/i);
+  const nightCount = nights
+    ? Number(nights[1])
+    : /\blong weekend\b/i.test(lower)
+      ? 3
+      : undefined;
+  if (nightCount) {
+    patch.dates = {
+      ...(patch.dates || prior.dates || {}),
+      nights: nightCount,
+    };
+  }
+
+  // Yearless month language -> next upcoming future ISO range.
+  if (!patch.dates?.start || !patch.dates?.end) {
+    const fuzzy = resolveFuzzyMonthRange(raw, {
+      today,
+      nights: nightCount || prior.dates.nights,
+    });
+    if (fuzzy) {
+      patch.dates = {
+        ...(patch.dates || prior.dates || {}),
+        start: fuzzy.start,
+        end: fuzzy.end,
+        label: fuzzy.label,
+        nights: nightCount || prior.dates.nights || 4,
+      };
+    }
   }
 
   const month =
@@ -174,23 +276,11 @@ export function extractProfilePatchFromText(
     )?.[1] ||
     lower.match(/\b(jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b/)?.[1];
   const year = lower.match(/\b(20\d{2})\b/)?.[1];
-  if (month && !prior.dates.label) {
+  if (month && !patch.dates?.label && !prior.dates.label) {
     const label = [month[0]!.toUpperCase() + month.slice(1), year]
       .filter(Boolean)
       .join(" ");
     patch.dates = { ...(patch.dates || prior.dates || {}), label };
-  }
-
-  const nights =
-    raw.match(/\b(\d{1,2})\s*nights?\b/i) ||
-    raw.match(/\b(\d{1,2})\s*days?\b/i);
-  if (nights) {
-    patch.dates = {
-      ...(patch.dates || prior.dates || {}),
-      nights: Number(nights[1]),
-    };
-  } else if (/\blong weekend\b/i.test(lower)) {
-    patch.dates = { ...(patch.dates || prior.dates || {}), nights: 3 };
   }
 
   if (/exact dates|locked dates|fixed dates/i.test(lower)) {
@@ -323,7 +413,89 @@ export function extractProfilePatchFromText(
   if (/ski/i.test(lower)) activities.push("skiing");
   if (activities.length) patch.activities = activities;
 
+  const friendRecs = extractUserRecommendations(raw);
+  if (friendRecs.length) {
+    patch.userRecommendations = friendRecs;
+    // Also keep them visible in activities without losing the dedicated list.
+    patch.activities = uniqueStrings([
+      ...(activities || []),
+      ...friendRecs.map((p) => `friend pick: ${p}`),
+    ]);
+  }
+
+  // Taste engine: archetype, dietary, discovery.
+  const taste = buildTasteSlice({
+    text: raw,
+    purpose: patch.purpose || prior.purpose,
+    vibe: patch.vibe || prior.vibe,
+    prior: {
+      archetype: prior.archetype,
+      dietary: prior.dietary?.profiles,
+      mixedGroup: prior.dietary?.mixedGroup,
+      dietaryNotes: prior.dietary?.notes,
+      discoveryStyle: prior.discoveryStyle,
+    },
+  });
+  if (taste.archetype) patch.archetype = taste.archetype as TripArchetype;
+  if (taste.dietary?.length || taste.mixedGroup) {
+    patch.dietary = {
+      profiles: (taste.dietary || []) as DietaryProfile[],
+      mixedGroup: taste.mixedGroup,
+      notes: taste.dietaryNotes,
+    };
+  }
+  if (taste.discoveryStyle) {
+    patch.discoveryStyle = taste.discoveryStyle as DiscoveryStyle;
+  }
+  if (
+    /with the friends|friend group|friends weekend|\bof us\b/i.test(lower) &&
+    !couplesMatch
+  ) {
+    patch.audience = patch.audience || "friends";
+  }
+
+  // Never invent couples from headcount alone.
+  if (patch.attendees && !couplesMatch && !/\bcouple\b/i.test(lower)) {
+    if (patch.attendees.couples && patch.attendees.couples > 0) {
+      const count =
+        patch.attendees.travelerCount ||
+        patch.attendees.couples * 2 + (patch.attendees.solos || 0);
+      patch.attendees = {
+        ...patch.attendees,
+        couples: 0,
+        solos: patch.attendees.solos || count,
+        travelerCount: count,
+      };
+    }
+  }
+
   return patch;
+}
+
+/** Strip fabricated couples from an LLM patch unless the user said couples. */
+export function sanitizeCouplesFromPatch(
+  patch: Partial<TripProfile>,
+  userText: string,
+): Partial<TripProfile> {
+  const lower = userText.toLowerCase();
+  const explicit =
+    /\b\d+\s+couples?\b/.test(lower) ||
+    (/\bcouple\b/.test(lower) && !/\bof us\b/.test(lower)) ||
+    /\bhoneymoon\b|\banniversary\b/.test(lower);
+  if (explicit || !patch.attendees) return patch;
+  if ((patch.attendees.couples || 0) <= 0) return patch;
+  const count =
+    patch.attendees.travelerCount ||
+    (patch.attendees.couples || 0) * 2 + (patch.attendees.solos || 0);
+  return {
+    ...patch,
+    attendees: {
+      ...patch.attendees,
+      couples: 0,
+      solos: patch.attendees.solos || count,
+      travelerCount: count || patch.attendees.travelerCount,
+    },
+  };
 }
 
 function nextQuestion(profile: TripProfile): {
@@ -332,9 +504,10 @@ function nextQuestion(profile: TripProfile): {
 } {
   const missing = missingSearchFields(profile);
   const suggestions: string[] = [];
+  const playbook = getArchetypePlaybook(profile.archetype);
 
   if (missing.includes("destination") && !profile.destinationOpen) {
-    if (/ski|snow/i.test(JSON.stringify(profile))) {
+    if (profile.archetype === "ski" || /ski|snow/i.test(JSON.stringify(profile))) {
       suggestions.push("Aspen", "Chamonix", "Niseko");
       return {
         message:
@@ -367,16 +540,36 @@ function nextQuestion(profile: TripProfile): {
   if (missing.includes("travelers")) {
     return {
       message:
-        "Who's coming? Solo, a couple, or a crew (couples vs singles helps with rooms).",
+        "Who's coming? Solo, a couple, or a crew. Say couples only if people are actually paired for rooms.",
       suggestions: ["just us two", "3 couples", "6 friends"],
     };
   }
 
-  if (!profile.purpose && !profile.vibe) {
+  if (
+    profile.dietary?.mixedGroup &&
+    !profile.dietary.notes &&
+    playbook
+  ) {
+    return {
+      message:
+        playbook.signatureQuestions.find((q) => /diet/i.test(q)) ||
+        "Any dietary splits in the crew I should plan around (vegan + meat lovers, kosher, etc.)?",
+      suggestions: ["mixed vegan + meat", "all omnivore", "mostly vegetarian"],
+    };
+  }
+
+  if (!profile.purpose && !profile.vibe && !profile.archetype) {
     return {
       message:
         "Got the skeleton. What's the vibe: wedding, food trip, chill beach, nightlife, something else?",
       suggestions: ["food & wine", "chill beach", "nightlife"],
+    };
+  }
+
+  if (playbook && !profile.stayStyle) {
+    return {
+      message: playbook.signatureQuestions[0] || playbook.stayStrategy,
+      suggestions: ["shared villa", "boutique hotel", "mix"],
     };
   }
 
@@ -390,7 +583,26 @@ function nextQuestion(profile: TripProfile): {
     };
   }
 
+  if (
+    !profile.dietary &&
+    (profile.archetype === "food_culture" ||
+      profile.archetype === "friends_weekend" ||
+      profile.archetype === "friends_couples")
+  ) {
+    return {
+      message:
+        "Any dietary needs in the group? Mixed vegan + meat lovers changes the restaurant shortlist a lot.",
+      suggestions: ["all omnivore", "two vegans", "mixed group"],
+    };
+  }
+
   if (!profile.activities.length) {
+    if (playbook?.signatureQuestions[1]) {
+      return {
+        message: playbook.signatureQuestions[1],
+        suggestions: ["group dinners", "day trip", "downtime"],
+      };
+    }
     return {
       message:
         "Anything non-negotiable on the agenda, or should I start sketching a few ideas?",
@@ -409,15 +621,27 @@ function sparkIdeas(profile: TripProfile): string[] {
   const tips: string[] = [];
   const dest = (profile.destination || profile.destinations[0] || "").toLowerCase();
   if (/madrid/.test(dest)) {
-    tips.push("Chamberí or Malasaña keeps you walkable without Sol chaos.");
-    tips.push("If there's a venue north of town, bake Uber time into the stay pick.");
+    tips.push(
+      "I'd check Guia Repsol Soletes and Macarfi for Madrid tables, not TripAdvisor top-10.",
+    );
+    tips.push("Chamberi or Malasana keeps you walkable without Sol chaos.");
+  } else if (/mexico city|cdmx|tulum|oaxaca/.test(dest)) {
+    tips.push(
+      "For Mexico I'd lean La Guia del Taco, Guia Mexico Gastronomico, and Local.mx alongside Michelin.",
+    );
+  } else if (/buenos aires/.test(dest)) {
+    tips.push(
+      profile.dietary?.mixedGroup
+        ? "BA mixed diets: pair a real parrilla night with a plant-forward room from Pick Up The Fork / HappyCow, not a steakhouse side salad."
+        : "I'd use Pick Up The Fork and Guia Oleo for BA, not generic tourist parrillas.",
+    );
   } else if (/lisbon|lisboa/.test(dest)) {
-    tips.push("Príncipe Real or Chiado for walkable dinners; Alfama is prettier but steeper.");
+    tips.push("Principe Real or Chiado for walkable dinners; Alfama is prettier but steeper.");
   } else if (/paris/.test(dest)) {
-    tips.push("Le Marais or the 11th for food + nightlife without tourist-trap pricing.");
+    tips.push("Le Fooding and Paris by Mouth beat tourist-trap Marais lists.");
   } else if (/tokyo/.test(dest)) {
-    tips.push("Shinjuku or Shibuya as a base; day-trip Kyoto only if you have 7+ nights.");
-  } else if (profile.destinationOpen || /ski/.test(String(profile.vibe || ""))) {
+    tips.push("Shinjuku or Shibuya as a base; Tabelog often beats global review sites.");
+  } else if (profile.destinationOpen || profile.archetype === "ski" || /ski/.test(String(profile.vibe || ""))) {
     tips.push("If powder matters more than nightlife, Niseko or Chamonix beat the flashy names.");
   }
   if (profile.dates.flexibility === "strict") {
@@ -477,6 +701,25 @@ function stripEmDashes(text: string): string {
   return text.replace(/\u2014/g, "-").replace(/\s{2,}/g, " ").trim();
 }
 
+function tasteContextFromProfile(profile: TripProfile, text?: string) {
+  const taste = buildTasteSlice({
+    text,
+    purpose: profile.purpose,
+    vibe: profile.vibe,
+    prior: {
+      archetype: profile.archetype,
+      dietary: profile.dietary?.profiles,
+      mixedGroup: profile.dietary?.mixedGroup,
+      dietaryNotes: profile.dietary?.notes,
+      discoveryStyle: profile.discoveryStyle,
+    },
+  });
+  return {
+    taste,
+    destination: profile.destination || profile.destinations[0],
+  };
+}
+
 /** Run one intake-chat turn. */
 export async function runIntakeChatTurn(
   request: IntakeChatRequest,
@@ -490,9 +733,11 @@ export async function runIntakeChatTurn(
   }
 
   try {
+    const last = lastUserMessage(request.messages);
+    const promptCtx = tasteContextFromProfile(prior, last);
     const result = await generateStructured({
       schema: IntakeLlmSchema,
-      system: buildIntakeChatSystemPrompt(),
+      system: buildIntakeChatSystemPrompt(promptCtx),
       prompt: JSON.stringify({
         messages: request.messages,
         profile: prior,
@@ -501,30 +746,36 @@ export async function runIntakeChatTurn(
           "Ask at most 1-2 questions.",
           "Include suggestions array with short chip labels when helpful.",
           "readyForApproval only when origin, destination, dates/length, travelers are known AND user signaled alignment (unless forceApproval).",
+          "Never invent couples from a headcount. Never resolve yearless months into past dates.",
         ],
       }),
       tier: "fast",
     });
 
-    const patch = result.object.profilePatch as Partial<TripProfile>;
-    const last = lastUserMessage(request.messages);
+    const rawPatch = result.object.profilePatch as Partial<TripProfile>;
     const localPatch = extractProfilePatchFromText(last, prior);
-    const mergedPatch = mergeTripProfile(
-      createEmptyTripProfile(),
-      { ...localPatch, ...patch },
+    const patch = sanitizeCouplesFromPatch(
+      { ...localPatch, ...rawPatch },
+      last,
     );
-    // Convert merged empty profile back into a patch-like object for merge
-    const profile = mergeTripProfile(
-      prior,
-      {
-        ...localPatch,
-        ...patch,
-        activities: mergedPatch.activities,
-        origins: mergedPatch.origins,
-        destinations: mergedPatch.destinations,
-        nonNegotiables: mergedPatch.nonNegotiables,
-      },
-    );
+    // Guard LLM date ranges into the future.
+    if (patch.dates?.start && patch.dates?.end) {
+      const guarded = ensureFutureDateRange(patch.dates.start, patch.dates.end);
+      patch.dates = {
+        ...patch.dates,
+        start: guarded.start,
+        end: guarded.end,
+      };
+    }
+    const mergedPatch = mergeTripProfile(createEmptyTripProfile(), patch);
+    const profile = mergeTripProfile(prior, {
+      ...patch,
+      activities: mergedPatch.activities,
+      origins: mergedPatch.origins,
+      destinations: mergedPatch.destinations,
+      nonNegotiables: mergedPatch.nonNegotiables,
+      userRecommendations: mergedPatch.userRecommendations,
+    });
 
     const missing = missingSearchFields(profile);
     const searchReady = isSearchReady(profile);
@@ -537,7 +788,7 @@ export async function runIntakeChatTurn(
     return {
       assistantMessage: stripEmDashes(result.object.assistantMessage),
       profile,
-      profilePatch: { ...localPatch, ...patch },
+      profilePatch: patch,
       missingFields: missing,
       readyForApproval,
       tripBrief: readyForApproval || searchReady ? buildTripBrief(profile) : null,

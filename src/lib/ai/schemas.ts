@@ -93,6 +93,8 @@ export const FlightsPlanSchema = z.object({
 
 export const ActivitiesPlanSchema = z.object({
   interests: z.array(z.string()).default([]),
+  /** Bring-your-own friend picks; never blocked if off-engine. */
+  userRecommendations: z.array(z.string()).default([]),
   enabled: z.boolean().default(true),
 });
 
@@ -170,6 +172,7 @@ export const TripQueryDraftSchema = z.object({
   locale: z.string().default("en"),
   neighborhoods: z.array(z.string()).default([]),
   vibe: z.array(z.string()).default([]),
+  userRecommendations: z.array(z.string()).default([]),
   cabinClass: z
     .enum(["economy", "premium_economy", "business", "first"])
     .default("economy"),

@@ -84,7 +84,7 @@ function samplePlan(overrides: Partial<TripQueryPlan> = {}): TripQueryPlan {
       checkedBagRequired: false,
       refundablePreference: "prefer",
     },
-    activities: { interests: [], enabled: true },
+    activities: { interests: [], userRecommendations: [], enabled: true },
     budget: { ceiling: null, scope: "per_person", includes: ["flights", "stays"] },
     vibe: [],
     providers: {
@@ -252,6 +252,8 @@ describe("recommendationsToExploreItems", () => {
           best_refundable_value: [stay],
         },
         places: [],
+        friendPicks: [],
+        diningHandoffs: [],
         perPerson: {
           cheapestFlight: 279,
           cheapestStay: 600,
@@ -304,6 +306,8 @@ describe("exploreItemsToLivePayload", () => {
           best_refundable_value: [],
         },
         places: [],
+        friendPicks: [],
+        diningHandoffs: [],
         perPerson: {
           cheapestFlight: 200,
           cheapestStay: null,
@@ -521,6 +525,8 @@ describe("createTripWithCaptain persistence", () => {
               best_refundable_value: [],
             },
             places: [],
+            friendPicks: [],
+            diningHandoffs: [],
             perPerson: {
               cheapestFlight: 150,
               cheapestStay: null,

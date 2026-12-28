@@ -2,6 +2,12 @@
  * Structured trip profile built across multi-turn intake-chat.
  */
 
+import type {
+  DietaryProfile,
+  DiscoveryStyle,
+  TripArchetype,
+} from "@/lib/ai/taste-engine";
+
 export type TripPurpose =
   | "wedding"
   | "boys_trip"
@@ -31,9 +37,21 @@ export type StayStylePreference =
 
 export type DateFlexibility = "strict" | "plus_minus_1" | "plus_minus_2" | "plus_minus_3" | "open";
 
+export type TripDietary = {
+  profiles: DietaryProfile[];
+  mixedGroup: boolean;
+  notes?: string;
+};
+
 export type TripProfile = {
   purpose?: TripPurpose | string;
   vibe?: TripVibe | string;
+  /** Savvy-friend trip archetype from the taste engine. */
+  archetype?: TripArchetype;
+  /** Dietary needs, including explicit mixed_group conflicts. */
+  dietary?: TripDietary;
+  /** Iconic vs insider discovery preference. */
+  discoveryStyle?: DiscoveryStyle;
   activities: string[];
   audience?: string;
   attendees: {
@@ -63,6 +81,11 @@ export type TripProfile = {
   };
   stayStyle?: StayStylePreference | string;
   nonNegotiables: string[];
+  /**
+   * Bring-your-own friend recommendations ("my friend told me to go to Compa Chava").
+   * Always researched and floated to the top; never blocked if off-engine.
+   */
+  userRecommendations: string[];
   title?: string;
 };
 
@@ -98,6 +121,7 @@ export const EMPTY_TRIP_PROFILE: TripProfile = {
   destinations: [],
   dates: {},
   nonNegotiables: [],
+  userRecommendations: [],
 };
 
 export function createEmptyTripProfile(): TripProfile {
@@ -108,6 +132,7 @@ export function createEmptyTripProfile(): TripProfile {
     destinations: [],
     dates: {},
     nonNegotiables: [],
+    userRecommendations: [],
   };
 }
 
@@ -123,6 +148,33 @@ function unique(values: string[]): string[] {
     out.push(t);
   }
   return out;
+}
+
+/** Extract bring-your-own friend place recommendations from free text. */
+export function extractUserRecommendations(text: string): string[] {
+  const raw = text.trim();
+  if (!raw) return [];
+  const found: string[] = [];
+  const patterns: RegExp[] = [
+    /\bmy friends? told me to (?:go to|try|check out|visit)\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*){0,5})/gi,
+    /\b(?:we |I )?must (?:go to|try|visit)\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*){0,5})/gi,
+    /\b(?:please )?add\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*){0,5})(?:\s+to (?:the )?(?:list|trip|plan))?\b/gi,
+    /\bheard great things about\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*){0,5})/gi,
+    /\bfriend(?:'s)? (?:rec|recommendation|tip)(?:\s+for)?\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*){0,5})/gi,
+  ];
+  const skip =
+    /^(The|A|An|Our|My|This|That|Somewhere|Anywhere|Everywhere|Dinner|Lunch|Breakfast|Hotel|Flight)$/i;
+  for (const re of patterns) {
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(raw)) !== null) {
+      const place = match[1]!.trim().replace(/[.,!;:]+$/, "");
+      if (!place || skip.test(place) || place.length < 2) continue;
+      if (!found.some((f) => f.toLowerCase() === place.toLowerCase())) {
+        found.push(place);
+      }
+    }
+  }
+  return found;
 }
 
 /** Shallow merge with list concatenation for activities / destinations / etc. */
@@ -145,6 +197,12 @@ export function mergeTripProfile(
     nonNegotiables: patch.nonNegotiables
       ? unique([...(base.nonNegotiables || []), ...patch.nonNegotiables])
       : base.nonNegotiables || [],
+    userRecommendations: patch.userRecommendations
+      ? unique([
+          ...(base.userRecommendations || []),
+          ...patch.userRecommendations,
+        ])
+      : base.userRecommendations || [],
     attendees: {
       ...base.attendees,
       ...patch.attendees,
@@ -159,6 +217,18 @@ export function mergeTripProfile(
     budget: patch.budget
       ? { ...base.budget, ...patch.budget }
       : base.budget,
+    dietary: patch.dietary
+      ? {
+          profiles: unique([
+            ...(base.dietary?.profiles || []),
+            ...(patch.dietary.profiles || []),
+          ]) as DietaryProfile[],
+          mixedGroup: Boolean(
+            patch.dietary.mixedGroup || base.dietary?.mixedGroup,
+          ),
+          notes: patch.dietary.notes ?? base.dietary?.notes,
+        }
+      : base.dietary,
   };
 }
 
@@ -232,23 +302,40 @@ function flexDays(flex?: DateFlexibility): number {
   }
 }
 
-function roomsFor(profile: TripProfile): { couples: number; solos: number; rooms: number } {
+function roomsFor(profile: TripProfile): {
+  couples: number;
+  solos: number;
+  rooms: number;
+  assumedFriends: boolean;
+} {
   const couples = profile.attendees.couples || 0;
   const solos = profile.attendees.solos || 0;
-  if (couples || solos) {
-    return { couples, solos, rooms: couples + solos };
+  // Only treat people as couples when the user explicitly said so.
+  if (couples > 0 || solos > 0) {
+    return {
+      couples,
+      solos,
+      rooms: Math.max(1, couples + solos),
+      assumedFriends: false,
+    };
   }
   const count =
     profile.attendees.travelerCount ||
     profile.attendees.adults ||
-    2;
-  // Default: treat pairs as couples when even and no makeup given.
-  if (count === 1) return { couples: 0, solos: 1, rooms: 1 };
-  if (count % 2 === 0) {
-    const c = count / 2;
-    return { couples: c, solos: 0, rooms: c };
+    0;
+  if (count <= 0) {
+    return { couples: 0, solos: 0, rooms: 1, assumedFriends: false };
   }
-  return { couples: 0, solos: count, rooms: count };
+  if (count === 1) {
+    return { couples: 0, solos: 1, rooms: 1, assumedFriends: false };
+  }
+  // Friends / unspecified crew: never invent "N couples" from an even headcount.
+  return {
+    couples: 0,
+    solos: count,
+    rooms: count,
+    assumedFriends: true,
+  };
 }
 
 /** Compile a TripBrief for the Approval Card + plan-from-chat summary. */
@@ -258,7 +345,7 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
     profile.destination ||
     profile.destinations.join(" · ") ||
     (profile.destinationOpen ? "Open destination" : "Destination TBD");
-  const { couples, solos, rooms } = roomsFor(profile);
+  const { couples, solos, rooms, assumedFriends } = roomsFor(profile);
   const travelerCount =
     profile.attendees.travelerCount ||
     couples * 2 + solos ||
@@ -271,9 +358,10 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
       : profile.dates.label ||
         (profile.dates.nights ? `${profile.dates.nights} nights` : "Dates TBD");
   const flexibilityLabel = flexLabel(profile.dates.flexibility);
-  const vibePurpose = [profile.purpose, profile.vibe]
-    .filter(Boolean)
-    .join(" · ") || "Vibe TBD";
+  const vibePurpose =
+    [profile.archetype, profile.purpose, profile.vibe]
+      .filter(Boolean)
+      .join(" · ") || "Vibe TBD";
   const stayStyle = String(profile.stayStyle || "Stay TBD");
   const budgetCurrency = profile.budget?.perPerson
     ? `~${currency} ${profile.budget.perPerson}/person`
@@ -284,12 +372,26 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
     profile.title ||
     `${destination.split(",")[0]!.trim()} Trip`;
   const activities = profile.activities.slice(0, 8);
+  const friendsSignal =
+    assumedFriends ||
+    /friend/i.test(profile.audience || "") ||
+    profile.archetype === "friends_weekend" ||
+    profile.archetype === "bachelor_bachelorette" ||
+    profile.archetype === "party_nightlife";
   const travelersLabel =
-    couples || solos
+    couples > 0
       ? `${travelerCount} travelers (${couples} couples${solos ? `, ${solos} solos` : ""})`
-      : `${travelerCount} travelers`;
+      : friendsSignal && travelerCount > 1
+        ? `${travelerCount} friends`
+        : `${travelerCount} travelers`;
   const roomsLabel =
-    rooms === 1 ? "1 room" : `${rooms} rooms (1 per couple / solo unit)`;
+    couples > 0
+      ? rooms === 1
+        ? "1 room"
+        : `${rooms} rooms (1 per couple / solo unit)`
+      : rooms === 1
+        ? "1 room"
+        : `${rooms} rooms (confirm sharing)`;
 
   const summaryParts = [
     `${title}: ${origin} to ${destination}`,
@@ -343,19 +445,39 @@ export function tripBriefToSearchMessage(brief: TripBrief): string {
   if (brief.flexibilityDays > 0) {
     bits.push(`give or take ${brief.flexibilityDays} day${brief.flexibilityDays > 1 ? "s" : ""}`);
   }
-  if (brief.couples || brief.solos) {
-    const party: string[] = [];
-    if (brief.couples) party.push(`${brief.couples} couples`);
+  if (brief.couples > 0) {
+    const party: string[] = [`${brief.couples} couples`];
     if (brief.solos) party.push(`${brief.solos} friends`);
     bits.push(party.join(" and "));
+  } else if (
+    brief.profile.archetype === "friends_weekend" ||
+    /friend/i.test(brief.travelersLabel)
+  ) {
+    bits.push(`${brief.travelerCount} friends`);
   } else {
     bits.push(`${brief.travelerCount} travelers`);
+  }
+  if (brief.profile.archetype) {
+    bits.push(String(brief.profile.archetype).replace(/_/g, " "));
+  }
+  if (brief.profile.dietary?.mixedGroup) {
+    bits.push("mixed dietary group");
+  } else if (brief.profile.dietary?.profiles?.length) {
+    bits.push(brief.profile.dietary.profiles.join(" "));
+  }
+  if (brief.profile.discoveryStyle) {
+    bits.push(`${brief.profile.discoveryStyle} discovery`);
   }
   if (brief.profile.stayStyle) bits.push(String(brief.profile.stayStyle).replace(/_/g, " "));
   if (brief.profile.vibe) bits.push(String(brief.profile.vibe).replace(/_/g, " "));
   if (brief.activities.length) bits.push(brief.activities.join(", "));
   if (brief.profile.nonNegotiables.length) {
     bits.push(brief.profile.nonNegotiables.join(", "));
+  }
+  if (brief.profile.userRecommendations?.length) {
+    bits.push(
+      `must include friend picks: ${brief.profile.userRecommendations.join(", ")}`,
+    );
   }
   if (brief.currency) bits.push(brief.currency);
   return bits.join(", ");
