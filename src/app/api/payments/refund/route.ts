@@ -7,10 +7,13 @@ import type { LedgerSplit } from "@/lib/ledger/tab";
 import {
   paymentsBadRequest,
   paymentsError,
+  paymentsForbidden,
+  paymentsNotFound,
   paymentsOk,
   paymentsUnauthorized,
   paymentsUnavailable,
 } from "@/lib/payments/responses";
+import { assertBookingMutator } from "@/lib/trips/access";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -27,6 +30,7 @@ type Body = {
 /**
  * POST /api/payments/refund
  * Issues a full or partial Stripe refund and records a refund ledger row.
+ * Requires booking owner or trip Captain.
  */
 export async function POST(request: NextRequest) {
   await connection();
@@ -45,6 +49,13 @@ export async function POST(request: NextRequest) {
     const body = (await request.json()) as Body;
     const bookingId = typeof body.bookingId === "string" ? body.bookingId : "";
     if (!UUID_RE.test(bookingId)) return paymentsBadRequest("bookingId must be a UUID");
+
+    const access = await assertBookingMutator(requireDb(), bookingId, session.user.id);
+    if (!access.ok) {
+      return access.reason === "not_found"
+        ? paymentsNotFound("Booking not found")
+        : paymentsForbidden("Booking owner or trip Captain required");
+    }
 
     const payerMemberId =
       typeof body.payerMemberId === "string" ? body.payerMemberId : "";

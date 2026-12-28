@@ -227,6 +227,20 @@ export async function refundBooking(
     throw new Error("Booking has no PaymentIntent");
   }
 
+  // Idempotency: return an already-recorded refund before calling Stripe again.
+  const [existingRefund] = await db
+    .select()
+    .from(schema.ledgerEntries)
+    .where(eq(schema.ledgerEntries.idempotencyKey, input.idempotencyKey))
+    .limit(1);
+  if (existingRefund && existingRefund.entryType === "refund") {
+    return {
+      booking,
+      refundId: existingRefund.stripeRefundId ?? "",
+      ledgerId: existingRefund.id,
+    };
+  }
+
   const amountCents = input.amountCents ?? booking.amountCents;
   const splits = validateSplits(amountCents, input.splits);
 
@@ -234,6 +248,7 @@ export async function refundBooking(
     paymentIntentId: booking.stripePaymentIntentId,
     amountCents: input.amountCents,
     reason: input.reason,
+    idempotencyKey: input.idempotencyKey,
     stripe: input.stripe,
   });
 

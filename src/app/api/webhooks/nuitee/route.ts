@@ -4,7 +4,7 @@ import { isDatabaseConfigured, requireDb, schema } from "@/db";
 import {
   claimWebhookEvent,
   markWebhookProcessed,
-  verifyHmacSha256Signature,
+  verifyNuiteeWebhookAuth,
 } from "@/lib/webhooks/verify";
 
 const HEADERS = { "Cache-Control": "no-store" };
@@ -17,7 +17,9 @@ type NuiteePayload = {
   id?: string;
   event_id?: string;
   type?: string;
+  event?: string;
   event_type?: string;
+  event_name?: string;
   status?: string;
   bookingId?: string;
   booking_id?: string;
@@ -30,11 +32,24 @@ type NuiteePayload = {
   [key: string]: unknown;
 };
 
+function resolveNuiteeEventName(payload: NuiteePayload): string {
+  const candidates = [
+    payload.event_name,
+    payload.event,
+    payload.type,
+    payload.event_type,
+  ];
+  for (const value of candidates) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return "";
+}
+
 async function handleNuiteeEvent(
   db: ReturnType<typeof requireDb>,
   payload: NuiteePayload,
 ): Promise<"processed" | "ignored"> {
-  const type = (payload.type || payload.event_type || "").toLowerCase();
+  const type = resolveNuiteeEventName(payload).toLowerCase();
   const status = (
     payload.status ||
     payload.data?.status ||
@@ -49,28 +64,17 @@ async function handleNuiteeEvent(
 
   if (!orderId || typeof orderId !== "string") return "ignored";
 
-  const confirmed =
-    type.includes("confirm") ||
-    status === "confirmed" ||
-    status === "booked" ||
-    status === "completed";
   const cancelled =
     type.includes("cancel") ||
     status === "cancelled" ||
     status === "canceled";
-
-  if (confirmed) {
-    await db
-      .update(schema.bookings)
-      .set({ status: "confirmed", updatedAt: new Date() })
-      .where(
-        and(
-          eq(schema.bookings.provider, "nuitee"),
-          eq(schema.bookings.providerOrderId, orderId),
-        ),
-      );
-    return "processed";
-  }
+  const confirmed =
+    type.includes("confirm") ||
+    type === "booking.book" ||
+    type.endsWith(".book") ||
+    status === "confirmed" ||
+    status === "booked" ||
+    status === "completed";
 
   if (cancelled) {
     await db
@@ -85,12 +89,26 @@ async function handleNuiteeEvent(
     return "processed";
   }
 
+  if (confirmed) {
+    await db
+      .update(schema.bookings)
+      .set({ status: "confirmed", updatedAt: new Date() })
+      .where(
+        and(
+          eq(schema.bookings.provider, "nuitee"),
+          eq(schema.bookings.providerOrderId, orderId),
+        ),
+      );
+    return "processed";
+  }
+
   return "ignored";
 }
 
 /**
  * POST /api/webhooks/nuitee
- * Verifies X-Nuitee-Signature and syncs booking confirmation / cancellation.
+ * Accepts LiteAPI Authorization token and/or X-Nuitee-Signature, then syncs
+ * booking confirmation / cancellation (dispatches on event_name / event / type).
  */
 export async function POST(request: NextRequest) {
   await connection();
@@ -111,13 +129,23 @@ export async function POST(request: NextRequest) {
   }
 
   const rawBody = await request.text();
+  const authorization =
+    request.headers.get("authorization") ||
+    request.headers.get("Authorization");
   const signature =
     request.headers.get("x-nuitee-signature") ||
     request.headers.get("X-Nuitee-Signature");
 
-  if (!verifyHmacSha256Signature({ secret, rawBody, signatureHeader: signature })) {
+  if (
+    !verifyNuiteeWebhookAuth({
+      secret,
+      rawBody,
+      authorizationHeader: authorization,
+      signatureHeader: signature,
+    })
+  ) {
     return Response.json(
-      { ok: false, error: "Invalid Nuitee signature" },
+      { ok: false, error: "Invalid Nuitee webhook auth" },
       { status: 400, headers: HEADERS },
     );
   }
@@ -129,14 +157,12 @@ export async function POST(request: NextRequest) {
     return Response.json({ ok: false, error: "Invalid JSON" }, { status: 400, headers: HEADERS });
   }
 
+  const eventName = resolveNuiteeEventName(payload);
   const eventId =
     (typeof payload.event_id === "string" && payload.event_id) ||
     (typeof payload.id === "string" && payload.id) ||
-    `nuitee:${payload.type ?? payload.event_type ?? "unknown"}:${rawBody.length}`;
-  const eventType =
-    (typeof payload.type === "string" && payload.type) ||
-    (typeof payload.event_type === "string" && payload.event_type) ||
-    "unknown";
+    `nuitee:${eventName || "unknown"}:${rawBody.length}`;
+  const eventType = eventName || "unknown";
 
   const db = requireDb();
   const claim = await claimWebhookEvent(db, {

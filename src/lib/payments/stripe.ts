@@ -187,6 +187,7 @@ export async function refundPaymentIntent(input: {
   paymentIntentId: string;
   amountCents?: number;
   reason?: Stripe.RefundCreateParams.Reason;
+  idempotencyKey?: string;
   stripe?: Stripe;
 }): Promise<Stripe.Refund> {
   const stripe = input.stripe ?? requireStripe();
@@ -197,7 +198,10 @@ export async function refundPaymentIntent(input: {
     params.amount = assertPositiveIntegerCents(input.amountCents);
   }
   if (input.reason) params.reason = input.reason;
-  return stripe.refunds.create(params);
+  const requestOptions = input.idempotencyKey
+    ? { idempotencyKey: input.idempotencyKey }
+    : undefined;
+  return stripe.refunds.create(params, requestOptions);
 }
 
 /** Verify Stripe webhook signature against the raw request body. */
