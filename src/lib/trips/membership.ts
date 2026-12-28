@@ -1,6 +1,6 @@
 /**
  * Resolve the current traveler for multiplayer trip APIs:
- * Better Auth session and/or signed travis_guest identity cookie.
+ * Better Auth session and/or signed travis_guest cookie.
  */
 import { and, eq } from "drizzle-orm";
 import type { NextRequest } from "next/server";
@@ -21,26 +21,34 @@ export type TripActor =
 
 export type TripMemberRow = typeof schema.tripMembers.$inferSelect;
 
-export async function resolveTripActor(request: NextRequest): Promise<{
-  actor: TripActor | null;
-  rawGuest: string | null;
-}> {
-  const rawGuest =
-    typeof request.cookies?.get === "function"
-      ? (request.cookies.get(GUEST_COOKIE_NAME)?.value ?? null)
-      : null;
+export function readGuestCookie(request: NextRequest): string | null {
+  if (typeof request.cookies?.get === "function") {
+    return request.cookies.get(GUEST_COOKIE_NAME)?.value || null;
+  }
+  const header = request.headers?.get?.("cookie") || "";
+  for (const part of header.split(";")) {
+    const [name, ...rest] = part.trim().split("=");
+    if (name === GUEST_COOKIE_NAME) return decodeURIComponent(rest.join("=")) || null;
+  }
+  return null;
+}
 
+export function hasGuestSession(rawGuest: string | null): boolean {
+  return Boolean(verifyGuestIdentity(rawGuest) || verifyGuestSession(rawGuest));
+}
+
+export async function resolveActorFrom(
+  headers: Headers,
+  rawGuest: string | null,
+): Promise<TripActor | null> {
   if (isAuthConfigured()) {
     try {
-      const session = await getAuth().api.getSession({ headers: request.headers });
+      const session = await getAuth().api.getSession({ headers });
       if (session?.user?.id) {
         return {
-          actor: {
-            kind: "user",
-            userId: session.user.id,
-            displayName: session.user.name || session.user.email || "Traveler",
-          },
-          rawGuest,
+          kind: "user",
+          userId: session.user.id,
+          displayName: session.user.name || session.user.email?.split("@")[0] || "Traveler",
         };
       }
     } catch {
@@ -51,16 +59,21 @@ export async function resolveTripActor(request: NextRequest): Promise<{
   const identity = verifyGuestIdentity(rawGuest);
   if (identity) {
     return {
-      actor: {
-        kind: "guest",
-        guestId: identity.guestId,
-        displayName: identity.displayName ?? null,
-      },
-      rawGuest,
+      kind: "guest",
+      guestId: identity.guestId,
+      displayName: identity.displayName ?? null,
     };
   }
+  return null;
+}
 
-  return { actor: null, rawGuest };
+export async function resolveTripActor(request: NextRequest): Promise<{
+  actor: TripActor | null;
+  rawGuest: string | null;
+}> {
+  const rawGuest = readGuestCookie(request);
+  const actor = await resolveActorFrom(request.headers, rawGuest);
+  return { actor, rawGuest };
 }
 
 /**
@@ -76,8 +89,11 @@ export async function findActorMembership(
     const byUser = await findTripMembership(db, tripId, actor.userId);
     if (byUser) return byUser;
   }
-  if (actor?.kind === "guest") {
-    const byGuest = await findTripMembership(db, tripId, actor.guestId);
+
+  const guestId =
+    actor?.kind === "guest" ? actor.guestId : verifyGuestIdentity(rawGuest)?.guestId;
+  if (guestId) {
+    const byGuest = await findTripMembership(db, tripId, guestId);
     if (byGuest) return byGuest;
   }
 
@@ -93,7 +109,7 @@ export async function findActorMembership(
         ),
       )
       .limit(1);
-    if (member && guestTokenMatches(join.token, member.guestTokenHash)) {
+    if (member && !member.userId && guestTokenMatches(join.token, member.guestTokenHash)) {
       return member;
     }
   }
@@ -101,34 +117,22 @@ export async function findActorMembership(
   return null;
 }
 
-/** Pure helper: map vote rows into app.js ballot + per-item tallies. */
+export type VoteValue = "yes" | "maybe" | "no";
+
+/** Map vote rows into the plan workspace ballot and per-item tallies. */
 export function buildVoteSnapshot(
   rows: Array<{
     exploreItemId: string;
     memberId: string;
-    value: "yes" | "maybe" | "no";
+    value: VoteValue;
     note: string | null;
     updatedAt: Date | string | null;
     displayName: string;
   }>,
-): {
-  votes: Record<
-    string,
-    Record<string, { vote: "yes" | "maybe" | "no"; comment: string; at: string | null }>
-  >;
-  tallies: Record<
-    string,
-    {
-      yes: number;
-      maybe: number;
-      no: number;
-      voters: Array<{ memberId: string; displayName: string; value: "yes" | "maybe" | "no" }>;
-    }
-  >;
-} {
+) {
   const votes: Record<
     string,
-    Record<string, { vote: "yes" | "maybe" | "no"; comment: string; at: string | null }>
+    Record<string, { vote: VoteValue; comment: string; at: string | null }>
   > = {};
   const tallies: Record<
     string,
@@ -136,30 +140,23 @@ export function buildVoteSnapshot(
       yes: number;
       maybe: number;
       no: number;
-      voters: Array<{ memberId: string; displayName: string; value: "yes" | "maybe" | "no" }>;
+      voters: Array<{ memberId: string; displayName: string; value: VoteValue }>;
     }
   > = {};
 
   for (const row of rows) {
-    if (!votes[row.memberId]) votes[row.memberId] = {};
+    const ballot = (votes[row.memberId] ??= {});
     const at =
       row.updatedAt instanceof Date
         ? row.updatedAt.toISOString()
         : typeof row.updatedAt === "string"
           ? row.updatedAt
           : null;
-    votes[row.memberId]![row.exploreItemId] = {
-      vote: row.value,
-      comment: row.note || "",
-      at,
-    };
+    ballot[row.exploreItemId] = { vote: row.value, comment: row.note || "", at };
 
-    if (!tallies[row.exploreItemId]) {
-      tallies[row.exploreItemId] = { yes: 0, maybe: 0, no: 0, voters: [] };
-    }
-    const t = tallies[row.exploreItemId]!;
-    t[row.value] += 1;
-    t.voters.push({
+    const tally = (tallies[row.exploreItemId] ??= { yes: 0, maybe: 0, no: 0, voters: [] });
+    tally[row.value] += 1;
+    tally.voters.push({
       memberId: row.memberId,
       displayName: row.displayName,
       value: row.value,
@@ -167,33 +164,4 @@ export function buildVoteSnapshot(
   }
 
   return { votes, tallies };
-}
-
-/**
- * Pure claim merge: given guest-bound members and an optional existing user
- * membership on the same trip, decide updates (preserve captain/member, skip dupes).
- */
-export function planGuestClaimMigrations(
-  guestMembers: Array<{ id: string; tripId: string; role: string; userId: string | null }>,
-  existingUserMemberIdsByTrip: Map<string, string>,
-  userId: string,
-): Array<{ memberId: string; tripId: string; nextRole: "captain" | "member"; skip: boolean }> {
-  return guestMembers.map((m) => {
-    const existing = existingUserMemberIdsByTrip.get(m.tripId);
-    if (existing && existing !== m.id) {
-      return {
-        memberId: m.id,
-        tripId: m.tripId,
-        nextRole: m.role === "captain" ? "captain" : "member",
-        skip: true,
-      };
-    }
-    const nextRole: "captain" | "member" = m.role === "captain" ? "captain" : "member";
-    return {
-      memberId: m.id,
-      tripId: m.tripId,
-      nextRole,
-      skip: m.userId === userId,
-    };
-  });
 }

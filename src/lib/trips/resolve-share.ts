@@ -1,43 +1,69 @@
 /**
- * Pure helpers for /t/<code> resolution: Madrid demo vs Postgres trips.
- * Kept side-effect free so unit tests can cover the branching without a DB.
+ * /t/<code> resolution: Madrid demo vs Postgres trips.
  */
 import {
   canonicalizeShareCode,
+  codesMatch,
   isValidShareCodeFormat,
   MADRID_SHARE_CODE,
-  codesMatch,
 } from "@/lib/share-code";
+
+export const TRIP_NOT_FOUND_PATH = "/trip-not-found";
+
+const MADRID_DEMO_IDS = new Set([
+  "rafa-maia-madrid-2027",
+  "trip_demo_madrid",
+  "madrid-2027",
+]);
+
+/** Matches the trips_slug_format check on Postgres trips.slug. */
+const TRIP_SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)?$/;
+
+export function isMadridDemoCode(raw: string | null | undefined): boolean {
+  const value = String(raw || "").trim();
+  if (!value) return false;
+  return MADRID_DEMO_IDS.has(value.toLowerCase()) || codesMatch(value, MADRID_SHARE_CODE);
+}
 
 export type ShareResolveKind = "invalid" | "madrid_demo" | "postgres_lookup";
 
 export type ShareResolveDecision = {
   kind: ShareResolveKind;
-  /** Canonical lowercase share code when format is valid. */
+  /** Canonical lowercase code or slug when valid. */
   code: string | null;
 };
 
-/**
- * Decide how a /t/<code> path should be handled before hitting Postgres.
- * Invalid formats and unknown Postgres rows both end as HTTP 404 (caller).
- * Madrid never falls through to a silent demo when another code is requested.
- */
 export function classifyShareCode(raw: string | null | undefined): ShareResolveDecision {
   const trimmed = String(raw || "").trim();
-  if (!trimmed || !isValidShareCodeFormat(trimmed)) {
-    return { kind: "invalid", code: null };
-  }
-  const code = canonicalizeShareCode(trimmed);
-  if (!code) return { kind: "invalid", code: null };
-  if (codesMatch(code, MADRID_SHARE_CODE)) {
+  if (!trimmed || trimmed.length > 128) return { kind: "invalid", code: null };
+  if (isMadridDemoCode(trimmed)) {
     return { kind: "madrid_demo", code: MADRID_SHARE_CODE };
   }
-  return { kind: "postgres_lookup", code };
+  if (isValidShareCodeFormat(trimmed)) {
+    return { kind: "postgres_lookup", code: canonicalizeShareCode(trimmed) };
+  }
+  const slug = trimmed.toLowerCase();
+  if (TRIP_SLUG_RE.test(slug)) return { kind: "postgres_lookup", code: slug };
+  return { kind: "invalid", code: null };
 }
 
-/** True when humans may keep the hard-nav rewrite to the static plan shell. */
-export function shouldRewriteShareCodeToPlanShell(raw: string | null | undefined): boolean {
-  return classifyShareCode(raw).kind === "madrid_demo";
+export type ShareLinkResolution<T> =
+  | { kind: "madrid_demo"; code: string }
+  | { kind: "trip"; code: string; trip: T }
+  | { kind: "not_found" };
+
+/** Resolve a /t/<code> link. Unknown codes never fall back to the Madrid demo. */
+export async function resolveShareLink<T extends { slug: string }>(
+  raw: string | null | undefined,
+  findTrip: (code: string) => Promise<T | null>,
+): Promise<ShareLinkResolution<T>> {
+  const decision = classifyShareCode(raw);
+  if (decision.kind === "invalid" || !decision.code) return { kind: "not_found" };
+  if (decision.kind === "madrid_demo") return { kind: "madrid_demo", code: decision.code };
+
+  const trip = await findTrip(String(raw).trim());
+  if (!trip) return { kind: "not_found" };
+  return { kind: "trip", code: trip.slug, trip };
 }
 
 export type TripNotFoundCopy = {
@@ -50,12 +76,12 @@ export type TripNotFoundCopy = {
   secondaryHref: string;
 };
 
-/** Travis-branded 404 copy for unknown /t/<code> links (no em dashes). */
+/** Travis-branded 404 copy for unknown /t/<code> links. */
 export function tripNotFoundCopy(): TripNotFoundCopy {
   return {
     badge: "404",
     title: "Trip not found",
-    body: "That invite link is missing or expired. Create a trip or open My Trips.",
+    body: "This invite link is missing or expired. Start a new trip or open My Trips.",
     primaryLabel: "Create a trip",
     primaryHref: "/app/create",
     secondaryLabel: "My Trips",

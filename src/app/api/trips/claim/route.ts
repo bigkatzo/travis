@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
     const response = json({
       ok: true,
       claimed: result.claimed,
-      skipped: result.skipped,
+      merged: result.merged,
       claimedCount: result.claimed.length,
     });
 

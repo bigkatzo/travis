@@ -67,6 +67,15 @@ import {
   isScrollLockRestoring,
 } from "/plan/scroll-lock.js";
 import { installPullToRefresh } from "/plan/pull-to-refresh.js";
+import {
+  liveProfilesFromMembers,
+  buildExploreIdMap,
+  liveVotesToUi,
+  ledgerEntriesToTabExpenses,
+  tabExpenseToLedgerBody,
+  tabVoidLedgerBody,
+  createVisiblePoller,
+} from "/plan/live-trip.js";
 import { createShareTripController } from "/plan/share.js";
 import { createTripSwitcherController } from "/plan/trip-switcher.js";
 import { closeJoinCodeModal, isJoinCodeOpen } from "/plan/join-code.js";
@@ -387,6 +396,11 @@ function tripRange() {
     return { arrive, depart, all: false, source: "manual" };
   }
 
+  const liveTrip = LIVE_EXPLORE?.trip;
+  if (liveTrip?.startDate && liveTrip?.endDate) {
+    return { arrive: liveTrip.startDate, depart: liveTrip.endDate, all: false, source: "trip" };
+  }
+
   const flt = flightTripRange();
   if (flt) {
     return { arrive: flt.arrive, depart: flt.depart, all: false, source: "flight" };
@@ -473,6 +487,7 @@ const DEMO_DINNER_POLL_MARK = "sat-dinner-poll-v1";
 const DEMO_DINNER_SLOT = { date: "2027-05-29", start: "20:30", durationMin: 90 };
 
 function ensureDemoDinnerPollSeed() {
+  if (live.enabled || embeddedLiveSlug()) return;
   const marks = new Set(state.calSeedMarks || []);
   if (marks.has(DEMO_DINNER_POLL_MARK)) return;
 
@@ -1469,6 +1484,8 @@ function renderCalendar() {
     ? "From flight"
     : rangeSource === "manual"
       ? "Custom"
+    : rangeSource === "trip"
+      ? "Trip dates"
       : (all ? "All dates" : "Window");
 
   const rangeBar =
@@ -3123,6 +3140,12 @@ function canonicalizeShareCodeLocal(raw) {
   const key = shareCodeMatchKeyLocal(raw);
   if (!key) return "";
   if (key === "madr27" || key === "mad9k4x7p2q") return MADRID_SHARE_CODE;
+  const slug = String(raw || "").trim().toLowerCase();
+  if (MADRID_TRIP_ID_ALIASES.has(slug)) return MADRID_SHARE_CODE;
+  // Non-hash Postgres slugs keep their exact form.
+  if (/^[a-z0-9]+-[a-z0-9]+$/.test(slug) && !/^[23456789abcdefghjkmnpqrstuvwxyz]{3}-[23456789abcdefghjkmnpqrstuvwxyz]{8}$/.test(slug)) {
+    return slug;
+  }
   const dashed = String(raw || "")
     .trim()
     .toLowerCase()
@@ -3230,6 +3253,8 @@ function activeTripIdFromPath() {
 
 function activeTripId() {
   try {
+    const embedded = embeddedLiveSlug();
+    if (embedded) return embedded;
     const fromPath = activeTripIdFromPath();
     if (fromPath) return canonicalizeMadridTripId(fromPath);
     const q = new URLSearchParams(location.search).get("trip");
@@ -3272,53 +3297,173 @@ function isMadridDemoShareCode(code) {
   return shareCodeMatchKeyLocal(code) === shareCodeMatchKeyLocal(MADRID_SHARE_CODE);
 }
 
-/** Real Postgres trip (anything other than the static Madrid demo). */
-function isLivePostgresTrip() {
-  const code = activeShareCode();
-  return Boolean(code && !isMadridDemoShareCode(code));
+/* ---------------- live Postgres trip (votes + Tab) ---------------- */
+const live = {
+  enabled: false,
+  slug: "",
+  tripId: "",
+  memberId: null,
+  idMap: buildExploreIdMap(null),
+  votesSig: "",
+  ledgerSig: "",
+  membersSig: "",
+  pendingWrites: 0,
+  writeSeq: 0,
+  poller: null,
+  localVotes: {},
+};
+
+function liveApi(path) {
+  return `/api/trips/${encodeURIComponent(live.slug)}/${path}`;
 }
 
-function liveVotesUrl() {
-  return `/api/trips/${encodeURIComponent(activeShareCode())}/votes`;
+function syncLiveMembers(members) {
+  const next = liveProfilesFromMembers(members);
+  const sig = JSON.stringify(next);
+  if (sig === live.membersSig) return false;
+  live.membersSig = sig;
+  PROFILES.length = 0;
+  PROFILES.push(...next);
+  return true;
 }
 
-function liveLedgerUrl() {
-  return `/api/trips/${encodeURIComponent(activeShareCode())}/ledger`;
-}
-
-const LIVE_MEMBER_COLORS = [
-  "#19C76B", "#65B8F5", "#A58BF6", "#FF9B62",
-  "#FFDA55", "#073B30", "#E85D75", "#2BBBAD",
-];
-
-function syncLiveProfilesFromMembers(members) {
-  if (!Array.isArray(members) || !members.length) return;
-  BASE_PROFILES.length = 0;
-  for (let i = 0; i < members.length; i++) {
-    const m = members[i];
-    if (!m?.id) continue;
-    const label = String(m.displayName || m.label || "Traveler").trim() || "Traveler";
-    const role = String(m.role || "member").toLowerCase();
-    BASE_PROFILES.push({
-      id: m.id,
-      label,
-      initials: label.slice(0, 2).toUpperCase(),
-      people: 1,
-      tag: role === "captain" ? "Captain" : "Member",
-      roomType: "solo",
-      color: m.color || LIVE_MEMBER_COLORS[i % LIVE_MEMBER_COLORS.length],
-      avatar: m.avatarUrl || m.avatar || "",
-    });
+function bindLiveViewer(memberId) {
+  if (!memberId || !getProfile(memberId)) return;
+  live.memberId = memberId;
+  if (state.profileId !== memberId) {
+    state.profileId = memberId;
+    state.myContact = loadLocalMyContact(memberId);
   }
-  applyRoster();
-  // Prefer the joined seat saved by the invite flow.
-  try {
-    const saved = localStorage.getItem("travis_profile");
-    if (saved && getProfile(saved)) {
-      state.profileId = saved;
-      updateProfileBtn();
+  updateProfileBtn();
+}
+
+function applyLiveVotes(j) {
+  if (!j?.ok || !j.votes) return false;
+  const membersChanged = Array.isArray(j.members) && syncLiveMembers(j.members);
+  bindLiveViewer(j.memberId);
+  const sig = JSON.stringify(j.votes);
+  state.votesLoadOk = true;
+  if (sig === live.votesSig && !membersChanged) return false;
+  live.votesSig = sig;
+  state.votes = mergeLocalLiveVotes(liveVotesToUi(j.votes, live.idMap));
+  try { localStorage.setItem(tripStorageKey("votes_cache"), JSON.stringify(state.votes)); } catch {}
+  return true;
+}
+
+function applyLiveLedger(j) {
+  if (!j?.ok || !Array.isArray(j.entries)) return false;
+  const sig = JSON.stringify(j.entries.map((e) => e.id));
+  if (sig === live.ledgerSig) return false;
+  live.ledgerSig = sig;
+  tabExpenses = ledgerEntriesToTabExpenses(j.entries, live.tripId);
+  return true;
+}
+
+/** Items without an explore_items row (local ideas) keep their votes on this device. */
+function mergeLocalLiveVotes(votes) {
+  for (const [memberId, ballot] of Object.entries(live.localVotes || {})) {
+    votes[memberId] = { ...(ballot || {}), ...(votes[memberId] || {}) };
+  }
+  return votes;
+}
+
+function saveLocalLiveVote(itemId, entry) {
+  const memberId = live.memberId;
+  if (!memberId) return;
+  const ballot = (live.localVotes[memberId] ||= {});
+  if (entry) ballot[itemId] = entry;
+  else delete ballot[itemId];
+  try { localStorage.setItem(tripStorageKey("local_votes"), JSON.stringify(live.localVotes)); } catch {}
+}
+
+async function liveGet(path, signal) {
+  const r = await fetch(liveApi(path), { cache: "no-store", signal });
+  return r.ok ? r.json().catch(() => null) : null;
+}
+
+async function refreshLiveTrip(signal) {
+  if (!live.enabled || live.pendingWrites) return;
+  const seq = live.writeSeq;
+  const [votes, ledger] = await Promise.all([
+    liveGet("votes", signal).catch(() => null),
+    liveGet("ledger", signal).catch(() => null),
+  ]);
+  if (signal?.aborted || live.pendingWrites || seq !== live.writeSeq) return;
+  const focused = document.activeElement;
+  if (signal && focused && /^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName) && !focused.closest("#sheetContent")) return;
+  const votesChanged = applyLiveVotes(votes);
+  const ledgerChanged = applyLiveLedger(ledger);
+  if (votesChanged || ledgerChanged) withPreservedScroll(() => renderAll());
+}
+
+async function postLiveVote(body) {
+  // Proposals, notes, and final picks have no Postgres table yet; keep them on this device.
+  if (body.action) {
+    if (body.action === "note") {
+      for (const n of state.notes[body.itemId] || []) delete n.pending;
     }
-  } catch { /* ignore */ }
+    if (body.action === "propose") saveLocalLiveVote(body.id, state.votes[body.voter]?.[body.id]);
+    return { ok: true, votes: state.votes, notes: state.notes, proposals: state.proposals, round2: state.round2 };
+  }
+  const exploreItemId = live.idMap.toDb.get(String(body.itemId || ""));
+  if (!exploreItemId) {
+    saveLocalLiveVote(body.itemId, state.votes[body.voter]?.[body.itemId] || null);
+    return { ok: true, votes: state.votes };
+  }
+  live.pendingWrites += 1;
+  live.writeSeq += 1;
+  try {
+    const r = await fetch(liveApi("votes"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ exploreItemId, value: body.vote || null, note: body.comment || "" }),
+    });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j?.ok) {
+      const err = new Error(j?.error || "Save failed (" + r.status + ")");
+      err.status = r.status;
+      throw err;
+    }
+    live.votesSig = JSON.stringify(j.votes);
+    return { ok: true, votes: mergeLocalLiveVotes(liveVotesToUi(j.votes, live.idMap)) };
+  } finally {
+    live.pendingWrites -= 1;
+  }
+}
+
+async function postLiveLedger(body) {
+  const r = await fetch(liveApi("ledger"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j?.ok) throw new Error(j?.error || "Could not save Tab entry");
+  applyLiveLedger(j);
+  return j;
+}
+
+async function writeLiveLedger(bodies) {
+  live.pendingWrites += 1;
+  live.writeSeq += 1;
+  try {
+    for (const body of bodies) await postLiveLedger(body);
+  } catch (err) {
+    showToast(err?.message || "Could not save Tab entry");
+    live.ledgerSig = "";
+  } finally {
+    live.pendingWrites -= 1;
+  }
+  renderAll();
+  void refreshLiveTrip();
+}
+
+function startLiveTrip() {
+  if (!live.enabled || live.poller) return;
+  live.poller = createVisiblePoller({ intervalMs: 5000, run: refreshLiveTrip });
+  window.addEventListener("pagehide", (e) => {
+    if (!e.persisted) live.poller?.stop();
+  });
 }
 
 /**
@@ -3326,7 +3471,7 @@ function syncLiveProfilesFromMembers(members) {
  * GET /api/trips/[slug]. Madrid keeps static data.js unchanged.
  */
 async function hydrateLiveExplore() {
-  const code = activeShareCode();
+  const code = embeddedLiveSlug() || activeShareCode();
   if (!code || isMadridDemoShareCode(code)) {
     LIVE_EXPLORE = null;
     FLIGHTS = BASE_FLIGHTS.slice();
@@ -3349,16 +3494,37 @@ async function hydrateLiveExplore() {
     const liveStays = Array.isArray(json.stays) ? json.stays : [];
     FLIGHTS = liveFlights.length ? liveFlights : [];
     STAYS = liveStays.length ? liveStays : [];
-    syncLiveProfilesFromMembers(json.members);
+
+    live.enabled = true;
+    live.slug = json.trip?.slug || code;
+    live.tripId = json.trip?.id || "";
+    live.idMap = buildExploreIdMap(json);
+    window.__TRAVIS_TRIP_SHARE_CODE = live.slug;
+    syncLiveMembers(json.members);
+    state.profileId = null;
+    try { live.localVotes = JSON.parse(readTripCache("local_votes") || "{}") || {}; } catch { live.localVotes = {}; }
+    state.votes = mergeLocalLiveVotes({});
+    state.activity = [];
+    state.presence = {};
+    tabExpenses = [];
+    bindLiveViewer(json.viewer?.memberId);
+    updateProfileBtn();
+    document.getElementById("pickerOverlay")?.classList.add("hidden");
+    applyLiveCatalog(json);
 
     if (json.trip) {
       const t = json.trip;
       TRIP.id = t.id || TRIP.id;
       TRIP.shareCode = t.slug || code;
+      TRIP.liveSlug = live.slug;
       TRIP.name = t.title || TRIP.name;
-      TRIP.location = (t.destination || "").split(",")[0] || TRIP.location;
+      TRIP.location = (t.destination || "").split(",")[0].trim() || TRIP.name;
       TRIP.city = TRIP.location;
+      TRIP.country = (t.destination || "").split(",").slice(1).join(",").trim();
+      TRIP.countryCode = "";
       TRIP.currency = t.currency || TRIP.currency;
+      TRIP.coverUrl = liveCoverUrl(t.metadata?.coverImageUrl, t.destination);
+      TRIP.dateLabel = "Dates TBD";
       if (t.startDate && t.endDate) {
         const fmt = (iso) => {
           const [y, m, d] = String(iso).split("-").map(Number);
@@ -3377,17 +3543,71 @@ async function hydrateLiveExplore() {
         ariaLabel: `${TRIP.name}. Tap to continue`,
         badge: TRIP.inviteEyebrow,
         kicker: TRIP.location || "Trip",
-        titleHtml: esc(TRIP.name).slice(0, 24),
+        titleHtml: esc(String(TRIP.name).slice(0, 24)),
         tagline: "Live recommendations",
+        video: "",
+        poster: TRIP.coverUrl,
       };
     }
 
     applyTripChrome();
     return json;
   } catch {
+    if (live.enabled) return LIVE_EXPLORE;
     LIVE_EXPLORE = null;
     return null;
   }
+}
+
+/** Swap the Madrid demo catalog for this trip's food and activity explore items. */
+function applyLiveCatalog(json) {
+  const place = String(json.trip?.destination || "").split(",")[0].trim();
+  const rows = (category) => (json.exploreItems || [])
+    .filter((item) => item.category === category)
+    .map((item) => {
+      const meta = item.metadata || {};
+      const loc = item.location || {};
+      return {
+        id: item.id,
+        name: item.title,
+        area: loc.area || loc.city || place,
+        tag: meta.tag || (category === "food" ? "Food" : "Activity"),
+        photo: meta.photo || meta.imageUrl || "",
+        note: meta.note || meta.description || "",
+        couple: false,
+        ...(typeof loc.lat === "number" && typeof loc.lng === "number" ? { lat: loc.lat, lng: loc.lng } : {}),
+      };
+    });
+  for (const list of [WEDDING_EVENTS, ACTIVITY_SLOTS, COUPLE_ROUTES, ATTRACTIONS, RECOMMENDATIONS, EXPLORE_ACTIVITIES]) {
+    list.length = 0;
+  }
+  RECOMMENDATIONS.push(...rows("food").map((r) => ({ ...r, kind: "eat", curators: [] })));
+  EXPLORE_ACTIVITIES.push(...rows("activity").map((r) => ({ ...r, section: "entertainment" })));
+  const kept = (state.calEntries || []).filter((e) => !String(e?.id || "").startsWith("cal-seed-"));
+  if (kept.length !== (state.calEntries || []).length) {
+    state.calEntries = kept;
+    persistCalendar();
+  }
+}
+
+/** The /t/<code> page passes the resolved Postgres slug into the embed. */
+function embeddedLiveSlug() {
+  try {
+    const q = new URLSearchParams(location.search);
+    return q.get("live") === "1" ? q.get("trip") || "" : "";
+  } catch {
+    return "";
+  }
+}
+
+function liveCoverUrl(cover, destination) {
+  if (typeof cover === "string" && cover && !/og-image|travis-body|\.svg$/.test(cover)) return cover;
+  const dest = String(destination || "");
+  if (/madrid|toledo/i.test(dest)) return "/images/trips/madrid-wedding-cover.jpg";
+  if (/lisbon|lisboa|portugal/i.test(dest)) return "/images/trips/destination-coast.jpg";
+  if (/tokyo|japan|kyoto|reykjav|iceland/i.test(dest)) return "/images/trips/destination-garden.jpg";
+  if (/spain|barcelona|seville|granada/i.test(dest)) return "/images/trips/destination-madrid.jpg";
+  return "/images/trips/destination-plaza.jpg";
 }
 
 function rankBadgeHtml(item) {
@@ -3516,6 +3736,7 @@ function readTripCache(name) {
   try {
     const scoped = localStorage.getItem(key);
     if (scoped != null) return scoped;
+    if (activeTripId() !== MADRID_CANONICAL_TRIP_ID) return null;
     const legacy = localStorage.getItem("travis_" + name);
     if (legacy != null) {
       try { localStorage.setItem(key, legacy); } catch {}
@@ -3595,7 +3816,8 @@ const state = {
 };
 
 function syncGuideStays() {
-  STAYS = BASE_STAYS.concat((state.guideImports && state.guideImports.stays) || []);
+  const base = LIVE_EXPLORE ? (LIVE_EXPLORE.stays || []) : BASE_STAYS;
+  STAYS = base.concat((state.guideImports && state.guideImports.stays) || []);
 }
 
 function hydrateGuideImports() {
@@ -3645,6 +3867,7 @@ function loadRoster() {
 }
 function saveRoster(r) { try { localStorage.setItem(tripStorageKey("roster_local"), JSON.stringify(r)); return true; } catch { showToast("Could not save on this device (storage full)"); return false; } }
 function applyRoster() {
+  if (live.enabled) return;
   const r = loadRoster();
   PROFILES.length = 0;
   for (const base of BASE_PROFILES) {
@@ -4977,7 +5200,7 @@ function buildHomeSummaryHtml() {
   const personal = homePersonalTodos();
   const todoCount = personal.length || actions.filter(a => !String(a.id || "").startsWith("event-")).length;
   const cdCls = status.phase === "active" ? "is-active" : status.phase === "past" ? "is-past" : "";
-  const heroPhoto = PHOTOS.granVia || PHOTOS.plazaMayor || PHOTOS.centro;
+  const heroPhoto = (live.enabled && TRIP.coverUrl) || PHOTOS.granVia || PHOTOS.plazaMayor || PHOTOS.centro;
   const tripName = (TRIP && TRIP.name) || "Rafa & Maia · Madrid";
   const tripMeta = ((TRIP && TRIP.dateLabel) || "May 2027") + " · " + ((TRIP && TRIP.location) || "Madrid");
   const balCls = !exp.me ? "zero" : exp.myBal > 0 ? "pos" : exp.myBal < 0 ? "neg" : "zero";
@@ -4989,7 +5212,7 @@ function buildHomeSummaryHtml() {
 
   return (
     '<article class="home-hero" aria-label="Trip hero">' +
-      '<img class="home-hero-img" src="' + esc(heroPhoto) + '" alt="Madrid" loading="eager" decoding="async" fetchpriority="high">' +
+      '<img class="home-hero-img" src="' + esc(heroPhoto) + '" alt="' + (live.enabled ? esc(TRIP.location) : "Madrid") + '" loading="eager" decoding="async" fetchpriority="high">' +
       '<div class="home-hero-scrim" aria-hidden="true"></div>' +
       '<button type="button" class="home-share-pill" id="homeShareBtn" aria-label="Share trip">' +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v14"/></svg>' +
@@ -5059,9 +5282,15 @@ function renderHome() {
 }
 
 async function postPresence(body) {
-  // Presence stays on the Madrid demo /api/votes store; live trips skip it.
-  if (isLivePostgresTrip()) {
-    return { ok: true, votes: state.votes, storeMeta: { demo: false, postgres: true } };
+  if (live.enabled) {
+    const presence = { ...(state.presence || {}) };
+    const prev = presence[body.voter] || {};
+    presence[body.voter] = {
+      ...prev,
+      joinedAt: prev.joinedAt || new Date().toISOString(),
+      ...("status" in body ? { trip: body.status } : {}),
+    };
+    return { ok: true, presence };
   }
   const r = await fetch("/api/votes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => null);
@@ -5099,24 +5328,13 @@ async function setMyTripStatus(status) {
   renderAll();
 }
 let lastQuietFetch = 0;
-async function refreshVotesQuietly(opts = {}) {
-  const minGap = opts.force ? 0 : (isLivePostgresTrip() ? 4500 : 15000);
-  if (Date.now() - lastQuietFetch < minGap) return;
+async function refreshVotesQuietly() {
+  if (embeddedLiveSlug()) await liveHydration;
+  if (live.enabled) return refreshLiveTrip();
+  if (Date.now() - lastQuietFetch < 15000) return;
   lastQuietFetch = Date.now();
   try {
-    if (isLivePostgresTrip()) {
-      const r = await fetch(liveVotesUrl(), { cache: "no-store", signal: opts.signal });
-      const j = r.ok ? await r.json().catch(() => null) : null;
-      if (j?.ok && j.votes) {
-        applyServerState(j);
-        renderAll();
-      }
-      if (opts.withLedger) {
-        try { await fetchLiveLedger({ signal: opts.signal }); } catch { /* ignore */ }
-      }
-      return;
-    }
-    const r = await fetch("/api/votes", { cache: "no-store", signal: opts.signal });
+    const r = await fetch("/api/votes", { cache: "no-store" });
     let j = r.ok ? await r.json().catch(() => null) : null;
     if (j?.storeMeta) applyStoreMeta(j.storeMeta);
     // Demo mode: stay on /api/votes (tmp store). Never fall through to a shared cloud ballot.
@@ -5130,9 +5348,7 @@ async function refreshVotesQuietly(opts = {}) {
       }
     }
     if (j.ok && j.votes) { applyServerState(j); renderAll(); }
-  } catch (err) {
-    if (err?.name === "AbortError") return;
-  }
+  } catch {}
 }
 
 /* ---------------- profile picker / avatar handoff ---------------- */
@@ -5360,6 +5576,10 @@ function flyAvatarToHeader(sourceEl, profile, onDone) {
 }
 
 function showPicker() {
+  if (live.enabled || embeddedLiveSlug()) {
+    if (live.memberId) bindLiveViewer(live.memberId);
+    return;
+  }
   const ov = document.getElementById("pickerOverlay");
   // Warm decode + populate #profileGrid BEFORE revealing the overlay so the
   // first paint never flashes an empty black Netflix screen.
@@ -5409,6 +5629,7 @@ function saveLocalMyContact(pid, c) {
   try { localStorage.setItem("travis_my_contact_" + pid, JSON.stringify(c)); } catch {}
 }
 function selectProfile(id, tile) {
+  if (live.enabled || embeddedLiveSlug()) return;
   if (pickerBusy) return;
   state.profileId = id;
   leaveConfirmOpen = false;
@@ -5597,6 +5818,24 @@ function applyServerState(j) {
 }
 
 async function fetchVotes() {
+  if (embeddedLiveSlug() || !isMadridDemoShareCode(activeShareCode())) await liveHydration;
+  if (live.enabled) {
+    try {
+      const propC = readTripCache("proposals_cache");
+      if (propC) state.proposals = JSON.parse(propC);
+      const r2C = readTripCache("round2_cache");
+      if (r2C) state.round2 = normalizeRound2Client(JSON.parse(r2C));
+      const ntC = readTripCache("notes_cache");
+      if (ntC) state.notes = JSON.parse(ntC) || {};
+      const prC = readTripCache("presence_cache");
+      if (prC) state.presence = JSON.parse(prC) || {};
+      const actC = readTripCache("activity_cache");
+      if (actC) state.activity = JSON.parse(actC);
+    } catch {}
+    live.votesSig = "";
+    await refreshLiveTrip();
+    return;
+  }
   let paintedFromCache = false;
   try {
     const cached = readTripCache("votes_cache");
@@ -5625,56 +5864,37 @@ async function fetchVotes() {
     try { renderAll(); } catch {}
   }
   try {
-    if (isLivePostgresTrip()) {
-      const r = await fetch(liveVotesUrl(), { cache: "no-store" });
-      const j = r.ok ? await r.json().catch(() => null) : null;
-      if (j?.storeMeta) applyStoreMeta(j.storeMeta);
-      if (j?.ok && j.votes) {
-        state.votesLoadOk = true;
-        applyServerState(j);
-        if (j.memberId && getProfile(j.memberId)) {
-          state.profileId = j.memberId;
-          try { localStorage.setItem("travis_profile", j.memberId); } catch {}
-          updateProfileBtn();
-        }
-        renderAll();
-        const ov = document.getElementById("pickerOverlay");
-        if (ov && !ov.classList.contains("hidden") && !pickerBusy) { renderPicker(); }
-      }
-      try { await fetchLiveLedger(); } catch { /* ignore */ }
-    } else {
-      const qs = state.profileId ? "?profile=" + encodeURIComponent(state.profileId) : "";
-      const r = await fetch("/api/votes" + qs, { cache: "no-store" });
-      let j = r.ok ? await r.json().catch(() => null) : null;
-      if (j?.storeMeta) applyStoreMeta(j.storeMeta);
-      // Demo mode: /api/votes is the only store. Do not POST/GET a shared production ballot.
-      if (!(j?.storeMeta?.demo) && (!j || !j.ok || j.clientDirect || !j.votes)) {
-        try {
-          j = await directReadAllVotes();
-        } catch (err) {
-          // Keep API snapshot/cache if CORS direct assembly fails.
-          if (!(j && j.votes)) throw err;
-        }
-      }
-      if (j.ok && j.votes) {
-        state.votesLoadOk = true;
-        applyServerState(j);
-        renderAll();
-        const ov = document.getElementById("pickerOverlay");
-        // Never tear down picker imgs mid-selection / mid-flight (grey flash on iOS).
-        if (ov && !ov.classList.contains("hidden") && !pickerBusy) { renderPicker(); }
-      }
-      // Shared calendar / expenses / roster / locks (localStorage remains cache).
-      // Empty tmp blobs (updatedAt:null / []) must NEVER wipe Madrid defaults.
+    const qs = state.profileId ? "?profile=" + encodeURIComponent(state.profileId) : "";
+    const r = await fetch("/api/votes" + qs, { cache: "no-store" });
+    let j = r.ok ? await r.json().catch(() => null) : null;
+    if (j?.storeMeta) applyStoreMeta(j.storeMeta);
+    // Demo mode: /api/votes is the only store — do not POST/GET a shared production ballot.
+    if (!(j?.storeMeta?.demo) && (!j || !j.ok || j.clientDirect || !j.votes)) {
       try {
-        const tr = await fetch("/api/trip-state?trip=" + encodeURIComponent(activeTripId()), { cache: "no-store" });
-        const tj = tr.ok ? await tr.json().catch(() => null) : null;
-        applyTripStatePayload(tj);
-      } catch {}
+        j = await directReadAllVotes();
+      } catch (err) {
+        // Keep API snapshot/cache if CORS direct assembly fails.
+        if (!(j && j.votes)) throw err;
+      }
+    }
+    if (j.ok && j.votes) {
+      state.votesLoadOk = true;
+      applyServerState(j);
+      renderAll();
+      const ov = document.getElementById("pickerOverlay");
+      // Never tear down picker imgs mid-selection / mid-flight (grey flash on iOS).
+      if (ov && !ov.classList.contains("hidden") && !pickerBusy) { renderPicker(); }
     }
   } catch {
     // Leave votesLoadOk false unless a prior successful load already set it.
   }
+  // Shared calendar / expenses / roster / locks (localStorage remains cache).
+  // Empty tmp blobs (updatedAt:null / []) must NEVER wipe Madrid defaults.
+  try {
+    const tr = await fetch("/api/trip-state?trip=" + encodeURIComponent(activeTripId()), { cache: "no-store" });
+    const tj = tr.ok ? await tr.json().catch(() => null) : null;
+    applyTripStatePayload(tj);
+  } catch {}
 }
 
 /** Apply /api/trip-state only when the blob has real data. Empty arrays are no-ops. */
@@ -5692,99 +5912,6 @@ function applyTripStatePayload(tj) {
   }
   // roster / calendar / party_size from an empty tmp store are intentionally ignored —
   // PROFILES + WEDDING_EVENTS remain the Madrid demo source of truth.
-}
-
-function ledgerEntryToTabExpense(entry) {
-  const splits = Array.isArray(entry?.splitsJson) ? entry.splitsJson : [];
-  const splitIds = splits.map((s) => s.memberId).filter(Boolean);
-  const splitMinors = Object.fromEntries(
-    splits
-      .filter((s) => s && s.memberId)
-      .map((s) => [s.memberId, Math.trunc(Number(s.amountCents) || 0)]),
-  );
-  return {
-    id: entry.id,
-    description: entry.note || "Expense",
-    amountMinor: Math.trunc(Number(entry.amountCents) || 0),
-    currency: entry.currency || "USD",
-    entryCurrency: entry.currency || "USD",
-    payerId: entry.payerMemberId,
-    splitIds,
-    splitMinors,
-    splitMode: "exact",
-    category: "general",
-    expenseDate: entry.createdAt
-      ? String(entry.createdAt).slice(0, 10)
-      : todayExpenseDate(),
-    notes: "",
-    createdAt: entry.createdAt || null,
-  };
-}
-
-async function fetchLiveLedger(opts = {}) {
-  if (!isLivePostgresTrip()) return null;
-  const r = await fetch(liveLedgerUrl(), {
-    cache: "no-store",
-    signal: opts.signal,
-  });
-  const j = r.ok ? await r.json().catch(() => null) : null;
-  if (!j?.ok) return null;
-  if (j.configured === false) return j;
-  const entries = Array.isArray(j.entries) ? j.entries : [];
-  tabExpenses = entries
-    .filter((e) => e && e.entryType === "group_expense")
-    .map(ledgerEntryToTabExpense);
-  saveTabExpenses(tabExpenses);
-  if (state.nav === "tab") renderTab();
-  return j;
-}
-
-async function postLiveLedgerExpense(expense) {
-  const amountCents = Math.trunc(Number(expense.amountMinor) || 0);
-  if (!(amountCents > 0)) throw new Error("amountCents must be positive");
-  const splitIds = Array.isArray(expense.splitIds) ? expense.splitIds.filter(Boolean) : [];
-  if (!splitIds.length) throw new Error("splitIds required");
-
-  let splits;
-  if (expense.splitMinors && typeof expense.splitMinors === "object") {
-    splits = splitIds.map((id) => ({
-      memberId: id,
-      amountCents: Math.trunc(Number(expense.splitMinors[id]) || 0),
-    }));
-  } else {
-    const base = Math.floor(amountCents / splitIds.length);
-    let rem = amountCents - base * splitIds.length;
-    splits = splitIds.map((id) => {
-      const extra = rem > 0 ? 1 : 0;
-      if (rem > 0) rem -= 1;
-      return { memberId: id, amountCents: base + extra };
-    });
-  }
-
-  const body = {
-    entryType: "group_expense",
-    payerMemberId: expense.payerId,
-    currency: (expense.currency || "USD").toUpperCase(),
-    amountCents,
-    splits,
-    note: expense.description || "Expense",
-    idempotencyKey: expense.id || `tab_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-  };
-  const r = await fetch(liveLedgerUrl(), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const j = await r.json().catch(() => null);
-  if (!r.ok || !j?.ok) {
-    throw new Error(j?.error || "Could not save Tab entry");
-  }
-  const entries = Array.isArray(j.entries) ? j.entries : [];
-  tabExpenses = entries
-    .filter((e) => e && e.entryType === "group_expense")
-    .map(ledgerEntryToTabExpense);
-  saveTabExpenses(tabExpenses);
-  return j;
 }
 /* ---------------- voting ---------------- */
 let pendingConfirm = null;
@@ -6395,21 +6522,14 @@ async function openChoicesView(voterId) {
 
 // POST with retries so a flaky shared store or brief conflict does not silently drop a vote.
 async function postVotes(body, { attempts = 4 } = {}) {
+  if (live.enabled) return postLiveVote(body);
   let lastErr = null;
-  const live = isLivePostgresTrip();
   for (let i = 0; i < attempts; i++) {
     try {
-      const payload = live
-        ? {
-            exploreItemId: body.itemId || body.exploreItemId,
-            value: body.vote,
-            note: body.comment || "",
-          }
-        : body;
-      const r = await fetch(live ? liveVotesUrl() : "/api/votes", {
+      const r = await fetch("/api/votes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(body)
       });
       const j = await r.json().catch(() => null);
       if (r.ok && j && j.ok !== false) {
@@ -6497,6 +6617,7 @@ function maybeShowSignInNudge() {
 
   const cta = document.getElementById("signinNudgeCta");
   if (cta) cta.setAttribute("href", signInNudgeHref());
+  if (cta && live.enabled) cta.setAttribute("target", "_top");
   el.hidden = false;
   requestAnimationFrame(() => el.classList.add("is-visible"));
 }
@@ -6574,8 +6695,6 @@ async function castVote(itemId, vote, comment, proposedTime) {
       try {
         j = await postVotes(body);
       } catch (err) {
-        // Live Postgres trips never fall through to the demo /tmp ballot.
-        if (isLivePostgresTrip()) throw err;
         // Demo votes stay on /api/votes (tmp). Never write a shared production ballot.
         if (DIRECT_STORE.demo || !DIRECT_STORE.base) throw err;
         const detail = String(err?.message || err?.payload?.detail || err?.payload?.error || "");
@@ -8514,6 +8633,7 @@ function pickLeader(candidates) {
 
 function isCaptainProfile(pid) {
   if (!pid) return false;
+  if (live.enabled) return getProfile(pid)?.tag === "Captain";
   // Plan demo: first roster member is Captain; React trips use isLeader/Captain role.
   const p = getProfile(pid);
   if (p && (p.role === "Captain" || p.isCaptain || p.isLeader)) return true;
@@ -8921,7 +9041,7 @@ function renderFinalPicks(part) {
       const id = btn.dataset.fpLock;
       const on = btn.dataset.fpLockOn === "1";
       setItemLock(id, on);
-      try {
+      if (!live.enabled) try {
         fetch("/api/trip-state?trip=" + encodeURIComponent(activeTripId()), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -9316,15 +9436,15 @@ async function copyGroupSummary() {
 
 /* ---------------- Tab (Splitwise-style demo expenses) ---------------- */
 function loadTabExpenses() {
+  if (live.enabled) return [];
   try {
     const raw = JSON.parse(readTripCache("tab_expenses") || "null");
     if (Array.isArray(raw) && raw.length) return raw;
   } catch {}
-  // Live Postgres trips start empty and hydrate from /ledger (never Madrid DEMO_EXPENSES).
-  if (isLivePostgresTrip()) return [];
   return DEMO_EXPENSES.map(e => ({ ...e, splitIds: [...e.splitIds] }));
 }
 function saveTabExpenses(list) {
+  if (live.enabled) return;
   try { localStorage.setItem(tripStorageKey("tab_expenses"), JSON.stringify(list)); } catch {}
 }
 let tabExpenses = loadTabExpenses();
@@ -9476,13 +9596,10 @@ function findTabExpense(id) {
 }
 
 function persistTabExpenses(list) {
+  if (live.enabled) return;
   tabExpenses = list;
   saveTabExpenses(tabExpenses);
   try {
-    if (isLivePostgresTrip()) {
-      // Postgres ledger is the single source of truth; writers go through postLiveLedgerExpense.
-      return;
-    }
     fetch("/api/trip-state?trip=" + encodeURIComponent(activeTripId()), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -9493,6 +9610,13 @@ function persistTabExpenses(list) {
 
 function deleteTabExpense(id) {
   if (!id) return false;
+  if (live.enabled) {
+    const row = findTabExpense(id);
+    if (!row?.ledgerSplits) return false;
+    tabExpenses = tabExpenses.filter(e => e.id !== id);
+    void writeLiveLedger([tabVoidLedgerBody(row, live.tripId)]);
+    return true;
+  }
   const next = (tabExpenses || []).filter(e => e && e.id !== id);
   if (next.length === (tabExpenses || []).length) return false;
   persistTabExpenses(next);
@@ -9588,16 +9712,18 @@ function submitTabExpenseFromDraft(draft) {
   if (splitMode === "shares") row.shareWeights = draft.shareWeights || {};
   if (splitMode === "percent") row.percents = draft.percents || {};
 
-  if (isLivePostgresTrip()) {
-    // Ledger API is append-only for Wave 2; edits rewrite via a new idempotency key.
-    void postLiveLedgerExpense(row)
-      .then(() => {
-        if (state.nav === "tab") renderTab();
-        showToast("Saved to Tab", "check");
-      })
-      .catch(() => {
-        showToast("Could not save Tab entry");
-      });
+  if (live.enabled) {
+    const key = crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2);
+    let body;
+    try {
+      body = tabExpenseToLedgerBody(row, live.tripId, key);
+    } catch (err) {
+      showToast(err.message);
+      return false;
+    }
+    const previous = editId ? findTabExpense(editId) : null;
+    const bodies = previous?.ledgerSplits ? [body, tabVoidLedgerBody(previous, live.tripId)] : [body];
+    void writeLiveLedger(bodies);
     return true;
   }
 
@@ -11224,6 +11350,10 @@ function applyTripChrome() {
   const wireMedia = (el) => {
     if (!el) return;
     if (splashCfg.poster) el.setAttribute("poster", splashCfg.poster);
+    if (live.enabled && !splashCfg.video && el.getAttribute("src")) {
+      el.removeAttribute("src");
+      el.load?.();
+    }
     if (splashCfg.video && el.tagName === "VIDEO") {
       if (el.getAttribute("src") !== splashCfg.video) el.setAttribute("src", splashCfg.video);
     }
@@ -11321,7 +11451,7 @@ const shareTrip = createShareTripController({
     return {
       title: (TRIP && TRIP.name) || "Rafa & Maia · Madrid",
       meta: ((TRIP && TRIP.dateLabel) || "May 2027") + " · " + ((TRIP && TRIP.location) || "Madrid"),
-      coverUrl: PHOTOS.granVia || PHOTOS.plazaMayor || PHOTOS.centro,
+      coverUrl: (live.enabled && TRIP.coverUrl) || PHOTOS.granVia || PHOTOS.plazaMayor || PHOTOS.centro,
       shareCode: shareCode || MADRID_SHARE_CODE,
     };
   },
@@ -11468,62 +11598,22 @@ wireSignInNudge();
 /* Overlay starts with .hidden in HTML. Splash covers load/hydrate for everyone.
    showPicker() runs only after splash (no saved profile) or Switch profile,
    never as an empty/loading screen. */
-void hydrateLiveExplore().then(() => {
+const liveHydration = hydrateLiveExplore();
+void liveHydration.then(() => {
   if (LIVE_EXPLORE) {
     try {
+      loadCurrency(state.profileId);
+      syncCurrencyUI(false);
+      tripSwitcher.render();
+      renderDateStrip();
       renderFlights();
       renderStays();
+      renderAll();
     } catch { /* early boot: renderers may still wire later */ }
+    startLiveTrip();
   }
-  startLiveTripPolling();
 });
 playSplash();
-
-/* -------- Live multiplayer polling (votes + Tab), 5s while visible -------- */
-let livePollTimer = null;
-let livePollAbort = null;
-let livePollVisHandler = null;
-
-function stopLiveTripPolling() {
-  if (livePollTimer) {
-    clearInterval(livePollTimer);
-    livePollTimer = null;
-  }
-  if (livePollAbort) {
-    try { livePollAbort.abort(); } catch { /* ignore */ }
-    livePollAbort = null;
-  }
-  if (livePollVisHandler) {
-    document.removeEventListener("visibilitychange", livePollVisHandler);
-    livePollVisHandler = null;
-  }
-}
-
-function startLiveTripPolling() {
-  stopLiveTripPolling();
-  if (!isLivePostgresTrip()) return;
-
-  const tick = () => {
-    if (document.visibilityState !== "visible") return;
-    if (livePollAbort) {
-      try { livePollAbort.abort(); } catch { /* ignore */ }
-    }
-    livePollAbort = typeof AbortController !== "undefined" ? new AbortController() : null;
-    void refreshVotesQuietly({
-      force: true,
-      withLedger: true,
-      signal: livePollAbort?.signal,
-    });
-  };
-
-  livePollVisHandler = () => {
-    if (document.visibilityState === "visible") tick();
-  };
-  document.addEventListener("visibilitychange", livePollVisHandler);
-  livePollTimer = setInterval(tick, 5000);
-
-  window.addEventListener("pagehide", stopLiveTripPolling, { once: true });
-}
 
 document.getElementById("pickerSkip").addEventListener("click", () => {
   if (!state.profileId) selectProfile(null);
@@ -13054,7 +13144,7 @@ function renderSettings() {
     </div>
     <div class="set-row-btns">
       <p class="set-note" id="setVotingAs">Voting as ${esc(p.label)}</p>
-      <button type="button" class="fp-cta" id="setSwitch">Switch profile</button>
+      <button type="button" class="fp-cta" id="setSwitch"${live.enabled ? ' style="display:none"' : ""}>Switch profile</button>
       <button type="button" class="roster-edit" id="setEditMe" aria-label="Edit my name and photo">${PENCIL_SVG}</button>
     </div>
 

@@ -379,9 +379,7 @@ describe("exploreItemsToLivePayload", () => {
     });
 
     expect(payload.flights).toHaveLength(1);
-    // Bucket ids use explore_items UUIDs so Postgres votes FK cleanly.
-    expect(payload.buckets.flights.best_overall).toEqual(["ei-0"]);
-    expect(payload.flights[0]?.exploreItemId).toBe("ei-0");
+    expect(payload.buckets.flights.best_overall).toEqual(["flt-9"]);
     expect(payload.dateMatrix[0]?.datePairId).toBe("d0");
     expect(payload.members[0]?.role).toBe("captain");
   });

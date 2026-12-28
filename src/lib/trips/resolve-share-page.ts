@@ -1,23 +1,19 @@
 /**
  * Server helpers for /t/[code] pages: load Postgres trip metadata for the join UI.
  */
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
-import { isDatabaseConfigured, requireDb, schema } from "@/db";
-import { getAuth, isAuthConfigured } from "@/lib/auth";
-import { GUEST_COOKIE_NAME, verifyGuestIdentity } from "@/lib/guest-session";
-import { resolveTripBySlugOrId } from "@/lib/trips/access";
-import {
-  findActorMembership,
-  type TripActor,
-} from "@/lib/trips/membership";
+import { cache } from "react";
+import { getDb, schema } from "@/db";
+import { GUEST_COOKIE_NAME } from "@/lib/guest-session";
+import { findActorMembership, resolveActorFrom } from "@/lib/trips/membership";
+import { resolveShareLink } from "@/lib/trips/resolve-share";
+import { findTripByShareCode } from "@/lib/trips/share-lookup";
 
 export type ResolvedTripView = {
   id: string;
   slug: string;
-  shareCode: string;
   title: string;
-  name: string;
   destination: string | null;
   startDate: string | null;
   endDate: string | null;
@@ -31,11 +27,9 @@ export type ResolvedTripView = {
     avatarUrl: string | null;
     color: string;
   }>;
-  viewer: {
-    memberId: string;
-    displayName: string;
-    role: string;
-  } | null;
+  viewer: { memberId: string; displayName: string; role: string } | null;
+  suggestedName: string;
+  signedIn: boolean;
 };
 
 const MEMBER_COLORS = [
@@ -49,78 +43,39 @@ const MEMBER_COLORS = [
   "#2BBBAD",
 ];
 
-async function resolveViewerActor(): Promise<{
-  actor: TripActor | null;
-  rawGuest: string | null;
-}> {
-  const cookieStore = await cookies();
-  const rawGuest = cookieStore.get(GUEST_COOKIE_NAME)?.value ?? null;
-
-  if (isAuthConfigured()) {
-    try {
-      const hdrs = await headers();
-      const session = await getAuth().api.getSession({ headers: hdrs });
-      if (session?.user?.id) {
-        return {
-          actor: {
-            kind: "user",
-            userId: session.user.id,
-            displayName: session.user.name || session.user.email || "Traveler",
-          },
-          rawGuest,
-        };
-      }
-    } catch {
-      /* guest ok */
-    }
-  }
-
-  const identity = verifyGuestIdentity(rawGuest);
-  if (identity) {
-    return {
-      actor: {
-        kind: "guest",
-        guestId: identity.guestId,
-        displayName: identity.displayName ?? null,
-      },
-      rawGuest,
-    };
-  }
-  return { actor: null, rawGuest };
-}
+export const loadShareLink = cache(async (code: string) => {
+  const db = getDb();
+  if (!db) return { kind: "unconfigured" as const };
+  return resolveShareLink(code, (raw) => findTripByShareCode(db, raw));
+});
 
 export async function loadResolvedTripView(
-  code: string,
-): Promise<ResolvedTripView | null> {
-  if (!isDatabaseConfigured()) return null;
-
-  const db = requireDb();
-  const trip = await resolveTripBySlugOrId(db, code);
-  if (!trip) return null;
-
-  const members = await db
-    .select()
-    .from(schema.tripMembers)
-    .where(eq(schema.tripMembers.tripId, trip.id));
-
-  const { actor, rawGuest } = await resolveViewerActor();
+  trip: typeof schema.trips.$inferSelect,
+): Promise<ResolvedTripView> {
+  const db = getDb()!;
+  const cookieStore = await cookies();
+  const rawGuest = cookieStore.get(GUEST_COOKIE_NAME)?.value || null;
+  const [members, actor] = await Promise.all([
+    db
+      .select()
+      .from(schema.tripMembers)
+      .where(eq(schema.tripMembers.tripId, trip.id))
+      .orderBy(asc(schema.tripMembers.createdAt)),
+    resolveActorFrom(new Headers(await headers()), rawGuest),
+  ]);
   const membership = await findActorMembership(db, trip.id, actor, rawGuest);
-
   const meta = (trip.metadata || {}) as Record<string, unknown>;
 
   return {
     id: trip.id,
     slug: trip.slug,
-    shareCode: trip.slug,
     title: trip.title,
-    name: trip.title,
     destination: trip.destination,
     startDate: trip.startDate,
     endDate: trip.endDate,
     currency: trip.currency,
     status: trip.status,
-    coverImageUrl:
-      typeof meta.coverImageUrl === "string" ? meta.coverImageUrl : null,
+    coverImageUrl: typeof meta.coverImageUrl === "string" ? meta.coverImageUrl : null,
     members: members.map((m, i) => ({
       id: m.id,
       displayName: m.displayName,
@@ -129,11 +84,9 @@ export async function loadResolvedTripView(
       color: MEMBER_COLORS[i % MEMBER_COLORS.length]!,
     })),
     viewer: membership
-      ? {
-          memberId: membership.id,
-          displayName: membership.displayName,
-          role: membership.role,
-        }
+      ? { memberId: membership.id, displayName: membership.displayName, role: membership.role }
       : null,
+    suggestedName: actor?.displayName || "",
+    signedIn: actor?.kind === "user",
   };
 }

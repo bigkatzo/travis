@@ -1,6 +1,7 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { connection, type NextRequest } from "next/server";
 import { isDatabaseConfigured, requireDb, schema } from "@/db";
+import { getAuth, isAuthConfigured } from "@/lib/auth";
 import {
   computeTripBalances,
   LedgerValidationError,
@@ -9,11 +10,11 @@ import {
   assertNonZeroIntegerCents,
   type LedgerSplit,
 } from "@/lib/ledger/tab";
-import { resolveTripBySlugOrId } from "@/lib/trips/access";
 import {
-  findActorMembership,
-  resolveTripActor,
-} from "@/lib/trips/membership";
+  findTripMembership,
+  resolveTripBySlugOrId,
+} from "@/lib/trips/access";
+import { findActorMembership, hasGuestSession, readGuestCookie } from "@/lib/trips/membership";
 import { isUniqueViolation } from "@/lib/webhooks/verify";
 
 const HEADERS = { "Cache-Control": "no-store" };
@@ -46,21 +47,30 @@ async function requireLedgerAccess(
   request: NextRequest,
   slug: string,
 ): Promise<
-  | { ok: true; tripId: string; memberId: string; actorId: string }
+  | { ok: true; tripId: string; userId: string; guest?: boolean }
   | { ok: false; response: Response }
 > {
   if (!isDatabaseConfigured()) {
     // Demo fallback when Postgres is unset (local / preview without DB).
-    return { ok: true, tripId: slug, memberId: "demo", actorId: "demo" };
+    return { ok: true, tripId: slug, userId: "demo" };
   }
 
-  const { actor, rawGuest } = await resolveTripActor(request);
-  // No Better Auth session and no guest cookie: require identity before trip lookup.
-  if (!actor && !rawGuest) {
+  if (!isAuthConfigured()) {
     return {
       ok: false,
-      response: json({ ok: false, error: "Sign in required" }, 401),
+      response: json(
+        { ok: false, configured: false, error: "Database auth is not configured" },
+        503,
+      ),
     };
+  }
+
+  const session = await getAuth().api.getSession({ headers: request.headers });
+  const userId = session?.user?.id ?? null;
+  const rawGuest = readGuestCookie(request);
+  const guestCookie = hasGuestSession(rawGuest) ? rawGuest : null;
+  if (!userId && !guestCookie) {
+    return { ok: false, response: json({ ok: false, error: "Sign in required" }, 401) };
   }
 
   const db = requireDb();
@@ -69,22 +79,20 @@ async function requireLedgerAccess(
     return { ok: false, response: json({ ok: false, error: "Trip not found" }, 404) };
   }
 
-  const member = await findActorMembership(db, trip.id, actor, rawGuest);
-  if (!member) {
+  const member = userId ? await findTripMembership(db, trip.id, userId) : null;
+  if (member && userId) return { ok: true, tripId: trip.id, userId };
+
+  const guestMember = guestCookie
+    ? await findActorMembership(db, trip.id, null, guestCookie)
+    : null;
+  if (!guestMember) {
     return {
       ok: false,
       response: json({ ok: false, error: "Trip membership required" }, 403),
     };
   }
 
-  const actorId =
-    actor?.kind === "user"
-      ? actor.userId
-      : actor?.kind === "guest"
-        ? actor.guestId
-        : member.id;
-
-  return { ok: true, tripId: trip.id, memberId: member.id, actorId };
+  return { ok: true, tripId: trip.id, userId: guestMember.userId ?? guestMember.id, guest: true };
 }
 
 /**
@@ -210,6 +218,46 @@ export async function POST(
     const db = requireDb();
     const tripId = access.tripId;
 
+    if (access.guest) {
+      const isVoid =
+        entryType === "refund" && idempotencyKey.startsWith(`tab:${tripId}:void:`);
+      if (entryType !== "group_expense" && !isVoid) {
+        return json({ ok: false, error: "Guests can only record group expenses" }, 403);
+      }
+      if (bookingId || body.stripePaymentIntentId || body.stripeRefundId) {
+        return json({ ok: false, error: "Guests can only record group expenses" }, 403);
+      }
+      const roster = await db
+        .select({ id: schema.tripMembers.id })
+        .from(schema.tripMembers)
+        .where(eq(schema.tripMembers.tripId, tripId));
+      const ids = new Set(roster.map((m) => m.id));
+      if (!ids.has(payerMemberId) || splits.some((s) => !ids.has(s.memberId))) {
+        return json({ ok: false, error: "Payer and splits must be trip members" }, 400);
+      }
+      if (isVoid) {
+        const targetId = idempotencyKey.slice(`tab:${tripId}:void:`.length);
+        const [target] = /^[0-9a-f-]{36}$/i.test(targetId)
+          ? await db
+              .select()
+              .from(schema.ledgerEntries)
+              .where(and(eq(schema.ledgerEntries.tripId, tripId), eq(schema.ledgerEntries.id, targetId)))
+              .limit(1)
+          : [];
+        if (
+          !target ||
+          target.entryType !== "group_expense" ||
+          target.payerMemberId !== payerMemberId ||
+          target.currency !== currency ||
+          Math.abs(target.amountCents) !== Math.abs(amountCents) ||
+          JSON.stringify(target.splitsJson.map((s) => [s.memberId, s.amountCents])) !==
+            JSON.stringify(splits.map((s) => [s.memberId, s.amountCents]))
+        ) {
+          return json({ ok: false, error: "Reversal must match the original expense" }, 400);
+        }
+      }
+    }
+
     let inserted: typeof schema.ledgerEntries.$inferSelect;
     try {
       const [row] = await db
@@ -241,6 +289,9 @@ export async function POST(
         .where(eq(schema.ledgerEntries.idempotencyKey, idempotencyKey))
         .limit(1);
       if (!existing) throw error;
+      if (existing.tripId !== tripId) {
+        return json({ ok: false, error: "idempotencyKey is already in use" }, 409);
+      }
       inserted = existing;
     }
 

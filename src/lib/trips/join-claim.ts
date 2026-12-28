@@ -1,42 +1,47 @@
 /**
- * Guest join + account claim logic for Wave 2 multiplayer.
+ * Guest join and account claim logic for multiplayer trips.
  */
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { TravisDb, TravisTx } from "@/db";
 import { schema } from "@/db";
 import {
-  createGuestToken,
-  hashGuestToken,
+  guestTokenMatches,
   resolveGuestIdentity,
-  signGuestIdentity,
-  signGuestSession,
   verifyGuestIdentity,
   verifyGuestSession,
-  guestTokenMatches,
 } from "@/lib/guest-session";
-import { resolveTripBySlugOrId, findTripMembership, isUuid } from "@/lib/trips/access";
-import { planGuestClaimMigrations } from "@/lib/trips/membership";
+import { findTripMembership, isUuid, resolveTripBySlugOrId } from "@/lib/trips/access";
 import { ensureGuestOwnerUser } from "@/lib/trips/persist";
+import { isUniqueViolation } from "@/lib/webhooks/verify";
+
+type Trip = typeof schema.trips.$inferSelect;
+type Member = typeof schema.tripMembers.$inferSelect;
+type ClaimedRole = "captain" | "member";
+
+export const DISPLAY_NAME_MAX = 48;
+
+export function normalizeDisplayName(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return raw.replace(/\s+/g, " ").trim().slice(0, DISPLAY_NAME_MAX);
+}
+
+function claimedRole(role: string): ClaimedRole {
+  return role === "captain" ? "captain" : "member";
+}
 
 export type JoinTripResult =
   | {
       ok: true;
-      trip: typeof schema.trips.$inferSelect;
-      member: typeof schema.tripMembers.$inferSelect;
+      trip: Trip;
+      member: Member;
       alreadyJoined: boolean;
       cookieValue: string | null;
-      cookieKind: "identity" | "trip_join" | null;
     }
   | { ok: false; status: number; error: string };
 
-function isUniqueViolation(error: unknown): boolean {
-  const err = error as { code?: string; cause?: { code?: string } } | null;
-  return err?.code === "23505" || err?.cause?.code === "23505";
-}
-
 /**
  * Join a trip with a display name (no sign-in wall).
- * Prefer Better Auth user when present; otherwise mint/reuse travis_guest identity.
+ * Signed-in users join as themselves; guests reuse or mint a travis_guest identity.
  */
 export async function joinTripBySlug(
   db: TravisDb,
@@ -44,11 +49,10 @@ export async function joinTripBySlug(
     slug: string;
     displayName: string;
     userId?: string | null;
-    userDisplayName?: string | null;
     rawGuestCookie?: string | null;
   },
 ): Promise<JoinTripResult> {
-  const displayName = input.displayName.trim();
+  const displayName = normalizeDisplayName(input.displayName);
   if (!displayName) {
     return { ok: false, status: 400, error: "displayName is required" };
   }
@@ -56,125 +60,137 @@ export async function joinTripBySlug(
   const trip = await resolveTripBySlugOrId(db, input.slug);
   if (!trip) return { ok: false, status: 404, error: "Trip not found" };
 
+  const userId = input.userId || null;
+  const existingGuest = verifyGuestIdentity(input.rawGuestCookie);
+
+  if (userId) {
+    const existing = await findTripMembership(db, trip.id, userId);
+    if (existing) {
+      return { ok: true, trip, member: existing, alreadyJoined: true, cookieValue: null };
+    }
+    if (existingGuest) {
+      const guestSeat = await findTripMembership(db, trip.id, existingGuest.guestId);
+      if (guestSeat) {
+        return { ok: true, trip, member: guestSeat, alreadyJoined: true, cookieValue: null };
+      }
+    }
+  }
+
+  const legacy = verifyGuestSession(input.rawGuestCookie);
+  if (!userId && legacy && legacy.tripId === trip.id && isUuid(legacy.memberId)) {
+    const [seat] = await db
+      .select()
+      .from(schema.tripMembers)
+      .where(and(eq(schema.tripMembers.tripId, trip.id), eq(schema.tripMembers.id, legacy.memberId)))
+      .limit(1);
+    if (seat && !seat.userId && guestTokenMatches(legacy.token, seat.guestTokenHash)) {
+      return { ok: true, trip, member: seat, alreadyJoined: true, cookieValue: null };
+    }
+  }
+
+  const guest = userId ? null : resolveGuestIdentity(input.rawGuestCookie, displayName);
+  const actorId = userId ?? guest!.identity.guestId;
+  const cookieValue = guest?.cookieValue ?? null;
+
   try {
     return await db.transaction(async (tx): Promise<JoinTripResult> => {
-      if (input.userId) {
-        const existing = await findTripMembership(tx, trip.id, input.userId);
-        if (existing) {
-          return {
-            ok: true,
-            trip,
-            member: existing,
-            alreadyJoined: true,
-            cookieValue: null,
-            cookieKind: null,
-          };
-        }
-        const [member] = await tx
-          .insert(schema.tripMembers)
-          .values({
-            tripId: trip.id,
-            userId: input.userId,
-            displayName,
-            role: "member",
-            partySize: 1,
-            claimedAt: new Date(),
-          })
-          .returning();
-        return {
-          ok: true,
-          trip,
-          member,
-          alreadyJoined: false,
-          cookieValue: null,
-          cookieKind: null,
-        };
-      }
+      if (guest) await ensureGuestOwnerUser(tx, actorId, displayName);
 
-      const resolved = resolveGuestIdentity(input.rawGuestCookie, displayName);
-      await ensureGuestOwnerUser(tx, resolved.identity.guestId, displayName);
-
-      const existing = await findTripMembership(tx, trip.id, resolved.identity.guestId);
+      const existing = await findTripMembership(tx, trip.id, actorId);
       if (existing) {
-        let member = existing;
-        if (existing.displayName !== displayName) {
-          const [updated] = await tx
-            .update(schema.tripMembers)
-            .set({ displayName, updatedAt: new Date() })
-            .where(eq(schema.tripMembers.id, existing.id))
-            .returning();
-          member = updated ?? existing;
-        }
-        return {
-          ok: true,
-          trip,
-          member,
-          alreadyJoined: true,
-          cookieValue: resolved.cookieValue,
-          cookieKind: "identity",
-        };
+        return { ok: true, trip, member: existing, alreadyJoined: true, cookieValue };
       }
 
       const [member] = await tx
         .insert(schema.tripMembers)
         .values({
           tripId: trip.id,
-          userId: resolved.identity.guestId,
+          userId: actorId,
           displayName,
           role: "member",
           partySize: 1,
-          claimedAt: null,
+          claimedAt: userId ? new Date() : null,
         })
         .returning();
 
-      return {
-        ok: true,
-        trip,
-        member,
-        alreadyJoined: false,
-        cookieValue: resolved.cookieValue,
-        cookieKind: "identity",
-      };
+      return { ok: true, trip, member, alreadyJoined: false, cookieValue };
     });
   } catch (error) {
-    if (isUniqueViolation(error)) {
-      // Race: membership already exists for this actor.
-      const actorId = input.userId || verifyGuestIdentity(input.rawGuestCookie)?.guestId;
-      if (actorId) {
-        const existing = await findTripMembership(db, trip.id, actorId);
-        if (existing) {
-          return {
-            ok: true,
-            trip,
-            member: existing,
-            alreadyJoined: true,
-            cookieValue: null,
-            cookieKind: null,
-          };
-        }
-      }
-      return { ok: false, status: 409, error: "Already a member of this trip" };
-    }
-    throw error;
+    if (!isUniqueViolation(error)) throw error;
+    const existing = await findTripMembership(db, trip.id, actorId);
+    if (!existing) return { ok: false, status: 409, error: "Already a member of this trip" };
+    return { ok: true, trip, member: existing, alreadyJoined: true, cookieValue };
   }
 }
 
 export type ClaimTripsResult =
   | {
       ok: true;
-      claimed: Array<{
-        tripId: string;
-        memberId: string;
-        role: "captain" | "member";
-      }>;
-      skipped: Array<{ tripId: string; memberId: string; reason: string }>;
+      claimed: Array<{ tripId: string; memberId: string; role: ClaimedRole }>;
+      merged: Array<{ tripId: string; memberId: string; role: ClaimedRole }>;
       clearGuestCookie: boolean;
     }
   | { ok: false; status: number; error: string };
 
+/** Fold a duplicate guest seat into the user's existing seat on the same trip. */
+async function mergeGuestSeat(tx: TravisTx, guestSeat: Member, userSeat: Member): Promise<Member> {
+  const tripId = guestSeat.tripId;
+  const userVotes = await tx
+    .select({ exploreItemId: schema.votes.exploreItemId })
+    .from(schema.votes)
+    .where(and(eq(schema.votes.tripId, tripId), eq(schema.votes.memberId, userSeat.id)));
+  const taken = new Set(userVotes.map((v) => v.exploreItemId));
+
+  const guestVotes = await tx
+    .select()
+    .from(schema.votes)
+    .where(and(eq(schema.votes.tripId, tripId), eq(schema.votes.memberId, guestSeat.id)));
+  const movable = guestVotes.filter((v) => !taken.has(v.exploreItemId)).map((v) => v.id);
+  if (movable.length) {
+    await tx
+      .update(schema.votes)
+      .set({ memberId: userSeat.id })
+      .where(and(eq(schema.votes.tripId, tripId), inArray(schema.votes.id, movable)));
+  }
+
+  const entries = await tx
+    .select()
+    .from(schema.ledgerEntries)
+    .where(eq(schema.ledgerEntries.tripId, tripId));
+  for (const entry of entries) {
+    const splits = entry.splitsJson || [];
+    const touches =
+      entry.payerMemberId === guestSeat.id || splits.some((s) => s.memberId === guestSeat.id);
+    if (!touches) continue;
+    const byMember = new Map<string, number>();
+    for (const split of splits) {
+      const id = split.memberId === guestSeat.id ? userSeat.id : split.memberId;
+      byMember.set(id, (byMember.get(id) ?? 0) + split.amountCents);
+    }
+    await tx
+      .update(schema.ledgerEntries)
+      .set({
+        payerMemberId: entry.payerMemberId === guestSeat.id ? userSeat.id : entry.payerMemberId,
+        splitsJson: [...byMember].map(([memberId, amountCents]) => ({ memberId, amountCents })),
+      })
+      .where(eq(schema.ledgerEntries.id, entry.id));
+  }
+
+  await tx.delete(schema.tripMembers).where(eq(schema.tripMembers.id, guestSeat.id));
+
+  const role: ClaimedRole =
+    guestSeat.role === "captain" || userSeat.role === "captain" ? "captain" : "member";
+  const [updated] = await tx
+    .update(schema.tripMembers)
+    .set({ role, updatedAt: new Date() })
+    .where(eq(schema.tripMembers.id, userSeat.id))
+    .returning();
+  return updated ?? { ...userSeat, role };
+}
+
 /**
  * Migrate trip_members bound to the current travis_guest cookie onto a real userId.
- * Handles Wave 1 identity cookies (userId = guestId) and trip-join cookies.
+ * Handles identity cookies (userId = guestId) and legacy trip-join cookies.
  */
 export async function claimGuestTrips(
   db: TravisDb,
@@ -184,197 +200,76 @@ export async function claimGuestTrips(
   if (!userId) return { ok: false, status: 401, error: "Sign in required" };
 
   const identity = verifyGuestIdentity(input.rawGuestCookie);
-  const tripJoin = verifyGuestSession(input.rawGuestCookie);
-
-  if (!identity && !tripJoin) {
-    return {
-      ok: true,
-      claimed: [],
-      skipped: [],
-      clearGuestCookie: false,
-    };
+  const legacy = verifyGuestSession(input.rawGuestCookie);
+  if (!identity && !legacy) {
+    return { ok: true, claimed: [], merged: [], clearGuestCookie: false };
   }
 
   return db.transaction(async (tx): Promise<ClaimTripsResult> => {
-    const claimed: Array<{
-      tripId: string;
-      memberId: string;
-      role: "captain" | "member";
-    }> = [];
-    const skipped: Array<{ tripId: string; memberId: string; reason: string }> = [];
+    const claimed: Array<{ tripId: string; memberId: string; role: ClaimedRole }> = [];
+    const merged: Array<{ tripId: string; memberId: string; role: ClaimedRole }> = [];
 
+    let seats: Member[] = [];
     if (identity) {
-      const guestMembers = await tx
-        .select()
-        .from(schema.tripMembers)
-        .where(eq(schema.tripMembers.userId, identity.guestId));
-
-      if (guestMembers.length) {
-        const tripIds = [...new Set(guestMembers.map((m) => m.tripId))];
-        const existingUserRows = await tx
+      if (identity.guestId !== userId) {
+        seats = await tx
           .select()
           .from(schema.tripMembers)
-          .where(
-            and(
-              inArray(schema.tripMembers.tripId, tripIds),
-              eq(schema.tripMembers.userId, userId),
-            ),
-          );
-        const existingByTrip = new Map(existingUserRows.map((m) => [m.tripId, m.id]));
-        const plan = planGuestClaimMigrations(guestMembers, existingByTrip, userId);
-
-        for (const step of plan) {
-          if (step.skip) {
-            skipped.push({
-              tripId: step.tripId,
-              memberId: step.memberId,
-              reason: "already_member",
-            });
-            continue;
-          }
-          const now = new Date();
-          const [updated] = await tx
-            .update(schema.tripMembers)
-            .set({
-              userId,
-              role: step.nextRole,
-              claimedAt: now,
-              guestTokenHash: null,
-              updatedAt: now,
-            })
-            .where(
-              and(
-                eq(schema.tripMembers.id, step.memberId),
-                eq(schema.tripMembers.userId, identity.guestId),
-              ),
-            )
-            .returning();
-          if (updated) {
-            claimed.push({
-              tripId: updated.tripId,
-              memberId: updated.id,
-              role: step.nextRole,
-            });
-          }
-        }
-
-        // Also migrate trip ownership from shadow guest user when applicable.
-        await tx
-          .update(schema.trips)
-          .set({ ownerUserId: userId, updatedAt: new Date() })
-          .where(eq(schema.trips.ownerUserId, identity.guestId));
+          .where(eq(schema.tripMembers.userId, identity.guestId))
+          .for("update");
       }
-    }
-
-    if (tripJoin && isUuid(tripJoin.tripId) && isUuid(tripJoin.memberId)) {
-      const [member] = await tx
+    } else if (legacy && isUuid(legacy.tripId) && isUuid(legacy.memberId)) {
+      const [seat] = await tx
         .select()
         .from(schema.tripMembers)
         .where(
           and(
-            eq(schema.tripMembers.tripId, tripJoin.tripId),
-            eq(schema.tripMembers.id, tripJoin.memberId),
+            eq(schema.tripMembers.tripId, legacy.tripId),
+            eq(schema.tripMembers.id, legacy.memberId),
           ),
         )
         .for("update");
-
-      if (!member) {
-        skipped.push({
-          tripId: tripJoin.tripId,
-          memberId: tripJoin.memberId,
-          reason: "member_not_found",
-        });
-      } else if (member.userId === userId) {
-        skipped.push({
-          tripId: member.tripId,
-          memberId: member.id,
-          reason: "already_claimed",
-        });
-      } else if (member.userId) {
-        skipped.push({
-          tripId: member.tripId,
-          memberId: member.id,
-          reason: "claimed_by_other",
-        });
-      } else if (!guestTokenMatches(tripJoin.token, member.guestTokenHash)) {
-        skipped.push({
-          tripId: member.tripId,
-          memberId: member.id,
-          reason: "invalid_guest_session",
-        });
-      } else {
-        const [existing] = await tx
-          .select({ id: schema.tripMembers.id })
-          .from(schema.tripMembers)
-          .where(
-            and(
-              eq(schema.tripMembers.tripId, member.tripId),
-              eq(schema.tripMembers.userId, userId),
-            ),
-          )
-          .limit(1);
-        if (existing) {
-          skipped.push({
-            tripId: member.tripId,
-            memberId: member.id,
-            reason: "already_member",
-          });
-        } else {
-          const now = new Date();
-          const nextRole: "captain" | "member" =
-            member.role === "captain" ? "captain" : "member";
-          const [updated] = await tx
-            .update(schema.tripMembers)
-            .set({
-              userId,
-              role: nextRole,
-              claimedAt: now,
-              guestTokenHash: null,
-              updatedAt: now,
-            })
-            .where(and(eq(schema.tripMembers.id, member.id), isNull(schema.tripMembers.userId)))
-            .returning();
-          if (updated) {
-            claimed.push({
-              tripId: updated.tripId,
-              memberId: updated.id,
-              role: nextRole,
-            });
-          }
-        }
+      if (seat && !seat.userId && guestTokenMatches(legacy.token, seat.guestTokenHash)) {
+        seats = [seat];
       }
     }
 
-    return {
-      ok: true,
-      claimed,
-      skipped,
-      clearGuestCookie: Boolean(identity || tripJoin),
-    };
+    for (const seat of seats) {
+      const [existing] = await tx
+        .select()
+        .from(schema.tripMembers)
+        .where(and(eq(schema.tripMembers.tripId, seat.tripId), eq(schema.tripMembers.userId, userId)))
+        .limit(1);
+      if (existing) {
+        const kept = await mergeGuestSeat(tx, seat, existing);
+        merged.push({ tripId: kept.tripId, memberId: kept.id, role: claimedRole(kept.role) });
+        continue;
+      }
+
+      const now = new Date();
+      const role = claimedRole(seat.role);
+      const [updated] = await tx
+        .update(schema.tripMembers)
+        .set({ userId, role, claimedAt: now, guestTokenHash: null, updatedAt: now })
+        .where(
+          and(
+            eq(schema.tripMembers.id, seat.id),
+            identity
+              ? eq(schema.tripMembers.userId, identity.guestId)
+              : isNull(schema.tripMembers.userId),
+          ),
+        )
+        .returning();
+      if (updated) claimed.push({ tripId: updated.tripId, memberId: updated.id, role });
+    }
+
+    if (identity && identity.guestId !== userId) {
+      await tx
+        .update(schema.trips)
+        .set({ ownerUserId: userId, updatedAt: new Date() })
+        .where(eq(schema.trips.ownerUserId, identity.guestId));
+    }
+
+    return { ok: true, claimed, merged, clearGuestCookie: true };
   });
 }
-
-/** Test helper: build a trip-join cookie value after a guest member insert. */
-export function mintTripJoinCookie(input: {
-  tripId: string;
-  memberId: string;
-  token?: string;
-}): { token: string; cookieValue: string; tokenHash: string } {
-  const token = input.token || createGuestToken();
-  return {
-    token,
-    tokenHash: hashGuestToken(token),
-    cookieValue: signGuestSession({
-      tripId: input.tripId,
-      memberId: input.memberId,
-      token,
-    }),
-  };
-}
-
-export function mintIdentityCookie(guestId: string, displayName?: string): string {
-  return signGuestIdentity({ guestId, displayName });
-}
-
-/** Expose tx type for tests that need to mock transactions. */
-export type JoinClaimTx = TravisTx;

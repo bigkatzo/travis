@@ -1,13 +1,13 @@
 import { connection, type NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, requireDb } from "@/db";
-import { getAuth, isAuthConfigured } from "@/lib/auth";
 import {
   GUEST_COOKIE_NAME,
   GUEST_SESSION_TTL_SECONDS,
   guestCookieOptions,
 } from "@/lib/guest-session";
-import { MADRID_SHARE_CODE, codesMatch } from "@/lib/share-code";
-import { joinTripBySlug } from "@/lib/trips/join-claim";
+import { joinTripBySlug, normalizeDisplayName } from "@/lib/trips/join-claim";
+import { resolveTripActor } from "@/lib/trips/membership";
+import { isMadridDemoCode } from "@/lib/trips/resolve-share";
 
 const HEADERS = { "Cache-Control": "no-store" };
 
@@ -17,7 +17,7 @@ function json(data: Record<string, unknown>, status = 200) {
 
 /**
  * POST /api/trips/[slug]/join
- * Zero-wall friend join: display name + travis_guest cookie, upserts member role.
+ * Zero-wall friend join: display name + travis_guest cookie, upserts a member seat.
  */
 export async function POST(
   request: NextRequest,
@@ -28,63 +28,36 @@ export async function POST(
   const slug = (rawSlug ?? "").trim();
   if (!slug) return json({ ok: false, error: "Missing trip slug" }, 400);
 
-  if (codesMatch(slug, MADRID_SHARE_CODE)) {
+  if (isMadridDemoCode(slug)) {
     return json(
-      {
-        ok: false,
-        demo: true,
-        error: "Canonical Madrid demo uses the local profile picker",
-      },
+      { ok: false, demo: true, error: "Canonical Madrid demo uses the local profile picker" },
       400,
     );
   }
 
   if (!isDatabaseConfigured()) {
-    return json(
-      { ok: false, configured: false, error: "Database is not configured" },
-      503,
-    );
+    return json({ ok: false, configured: false, error: "Database is not configured" }, 503);
   }
 
-  let body: { displayName?: unknown } = {};
-  try {
-    body = (await request.json()) as { displayName?: unknown };
-  } catch {
+  const body = (await request.json().catch(() => null)) as { displayName?: unknown } | null;
+  if (!body || typeof body !== "object") {
     return json({ ok: false, error: "Invalid JSON body" }, 400);
   }
 
-  const displayName =
-    typeof body.displayName === "string" ? body.displayName.trim() : "";
-  if (!displayName) {
-    return json({ ok: false, error: "displayName is required" }, 400);
-  }
-
-  let userId: string | null = null;
-  let userDisplayName: string | null = null;
-  if (isAuthConfigured()) {
-    try {
-      const session = await getAuth().api.getSession({ headers: request.headers });
-      if (session?.user?.id) {
-        userId = session.user.id;
-        userDisplayName = session.user.name || session.user.email || null;
-      }
-    } catch {
-      /* guest join still allowed */
-    }
-  }
-
   try {
+    const { actor, rawGuest } = await resolveTripActor(request);
+    const displayName =
+      normalizeDisplayName(body.displayName) ||
+      (actor?.kind === "user" ? normalizeDisplayName(actor.displayName) : "");
+    if (!displayName) return json({ ok: false, error: "displayName is required" }, 400);
+
     const result = await joinTripBySlug(requireDb(), {
       slug,
       displayName,
-      userId,
-      userDisplayName,
-      rawGuestCookie: request.cookies.get(GUEST_COOKIE_NAME)?.value ?? null,
+      userId: actor?.kind === "user" ? actor.userId : null,
+      rawGuestCookie: rawGuest,
     });
-
-    if (!result.ok) {
-      return json({ ok: false, error: result.error }, result.status);
-    }
+    if (!result.ok) return json({ ok: false, error: result.error }, result.status);
 
     const response = json(
       {
@@ -106,7 +79,6 @@ export async function POST(
           tripId: result.member.tripId,
           displayName: result.member.displayName,
           role: result.member.role,
-          userId: result.member.userId,
         },
       },
       result.alreadyJoined ? 200 : 201,

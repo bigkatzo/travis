@@ -59,43 +59,6 @@ vi.mock("@/lib/trips/access", () => ({
   assertBookingMutator: (...args: unknown[]) => assertBookingMutatorMock(...args),
 }));
 
-vi.mock("@/lib/trips/membership", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/trips/membership")>(
-    "@/lib/trips/membership",
-  );
-  return {
-    ...actual,
-    resolveTripActor: async (request: { cookies?: { get?: (name: string) => { value?: string } | undefined } }) => {
-      const rawGuest =
-        typeof request.cookies?.get === "function"
-          ? (request.cookies.get("travis_guest")?.value ?? null)
-          : null;
-      const session = await getSessionMock({ headers: new Headers() });
-      if (session?.user?.id) {
-        return {
-          actor: {
-            kind: "user" as const,
-            userId: session.user.id as string,
-            displayName: "Tester",
-          },
-          rawGuest,
-        };
-      }
-      return { actor: null, rawGuest };
-    },
-    findActorMembership: async (
-      _db: unknown,
-      tripId: string,
-      actor: { kind: string; userId?: string; guestId?: string } | null,
-    ) => {
-      if (!actor) return null;
-      const userId = actor.kind === "user" ? actor.userId : actor.guestId;
-      if (!userId) return null;
-      return findTripMembershipMock(_db, tripId, userId);
-    },
-  };
-});
-
 vi.mock("@/lib/payments/stripe", () => ({
   isStripeConfigured: () => isStripeConfiguredMock(),
 }));

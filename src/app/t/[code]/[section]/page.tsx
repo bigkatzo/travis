@@ -3,16 +3,19 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { NOINDEX_ROBOTS } from "@/lib/seo";
-import { isValidShareCodeFormat } from "@/lib/share-code";
+import { isValidShareCodeFormat, MADRID_SHARE_CODE } from "@/lib/share-code";
 import {
   invitePosterDescription,
   invitePosterTitle,
   inviteTabTitle,
   resolveTripInvitePoster,
 } from "@/lib/trip-invite-og";
-import { classifyShareCode } from "@/lib/trips/resolve-share";
-import { loadResolvedTripView } from "@/lib/trips/resolve-share-page";
+import { isDatabaseConfigured } from "@/db";
+import { TripNotFoundScreen } from "@/components/brand/TripNotFoundScreen";
+import { isMadridDemoCode } from "@/lib/trips/resolve-share";
+import { loadResolvedTripView, loadShareLink } from "@/lib/trips/resolve-share-page";
 import JoinByCodePage from "../join-client";
+import { LiveTrip } from "../live-trip";
 
 const TRIP_SECTIONS = new Set(["explore", "plan", "tab", "votes"]);
 
@@ -22,20 +25,15 @@ type Props = {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { code, section } = await params;
-  if (!TRIP_SECTIONS.has(section) || !isValidShareCodeFormat(code)) {
+  if (TRIP_SECTIONS.has(section) && isDatabaseConfigured() && !isMadridDemoCode(code)) {
+    const link = await loadShareLink(code);
+    if (link.kind !== "trip") return { title: "Trip not found", robots: NOINDEX_ROBOTS };
+    return { title: link.trip.title, robots: NOINDEX_ROBOTS };
+  }
+  if (!TRIP_SECTIONS.has(section) || (!isValidShareCodeFormat(code) && !isMadridDemoCode(code))) {
     return { title: "Not found", robots: NOINDEX_ROBOTS };
   }
-  const decision = classifyShareCode(code);
-  if (decision.kind === "postgres_lookup" && decision.code) {
-    const trip = await loadResolvedTripView(decision.code);
-    if (!trip) return { title: "Trip not found", robots: NOINDEX_ROBOTS };
-    return {
-      title: trip.title,
-      description: trip.destination || "Plan together on Travis",
-      robots: NOINDEX_ROBOTS,
-    };
-  }
-  const poster = resolveTripInvitePoster(code);
+  const poster = resolveTripInvitePoster(isValidShareCodeFormat(code) ? code : MADRID_SHARE_CODE);
   return {
     title: inviteTabTitle(poster),
     description: invitePosterDescription(poster),
@@ -53,35 +51,30 @@ function Fallback() {
 }
 
 async function SectionGate({ params }: Props) {
-  const { code: raw, section } = await params;
-  if (!TRIP_SECTIONS.has(section) || !isValidShareCodeFormat(raw)) {
+  const { code, section } = await params;
+  if (!TRIP_SECTIONS.has(section)) notFound();
+  if (isMadridDemoCode(code)) {
+    return (
+      <JoinByCodePage
+        code={isValidShareCodeFormat(code) ? code : MADRID_SHARE_CODE}
+        initialTab={section}
+      />
+    );
+  }
+  if (isDatabaseConfigured()) {
+    const link = await loadShareLink(code);
+    if (link.kind !== "trip") return <TripNotFoundScreen />;
+    return <LiveTrip trip={await loadResolvedTripView(link.trip)} tab={section} />;
+  }
+  if (!isValidShareCodeFormat(code)) {
     notFound();
   }
-
-  const decision = classifyShareCode(raw);
-  if (decision.kind === "invalid" || !decision.code) notFound();
-
-  if (decision.kind === "madrid_demo") {
-    return <JoinByCodePage code={decision.code} initialTab={section} />;
-  }
-
-  const trip = await loadResolvedTripView(decision.code);
-  if (!trip) notFound();
-
-  return (
-    <JoinByCodePage
-      code={decision.code}
-      initialTab={section}
-      initialTrip={trip}
-      initialViewer={trip.viewer}
-    />
-  );
+  return <JoinByCodePage code={code} initialTab={section} />;
 }
 
 /**
  * Soft-nav / bot fallback for `/t/<code>/<section>`.
- * Madrid hard-nav still rewrites to the plan shell in proxy.ts.
- * Other codes resolve against Postgres (or 404).
+ * Humans hard-navigating valid sections are rewritten to the plan shell in proxy.ts.
  */
 export default function TripSectionPage({ params }: Props) {
   return (

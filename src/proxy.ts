@@ -1,11 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { getDb } from "@/db";
 import { isValidShareCodeFormat } from "@/lib/share-code";
-import { shouldRewriteShareCodeToPlanShell } from "@/lib/trips/resolve-share";
+import { resolveShareLink, TRIP_NOT_FOUND_PATH } from "@/lib/trips/resolve-share";
+import { findTripByShareCode } from "@/lib/trips/share-lookup";
 
 /**
- * Humans: rewrite only the canonical Madrid demo `/t/<code>` → plan workspace
- * (URL bar stays on the `/t/...` path). All other codes fall through to App Router
- * for Postgres resolution (real trip view or branded Trip not found 404).
+ * Madrid demo: humans rewrite `/t/<code>` and `/t/<code>/(explore|plan|tab|votes)`
+ * to the plan workspace (URL bar stays on the `/t/...` path).
+ * Other codes are checked against Postgres here so missing trips get a real
+ * HTTP 404 before the page shell streams. Found trips render in App Router.
  * Crawlers: App Router for generateMetadata / OG.
  */
 const BOT_UA =
@@ -13,12 +16,25 @@ const BOT_UA =
 
 const TRIP_SECTIONS = new Set(["explore", "plan", "tab", "votes"]);
 
-export function proxy(request: NextRequest) {
+function tripNotFound(request: NextRequest) {
+  const url = request.nextUrl.clone();
+  url.pathname = TRIP_NOT_FOUND_PATH;
+  url.search = "";
+  return NextResponse.rewrite(url, { status: 404 });
+}
+
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const match = pathname.match(
     /^\/t\/([A-Za-z0-9_-]+)(?:\/([A-Za-z0-9_-]+))?\/?$/,
   );
-  if (!match) return NextResponse.next();
+  if (!match) {
+    const odd = pathname.match(/^\/t\/([^/]+)(?:\/([^/]+))?\/?$/);
+    if (odd && (!odd[2] || TRIP_SECTIONS.has(odd[2])) && getDb()) {
+      return tripNotFound(request);
+    }
+    return NextResponse.next();
+  }
 
   const code = match[1];
   const section = match[2] || null;
@@ -28,9 +44,24 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  if (!isValidShareCodeFormat(code)) {
+  const db = getDb();
+  // Without Postgres, local demo-store trips keep their previous behavior.
+  if (!db && !isValidShareCodeFormat(code)) {
+    const local = await resolveShareLink(code, async () => null);
+    if (local.kind !== "madrid_demo") return NextResponse.next();
+  }
+
+  let resolution;
+  try {
+    resolution = db
+      ? await resolveShareLink(code, (raw) => findTripByShareCode(db, raw))
+      : await resolveShareLink(code, async (raw) => ({ slug: raw }));
+  } catch (error) {
+    console.error("[travis/proxy/trip]", error);
     return NextResponse.next();
   }
+
+  if (resolution.kind === "not_found") return tripNotFound(request);
 
   const ua = request.headers.get("user-agent") || "";
   if (BOT_UA.test(ua)) {
@@ -43,9 +74,7 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Only Madrid keeps the hard-nav rewrite to the static plan shell.
-  // Real Postgres trips (and unknown codes) resolve in App Router.
-  if (!shouldRewriteShareCodeToPlanShell(code)) {
+  if (resolution.kind === "trip" && db) {
     return NextResponse.next();
   }
 

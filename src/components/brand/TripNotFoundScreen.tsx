@@ -1,14 +1,7 @@
-import type { Metadata } from "next";
 import { BrandErrorScreen } from "@/components/brand/BrandErrorScreen";
 import { tripNotFoundCopy } from "@/lib/trips/resolve-share";
 
-export const metadata: Metadata = {
-  title: "Trip not found",
-  description: "That invite link is missing or expired.",
-  robots: { index: false, follow: false },
-};
-
-export default function TripNotFound() {
+export function TripNotFoundScreen() {
   const copy = tripNotFoundCopy();
   return (
     <BrandErrorScreen

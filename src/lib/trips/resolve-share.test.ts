@@ -1,47 +1,85 @@
-import { describe, expect, it } from "vitest";
-import { MADRID_SHARE_CODE } from "@/lib/share-code";
-import {
-  classifyShareCode,
-  shouldRewriteShareCodeToPlanShell,
-  tripNotFoundCopy,
-} from "./resolve-share";
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { schema } from "@/db";
+import { createFakeDb } from "@/lib/trips/testing/fake-db";
 
-describe("classifyShareCode", () => {
-  it("marks Madrid as the static demo (rewrite to plan shell)", () => {
-    expect(classifyShareCode(MADRID_SHARE_CODE)).toEqual({
-      kind: "madrid_demo",
-      code: MADRID_SHARE_CODE,
-    });
-    expect(classifyShareCode("MADR27")).toEqual({
-      kind: "madrid_demo",
-      code: MADRID_SHARE_CODE,
-    });
-    expect(shouldRewriteShareCodeToPlanShell("mad-9k4x7p2q")).toBe(true);
-  });
+const state = vi.hoisted(() => ({ db: null as unknown }));
 
-  it("routes other valid codes to Postgres lookup (no Madrid fallback)", () => {
-    const decision = classifyShareCode("bcn-2k8n4p7q");
-    expect(decision.kind).toBe("postgres_lookup");
-    expect(decision.code).toBe("bcn-2k8n4p7q");
-    expect(shouldRewriteShareCodeToPlanShell("bcn-2k8n4p7q")).toBe(false);
-  });
-
-  it("rejects invalid formats", () => {
-    expect(classifyShareCode("")).toEqual({ kind: "invalid", code: null });
-    expect(classifyShareCode("??")).toEqual({ kind: "invalid", code: null });
-    expect(classifyShareCode("not a code")).toEqual({ kind: "invalid", code: null });
-    expect(shouldRewriteShareCodeToPlanShell("nope")).toBe(false);
-  });
+vi.mock("@/db", async () => {
+  const actual = await import("@/db/schema");
+  return {
+    schema: actual,
+    getDb: () => state.db,
+    requireDb: () => state.db,
+    isDatabaseConfigured: () => Boolean(state.db),
+  };
 });
 
-describe("tripNotFoundCopy", () => {
-  it("returns Travis-branded 404 copy without em dashes", () => {
+import { proxy } from "@/proxy";
+import { classifyShareCode, resolveShareLink, tripNotFoundCopy } from "@/lib/trips/resolve-share";
+import { findTripByShareCode } from "@/lib/trips/share-lookup";
+
+const CODE = "bcn-2k8n4p7q";
+
+describe("/t/<code> resolution", () => {
+  let fake: ReturnType<typeof createFakeDb>;
+
+  beforeEach(() => {
+    fake = createFakeDb();
+    fake.rows(schema.trips).push(
+      { id: "t1", slug: CODE, title: "Barcelona" },
+      { id: "t2", slug: "lisbon-spring", title: "Lisbon" },
+    );
+    state.db = fake.asDb;
+  });
+
+  const resolve = (code: string) => resolveShareLink(code, (raw) => findTripByShareCode(fake.asDb, raw));
+  const visit = (path: string, ua = "Mozilla/5.0") =>
+    proxy(new NextRequest(`http://localhost${path}`, { headers: { "user-agent": ua } }));
+
+  it("keeps the Madrid demo codes on the demo path", async () => {
+    for (const code of ["mad-9k4x7p2q", "MADR27", "rafa-maia-madrid-2027"]) {
+      expect(classifyShareCode(code).kind).toBe("madrid_demo");
+      const res = await visit(`/t/${code}`);
+      expect(res.headers.get("x-middleware-rewrite")).toContain("/plan/index.html");
+    }
+    const section = await visit("/t/mad-9k4x7p2q/tab");
+    expect(section.headers.get("x-middleware-rewrite")).toContain("/plan/index.html");
+  });
+
+  it("resolves stored share codes and slugs", async () => {
+    await expect(resolve(CODE)).resolves.toMatchObject({ kind: "trip", code: CODE });
+    await expect(resolve("BCN2K8N4P7Q")).resolves.toMatchObject({ kind: "trip", code: CODE });
+    await expect(resolve("lisbon-spring")).resolves.toMatchObject({ kind: "trip", code: "lisbon-spring" });
+    const res = await visit(`/t/${CODE}`);
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("returns 404 for unknown or malformed codes", async () => {
+    await expect(resolve("zzz-22222222")).resolves.toEqual({ kind: "not_found" });
+    for (const path of ["/t/zzz-22222222", "/t/zzz-22222222/votes", "/t/not_a_trip", "/t/bad.code"]) {
+      const res = await visit(path);
+      expect(res.status).toBe(404);
+      expect(res.headers.get("x-middleware-rewrite")).toContain("/trip-not-found");
+    }
+  });
+
+  it("still serves OG images and keeps crawler metadata for Madrid", async () => {
+    expect((await visit(`/t/${CODE}/opengraph-image`)).headers.get("x-middleware-next")).toBe("1");
+    expect((await visit("/t/mad-9k4x7p2q", "facebookexternalhit")).headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("falls back to the local demo shell without Postgres", async () => {
+    state.db = null;
+    const res = await visit(`/t/${CODE}`);
+    expect(res.headers.get("x-middleware-rewrite")).toContain("/plan/index.html");
+  });
+
+  it("uses clean copy and the expected CTAs on the not found page", () => {
     const copy = tripNotFoundCopy();
     expect(copy.title).toBe("Trip not found");
     expect(copy.primaryHref).toBe("/app/create");
     expect(copy.secondaryHref).toBe("/app");
-    const blob = `${copy.title} ${copy.body} ${copy.primaryLabel} ${copy.secondaryLabel}`;
-    expect(blob.includes("\u2014")).toBe(false);
-    expect(blob.includes("—")).toBe(false);
+    expect(JSON.stringify(copy)).not.toContain("\u2014");
   });
 });
