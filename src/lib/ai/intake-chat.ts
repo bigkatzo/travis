@@ -79,9 +79,12 @@ export type IntakeChatResponse = {
   };
 };
 
-/** Per-attempt timeouts so multi-model failure cannot burn ~16s. */
-const STRUCTURED_ATTEMPT_TIMEOUT_MS = 4_500;
-const TEXT_FALLBACK_TIMEOUT_MS = 4_000;
+/**
+ * Per-attempt timeouts. Live Vercel AI Gateway structured calls routinely need
+ * >4.5s to finish the intake JSON schema; short aborts forced local-heuristic.
+ */
+const STRUCTURED_ATTEMPT_TIMEOUT_MS = 15_000;
+const TEXT_FALLBACK_TIMEOUT_MS = 12_000;
 
 const DateFlexEnum = z.enum([
   "strict",

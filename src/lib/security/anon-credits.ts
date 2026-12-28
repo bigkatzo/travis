@@ -36,18 +36,18 @@ export {
 export const ANON_CREDIT_WINDOW_SECONDS = 60 * 60 * 24;
 
 /**
- * Default allowance in estimated USD cents.
- * ~5 structured intake turns at 45¢ ≈ enough for 4 to 6 rich planning turns
- * before asking the traveler to sign in.
+ * Default allowance in estimated USD cents ($0.75).
+ * Matches production TRAVIS_ANON_CREDIT_LIMIT_CENTS; with Token Pass / flash
+ * weights below, that is ~7 intake turns or a few intake turns + one plan.
  */
-export const DEFAULT_ANON_CREDIT_LIMIT_CENTS = 250;
+export const DEFAULT_ANON_CREDIT_LIMIT_CENTS = 75;
 
-/** Deterministic per-call cost weights (estimated USD cents). */
+/** Deterministic per-call cost weights (estimated USD cents; flash-model scale). */
 export const ANON_CREDIT_COSTS = {
-  "intake-chat": 45,
-  intake: 45,
-  "plan-from-chat": 80,
-  "ai-chat": 30,
+  "intake-chat": 10,
+  intake: 10,
+  "plan-from-chat": 25,
+  "ai-chat": 10,
 } as const;
 
 export type AnonCreditEndpoint = keyof typeof ANON_CREDIT_COSTS;
