@@ -2382,7 +2382,8 @@ function loadLeaflet() {
 }
 function bubbleIcon(L, st, nights, selected) {
   const total = getStayCostForNights(st, nights);
-  const text = st.weddingHotel ? "★ Group pick" : (total != null ? money(total / groupSize()) : "Group rate");
+  // Use fmt() so header currency taps can rewrite pins via rollPrices (same as listing cards).
+  const text = st.weddingHotel ? "★ Group pick" : (total != null ? fmt(total / groupSize()) : "Group rate");
   const cls = "pbubble" + (st.weddingHotel ? " wedding" : "") + (selected ? " selected" : "");
   return L.divIcon({ className: "pbubble-wrap", html: '<div class="' + cls + '" data-stay="' + esc(st.id) + '">' + text + "</div>", iconSize: null });
 }
@@ -2547,7 +2548,7 @@ function regroupStays() {
     const min = priced.length ? Math.min(...priced) / groupSize() : null;
     const lat = members.reduce((a, it) => a + it.m.getLatLng().lat, 0) / members.length;
     const lng = members.reduce((a, it) => a + it.m.getLatLng().lng, 0) / members.length;
-    const gm = L.marker([lat, lng], { icon: L.divIcon({ className: "pbubble-wrap", html: '<div class="pbubble group">' + (min != null ? money(min) : "") + '<span class="grp-n">+' + (members.length - (min != null ? 1 : 0)) + "</span></div>", iconSize: null }), zIndexOffset: 50 });
+    const gm = L.marker([lat, lng], { icon: L.divIcon({ className: "pbubble-wrap", html: '<div class="pbubble group">' + (min != null ? fmt(min) : "") + '<span class="grp-n">+' + (members.length - (min != null ? 1 : 0)) + "</span></div>", iconSize: null }), zIndexOffset: 50 });
     gm.on("click", () => {
       const bounds = L.latLngBounds(members.map(it => it.m.getLatLng()));
       if (tripMap.getZoom() >= 18 || bounds.getNorthEast().equals(bounds.getSouthWest())) {
@@ -2562,6 +2563,21 @@ function regroupStays() {
 function scheduleRegroup() { clearTimeout(regroupTimer); regroupTimer = setTimeout(regroupStays, 40); }
 function updateSelectedStyles() {
   document.querySelectorAll("#tripMap .pbubble[data-stay]").forEach(el => el.classList.toggle("selected", el.dataset.stay === selectedStayId));
+}
+/** Rebuild stay price-pill icons for the active currency without refitting the map. */
+function refreshStayMarkerPrices() {
+  if (!tripMap || !window.L || !Object.keys(stayMarkers).length) return;
+  const L = window.L;
+  const nights = getSelectedNights();
+  for (const [id, m] of Object.entries(stayMarkers)) {
+    const st = stayById(id);
+    if (!st) continue;
+    m.setIcon(bubbleIcon(L, st, nights, id === selectedStayId));
+  }
+  // Sync regroup so group pills are in the DOM with .amt before rollPrices runs.
+  clearTimeout(regroupTimer);
+  regroupStays();
+  mapSig = mapSignature();
 }
 
 function refreshMapData(refit) {
@@ -3780,6 +3796,9 @@ function saveCurrency(curr) {
     // Currency only changes .amt amounts — do not tear down Explore/Votes images.
     if (state.nav === "tab") renderTab();
     else if (state.nav === "home") renderSummaries();
+    // Map pins bake prices into L.divIcon HTML — refresh icons (no pan/zoom reset),
+    // then rollPrices rewrites listing cards, preview cards, and pin .amt nodes together.
+    if (state.staysView === "map" && tripMap) refreshStayMarkerPrices();
     rollPrices(prev);
   });
 }
@@ -3797,7 +3816,10 @@ function setCurrencyOptions(list, { select } = {}) {
     if (currencyPickerOpen) renderCurrencyPicker();
     if (state.nav === "tab") renderTab();
     else if (state.nav === "home") renderSummaries();
-    if (prev !== state.currency) rollPrices(prev);
+    if (prev !== state.currency) {
+      if (state.staysView === "map" && tripMap) refreshStayMarkerPrices();
+      rollPrices(prev);
+    }
   });
   fetchPrices(false);
 }
