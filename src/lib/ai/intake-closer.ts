@@ -1,8 +1,7 @@
 /**
  * Hard closing state machine for Travis intake.
- * Destination + rough dates + group vibe are enough to close by Turn 3.
- * Before Turn 3, still gather core trip juice (length, departure, budget/vibe)
- * in one warm friend-style beat — never a dry form or micro-logistics loop.
+ * Savvy trip juice (length, departure, stay dynamic, splurge, rhythm, taste)
+ * gates auto-close — never a dry form or micro-logistics loop.
  * Zero long em dashes.
  */
 
@@ -15,7 +14,17 @@ export type IntakeChatMessageLike = {
   content: string;
 };
 
-export type CoreJuiceKey = "length" | "departure" | "budget_vibe";
+/**
+ * Elite travel-advisor juice keys that actually change curation.
+ * Ask 2-3 of the highest-signal missing ones per turn — never a 5-bullet form.
+ */
+export type CoreJuiceKey =
+  | "length"
+  | "departure"
+  | "stay_dynamic"
+  | "splurge_focus"
+  | "daily_rhythm"
+  | "taste";
 
 /** Count user turns in the conversation. */
 export function countUserTurns(messages: IntakeChatMessageLike[]): number {
@@ -47,14 +56,49 @@ export function hasTripLength(profile: TripProfile): boolean {
 }
 
 export function hasDeparture(profile: TripProfile): boolean {
-  return Boolean(profile.origin || profile.origins?.[0]);
+  return Boolean(
+    profile.origin ||
+      profile.origins?.[0] ||
+      profile.originFlexible,
+  );
+}
+
+export function hasStayDynamic(profile: TripProfile): boolean {
+  if (profile.stayDynamic) return true;
+  // Explicit travelerMix rooming (shared crew vs private solos) counts.
+  const mix = profile.travelerMix;
+  if (!mix) return false;
+  return mix.shared > 0 || mix.solos > 0 || mix.couples > 0;
+}
+
+export function hasSplurgeFocus(profile: TripProfile): boolean {
+  return Boolean(
+    profile.splurgeFocus ||
+      profile.budget?.tier ||
+      profile.budget?.perPerson ||
+      profile.budget?.total,
+  );
+}
+
+export function hasDailyRhythm(profile: TripProfile): boolean {
+  return Boolean(profile.dailyRhythm);
+}
+
+export function hasTasteAngle(profile: TripProfile): boolean {
+  return Boolean(
+    profile.vibe ||
+      profile.discoveryStyle ||
+      profile.dietary?.notes ||
+      profile.dietary?.profiles?.length ||
+      profile.nonNegotiables.length > 0 ||
+      profile.userRecommendations.length > 0 ||
+      profile.preferredArea,
+  );
 }
 
 export function hasBudgetOrVibe(profile: TripProfile): boolean {
   return Boolean(
-    profile.budget?.tier ||
-      profile.budget?.perPerson ||
-      profile.budget?.total ||
+    hasSplurgeFocus(profile) ||
       profile.vibe ||
       profile.stayStyle ||
       profile.preferredArea ||
@@ -90,12 +134,29 @@ export function hasCloserEssentials(profile: TripProfile): boolean {
   );
 }
 
-/** Core juice still missing from the profile. */
+/**
+ * Enough curated juice for a tailored trip:
+ * destination + nights/dates + departure (or flexible) + stay dynamic + vibe/spend.
+ */
+export function hasEnoughCuratedJuice(profile: TripProfile): boolean {
+  return (
+    hasDestination(profile) &&
+    hasTripLength(profile) &&
+    hasDeparture(profile) &&
+    hasStayDynamic(profile) &&
+    (hasSplurgeFocus(profile) || hasTasteAngle(profile))
+  );
+}
+
+/** Core juice still missing from the profile (priority order). */
 export function missingCoreJuice(profile: TripProfile): CoreJuiceKey[] {
   const missing: CoreJuiceKey[] = [];
   if (!hasTripLength(profile)) missing.push("length");
   if (!hasDeparture(profile)) missing.push("departure");
-  if (!hasBudgetOrVibe(profile)) missing.push("budget_vibe");
+  if (!hasStayDynamic(profile)) missing.push("stay_dynamic");
+  if (!hasSplurgeFocus(profile)) missing.push("splurge_focus");
+  if (!hasDailyRhythm(profile)) missing.push("daily_rhythm");
+  if (!hasTasteAngle(profile)) missing.push("taste");
   return missing;
 }
 
@@ -109,15 +170,27 @@ export function coreJuiceAskedInChat(
     .join("\n");
   return {
     length:
-      /\b(?:how long|how many (?:days|nights)|roughly how long|trip length|\d+\s*nights?)\b/i.test(
+      /\b(?:how long|how many (?:days|nights)|roughly how long|trip length|\d+\s*nights?|long weekend|full week)\b/i.test(
         assistant,
       ),
     departure:
-      /\b(?:flying from|fly from|departure(?: city)?|where (?:is|are) (?:everyone|you|y'?all) flying|where (?:are )?you (?:all )?coming from)\b/i.test(
+      /\b(?:flying from|fly from|departure(?: (?:city|hub))?|same hub|different cities|where (?:is|are) (?:everyone|you|y'?all) flying|where (?:are )?you (?:all )?coming from|flexible on flights)\b/i.test(
         assistant,
       ),
-    budget_vibe:
-      /\b(?:budget|spend comfort|smart spend|splurge|what pace|stay vibe|boutique|villa|hostel|livelier nights|food-forward)\b/i.test(
+    stay_dynamic:
+      /\b(?:shared villa|one roof|under one roof|boutique (?:hotel )?rooms?|separate rooms?|villa(?:\/| or )house|hotel rooms?|rooming|own rooms?|everyone together)\b/i.test(
+        assistant,
+      ),
+    splurge_focus:
+      /\b(?:splurge|spend (?:on|comfort)|smart spend|lean stay|go big on|killer dinners?|beach clubs?|private boat|where (?:does|do) (?:the )?(?:group|crew) (?:want to )?spend)\b/i.test(
+        assistant,
+      ),
+    daily_rhythm:
+      /\b(?:early risers?|late[- ]?night|slow mornings?|packed days?|one (?:strong )?anchor|past midnight|morning (?:hikes?|beach|coffee)|daily (?:rhythm|pace|energy))\b/i.test(
+        assistant,
+      ),
+    taste:
+      /\b(?:sceney|rooftops?|beach clubs?|VIP|neighborhood gems?|hidden bars?|live music|kosher|vegan|dietary|non[- ]?negotiable|blocos?|Sambadrome|apr[eè]s|ski[- ]?level|Guatap[eé]|Laureles|Poblado)\b/i.test(
         assistant,
       ),
   };
@@ -135,7 +208,49 @@ export function unaskedMissingCoreJuice(
   return missingCoreJuice(profile).filter((key) => !asked[key]);
 }
 
-/** One punchy friend-style beat for missing core juice (never a dry form). */
+/** Highest-signal missing juice to ask this turn (cap at 3). */
+export function prioritizeJuiceAsks(
+  missing: CoreJuiceKey[],
+  limit = 3,
+): CoreJuiceKey[] {
+  const order: CoreJuiceKey[] = [
+    "length",
+    "departure",
+    "stay_dynamic",
+    "splurge_focus",
+    "daily_rhythm",
+    "taste",
+  ];
+  return order.filter((k) => missing.includes(k)).slice(0, limit);
+}
+
+function destinationInsiderHook(profile: TripProfile): string | null {
+  const dest = String(
+    profile.destination || profile.destinations[0] || "",
+  ).toLowerCase();
+  const vibe = String(profile.vibe || profile.purpose || "").toLowerCase();
+  if (/rio|brazil|brasil|carnival/.test(dest) || /carnival/.test(vibe)) {
+    return "For Rio Carnival I'd decide early: street blocos and beach clubs, or a Sambadrome parade night as the anchor";
+  }
+  if (/aspen|snowmass/.test(dest)) {
+    return "For Aspen I'd pin the ski-level mix first: hardcore powder days, or half the crew here for après and spa";
+  }
+  if (/medell[ií]n|medellin/.test(dest)) {
+    return "For Medellín I'd pick the energy: rooftop Poblado nights, or slow Laureles mornings with a Guatapé day trip";
+  }
+  if (/tulum|cancun|cancún/.test(dest)) {
+    return "For Tulum I'd choose the pace early: beach-club nights, or a quieter villa and cenotes arc";
+  }
+  if (/lisbon|lisboa/.test(dest)) {
+    return "For Lisbon I'd lock whether food-led evenings or a quieter residential base sets the week";
+  }
+  if (/tokyo|kyoto/.test(dest)) {
+    return "For Japan I'd decide early whether temples and slow walks or a food-led itinerary own the days";
+  }
+  return null;
+}
+
+/** Sharp insider take + 2-3 highest-signal juice questions in 1-2 punchy sentences. */
 export function buildCoreJuiceAskMessage(
   profile: TripProfile,
   missing: CoreJuiceKey[],
@@ -149,56 +264,102 @@ export function buildCoreJuiceAskMessage(
     profile.preferredArea ||
     profile.stayStyle ||
     null;
-  const opinion = base
-    ? `I'd lock ${place} around ${base}`
-    : `I'd shape ${place} around a walkable home base`;
+  const hook = destinationInsiderHook(profile);
+  const opinion =
+    hook ||
+    (base
+      ? `I'd lock ${place} around ${base}`
+      : `I'd shape ${place} around a walkable home base with a clear energy arc`);
 
-  const needsLength = missing.includes("length");
-  const needsDeparture = missing.includes("departure");
-  const needsBudget = missing.includes("budget_vibe");
+  const asks = prioritizeJuiceAsks(missing, 3);
+  const parts: string[] = [];
 
-  if (needsLength && needsDeparture && needsBudget) {
-    return `${opinion}. How many nights, where is everyone flying from, and are we keeping the stay smart, balanced, or a little splurge?`;
+  for (const key of asks) {
+    switch (key) {
+      case "length":
+        parts.push("how many nights");
+        break;
+      case "departure":
+        parts.push(
+          "whether the crew flies from one hub or different cities",
+        );
+        break;
+      case "stay_dynamic":
+        parts.push(
+          "shared villa under one roof vs separate boutique rooms",
+        );
+        break;
+      case "splurge_focus":
+        parts.push(
+          "whether you splurge on the stay or go big on dinners, beach clubs, or a private boat day",
+        );
+        break;
+      case "daily_rhythm":
+        parts.push(
+          "early-riser mornings vs late-night slow starts",
+        );
+        break;
+      case "taste":
+        parts.push(
+          "sceney rooftops and VIP tables vs local gems and hidden bars, plus any dietary musts",
+        );
+        break;
+      default:
+        break;
+    }
   }
-  if (needsLength && needsDeparture) {
-    return `${opinion}. How many nights are we talking, and where is everyone flying from?`;
+
+  if (parts.length === 0) {
+    return `${opinion}. Want me to take the lead, or tweak one piece first?`;
   }
-  if (needsLength && needsBudget) {
-    return `${opinion}. How many nights, and what stay vibe feels right: smart spend, balanced, or a little splurge?`;
+  if (parts.length === 1) {
+    return `${opinion}. Quick one: ${parts[0]}?`;
   }
-  if (needsDeparture && needsBudget) {
-    return `${opinion}. Where is everyone flying from, and what budget comfort feels right?`;
+  if (parts.length === 2) {
+    return `${opinion}. Two things that change the curation: ${parts[0]}, and ${parts[1]}?`;
   }
-  if (needsLength) {
-    return `${opinion}. How long are we staying: long weekend, 4 nights, or a full week?`;
-  }
-  if (needsDeparture) {
-    return `${opinion}. Where is everyone flying from so I can line up the right arrivals?`;
-  }
-  return `${opinion}. What budget or stay vibe feels right: smart spend, balanced, or a little splurge?`;
+  return `${opinion}. The three calls that actually change the trip: ${parts[0]}, ${parts[1]}, and ${parts[2]}?`;
 }
 
 export function coreJuiceSuggestionChips(
   missing: CoreJuiceKey[],
 ): string[] {
+  const asks = prioritizeJuiceAsks(missing, 3);
   const chips: string[] = [];
-  if (missing.includes("length")) {
-    chips.push("4 nights", "Long weekend", "About a week");
-  }
-  if (missing.includes("departure")) {
-    chips.push("Flying from NYC", "Flying from London", "Add departure city");
-  }
-  if (missing.includes("budget_vibe")) {
-    chips.push("Balanced spend", "Keep it boutique", "Smart budget");
+  for (const key of asks) {
+    switch (key) {
+      case "length":
+        chips.push("4 nights", "Long weekend", "About a week");
+        break;
+      case "departure":
+        chips.push("Flying from NYC", "Different cities", "Flights flexible");
+        break;
+      case "stay_dynamic":
+        chips.push("Shared villa with pool", "Separate boutique rooms", "Mix of both");
+        break;
+      case "splurge_focus":
+        chips.push("Splurge on stay", "Go big on dinners", "Private boat day");
+        break;
+      case "daily_rhythm":
+        chips.push("Late-night crew", "Early risers", "One strong anchor/day");
+        break;
+      case "taste":
+        chips.push("Local gems over sceney", "Sceney high-energy", "Kosher needs");
+        break;
+      default:
+        break;
+    }
   }
   chips.push("You take the lead", "Build it");
   const seen = new Set<string>();
-  return chips.filter((c) => {
-    const key = c.toLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  }).slice(0, 3);
+  return chips
+    .filter((c) => {
+      const key = c.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 3);
 }
 
 /**
@@ -268,10 +429,9 @@ function cleanAreaLabel(label: string): string {
 /**
  * Hard close rules:
  * - Lead-take / build chips always close when essentials exist.
- * - Neighborhood confirm / stay confirm closes on Turn 2+ only after core juice
- *   (length / departure) has been asked at least once — unless user says build it.
- * - HARD CAP at Turn 3: if essentials exist, must close.
- * - Do NOT auto-close Turn 1/2 just because essentials exist (wait for confirm/build).
+ * - Auto-close only when enough curated juice exists (length, departure or flexible,
+ *   stay dynamic, vibe/spend) plus neighborhood confirm or hard-cap turn.
+ * - Do NOT auto-close on Turn 1/2 just because destination+month+crew exist.
  * - Neighborhood refine turns do not close; they re-show a refined area guide first.
  * - Micro-logistics A/B loops stay banned; this is only real trip juice.
  */
@@ -288,22 +448,13 @@ export function shouldForceClose(input: {
   if (signalsTakeTheLead(input.userText || "")) return true;
   // Let the user refine the map before we slam the close.
   if (input.refiningAreas) return false;
-  if (input.userTurnCount >= CLOSER_HARD_CAP_TURN) return true;
 
-  const unasked = unaskedMissingCoreJuice(
-    input.profile,
-    input.messages || [],
-  );
-  // Turn 1/2: never close if length or departure have not even been asked once.
-  const blockingJuice = unasked.filter(
-    (k) => k === "length" || k === "departure",
-  );
-  if (
-    input.userTurnCount < CLOSER_HARD_CAP_TURN &&
-    blockingJuice.length > 0
-  ) {
+  // Not enough curated juice yet: keep gathering (unless take-the-lead above).
+  if (!hasEnoughCuratedJuice(input.profile)) {
     return false;
   }
+
+  if (input.userTurnCount >= CLOSER_HARD_CAP_TURN) return true;
 
   if (
     input.userTurnCount >= 2 &&
@@ -366,17 +517,31 @@ export function buildCloserMessage(profile: TripProfile): string {
         : profile.budget?.tier
           ? String(profile.budget.tier)
           : null;
+  const stayDynamic = profile.stayDynamic
+    ? String(profile.stayDynamic).replace(/_/g, " ")
+    : null;
+  const splurge = profile.splurgeFocus
+    ? `splurge on ${String(profile.splurgeFocus).replace(/_/g, " ")}`
+    : null;
+  const rhythm = profile.dailyRhythm
+    ? `${String(profile.dailyRhythm).replace(/_/g, " ")} rhythm`
+    : null;
   const shapeBits = [
     `Base in ${base}`,
+    stayDynamic,
     anchor ? `anchor around ${anchor}` : null,
     vibe ? `${String(vibe).replace(/_/g, " ")} energy` : null,
+    splurge,
+    rhythm,
     budget ? budget : null,
   ].filter(Boolean);
   const shape = shapeBits.join(", ");
   const hasOrigin = Boolean(profile.origin || profile.origins?.[0]);
   const logistics = hasOrigin
     ? "Locking stays, flights, and the day plan now."
-    : "Locking stays and the day plan now. Drop your departure city whenever and I'll add flights.";
+    : profile.originFlexible
+      ? "Locking stays and the day plan now. Flights stay flexible until you drop hubs."
+      : "Locking stays and the day plan now. Drop your departure city whenever and I'll add flights.";
   return `I'll lock ${dest} around ${shape}. ${logistics}`;
 }
 

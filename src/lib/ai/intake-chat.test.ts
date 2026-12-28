@@ -203,10 +203,13 @@ describe("Tulum with the friends intake turn", () => {
     expect(second.suggestions.join(" ")).not.toMatch(
       /Lisbon|Mexico City|somewhere warm/i,
     );
-    // After vibe, local arc asks headcount or dates with matching chips.
+    // "Quiet villa week" fills nights → closer essentials → juice beat
+    // (departure / stay dynamic / headcount) instead of generic dest chips.
     expect(
       second.suggestions.some((s) =>
-        /friends|couples|weekend|days|month|just us/i.test(s),
+        /friends|couples|weekend|days|month|just us|flying|cities|flexible|nights|villa|boutique|splurge|late-night|early/i.test(
+          s,
+        ),
       ),
     ).toBe(true);
   });

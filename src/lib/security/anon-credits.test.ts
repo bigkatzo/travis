@@ -36,11 +36,11 @@ describe("anon credit config", () => {
     clearEnv();
   });
 
-  it("defaults to a $0.75 real-spend allowance", () => {
+  it("defaults to a $0.40 real-spend allowance", () => {
     clearEnv();
     expect(getAnonCreditLimitCents()).toBe(DEFAULT_ANON_CREDIT_LIMIT_CENTS);
-    expect(DEFAULT_ANON_CREDIT_LIMIT_CENTS).toBe(75);
-    expect(getAnonCreditLimitMicrocents()).toBe(75 * MICROCENTS_PER_CENT);
+    expect(DEFAULT_ANON_CREDIT_LIMIT_CENTS).toBe(40);
+    expect(getAnonCreditLimitMicrocents()).toBe(40 * MICROCENTS_PER_CENT);
   });
 
   it("reads TRAVIS_ANON_CREDIT_LIMIT_CENTS", () => {
@@ -115,7 +115,8 @@ describe("anon credit real-spend tracking + enforcement", () => {
     __resetCacheForTests();
     clearEnv();
     process.env.BETTER_AUTH_SECRET = "test-secret-for-anon-credits";
-    process.env.TRAVIS_ANON_CREDIT_LIMIT_CENTS = "75";
+    delete process.env.TRAVIS_ANON_CREDIT_LIMIT_CENTS;
+    delete process.env.TRAVIS_ANON_CREDIT_LIMIT;
   });
 
   afterEach(() => {
@@ -136,7 +137,7 @@ describe("anon credit real-spend tracking + enforcement", () => {
     expect(peek.allowed).toBe(true);
     expect(peek.snapshot.usedMicrocents).toBe(4_000);
     expect(peek.snapshot.usedCents).toBe(0.4);
-    expect(peek.snapshot.remainingCents).toBe(74.6);
+    expect(peek.snapshot.remainingCents).toBe(39.6);
   });
 
   it("records 0 for local-heuristic turns and stays under the cap", async () => {
@@ -149,38 +150,38 @@ describe("anon credit real-spend tracking + enforcement", () => {
     expect(peek.allowed).toBe(true);
   });
 
-  it("blocks once real spend hits the 75¢ cap", async () => {
+  it("blocks once real spend hits the 40¢ cap", async () => {
     const key = buildAnonCreditIdentityKey("g2");
     const first = await peekAnonCredit(key);
     expect(first.allowed).toBe(true);
 
-    await recordAnonCreditSpend(key, 75 * MICROCENTS_PER_CENT);
+    await recordAnonCreditSpend(key, 40 * MICROCENTS_PER_CENT);
     const blocked = await peekAnonCredit(key);
     expect(blocked.allowed).toBe(false);
-    expect(blocked.snapshot.usedCents).toBe(75);
+    expect(blocked.snapshot.usedCents).toBe(40);
     expect(blocked.snapshot.remainingCents).toBe(0);
-    expect(blocked.snapshot.limitCents).toBe(75);
+    expect(blocked.snapshot.limitCents).toBe(40);
   });
 
   it("returns ANON_CREDIT_LIMIT_REACHED with the product copy", async () => {
     const key = buildAnonCreditIdentityKey("g3");
-    await __seedAnonCreditForTests(key, 75 * MICROCENTS_PER_CENT);
+    await __seedAnonCreditForTests(key, 40 * MICROCENTS_PER_CENT);
     const response = anonCreditLimitResponse({
-      limitCents: 75,
-      usedCents: 75,
+      limitCents: 40,
+      usedCents: 40,
       remainingCents: 0,
       windowSeconds: 86_400,
       costCents: 0,
-      usedMicrocents: 75 * MICROCENTS_PER_CENT,
+      usedMicrocents: 40 * MICROCENTS_PER_CENT,
       costMicrocents: 0,
-      limitMicrocents: 75 * MICROCENTS_PER_CENT,
+      limitMicrocents: 40 * MICROCENTS_PER_CENT,
     });
     expect(response.status).toBe(402);
     const body = await response.json();
     expect(body.code).toBe(ANON_CREDIT_LIMIT_CODE);
     expect(body.message).toBe(ANON_CREDIT_LIMIT_MESSAGE);
     expect(body.requiresAuth).toBe(true);
-    expect(body.anonCredits.usedCents).toBe(75);
+    expect(body.anonCredits.usedCents).toBe(40);
   });
 
   it("exposes 4-decimal usedCents for fractional spend", async () => {
@@ -198,7 +199,8 @@ describe("enforceAnonAiCredit authenticated bypass (mocked auth)", () => {
     __resetCacheForTests();
     clearEnv();
     process.env.BETTER_AUTH_SECRET = "test-secret-for-anon-credits";
-    process.env.TRAVIS_ANON_CREDIT_LIMIT_CENTS = "75";
+    delete process.env.TRAVIS_ANON_CREDIT_LIMIT_CENTS;
+    delete process.env.TRAVIS_ANON_CREDIT_LIMIT;
     vi.resetModules();
   });
 
@@ -261,7 +263,7 @@ describe("enforceAnonAiCredit authenticated bypass (mocked auth)", () => {
       },
     });
     const { identityKey } = resolve(req);
-    await seed(identityKey, 75 * MICROCENTS_PER_CENT);
+    await seed(identityKey, 40 * MICROCENTS_PER_CENT);
 
     const result = await enforce(req, "intake-chat");
     expect(result.ok).toBe(false);

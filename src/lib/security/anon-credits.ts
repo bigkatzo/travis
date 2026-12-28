@@ -47,10 +47,10 @@ export {
 export const ANON_CREDIT_WINDOW_SECONDS = 60 * 60 * 24;
 
 /**
- * Default allowance in USD cents ($0.75).
+ * Default allowance in USD cents ($0.40).
  * Matches production TRAVIS_ANON_CREDIT_LIMIT_CENTS.
  */
-export const DEFAULT_ANON_CREDIT_LIMIT_CENTS = 75;
+export const DEFAULT_ANON_CREDIT_LIMIT_CENTS = 40;
 
 /**
  * Legacy turn-unit env multiplier when TRAVIS_ANON_CREDIT_LIMIT is set without
@@ -176,7 +176,7 @@ function pruneExpired(entry: StoredSpend, now: number): StoredSpend | null {
 /**
  * Accept microcent spend rows from Redis.
  * Intentionally ignores legacy flat `usedCents` rows (pre-PR-#154 / anoncred:v2)
- * so bumping the key prefix to v3 gives every guest a clean 75¢ allowance.
+ * so bumping the key prefix to v3 gives every guest a clean 40¢ allowance.
  */
 function normalizeStored(raw: unknown): StoredSpend | null {
   if (!raw || typeof raw !== "object") return null;
@@ -362,7 +362,7 @@ export function readGuestCookieFromRequest(request: Request): string | null {
 
 /**
  * Resolve or mint guest identity for anonymous credit keys.
- * Keys by guest cookie id so IP changes do not reset/split the $0.75 cap.
+ * Keys by guest cookie id so IP changes do not reset/split the $0.40 cap.
  * Returns cookie value that should be set when a new/refreshed guest cookie is needed.
  */
 export function resolveAnonCreditIdentity(
