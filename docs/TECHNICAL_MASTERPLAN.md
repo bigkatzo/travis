@@ -357,6 +357,28 @@ Store a single canonical `user_id` (nullable until claimed) mapped to an `identi
 2. **Atomic Claim on Sign-In:** One Postgres transaction binds `user_id` to all matching `trip_member` rows across trips and migrates ledger history.
 3. **Chat Handle Binding:** WhatsApp and iMessage match on verified E.164 phone number; Telegram binds via 1-tap signed deep-link (`t.me/travisbot?start=<nonce>`) or Mini App `initData`.
 
+### Traveler types, roster seats & request attribution
+
+Three traveler types drive room occupancy + Tab units (`solo` | `shared` | `couple`). Live mix + named roster live in:
+
+| Layer | Storage | Notes |
+| --- | --- | --- |
+| Intake profile | `TripProfile.travelerMix` + `guestRoster` | Updated turn-by-turn in `/api/trips/intake-chat` |
+| Trip metadata | `trips.metadata.travelerMix` / `guestRoster` | Always written on create; works even before SQL migration |
+| Members table | Additive columns on `trip_members`: `traveler_type`, `partner_member_id`, `phone_number`, `whatsapp_phone` | Migration `0004_traveler_types_roster.sql`; NULL-safe for old rows |
+
+**Web / App attribution:** Captain maps roster → open `trip_members` seats (role `guest`, `claimed_at` null). Invitee claims via Netflix-style picker (`POST /api/trips/[slug]/join` with `memberId`). After claim, individual web/app requests attribute to that `member_id`.
+
+**WhatsApp attribution (phone-number-to-request):** Every inbound WhatsApp Cloud API message includes the sender's phone. Travis resolves `trip_members` by `whatsapp_phone` / `phone_number` (E.164 normalized) and attributes that message's intents directly to the guest profile with **zero form**:
+
+- room preference / traveler type (`solo` | `shared` | `couple`)
+- dietary needs
+- budget notes
+- bring-your-own friend recommendations
+- votes
+
+Helper: `src/lib/trips/guest-attribution.ts` (`resolveMemberAttribution`). Prefer phone match on WhatsApp; prefer claimed `memberId` on web/app. Room math: `buildRoomOccupancies` / `roomOccupanciesFromMix` in `src/lib/ai/traveler-mix.ts` + `trip-planner.ts`.
+
 ---
 
 ## 7. Path A: LLM Routing Stack, Agent Harness & Ingestion
@@ -377,7 +399,7 @@ Route every call by task complexity through **Vercel AI SDK + Vercel AI Gateway*
 
 ## 8. Path A: Messaging, WhatsApp, Email & Global SMS/OTP
 
-- **WhatsApp:** Use **Direct Meta WhatsApp Cloud API** ($0 BSP markup; full Official Groups API up to 8 friends once OBA verified; 360dialog as managed backup). Stay strictly positioned as a vertical travel/booking/splitting utility to comply with Meta Section 4.7.
+- **WhatsApp:** Use **Direct Meta WhatsApp Cloud API** ($0 BSP markup; full Official Groups API up to 8 friends once OBA verified; 360dialog as managed backup). Stay strictly positioned as a vertical travel/booking/splitting utility to comply with Meta Section 4.7. Bind each group participant to `trip_members.whatsapp_phone` on first message; thereafter every inbound webhook attributes rooming, dietary, budget, friend-recs, and votes to that phone-keyed profile automatically (see Traveler types section above).
 - **Global SMS / OTP (US, MX, IL, EU):** Lead with **WhatsApp OTP** and fall back to **Prelude** (EUR 0.032/verify + multi-carrier smart routing + built-in SMS pumping defense), cutting global OTP costs 60%-80% vs Twilio Verify ($0.05/verify + carrier fees).
 - **Email (Outbound + Inbound Parsing):** Use **Resend** (already live on `travis.run`) for magic links, invites, receipts, AND **Resend Inbound** (`trips@travis.run` and `<trip-hash>@inbound.travis.run`) so forwarded airline, Airbnb, and hotel confirmations trigger a Trigger.dev + Tier-1 LLM job that auto-populates Plan, Explore, Tab, and derived booking status. Upgrade mission-critical auth mail to Postmark if needed, and offload bulk digests to AWS SES at 1M+/mo scale.
 

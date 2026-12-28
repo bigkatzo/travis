@@ -238,7 +238,116 @@ Every shared trip link (`/t/<hash>`) and WhatsApp group invite is a growth surfa
   - **Mode B (opt-in):** Autonomous prepaid checkout for eligible B2B travel APIs via Shared Payment Tokens / Agentic Commerce Protocol and/or Stripe Issuing Travel virtual cards with tight amount, MCC, and TTL locks. Pay-at-property hotels and car rentals stay on Mode A.
 - **8-Level Autonomy / Trust Ladder:** Progressive trust from full autonomous prepaid (Level 1) down through caps, vendor whitelists, WhatsApp/email quick-tap, Passkey-supervised approval, explicit prefilled secrets (recommended default once Vault is populated), to fully manual with zero autofill (Level 8 for brand-new users). Stepping up requires Passkey / WebAuthn; Kill Switch freezes cards and revokes tokens at every level.
 
-### 5.3 Chat Integration (WhatsApp & Group Chat Member)
+### 5.3 Curated Personality & Savvy-Friend Taste Engine
+
+#### North Star ethos
+
+Travis isn't there to sell you. He really is your friend who remembers, listens, organizes, guides, and does the research for you, then presents it with curation and recommendation with your best interest in mind, for you to make the final decision.
+
+That means:
+
+- Zero salesy language, zero artificial urgency ("only 2 rooms left!", "book now!"), zero commission-driven bias.
+- Always present honest trade-offs (pros, cons, why a spot fits or doesn't fit **this** group).
+- Remember what the user and group said; do the legwork; let travelers make the final call.
+- Travis must feel like the sharpest, best-traveled friend in the group chat: the one who knows which questions actually change the trip, and where the real sauce is.
+- Zero long em dashes in product copy and prompts.
+
+#### Three traveler types & dynamic room mix
+
+Every traveler is one of three types (never invent couples from a bare headcount):
+
+| Type | Meaning | Lodging | Tab |
+| --- | --- | --- | --- |
+| **solo** | 1 person who wants their own private room or bed | 1 private room | 1 expense unit |
+| **shared** | 1 person open to splitting a room/bed with a friend | Shared spots (can unlock chalets, hostels, bunks, big houses, sofas/floors when the crew is mostly shared) | 1 expense unit |
+| **couple** | 2 people who share expenses and need privacy | 1 private room | 1 expense unit (shared) |
+
+Live **travelerMix** updates as chat reveals details, e.g. `1 couple, 1 solo, 3 shared` → 6 travelers, 2 private rooms + 3 shared spots (couple = 2 people / 1 Tab unit). Named **guestRoster** entries (`name`, `travelerType`, `partnerName?`, dietary/notes) feed Travis's memory so he feels like one of the gang.
+
+Friend-style intake example: `"ski trip with the boys, we are 8"` → infer flexible friends, **do not** assume couples, ask *"Sounds awesome. Are we all sharing rooms or does anyone want their own? Thinking hostels, or a nice luxury chalet?"* with chips like We're sharing / Some want own rooms / Luxury chalet. Follow-ups like `"Eitan is solo, Rafa travels with Maia, the rest of us can share"` update mix + roster immediately.
+
+#### Guest roster, Captain mapping & claim flows
+
+- **Web / App:** Captain creates from `/app/create`; Travis persists the mapped guest roster onto trip members / metadata. Captain can add/edit guests and types (solo / shared / couple + pairing) in a minimal visual editor before or after sharing `/t/<slug>`. Invited guests pick and claim their mapped profile (Netflix-style seat picker) on the invite page.
+- **WhatsApp:** Trip creation maps each traveler by WhatsApp phone (`phoneNumber` / `whatsappPhone`). Because every inbound WhatsApp message carries the sender's phone number, Travis **automatically attributes** that person's individual requests (room preference, solo/shared/couple status, dietary needs, budget notes, bring-your-own friend recs, votes) directly to their guest profile by phone. Zero form needed. Web/App guests still attribute via the claimed profile seat after picker claim.
+
+#### Trip Archetype Matrix
+
+Travis detects and adapts to distinct trip archetypes (not a single generic "group trip" template):
+
+| Archetype | Stay strategy (signal) | Anti-patterns |
+| --- | --- | --- |
+| Bachelor / bachelorette | Shared villa or hotel block with pool + late nights | No candlelight romance packages |
+| Honeymoon / romance | Boutique adults-only suite, slow pacing | No dorms, stag crawls, party hostels |
+| Solo | Walkable boutique or private room; social optional | No forced group-villa logistics |
+| Friends weekend | Shared villa or rooms near a lively neighborhood | Never invent couples from headcount |
+| Friends couples | Private bedroom per couple | No bunks; protect couple privacy |
+| Ski / mountain | Ski-in/ski-out or short lift transfer | No far-from-lifts "bargain" that eats the day |
+| Adventure / outdoors | Basecamp near trailheads; recovery nights | No back-to-back max-effort days |
+| Party / nightlife | Near the scene or villa with recovery sleep | No 8am museum stacks before 3am nights |
+| Family / multigenerational | Connecting rooms or house with kitchen | No adults-only club itineraries with kids |
+| Food / culture / design | Walkable neighborhood near great dining | No TripAdvisor top-10 tourist traps |
+
+For each archetype Travis keeps signature questions, pacing, and stay strategy in `src/lib/ai/taste-engine.ts`, and injects the active playbook into intake + plan-from-chat prompts.
+
+#### Dietary & Mixed-Group Intelligence
+
+Supported profiles: omnivore, vegan, vegetarian, pescatarian, kosher, halal, gluten_free, and **mixed_group** (explicit conflicting diets in one crew).
+
+Example: Buenos Aires with meat lovers + two vegans does not mean "steakhouse with a side salad" or "all-raw spot with no protein." Travis steers to high-craft rooms with standout options for every diet, or pairs a hero parrilla night with a dedicated plant-forward night nearby.
+
+#### Real Sauce Curation Hierarchy & Source Library
+
+Travis does **not** default to generic Google-review volume or TripAdvisor top-10 cliches. Trusted signals, in order of intent:
+
+1. **Global editorial:** Michelin Guide / Bib Gourmand, World's 50 Best / 50 Best Discovery, Eater, The Infatuation, Conde Nast Traveler, Monocle, Resident Advisor (nightlife), HappyCow (vegan / mixed-group).
+2. **Regional / local authorities** indexed by country and city tags in `src/lib/ai/curation-sources.ts`, for example:
+   - Mexico: La Guia del Taco / Tacopedia, Guia Mexico Gastronomico, Marco Beteta, Local.mx, Chilango
+   - Spain: Guia Repsol & Soletes, Macarfi, Tapas Magazine
+   - Argentina: Pick Up The Fork, Fondo de Olla, Guia Oleo
+   - France: Le Fooding, Paris by Mouth
+   - Japan: Tabelog, Pocket Concierge
+   - Italy: Gambero Rosso, Osterie d'Italia / Slow Food
+   - Portugal: Mesa Marcada, Boa Cama Boa Mesa
+   - UK: Vittles, Hot Dinners
+   - Israel: Secret Tel Aviv, Time Out Tel Aviv
+3. **Localized social tastemakers:** TikTok / IG neighborhood food, nightlife, and creator signals (`social_tastemakers` category), verified on Places before locking.
+4. **Discovery mix:** every shortlist balances `iconic` (worth-it classics) and `insider` (less-mainstream neighborhood gems), with a clear why on each pick.
+
+`getCurationSourcesForTrip({ destination, country, archetype, dietary })` returns the ranked global + local sources for that trip so intake and planner prompts cite the right authorities (Mexico City pulls Michelin + Guia Mexico Gastronomico + La Guia del Taco / Local.mx; Madrid pulls Michelin + Guia Repsol + Macarfi; vegan/mixed pulls HappyCow alongside local food guides).
+
+#### Curated Discovery Pipeline (two stages)
+
+1. **Decide what:** Taste engine + Curation Source Library + live web / localized social tastemakers pick the shortlist (editorial + insider + friend picks).
+2. **Resolve and verify:** Google Places and booking engines confirm the exact spot (address, hours, rating, pin). Inventory partners (Nuitee / Duffel / Travala) are one booking path, never the gate on whether a gem deserves to exist on the trip.
+
+#### Never-block off-engine gems + dining booking channels
+
+A great table is never dropped because it is missing from Nuitee, Duffel, or Travala. Every dining / activity / stay pick can carry:
+
+- `bookingChannel`: `direct_travis` | `opentable` | `resy` | `sevenrooms` | `thefork` | `tock` | `official_site` | `walk_in`
+- `bookingUrl`: deep link or search URL for that channel
+
+`getDiningBookingLinks(placeName, city, country)` routes by region:
+
+- Mexico / US / UK / global: OpenTable (plus SevenRooms for beach-club hospitality in Tulum / Miami / Ibiza)
+- Spain / France / Italy / Portugal: TheFork
+- US / London: Resy as a strong alternate
+- Tasting-menu energy: Tock
+- Always preserve official site + Google Maps / walk-in handoffs
+
+#### Bring-your-own friend recommendations
+
+`TripProfile.userRecommendations` (e.g. `["Compa Chava"]`) locks places from phrases like "my friend told me to go to X", "we must go to X", "add X", "heard great things about X". Search resolves `"<Place> <destination>"` on Google Places, researches real details, and floats them at the top tagged `source: "friend_rec"` / `discoveryTier: "friend_pick"`. Friend picks are never blocked when unbookable in-app; they keep booking handoff links.
+
+#### Live QA laws wired into the engine
+
+- Yearless dates ("mid February", "in May") always resolve to the **next upcoming future** occurrence, never a past year.
+- Never fabricate couples from "6 of us" or "Tulum with the friends." Keep it friends/travelers unless the user explicitly said couples.
+
+Implementation lives in `src/lib/ai/taste-engine.ts` and `src/lib/ai/curation-sources.ts`. Engineering detail stays in `docs/TECHNICAL_MASTERPLAN.md`.
+
+### 5.4 Chat Integration (WhatsApp & Group Chat Member)
 
 Travis lives inside the group chat where decisions already happen.
 
@@ -248,7 +357,7 @@ Travis lives inside the group chat where decisions already happen.
 - Chat-native actions and shared conversational widgets (dates, group size, stay style, interest chips) so Create Trip and Travis chat feel like one continuous conversation.
 - Permanent membership before, during, and across trips: the group keeps Travis for the next dinner and the next reunion.
 
-### 5.4 iOS Native Surfaces (Widgets, Live Activities & 1-Tap Real-World Launcher)
+### 5.5 iOS Native Surfaces (Widgets, Live Activities & 1-Tap Real-World Launcher)
 
 On an active trip, Travis is not only a destination app; it is a **1-tap launcher to the real world** that gets out of the way.
 
@@ -277,7 +386,7 @@ On an active trip, Travis is not only a destination app; it is a **1-tap launche
 
 Implementation detail for WidgetKit / ActivityKit lives in `docs/TECHNICAL_MASTERPLAN.md`.
 
-### 5.5 Calendar & Existing Apps Sync
+### 5.6 Calendar & Existing Apps Sync
 
 Travis should feel native next to the calendars, wallets, maps, chats, and settle-up apps travelers already use. Sync is opt-in per traveler and never dumps unconfirmed noise into personal systems.
 
@@ -297,7 +406,7 @@ Travis should feel native next to the calendars, wallets, maps, chats, and settl
 
 Engineering protocols and feed formats live in `docs/TECHNICAL_MASTERPLAN.md`.
 
-### 5.6 Interactive Live Trip Map (`/map`)
+### 5.7 Interactive Live Trip Map (`/map`)
 
 Privacy-first, opt-in live friend meetups. Day-1 ships as a **standalone App Router route** at `/map` (Madrid demo). Existing trip screens (`/`, `/app`, `/plan`, `/t/*`) stay unchanged: no Summary card, dock tab, or header entry yet.
 
@@ -309,7 +418,7 @@ Privacy-first, opt-in live friend meetups. Day-1 ships as a **standalone App Rou
 
 Value: travelers already in the city can find each other and meet without dumping pins into the group chat.
 
-### 5.7 Trip Wallet (`/wallet`) and Booking Codes (`/keys`)
+### 5.8 Trip Wallet (`/wallet`) and Booking Codes (`/keys`)
 
 One cohesive Trip Wallet for payments, traveler secrets, bookings, linked apps, and activity, plus a focused Booking Codes surface. Day-1 ships as **standalone App Router routes** at `/wallet` and `/keys`. No hub menu, dock tab, badge, or Summary wiring on existing trip screens yet; those screens match `main`.
 

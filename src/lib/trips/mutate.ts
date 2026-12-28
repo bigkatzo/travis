@@ -23,6 +23,9 @@ export type TripPatchInput = {
   vibe?: string | null;
   notes?: string | null;
   status?: "draft" | "planning" | "booking" | "active" | "archived";
+  /** Captain-mapped guest roster for invite claim seats. */
+  guestRoster?: unknown;
+  travelerMix?: unknown;
   /** When set, replace explore_items from a fresh plan-from-chat run. */
   planSnapshot?: TripPlanSnapshot;
 };
@@ -73,6 +76,8 @@ export async function updateTripAsCaptain(
   if (input.origin !== undefined) meta.origin = input.origin;
   if (input.vibe !== undefined) meta.vibe = input.vibe;
   if (input.notes !== undefined) meta.notes = input.notes;
+  if (input.guestRoster !== undefined) meta.guestRoster = input.guestRoster;
+  if (input.travelerMix !== undefined) meta.travelerMix = input.travelerMix;
   if (typeof input.travelers === "number" && input.travelers > 0) {
     meta.travelerCount = Math.floor(input.travelers);
   }

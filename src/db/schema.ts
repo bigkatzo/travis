@@ -101,6 +101,13 @@ export const tripStatus = pgEnum("trip_status", [
 
 export const tripMemberRole = pgEnum("trip_member_role", ["captain", "member", "guest"]);
 
+/** solo = private room; shared = open to splitting; couple = 2 people / 1 Tab unit / 1 private room. */
+export const travelerTypeEnum = pgEnum("traveler_type", [
+  "solo",
+  "shared",
+  "couple",
+]);
+
 export const exploreCategory = pgEnum("explore_category", [
   "flight",
   "stay",
@@ -333,6 +340,20 @@ export const tripMembers = pgTable(
     avatarUrl: text("avatar_url"),
     role: tripMemberRole("role").notNull().default("guest"),
     partySize: integer("party_size").notNull().default(1),
+    /**
+     * Traveler type for room + Tab math. Nullable for backward compatibility
+     * before migration 0004; fall back to metadata.guestRoster when null.
+     */
+    travelerType: travelerTypeEnum("traveler_type"),
+    /** Partner seat for couples (same trip). */
+    partnerMemberId: uuid("partner_member_id"),
+    /**
+     * E.164 phone for WhatsApp identity. WhatsApp messages attribute room
+     * preference, dietary, budget notes, friend recs, and votes to this number.
+     */
+    phoneNumber: text("phone_number"),
+    /** WhatsApp-normalized phone (usually same as phoneNumber). */
+    whatsappPhone: text("whatsapp_phone"),
     claimedAt: timestamptz("claimed_at"),
     ...timestamps(),
   },
@@ -346,6 +367,10 @@ export const tripMembers = pgTable(
     uniqueIndex("trip_members_guest_token_hash_uidx")
       .on(t.guestTokenHash)
       .where(sql`${t.guestTokenHash} is not null`),
+    uniqueIndex("trip_members_trip_whatsapp_phone_uidx")
+      .on(t.tripId, t.whatsappPhone)
+      .where(sql`${t.whatsappPhone} is not null`),
+    index("trip_members_phone_number_idx").on(t.phoneNumber),
     check("trip_members_party_size_range", sql`${t.partySize} between 1 and 50`),
     denyClientAccess("trip_members"),
   ],

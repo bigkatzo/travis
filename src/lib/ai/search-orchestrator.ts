@@ -15,6 +15,19 @@ import {
   type TripQueryPlan,
 } from "@/lib/ai/trip-planner";
 import {
+  buildCuratedPickHandoff,
+  getDiningBookingLinks,
+  type BookingChannel,
+  type CuratedPickHandoff,
+} from "@/lib/ai/curation-sources";
+import {
+  buildSourceAwarePlaceQueries,
+  type CuratedQuery,
+  type DietaryProfile,
+  type DiscoveryTag,
+  type TripArchetype,
+} from "@/lib/ai/taste-engine";
+import {
   isDuffelConfigured,
   searchDuffelPlaces,
   searchFlights,
@@ -36,6 +49,185 @@ import { searchAllStays, stayOptionToNormalized } from "@/lib/providers/stays";
 import { isTravalaConfigured } from "@/lib/providers/travala";
 import type { StayOption } from "@/lib/providers/stay-types";
 import type { ResolvedPlace } from "@/lib/ai/schemas";
+
+export type CuratedPlacePin = Omit<NormalizedPlacePin, "source"> & {
+  discoveryTag?: DiscoveryTag;
+  editorialCue?: string;
+  source:
+    | "google_places"
+    | "stay"
+    | "geocode"
+    | "friend_rec"
+    | "editorial"
+    | "engine"
+    | "social_tastemaker";
+  discoveryTier?: "iconic" | "insider" | "friend_pick";
+  bookingChannel?: BookingChannel;
+  bookingUrl?: string;
+  bookableInEngine?: boolean;
+  handoff?: CuratedPickHandoff;
+};
+
+/**
+ * Build archetype- and diet-aware Places queries instead of generic
+ * "best restaurants in <city>".
+ */
+export function buildPlacesSearchQueries(plan: TripQueryPlan): CuratedQuery[] {
+  const destination =
+    plan.destination.label || plan.destination.raw || "destination";
+  const interests = plan.activities?.interests || plan.vibe || [];
+  const archetype = inferArchetypeFromPlan(plan);
+  const diets = inferDietsFromPlan(plan);
+  return buildSourceAwarePlaceQueries({
+    destination,
+    country: plan.destination.countryCode ?? undefined,
+    archetype,
+    diets,
+    mixedGroup: diets.includes("mixed_group"),
+    discoveryStyle: "balanced",
+    interests,
+  });
+}
+
+function inferArchetypeFromPlan(plan: TripQueryPlan): TripArchetype | undefined {
+  const hay = [...(plan.vibe || []), ...(plan.activities?.interests || [])]
+    .join(" ")
+    .toLowerCase();
+  if (/ski|apres|powder/.test(hay)) return "ski";
+  if (/bachelor|bachelorette|stag|hen/.test(hay)) return "bachelor_bachelorette";
+  if (/honeymoon|romantic|anniversary/.test(hay)) return "honeymoon_romance";
+  if (/nightlife|party|festival|club/.test(hay)) return "party_nightlife";
+  if (/family|kids/.test(hay)) return "family";
+  if (/hike|adventure|trek|surf/.test(hay)) return "adventure";
+  if (/food|culinary|wine|design|museum/.test(hay)) return "food_culture";
+  if (/solo/.test(hay)) return "solo";
+  if ((plan.party.couples || 0) >= 2) return "friends_couples";
+  if ((plan.party.travelers || 0) >= 3) return "friends_weekend";
+  return undefined;
+}
+
+function inferDietsFromPlan(plan: TripQueryPlan): DietaryProfile[] {
+  const hay = [...(plan.vibe || []), ...(plan.activities?.interests || [])]
+    .join(" ")
+    .toLowerCase();
+  const diets: DietaryProfile[] = [];
+  if (/vegan/.test(hay)) diets.push("vegan");
+  if (/vegetarian/.test(hay)) diets.push("vegetarian");
+  if (/kosher/.test(hay)) diets.push("kosher");
+  if (/halal/.test(hay)) diets.push("halal");
+  if (/gluten/.test(hay)) diets.push("gluten_free");
+  if (/mixed.?group|mixed.?diet/.test(hay)) diets.push("mixed_group");
+  return diets;
+}
+
+/** Pure helper: tag a Places hit as a friend recommendation with booking handoff. */
+export function tagFriendRecommendationPin(
+  pin: NormalizedPlacePin,
+  placeName: string,
+  city?: string,
+  country?: string,
+): CuratedPlacePin {
+  const handoff = buildCuratedPickHandoff({
+    name: pin.name || placeName,
+    city,
+    country,
+    bookableInEngine: false,
+    source: "friend_rec",
+    discoveryTier: "friend_pick",
+  });
+  return {
+    ...pin,
+    source: "friend_rec",
+    discoveryTier: "friend_pick",
+    discoveryTag: "insider",
+    editorialCue: `friend pick: ${placeName}`,
+    bookingChannel: handoff.bookingChannel,
+    bookingUrl: handoff.bookingUrl,
+    bookableInEngine: false,
+    handoff,
+  };
+}
+
+/**
+ * Resolve bring-your-own friend recommendations via targeted Places lookups.
+ * Never drops a pick when Google is unavailable: synthesizes an off-engine handoff card.
+ */
+export async function resolveFriendRecommendations(input: {
+  recommendations: string[];
+  destination: string;
+  country?: string;
+}): Promise<CuratedPlacePin[]> {
+  const city = input.destination;
+  const country = input.country;
+  const out: CuratedPlacePin[] = [];
+
+  for (const placeName of input.recommendations) {
+    const q = `${placeName} ${city}`.trim();
+    if (isGoogleMapsConfigured()) {
+      try {
+        const hits = await searchPlaces({ q });
+        const hit = hits[0];
+        if (hit) {
+          out.push(tagFriendRecommendationPin(hit, placeName, city, country));
+          continue;
+        }
+      } catch {
+        // Fall through to off-engine synthetic card.
+      }
+    }
+
+    const handoff = buildCuratedPickHandoff({
+      name: placeName,
+      city,
+      country,
+      bookableInEngine: false,
+      source: "friend_rec",
+      discoveryTier: "friend_pick",
+    });
+    out.push({
+      placeId: `friend:${placeName.toLowerCase().replace(/\s+/g, "-")}`,
+      name: placeName,
+      address: city || null,
+      lat: null,
+      lng: null,
+      rating: null,
+      types: ["friend_recommendation"],
+      source: "friend_rec",
+      discoveryTier: "friend_pick",
+      discoveryTag: "insider",
+      editorialCue: `friend pick: ${placeName}`,
+      bookingChannel: handoff.bookingChannel,
+      bookingUrl: handoff.bookingUrl,
+      bookableInEngine: false,
+      handoff,
+    });
+  }
+
+  return out;
+}
+
+export function collectUserRecommendationsFromPlan(
+  plan: TripQueryPlan,
+  extra?: string[],
+): string[] {
+  const fromPlan = plan.activities?.userRecommendations || [];
+  const fromInterests = (plan.activities?.interests || [])
+    .map((s) => {
+      const m = s.match(/^friend pick:\s*(.+)$/i);
+      return m?.[1]?.trim();
+    })
+    .filter((s): s is string => Boolean(s));
+  const all = [...(extra || []), ...fromPlan, ...fromInterests];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const name of all) {
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+  }
+  return out;
+}
 
 /** Cap parallel Nuitee date-matrix calls to avoid "Rate limit exceeded for nuitee". */
 const NUITEE_DATE_CONCURRENCY = 2;
@@ -80,7 +272,9 @@ export type ProviderUnitResult<T> = {
 export type OrchestratorRecommendations = {
   flights: ReturnType<typeof rankFlightOffers>;
   stays: ReturnType<typeof rankStayOptions>;
-  places: NormalizedPlacePin[];
+  places: CuratedPlacePin[];
+  friendPicks: CuratedPlacePin[];
+  diningHandoffs: CuratedPickHandoff[];
   perPerson: {
     cheapestFlight: number | null;
     cheapestStay: number | null;
@@ -243,7 +437,10 @@ async function settledUnit<T>(
 
 export async function runSearchOrchestrator(
   planInput: TripQueryPlan,
-  options: { hideTestInventory?: boolean } = {},
+  options: {
+    hideTestInventory?: boolean;
+    userRecommendations?: string[];
+  } = {},
 ): Promise<OrchestratorResult> {
   const plan = await resolvePlanPlaces(planInput);
   const providerStatus: ProviderUnitResult<unknown>[] = [];
@@ -385,16 +582,65 @@ export async function runSearchOrchestrator(
     });
   });
 
+  const friendRecNames = collectUserRecommendationsFromPlan(
+    plan,
+    options.userRecommendations,
+  );
+  const cityLabel = plan.destination.label || plan.destination.raw;
+  const countryCode = plan.destination.countryCode ?? undefined;
+
   const placesUnit = settledUnit("google_places", undefined, async () => {
     if (!isGoogleMapsConfigured()) {
       throw new Error("Google Maps not configured");
     }
-    return searchPlaces({
-      q: `${plan.destination.label} restaurants attractions`,
-    });
+    const queries = buildPlacesSearchQueries(plan);
+    const primary =
+      queries[0]?.q ||
+      `${plan.destination.label} Michelin Bib Gourmand restaurants`;
+    const places = await searchPlaces({ q: primary });
+    const tag = queries[0]?.tag;
+    const cue = queries[0]?.editorialCue;
+    return places.map((p) => {
+      const links = getDiningBookingLinks(p.name, cityLabel, countryCode);
+      const primaryLink = links[0];
+      const handoff = buildCuratedPickHandoff({
+        name: p.name,
+        city: cityLabel,
+        country: countryCode,
+        bookableInEngine: false,
+        source: "editorial",
+        discoveryTier: tag === "iconic" ? "iconic" : "insider",
+        preferChannel: primaryLink?.channel,
+      });
+      const discoveryTier: "iconic" | "insider" =
+        tag === "iconic" ? "iconic" : "insider";
+      return {
+        ...p,
+        discoveryTag: tag,
+        editorialCue: cue,
+        source: "editorial" as const,
+        discoveryTier,
+        bookingChannel: handoff.bookingChannel,
+        bookingUrl: handoff.bookingUrl,
+        bookableInEngine: false,
+        handoff,
+      };
+    }) as CuratedPlacePin[];
   });
 
-  const [pinResult, placesResult] = await Promise.all([pinUnit, placesUnit]);
+  const friendUnit = settledUnit("friend_recommendations", undefined, async () =>
+    resolveFriendRecommendations({
+      recommendations: friendRecNames,
+      destination: cityLabel,
+      country: countryCode,
+    }),
+  );
+
+  const [pinResult, placesResult, friendResult] = await Promise.all([
+    pinUnit,
+    placesUnit,
+    friendUnit,
+  ]);
 
   for (const unit of flightResults) {
     providerStatus.push(unit);
@@ -437,7 +683,7 @@ export async function runSearchOrchestrator(
     }
   }
 
-  providerStatus.push(pinResult, placesResult);
+  providerStatus.push(pinResult, placesResult, friendResult);
 
   const anchorId = plan.dates.matrix.find((p) => p.isAnchor)?.id ?? plan.dates.matrix[0]?.id;
   const anchorFlights = (anchorId && flightsByDate[anchorId]) || [];
@@ -476,9 +722,14 @@ export async function runSearchOrchestrator(
       ? cheapestFlight + cheapestStay
       : null;
 
-  const places =
+  const friendPicks =
+    friendResult.status === "ok"
+      ? (friendResult.results as CuratedPlacePin[])
+      : [];
+
+  const editorialPlaces: CuratedPlacePin[] =
     placesResult.status === "ok"
-      ? (placesResult.results as NormalizedPlacePin[])
+      ? (placesResult.results as CuratedPlacePin[])
       : pinResult.status === "ok"
         ? (pinResult.results as NormalizedStayOption[])
             .filter((s) => typeof s.latitude === "number" && typeof s.longitude === "number")
@@ -491,8 +742,16 @@ export async function runSearchOrchestrator(
               rating: s.rating,
               types: ["lodging"],
               source: "stay" as const,
+              bookableInEngine: true,
+              bookingChannel: "direct_travis" as const,
+              bookingUrl: "",
             }))
         : [];
+
+  const places = [...friendPicks, ...editorialPlaces];
+  const diningHandoffs = places
+    .map((p) => p.handoff)
+    .filter((h): h is CuratedPickHandoff => Boolean(h));
 
   return {
     plan,
@@ -500,6 +759,8 @@ export async function runSearchOrchestrator(
       flights: flightBuckets,
       stays: stayBuckets,
       places,
+      friendPicks,
+      diningHandoffs,
       perPerson: {
         cheapestFlight:
           typeof cheapestFlight === "number"

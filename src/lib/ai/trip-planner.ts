@@ -23,6 +23,8 @@ import {
   TripQueryPlanPatchSchema,
   TripQueryPlanSchema,
 } from "@/lib/ai/schemas";
+import { buildTasteSlice } from "@/lib/ai/taste-engine";
+import { extractUserRecommendations } from "@/lib/ai/trip-profile";
 import type { NormalizedFlightOffer } from "@/lib/providers/duffel";
 import type { NormalizedStayOption } from "@/lib/providers/nuitee";
 
@@ -89,6 +91,163 @@ function nightsBetween(depart: string, ret: string): number {
 
 function todayUtcIso(): string {
   return formatIso(new Date());
+}
+
+const MONTH_INDEX: Record<string, number> = {
+  january: 0,
+  jan: 0,
+  february: 1,
+  feb: 1,
+  march: 2,
+  mar: 2,
+  april: 3,
+  apr: 3,
+  may: 4,
+  june: 5,
+  jun: 5,
+  july: 6,
+  jul: 6,
+  august: 7,
+  aug: 7,
+  september: 8,
+  sep: 8,
+  sept: 8,
+  october: 9,
+  oct: 9,
+  november: 10,
+  nov: 10,
+  december: 11,
+  dec: 11,
+};
+
+/**
+ * Bump a date range into the next valid future year when the LLM or heuristic
+ * resolved a yearless month into a past range (e.g. "mid February" on Dec 28, 2026
+ * must become 2027-02-*, never 2026-02-*).
+ */
+export function ensureFutureDateRange(
+  start: string,
+  end: string,
+  today: string = todayUtcIso(),
+): { start: string; end: string; bumped: boolean } {
+  if (!IsoDate.safeParse(start).success || !IsoDate.safeParse(end).success) {
+    return { start, end, bumped: false };
+  }
+  let depart = start;
+  let ret = end;
+  let bumped = false;
+  while (depart < today) {
+    const startDate = parseIso(depart);
+    const endDate = parseIso(ret);
+    startDate.setUTCFullYear(startDate.getUTCFullYear() + 1);
+    endDate.setUTCFullYear(endDate.getUTCFullYear() + 1);
+    depart = formatIso(startDate);
+    ret = formatIso(endDate);
+    bumped = true;
+    if (startDate.getUTCFullYear() > parseIso(today).getUTCFullYear() + 5) break;
+  }
+  if (ret <= depart) {
+    ret = addDays(depart, Math.max(1, nightsBetween(start, end)));
+  }
+  return { start: depart, end: ret, bumped };
+}
+
+/**
+ * Resolve fuzzy month language ("mid February", "in May") into a future ISO range.
+ * Yearless mentions always land on the next upcoming occurrence.
+ */
+export function resolveFuzzyMonthRange(
+  text: string,
+  options: { today?: string; nights?: number } = {},
+): { start: string; end: string; label: string } | null {
+  const today = options.today ?? todayUtcIso();
+  const lower = text.toLowerCase();
+  const monthMatch =
+    lower.match(
+      /\b(early|mid|late|end of)?\s*(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b/,
+    ) || null;
+  if (!monthMatch) return null;
+
+  const qualifier = (monthMatch[1] || "").trim();
+  const monthKey = monthMatch[2]!.toLowerCase();
+  const monthIndex = MONTH_INDEX[monthKey];
+  if (monthIndex == null) return null;
+
+  const explicitYear = lower.match(/\b(20\d{2})\b/)?.[1];
+  const todayDate = parseIso(today);
+  const year = explicitYear
+    ? Number(explicitYear)
+    : todayDate.getUTCFullYear();
+
+  let day = 15;
+  if (qualifier === "early") day = 5;
+  else if (qualifier === "mid") day = 14;
+  else if (qualifier === "late" || qualifier === "end of") day = 22;
+
+  const nights = options.nights && options.nights > 0 ? options.nights : 4;
+
+  const build = (y: number) => {
+    const start = formatIso(new Date(Date.UTC(y, monthIndex, day)));
+    const end = addDays(start, nights);
+    return { start, end };
+  };
+
+  let range = build(year);
+  const guarded = ensureFutureDateRange(range.start, range.end, today);
+  range = { start: guarded.start, end: guarded.end };
+
+  const monthLabel = monthKey.charAt(0).toUpperCase() + monthKey.slice(1);
+  const label = [qualifier, monthLabel, range.start.slice(0, 4)]
+    .filter(Boolean)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return { start: range.start, end: range.end, label };
+}
+
+/** Apply future-year guard to any draft-like date pair. */
+export function guardDraftDates<
+  T extends { anchorDepart: string; anchorReturn: string },
+>(draft: T, today: string = todayUtcIso()): T {
+  const guarded = ensureFutureDateRange(
+    draft.anchorDepart,
+    draft.anchorReturn,
+    today,
+  );
+  if (!guarded.bumped) return draft;
+  return {
+    ...draft,
+    anchorDepart: guarded.start,
+    anchorReturn: guarded.end,
+  };
+}
+
+/**
+ * Strip fabricated couples unless the user explicitly mentioned couples.
+ * "6 of us" / "Tulum with the friends" must stay friends, never "3 couples".
+ */
+export function sanitizePartyAssumptions<
+  T extends { couples?: number; solos?: number; travelers?: number },
+>(draft: T, message: string): T {
+  const lower = message.toLowerCase();
+  const explicitCouples =
+    /\b\d+\s+couples?\b/.test(lower) ||
+    /\bcouple\b/.test(lower) ||
+    /\bhoneymoon\b|\banniversary\b|\bromantic\b/.test(lower);
+  if (explicitCouples) return draft;
+  if ((draft.couples ?? 0) > 0) {
+    const travelers =
+      draft.travelers ??
+      (draft.couples || 0) * 2 + (draft.solos || 0);
+    return {
+      ...draft,
+      couples: 0,
+      solos: travelers || draft.solos || 0,
+      travelers,
+    };
+  }
+  return draft;
 }
 
 /**
@@ -202,37 +361,43 @@ export function expandDateMatrix(input: {
 }
 
 /**
- * Group room occupancy splits: couples -> double rooms, solos -> singles
- * (or shared doubles when solosShareRooms).
+ * Group room occupancy splits:
+ * couple -> 1 private double, solo -> 1 private single,
+ * shared -> paired doubles (or leftover single).
+ * Legacy solosShareRooms maps solos into the shared bucket.
  */
 export function buildRoomOccupancies(input: {
   couples?: number;
   solos?: number;
+  shared?: number;
   adults?: number;
   childrenAges?: number[];
   solosShareRooms?: boolean;
 }): RoomOccupancy[] {
   const couples = input.couples ?? 0;
-  const solos = input.solos ?? 0;
+  let solos = input.solos ?? 0;
+  let shared = input.shared ?? 0;
+  if (input.solosShareRooms && shared === 0 && solos > 0) {
+    shared = solos;
+    solos = 0;
+  }
   const rooms: RoomOccupancy[] = [];
 
   for (let i = 0; i < couples; i += 1) {
     rooms.push({ adults: 2, children: [], label: "couple" });
   }
 
-  if (input.solosShareRooms) {
-    let remaining = solos;
-    while (remaining >= 2) {
-      rooms.push({ adults: 2, children: [], label: "shared" });
-      remaining -= 2;
-    }
-    if (remaining === 1) {
-      rooms.push({ adults: 1, children: [], label: "solo" });
-    }
-  } else {
-    for (let i = 0; i < solos; i += 1) {
-      rooms.push({ adults: 1, children: [], label: "solo" });
-    }
+  for (let i = 0; i < solos; i += 1) {
+    rooms.push({ adults: 1, children: [], label: "solo" });
+  }
+
+  let remainingShared = shared;
+  while (remainingShared >= 2) {
+    rooms.push({ adults: 2, children: [], label: "shared" });
+    remainingShared -= 2;
+  }
+  if (remainingShared === 1) {
+    rooms.push({ adults: 1, children: [], label: "shared" });
   }
 
   if (rooms.length === 0) {
@@ -718,6 +883,7 @@ export function draftToPartialPlan(
     },
     activities: {
       interests: draft.vibe,
+      userRecommendations: draft.userRecommendations || [],
       enabled: true,
     },
     budget: {
@@ -736,7 +902,7 @@ export function draftToPartialPlan(
 
 export async function parseTripDraftFromChat(
   message: string,
-  options: { tier?: IntelligenceTier } = {},
+  options: { tier?: IntelligenceTier; today?: string } = {},
 ): Promise<{
   draft: TripQueryDraft;
   model: string;
@@ -748,11 +914,20 @@ export async function parseTripDraftFromChat(
   fallbackReason: string | null;
 }> {
   const tier = options.tier ?? "structured";
+  const today = options.today ?? todayUtcIso();
+  const taste = buildTasteSlice({ text: message });
+  const destinationGuess =
+    message.match(
+      /\bto\s+([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,40}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24})?)\b/,
+    )?.[1] || undefined;
   const started = Date.now();
   try {
     const result = await generateStructured({
       schema: TripQueryDraftSchema,
-      system: buildPlanDraftSystemPrompt(),
+      system: buildPlanDraftSystemPrompt({
+        taste,
+        destination: destinationGuess,
+      }),
       prompt: message,
       tier,
     });
@@ -760,8 +935,12 @@ export async function parseTripDraftFromChat(
     if (missing.length) {
       throw new TripDraftIncompleteError(missing);
     }
+    const draft = sanitizePartyAssumptions(
+      guardDraftDates(result.object, today),
+      message,
+    );
     return {
-      draft: result.object,
+      draft,
       model: result.model,
       usedLlm: true,
       tier: result.tier,
@@ -774,7 +953,10 @@ export async function parseTripDraftFromChat(
     if (error instanceof TripDraftIncompleteError) throw error;
     // Local / CI heuristic when gateway is unset or fails.
     // Never invent Madrid / Tel Aviv / demo dates when fields are missing.
-    const draft = heuristicDraftFromMessage(message);
+    const draft = sanitizePartyAssumptions(
+      guardDraftDates(heuristicDraftFromMessage(message, { today }), today),
+      message,
+    );
     return {
       draft,
       model: "local-heuristic",
@@ -884,8 +1066,12 @@ function missingDraftFields(draft: {
  * Does NOT invent Madrid, Tel Aviv, or demo dates. Throws TripDraftIncompleteError
  * when origin, destination, or dates are genuinely missing.
  */
-export function heuristicDraftFromMessage(message: string): TripQueryDraft {
+export function heuristicDraftFromMessage(
+  message: string,
+  options: { today?: string } = {},
+): TripQueryDraft {
   const lower = message.toLowerCase();
+  const today = options.today ?? todayUtcIso();
   const dateMatches = message.match(/\d{4}-\d{2}-\d{2}/g) ?? [];
   const toMatch = message.match(
     /\b([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24})?)\s+to\s+([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24})?)\b/,
@@ -904,11 +1090,15 @@ export function heuristicDraftFromMessage(message: string): TripQueryDraft {
   );
   const currencyMatch = message.match(/\b(USD|EUR|GBP|ILS|AED|CAD|AUD|MXN)\b/i);
   const couples = couplesMatch ? Number(couplesMatch[1]) : 0;
-  const solos = friendsMatch ? Number(friendsMatch[1]) : 0;
+  const solos = friendsMatch
+    ? Number(friendsMatch[1])
+    : couples === 0 && travelersMatch
+      ? Number(travelersMatch[1])
+      : 0;
   const travelers =
     couples * 2 + solos ||
     (travelersMatch ? Number(travelersMatch[1]) : 0) ||
-    (lower.includes("solo") ? 1 : 2);
+    (lower.includes("solo") ? 1 : 0);
   const mexicoDest =
     /mexico|tulum|cancun|cancún|cabo|oaxaca|riviera maya|playa del carmen/i.test(
       message,
@@ -921,12 +1111,27 @@ export function heuristicDraftFromMessage(message: string): TripQueryDraft {
     ? 1
     : 0;
 
-  const depart = IsoDate.safeParse(dateMatches[0]).success
+  const nightsMatch = lower.match(/\b(\d{1,2})\s*nights?\b/);
+  const nights = nightsMatch ? Number(nightsMatch[1]) : undefined;
+
+  let depart = IsoDate.safeParse(dateMatches[0]).success
     ? dateMatches[0]!
     : "";
-  const ret = IsoDate.safeParse(dateMatches[1]).success
+  let ret = IsoDate.safeParse(dateMatches[1]).success
     ? dateMatches[1]!
     : "";
+
+  if (!depart || !ret) {
+    const fuzzy = resolveFuzzyMonthRange(message, { today, nights });
+    if (fuzzy) {
+      depart = fuzzy.start;
+      ret = fuzzy.end;
+    }
+  } else {
+    const guarded = ensureFutureDateRange(depart, ret, today);
+    depart = guarded.start;
+    ret = guarded.end;
+  }
 
   const missing = missingDraftFields({
     originRaw,
@@ -938,20 +1143,27 @@ export function heuristicDraftFromMessage(message: string): TripQueryDraft {
     throw new TripDraftIncompleteError(missing);
   }
 
+  const safeTravelers = travelers > 0 ? travelers : 2;
+  const friendRecs = extractUserRecommendations(message);
+
   return TripQueryDraftSchema.parse({
     originRaw,
     destinationRaw,
     anchorDepart: depart,
     anchorReturn: ret,
     flexibilityDays: flex,
-    travelers,
+    travelers: safeTravelers,
     couples,
-    solos,
+    solos:
+      couples > 0
+        ? solos
+        : solos || (safeTravelers > 0 && couples === 0 ? safeTravelers : 0),
     currency,
     refundablePreference: /free cancellation|refundable/i.test(message)
       ? "prefer"
       : "prefer",
     vibe: /walkable/i.test(message) ? ["walkable"] : [],
+    userRecommendations: friendRecs,
     clarifyingQuestion: null,
   });
 }

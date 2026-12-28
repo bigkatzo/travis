@@ -23,8 +23,11 @@ function formatRange(start: string | null, end: string | null) {
 export function LiveTrip({ trip, tab }: { trip: ResolvedTripView; tab?: string | null }) {
   const [memberId, setMemberId] = useState<string | null>(trip.viewer?.memberId ?? null);
   const [name, setName] = useState(trip.suggestedName);
+  const [selectedSeat, setSelectedSeat] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const openSeats = trip.openSeats || [];
+  const useProfilePicker = openSeats.length > 0;
 
   if (memberId) {
     const canEdit = trip.viewer?.role === "captain";
@@ -38,17 +41,15 @@ export function LiveTrip({ trip, tab }: { trip: ResolvedTripView; tab?: string |
     );
   }
 
-  async function join(e: FormEvent) {
-    e.preventDefault();
-    const displayName = name.trim();
-    if (!displayName || busy) return;
+  async function joinWithPayload(body: { displayName?: string; memberId?: string }) {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
       const res = await fetch(`/api/trips/${encodeURIComponent(trip.slug)}/join`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ displayName }),
+        body: JSON.stringify(body),
       });
       const data = (await res.json().catch(() => null)) as {
         ok?: boolean;
@@ -65,6 +66,17 @@ export function LiveTrip({ trip, tab }: { trip: ResolvedTripView; tab?: string |
     } finally {
       setBusy(false);
     }
+  }
+
+  async function join(e: FormEvent) {
+    e.preventDefault();
+    if (useProfilePicker && selectedSeat) {
+      await joinWithPayload({ memberId: selectedSeat, displayName: name.trim() || undefined });
+      return;
+    }
+    const displayName = name.trim();
+    if (!displayName) return;
+    await joinWithPayload({ displayName });
   }
 
   const cover = resolveTripCover({
@@ -131,20 +143,68 @@ export function LiveTrip({ trip, tab }: { trip: ResolvedTripView; tab?: string |
           ) : null}
 
           <form className="mt-6" onSubmit={(e) => void join(e)}>
-            <label htmlFor="join-name" className="block text-sm font-semibold text-white/85">
-              Your name
-            </label>
-            <input
-              id="join-name"
-              className="mt-2 h-12 w-full rounded-2xl border border-white/25 bg-black/30 px-4 text-base font-semibold text-white outline-none placeholder:text-white/45 focus:border-[#19C76B]"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="How friends see you"
-              autoComplete="nickname"
-              maxLength={48}
-              disabled={busy}
-              required
-            />
+            {useProfilePicker ? (
+              <>
+                <p className="text-sm font-semibold text-white/85">Who are you?</p>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {openSeats.map((seat) => {
+                    const active = selectedSeat === seat.id;
+                    const typeLabel =
+                      seat.travelerType === "couple"
+                        ? "Couple"
+                        : seat.travelerType === "solo"
+                          ? "Solo room"
+                          : seat.travelerType === "shared"
+                            ? "Shared"
+                            : null;
+                    return (
+                      <button
+                        key={seat.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedSeat(seat.id);
+                          setName(seat.displayName);
+                        }}
+                        className={`flex flex-col items-center gap-2 rounded-2xl border px-3 py-4 text-center transition active:scale-[0.98] ${
+                          active
+                            ? "border-[#19C76B] bg-[#19C76B]/20"
+                            : "border-white/20 bg-black/25 hover:bg-black/35"
+                        }`}
+                      >
+                        <span className="grid h-12 w-12 place-items-center rounded-full bg-white/15 text-base font-bold">
+                          {seat.displayName.slice(0, 1).toUpperCase()}
+                        </span>
+                        <span className="text-sm font-semibold leading-tight">
+                          {seat.displayName}
+                        </span>
+                        {typeLabel ? (
+                          <span className="text-[11px] font-medium text-white/60">
+                            {typeLabel}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <>
+                <label htmlFor="join-name" className="block text-sm font-semibold text-white/85">
+                  Your name
+                </label>
+                <input
+                  id="join-name"
+                  className="mt-2 h-12 w-full rounded-2xl border border-white/25 bg-black/30 px-4 text-base font-semibold text-white outline-none placeholder:text-white/45 focus:border-[#19C76B]"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="How friends see you"
+                  autoComplete="nickname"
+                  maxLength={48}
+                  disabled={busy}
+                  required
+                />
+              </>
+            )}
             {error ? (
               <p role="alert" className="mt-2 text-sm text-[#FFB4A8]">
                 {error}
@@ -152,7 +212,10 @@ export function LiveTrip({ trip, tab }: { trip: ResolvedTripView; tab?: string |
             ) : null}
             <button
               type="submit"
-              disabled={busy || !name.trim()}
+              disabled={
+                busy ||
+                (useProfilePicker ? !selectedSeat : !name.trim())
+              }
               className="mt-3 h-12 w-full rounded-full bg-[#19C76B] text-[15px] font-bold text-[#071A12] transition hover:brightness-105 active:scale-[0.985] disabled:opacity-50"
             >
               {busy ? "Joining…" : "Join trip"}

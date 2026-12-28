@@ -50,10 +50,12 @@ export async function joinTripBySlug(
     displayName: string;
     userId?: string | null;
     rawGuestCookie?: string | null;
+    /** Claim a pre-mapped roster seat (Netflix-style profile picker). */
+    memberId?: string | null;
   },
 ): Promise<JoinTripResult> {
   const displayName = normalizeDisplayName(input.displayName);
-  if (!displayName) {
+  if (!displayName && !input.memberId) {
     return { ok: false, status: 400, error: "displayName is required" };
   }
 
@@ -62,6 +64,70 @@ export async function joinTripBySlug(
 
   const userId = input.userId || null;
   const existingGuest = verifyGuestIdentity(input.rawGuestCookie);
+
+  // Claim an open roster seat by id (Captain-mapped guest).
+  if (input.memberId && isUuid(input.memberId)) {
+    const [seat] = await db
+      .select()
+      .from(schema.tripMembers)
+      .where(
+        and(
+          eq(schema.tripMembers.tripId, trip.id),
+          eq(schema.tripMembers.id, input.memberId),
+        ),
+      )
+      .limit(1);
+    if (!seat) return { ok: false, status: 404, error: "Roster seat not found" };
+    if (seat.userId && seat.claimedAt) {
+      if (userId && seat.userId === userId) {
+        return { ok: true, trip, member: seat, alreadyJoined: true, cookieValue: null };
+      }
+      return { ok: false, status: 409, error: "That profile is already claimed" };
+    }
+
+    const guest = userId ? null : resolveGuestIdentity(input.rawGuestCookie, displayName || seat.displayName);
+    const actorId = userId ?? guest!.identity.guestId;
+    const cookieValue = guest?.cookieValue ?? null;
+
+    return db.transaction(async (tx): Promise<JoinTripResult> => {
+      if (guest) await ensureGuestOwnerUser(tx, actorId, displayName || seat.displayName);
+      const [updated] = await tx
+        .update(schema.tripMembers)
+        .set({
+          userId: actorId,
+          displayName: displayName || seat.displayName,
+          claimedAt: new Date(),
+          role: seat.role === "captain" ? "captain" : "member",
+        })
+        .where(eq(schema.tripMembers.id, seat.id))
+        .returning();
+
+      // Mark roster entry claimed in metadata when present.
+      const meta = { ...((trip.metadata || {}) as Record<string, unknown>) };
+      if (Array.isArray(meta.guestRoster)) {
+        meta.guestRoster = (meta.guestRoster as Array<Record<string, unknown>>).map(
+          (g) =>
+            g.memberId === seat.id ||
+            String(g.name || "").toLowerCase() ===
+              seat.displayName.toLowerCase().split("&")[0]!.trim()
+              ? { ...g, claimStatus: "claimed", memberId: seat.id }
+              : g,
+        );
+        await tx
+          .update(schema.trips)
+          .set({ metadata: meta })
+          .where(eq(schema.trips.id, trip.id));
+      }
+
+      return {
+        ok: true,
+        trip: { ...trip, metadata: meta },
+        member: updated!,
+        alreadyJoined: false,
+        cookieValue,
+      };
+    });
+  }
 
   if (userId) {
     const existing = await findTripMembership(db, trip.id, userId);

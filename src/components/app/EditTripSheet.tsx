@@ -1,6 +1,11 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { GuestRosterEditor } from "@/components/app/GuestRosterEditor";
+import {
+  computeTravelerMix,
+  type GuestRosterEntry,
+} from "@/lib/ai/traveler-mix";
 
 type TripEditSeed = {
   slug: string;
@@ -12,6 +17,7 @@ type TripEditSeed = {
   travelers: number;
   currency: string;
   notes: string;
+  guestRoster: GuestRosterEntry[];
 };
 
 type Props = {
@@ -65,6 +71,9 @@ export function EditTripSheet({ tripId, open, onClose, onSaved }: Props) {
           plan?.party?.travelers ||
           captain?.partySize ||
           2;
+        const roster = Array.isArray(meta.guestRoster)
+          ? (meta.guestRoster as GuestRosterEntry[])
+          : [];
         setSeed({
           slug: json.trip.slug || tripId,
           title: json.trip.title || "",
@@ -75,6 +84,7 @@ export function EditTripSheet({ tripId, open, onClose, onSaved }: Props) {
           travelers: Number(travelers) || 2,
           currency: json.trip.currency || "USD",
           notes: typeof meta.notes === "string" ? meta.notes : "",
+          guestRoster: roster,
         });
       } catch {
         if (!cancelled) setError("Could not load trip.");
@@ -105,6 +115,15 @@ export function EditTripSheet({ tripId, open, onClose, onSaved }: Props) {
           travelers: seed.travelers,
           currency: seed.currency,
           notes: seed.notes || null,
+          guestRoster: seed.guestRoster,
+          travelerMix: computeTravelerMix({
+            couples: seed.guestRoster.filter((g) => g.travelerType === "couple")
+              .length,
+            solos: seed.guestRoster.filter((g) => g.travelerType === "solo")
+              .length,
+            shared: seed.guestRoster.filter((g) => g.travelerType === "shared")
+              .length,
+          }),
           replan: true,
         }),
       });
@@ -200,6 +219,27 @@ export function EditTripSheet({ tripId, open, onClose, onSaved }: Props) {
                 type="date"
                 value={seed.endDate}
                 onChange={(v) => setSeed({ ...seed, endDate: v })}
+              />
+            </div>
+            <div className="rounded-2xl border border-white/12 bg-white/5 p-3 text-[var(--foreground)] [&_*]:text-inherit">
+              <GuestRosterEditor
+                compact
+                value={seed.guestRoster}
+                onChange={(guestRoster) => {
+                  const mix = computeTravelerMix({
+                    couples: guestRoster.filter((g) => g.travelerType === "couple")
+                      .length,
+                    solos: guestRoster.filter((g) => g.travelerType === "solo")
+                      .length,
+                    shared: guestRoster.filter((g) => g.travelerType === "shared")
+                      .length,
+                  });
+                  setSeed({
+                    ...seed,
+                    guestRoster,
+                    travelers: mix.travelerCount || seed.travelers,
+                  });
+                }}
               />
             </div>
             <div className="grid grid-cols-2 gap-3">

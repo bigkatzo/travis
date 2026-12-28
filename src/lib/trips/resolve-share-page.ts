@@ -29,6 +29,15 @@ export type ResolvedTripView = {
     role: string;
     avatarUrl: string | null;
     color: string;
+    travelerType?: string | null;
+    claimed: boolean;
+  }>;
+  /** Open roster seats for Netflix-style profile claim. */
+  openSeats: Array<{
+    id: string;
+    displayName: string;
+    travelerType?: string | null;
+    partnerLabel?: string | null;
   }>;
   viewer: { memberId: string; displayName: string; role: string } | null;
   suggestedName: string;
@@ -76,6 +85,18 @@ export async function loadResolvedTripView(
     1,
   );
 
+  const openSeats = members
+    .filter((m) => m.role === "guest" && !m.claimedAt && !m.userId)
+    .map((m) => ({
+      id: m.id,
+      displayName: m.displayName,
+      travelerType:
+        "travelerType" in m
+          ? ((m as { travelerType?: string | null }).travelerType ?? null)
+          : null,
+      partnerLabel: null as string | null,
+    }));
+
   return {
     id: trip.id,
     slug: trip.slug,
@@ -93,7 +114,13 @@ export async function loadResolvedTripView(
       role: m.role,
       avatarUrl: m.avatarUrl,
       color: MEMBER_COLORS[i % MEMBER_COLORS.length]!,
+      travelerType:
+        "travelerType" in m
+          ? ((m as { travelerType?: string | null }).travelerType ?? null)
+          : null,
+      claimed: Boolean(m.claimedAt || (m.userId && m.role !== "guest")),
     })),
+    openSeats,
     viewer: membership
       ? { memberId: membership.id, displayName: membership.displayName, role: membership.role }
       : null,

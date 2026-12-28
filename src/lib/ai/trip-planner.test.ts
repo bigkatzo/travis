@@ -5,12 +5,15 @@ import {
   buildDateSavingsMatrix,
   buildRoomOccupancies,
   draftToPartialPlan,
+  ensureFutureDateRange,
   expandDateMatrix,
   heuristicDraftFromMessage,
   heuristicPatchFromMessage,
   perPersonAmount,
   rankFlightOffers,
   rankStayOptions,
+  resolveFuzzyMonthRange,
+  sanitizePartyAssumptions,
   TripQueryDraftSchema,
   TripQueryPlanPatchSchema,
   TripQueryPlanSchema,
@@ -460,5 +463,32 @@ describe("TripQueryPlanPatch", () => {
     expect(() =>
       applyPlanPatch(plan, { ...patch, baseRevision: plan.revision + 5 }),
     ).toThrow(/baseRevision/);
+  });
+});
+
+describe("future date guard and couples sanitization", () => {
+  it("bumps past February ranges into the next year", () => {
+    const today = "2026-12-28";
+    const fuzzy = resolveFuzzyMonthRange("mid February", { today, nights: 4 });
+    expect(fuzzy?.start).toMatch(/^2027-02-/);
+    expect(ensureFutureDateRange("2026-02-14", "2026-02-18", today)).toEqual({
+      start: "2027-02-14",
+      end: "2027-02-18",
+      bumped: true,
+    });
+  });
+
+  it("does not invent couples from 6 of us in heuristic drafts", () => {
+    const draft = heuristicDraftFromMessage(
+      "Tel Aviv to Tulum, 2027-02-14 to 2027-02-18, 6 of us",
+      { today: "2026-12-28" },
+    );
+    expect(draft.couples).toBe(0);
+    expect(draft.travelers).toBe(6);
+    const cleaned = sanitizePartyAssumptions(
+      { ...draft, couples: 3 },
+      "6 of us",
+    );
+    expect(cleaned.couples).toBe(0);
   });
 });
