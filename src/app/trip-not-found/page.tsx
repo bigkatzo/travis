@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { TripNotFoundScreen } from "@/components/brand/TripNotFoundScreen";
+import { notFound } from "next/navigation";
 import { NOINDEX_ROBOTS } from "@/lib/seo";
 
 export const metadata: Metadata = {
@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   robots: NOINDEX_ROBOTS,
 };
 
-/** Rewrite target for unknown /t/<code> links; proxy.ts sets the 404 status. */
+/** Rewrite target for unknown /t/<code> links. notFound() at prerender keeps the 404 status. */
 export default function TripNotFoundPage() {
-  return <TripNotFoundScreen />;
+  notFound();
 }
