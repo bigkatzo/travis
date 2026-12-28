@@ -1,5 +1,5 @@
 var FLIGHT_MONTHS = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
-import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS as BASE_STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS, TRIP, PHOTOS } from "/plan/data.js";
+import { PROFILES, DATE_WINDOWS, FLIGHTS as BASE_FLIGHTS, STAYS as BASE_STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS, TRIP, PHOTOS } from "/plan/data.js";
 import {
   loadGuideImports,
   saveGuideImports,
@@ -9,8 +9,12 @@ import {
   guideBadgeForItem,
   isGuideSourced,
 } from "/plan/guide-import.js";
+/** Mutable catalogs: Madrid demo keeps BASE_*; live Postgres trips replace these. */
+let FLIGHTS = BASE_FLIGHTS.slice();
 /** Live stay catalog: seed stays + guide imports (mutated via syncGuideStays). */
 let STAYS = BASE_STAYS.slice();
+/** Live Explore payload from GET /api/trips/[slug] (null for Madrid demo). */
+let LIVE_EXPLORE = null;
 import {
   CURRENCY_CATALOG,
   MAX_CURRENCY_OPTIONS,
@@ -3217,7 +3221,8 @@ function activeTripIdFromPath() {
       (t) => t?.shareCode && shareCodeMatchKeyLocal(t.shareCode) === needle,
     );
     if (hit?.id) return hit.id;
-    return null;
+    // Live Postgres trip: use share code as the workspace id until hydrate sets TRIP.id.
+    return code;
   } catch {
     return null;
   }
@@ -3261,6 +3266,121 @@ function activeShareCode() {
   const hit = trips.find((t) => t && t.id === id);
   if (hit?.shareCode) return canonicalizeShareCodeLocal(hit.shareCode);
   return MADRID_SHARE_CODE;
+}
+
+function isMadridDemoShareCode(code) {
+  return shareCodeMatchKeyLocal(code) === shareCodeMatchKeyLocal(MADRID_SHARE_CODE);
+}
+
+/**
+ * For any real Postgres trip (not Madrid demo), load ranked Explore from
+ * GET /api/trips/[slug]. Madrid keeps static data.js unchanged.
+ */
+async function hydrateLiveExplore() {
+  const code = activeShareCode();
+  if (!code || isMadridDemoShareCode(code)) {
+    LIVE_EXPLORE = null;
+    FLIGHTS = BASE_FLIGHTS.slice();
+    STAYS = BASE_STAYS.slice();
+    return null;
+  }
+
+  try {
+    const res = await fetch(`/api/trips/${encodeURIComponent(code)}`, {
+      cache: "no-store",
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || json.demo) {
+      LIVE_EXPLORE = null;
+      return null;
+    }
+
+    LIVE_EXPLORE = json;
+    const liveFlights = Array.isArray(json.flights) ? json.flights : [];
+    const liveStays = Array.isArray(json.stays) ? json.stays : [];
+    FLIGHTS = liveFlights.length ? liveFlights : [];
+    STAYS = liveStays.length ? liveStays : [];
+
+    if (json.trip) {
+      const t = json.trip;
+      TRIP.id = t.id || TRIP.id;
+      TRIP.shareCode = t.slug || code;
+      TRIP.name = t.title || TRIP.name;
+      TRIP.location = (t.destination || "").split(",")[0] || TRIP.location;
+      TRIP.city = TRIP.location;
+      TRIP.currency = t.currency || TRIP.currency;
+      if (t.startDate && t.endDate) {
+        const fmt = (iso) => {
+          const [y, m, d] = String(iso).split("-").map(Number);
+          const dt = new Date(Date.UTC(y, m - 1, d));
+          return dt.toLocaleDateString("en-US", {
+            month: "short",
+            year: "numeric",
+            timeZone: "UTC",
+          });
+        };
+        TRIP.dateLabel = `${fmt(t.startDate)}`;
+      }
+      TRIP.inviteEyebrow = [TRIP.location, TRIP.dateLabel].filter(Boolean).join(" · ");
+      TRIP.splash = {
+        ...(TRIP.splash || {}),
+        ariaLabel: `${TRIP.name}. Tap to continue`,
+        badge: TRIP.inviteEyebrow,
+        kicker: TRIP.location || "Trip",
+        titleHtml: esc(TRIP.name).slice(0, 24),
+        tagline: "Live recommendations",
+      };
+    }
+
+    applyTripChrome();
+    return json;
+  } catch {
+    LIVE_EXPLORE = null;
+    return null;
+  }
+}
+
+function rankBadgeHtml(item) {
+  const badges = Array.isArray(item?.rankBadges)
+    ? item.rankBadges
+    : (item?.freeCancel ? ["Free Cancel"] : []);
+  if (!badges.length) return "";
+  return `<div class="rank-badges">${badges
+    .map((b) => `<span class="rank-badge${b === "Free Cancel" ? " free-cancel" : ""}">${esc(b)}</span>`)
+    .join("")}</div>`;
+}
+
+function dateSavingsHtml() {
+  const rows = Array.isArray(LIVE_EXPLORE?.dateMatrix)
+    ? LIVE_EXPLORE.dateMatrix.filter((r) => r && (r.complete || r.tripTotal != null || r.flightTotal != null))
+    : [];
+  if (!rows.length) return "";
+  const cells = rows
+    .slice(0, 5)
+    .map((r) => {
+      const save =
+        typeof r.savingsVsAnchor === "number" && r.savingsVsAnchor < 0
+          ? `<span class="dsm-save">Save ${fmt(Math.abs(r.savingsVsAnchor))}</span>`
+          : r.isAnchor
+            ? `<span class="dsm-anchor">Anchor</span>`
+            : "";
+      const total =
+        typeof r.tripTotal === "number"
+          ? fmt(r.tripTotal)
+          : typeof r.flightTotal === "number"
+            ? fmt(r.flightTotal)
+            : "TBD";
+      return `<div class="dsm-cell${r.isAnchor ? " is-anchor" : ""}">
+        <div class="dsm-dates">${esc(r.depart)} - ${esc(r.return)}</div>
+        <div class="dsm-total">${total}</div>
+        ${save}
+      </div>`;
+    })
+    .join("");
+  return `<div class="date-savings-matrix" aria-label="Date savings">
+    <div class="dsm-title">Date savings</div>
+    <div class="dsm-row">${cells}</div>
+  </div>`;
 }
 
 function navFromWorkspaceLocation() {
@@ -7379,7 +7499,7 @@ function renderFlights() {
       </div>
     </div>`;
 
-  wrap.innerHTML = flexNote + list.map(({ f, t }) => {
+  wrap.innerHTML = flexNote + dateSavingsHtml() + list.map(({ f, t }) => {
     const myVote = state.profileId ? state.votes[state.profileId]?.[f.id]?.vote : null;
     const status = f.weddingClash
       ? '<span class="f-status clash">Timing conflict</span>'
@@ -7395,6 +7515,7 @@ function renderFlights() {
             <div>
               <div class="f-airline">${esc(f.airline)} ${status}</div>
               <div class="f-meta">${esc(f.dates)}</div>
+              ${rankBadgeHtml(f)}
             </div>
           </div>
           <div class="f-price-col">
@@ -7530,14 +7651,19 @@ function renderStaysInner() {
     const isConf = stay.confirmed && nights === 7 && priced;
     const isWedding = !!stay.weddingHotel;
     // Wedding stays: one "Group pick" badge only (skip redundant statusLabel / price subline)
-    const statusBadge = isConf ? "Confirmed" : (isWedding ? null : stay.statusLabel);
+    const statusBadge = isConf
+      ? "Confirmed"
+      : stay.freeCancel
+        ? "Free Cancel"
+        : (isWedding ? null : stay.statusLabel);
     const statusNote = !isWedding && stay.statusLabel && !isConf ? stay.statusLabel : "";
 
     return `
       <article class="card" data-open-stay="${esc(stay.id)}">
         <div class="card-photo-wrap">
           ${galleryHtml(stay, "card", { eager: idx < 2 })}
-          ${statusBadge ? `<span class="photo-badge ${isConf ? "confirmed" : ""}">${esc(statusBadge)}</span>` : ""}
+          ${statusBadge ? `<span class="photo-badge ${isConf ? "confirmed" : ""}${stay.freeCancel && !isConf ? " free-cancel" : ""}">${esc(statusBadge)}</span>` : ""}
+          ${rankBadgeHtml(stay)}
           ${stay.fromGuide || stay.guideBadge ? `<span class="stay-guide-badge">${esc(stay.guideBadge || "From guide")}</span>` : ""}
           ${isWedding ? WEDDING_BADGE : ""}
           ${tallyPill(t)}
@@ -11130,8 +11256,16 @@ loadCurrency(state.profileId);
 updateProfileBtn();
 wireSignInNudge();
 /* Overlay starts with .hidden in HTML. Splash covers load/hydrate for everyone.
-   showPicker() runs only after splash (no saved profile) or Switch profile —
+   showPicker() runs only after splash (no saved profile) or Switch profile,
    never as an empty/loading screen. */
+void hydrateLiveExplore().then(() => {
+  if (LIVE_EXPLORE) {
+    try {
+      renderFlights();
+      renderStays();
+    } catch { /* early boot: renderers may still wire later */ }
+  }
+});
 playSplash();
 
 document.getElementById("pickerSkip").addEventListener("click", () => {

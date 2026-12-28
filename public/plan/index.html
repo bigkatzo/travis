@@ -2110,6 +2110,31 @@
     .f-status.confirmed { color: var(--green); }
     .f-status.clash { color: var(--red); }
     .f-meta { font-size: 13px; color: var(--muted); margin-top: 3px; font-weight: 500; }
+    .rank-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .rank-badge {
+      display: inline-flex; align-items: center; height: 22px; padding: 0 8px;
+      border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: 0.01em;
+      background: color-mix(in srgb, var(--travis-green, #19C76B) 14%, var(--card));
+      color: var(--text); border: 1px solid color-mix(in srgb, var(--travis-green, #19C76B) 35%, var(--line));
+    }
+    .rank-badge.free-cancel,
+    .photo-badge.free-cancel {
+      background: color-mix(in srgb, #19C76B 18%, var(--card));
+      color: #0b3d2c;
+      border-color: color-mix(in srgb, #19C76B 45%, var(--line));
+    }
+    .date-savings-matrix {
+      margin: 0 0 14px; padding: 12px 14px; border-radius: 16px;
+      border: 1px solid var(--line); background: var(--card);
+    }
+    .dsm-title { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+    .dsm-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 8px; }
+    .dsm-cell { padding: 10px; border-radius: 12px; background: color-mix(in srgb, var(--muted) 35%, transparent); }
+    .dsm-cell.is-anchor { outline: 1px solid color-mix(in srgb, #19C76B 55%, var(--line)); }
+    .dsm-dates { font-size: 11px; font-weight: 600; color: var(--muted); }
+    .dsm-total { font-size: 15px; font-weight: 800; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .dsm-save { display: block; margin-top: 4px; font-size: 11px; font-weight: 800; color: #0b3d2c; }
+    .dsm-anchor { display: block; margin-top: 4px; font-size: 11px; font-weight: 700; color: var(--muted); }
     .f-price-col { text-align: right; flex-shrink: 0; }
     .f-price-pp { font-size: 20px; font-weight: 800; line-height: 1.1; letter-spacing: -0.025em; font-variant-numeric: tabular-nums; }
     .f-price-grp { font-size: 12px; color: var(--muted); font-weight: 500; margin-top: 3px; font-variant-numeric: tabular-nums; }
