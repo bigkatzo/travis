@@ -153,38 +153,72 @@ async function searchWikimediaImage(query: string): Promise<string | null> {
   });
 }
 
+/** Alternate Google Places queries when "<area> <city>" misses. */
+export function broadenPlacePhotoQueries(input: {
+  name: string;
+  photoQuery: string;
+  city?: string;
+}): string[] {
+  const primary = input.photoQuery.trim();
+  const area = input.name.trim();
+  const city = (input.city || "").trim();
+  const alts: string[] = [];
+  if (primary) alts.push(primary);
+  if (area && city) {
+    alts.push(`${area} neighborhood ${city}`);
+    alts.push(`${city} ${area}`);
+    alts.push(`${area} ${city}`);
+  } else if (area) {
+    alts.push(`${area} neighborhood`);
+  }
+  const seen = new Set<string>();
+  return alts.filter((q) => {
+    const key = q.toLowerCase();
+    if (!q || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 async function resolveOnePhoto(input: {
   name: string;
   photoQuery: string;
+  city?: string;
 }): Promise<ResolvedAreaPhoto> {
+  const queries = broadenPlacePhotoQueries(input);
+
   if (isGoogleMapsConfigured()) {
-    try {
-      const photoName = await searchGooglePhotoName(input.photoQuery);
-      if (photoName) {
-        return {
-          name: input.name,
-          photoQuery: input.photoQuery,
-          photoUrl: placePhotoProxyUrl(photoName),
-          source: "google_places",
-        };
+    for (const query of queries) {
+      try {
+        const photoName = await searchGooglePhotoName(query);
+        if (photoName) {
+          return {
+            name: input.name,
+            photoQuery: query,
+            photoUrl: placePhotoProxyUrl(photoName),
+            source: "google_places",
+          };
+        }
+      } catch {
+        // try next query / Wikimedia
       }
-    } catch {
-      // fall through to Wikimedia
     }
   }
 
-  try {
-    const wiki = await searchWikimediaImage(input.photoQuery);
-    if (wiki) {
-      return {
-        name: input.name,
-        photoQuery: input.photoQuery,
-        photoUrl: wiki,
-        source: "wikimedia",
-      };
+  for (const query of queries) {
+    try {
+      const wiki = await searchWikimediaImage(query);
+      if (wiki) {
+        return {
+          name: input.name,
+          photoQuery: query,
+          photoUrl: wiki,
+          source: "wikimedia",
+        };
+      }
+    } catch {
+      // try next
     }
-  } catch {
-    // gradient fallback
   }
 
   return {
@@ -200,16 +234,30 @@ async function resolveOnePhoto(input: {
  * Timed-out areas fall back to gradient (photoUrl null).
  */
 export async function resolveAreaPhotos(
-  areas: Array<{ name: string; photoQuery: string; lat?: number; lng?: number }>,
-  options: { timeoutMs?: number } = {},
+  areas: Array<{
+    name: string;
+    photoQuery: string;
+    lat?: number;
+    lng?: number;
+    city?: string;
+  }>,
+  options: { timeoutMs?: number; city?: string } = {},
 ): Promise<ResolvedAreaPhoto[]> {
   const budget = options.timeoutMs ?? DEFAULT_BUDGET_MS;
   const started = Date.now();
+  const city = options.city;
 
   const results = await Promise.all(
     areas.map(async (area) => {
       const remaining = Math.max(200, budget - (Date.now() - started));
-      const hit = await withTimeout(resolveOnePhoto(area), remaining);
+      const hit = await withTimeout(
+        resolveOnePhoto({
+          name: area.name,
+          photoQuery: area.photoQuery,
+          city: area.city || city,
+        }),
+        remaining,
+      );
       return (
         hit || {
           name: area.name,

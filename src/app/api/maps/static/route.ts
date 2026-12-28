@@ -7,6 +7,7 @@ import { enforceIpRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 
 /**
  * GET /api/maps/static?center=lng,lat&zoom=11&w=720&h=360&pin=lng,lat,1&pin=...
+ * Or auto=1&padding=48,48,48,48 with 2+ pins for a fitted viewport.
  * Proxies Mapbox Static Images so MAPBOX_ACCESS_TOKEN never reaches the client.
  */
 export async function GET(req: NextRequest) {
@@ -31,6 +32,8 @@ export async function GET(req: NextRequest) {
   const hRaw = Number(sp.get("h") || "360");
   const width = Math.min(1280, Math.max(200, Number.isFinite(wRaw) ? wRaw : 720));
   const height = Math.min(1280, Math.max(120, Number.isFinite(hRaw) ? hRaw : 360));
+  const wantAuto = sp.get("auto") === "1" || sp.get("auto") === "true";
+  const padding = (sp.get("padding") || "48,48,48,48").replace(/\s+/g, "");
 
   const pins = sp.getAll("pin");
   const overlays: string[] = [];
@@ -46,12 +49,18 @@ export async function GET(req: NextRequest) {
 
   // Mapbox Static Images path segments require literal commas in lon,lat
   // and overlay lists. Never encode "," to %2C in the path.
-  const centerSafe = center.replace(/\s+/g, "");
   const overlayPath = overlays.length ? `${overlays.join(",")}/` : "";
+  const useAuto = wantAuto && overlays.length >= 2;
+  const position = useAuto
+    ? "auto"
+    : `${center.replace(/\s+/g, "")},${zoom},0`;
+  // Mapbox accepts literal commas in the padding query value.
+  const paddingSafe = padding.replace(/[^0-9,]/g, "") || "48,48,48,48";
+  const paddingQuery = useAuto ? `&padding=${paddingSafe}` : "";
   const url =
     `https://api.mapbox.com/styles/v1/mapbox/light-v11/static/` +
-    `${overlayPath}${centerSafe},${zoom},0/` +
-    `${width}x${height}@2x?access_token=${encodeURIComponent(token)}`;
+    `${overlayPath}${position}/` +
+    `${width}x${height}@2x?access_token=${encodeURIComponent(token)}${paddingQuery}`;
 
   // Mapbox token URL allowlist requires a matching Referer (travis.run).
   const refererBase = (process.env.BETTER_AUTH_URL || "https://travis.run").replace(

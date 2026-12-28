@@ -47,25 +47,32 @@ export type AreaGuideWithPhotos = {
   whatsappPollOptions: string[];
 };
 
+/** Decode HTML entities like Guatap&#233; → Guatapé. */
+export function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&#(\d+);/g, (_, code: string) => {
+      const n = Number(code);
+      return Number.isFinite(n) ? String.fromCharCode(n) : _;
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {
+      const n = Number.parseInt(hex, 16);
+      return Number.isFinite(n) ? String.fromCharCode(n) : _;
+    })
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&nbsp;/g, " ");
+}
+
 /**
- * Soft-cap vibe / bestFor lines at a complete phrase (default 10 words).
- * Never hard-slice mid-phrase on articles/prepositions ("Quieter upscale stretch of the").
+ * Clean area card blurbs without mid-sentence hard slices.
+ * Decode entities, normalize dashes, keep complete phrases.
  */
-export function clipVibeLine(text: string, maxWords = 10): string {
-  const words = text
-    .replace(/\s*[\u2014\u2013]\s*/g, ", ")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (words.length <= maxWords) return words.join(" ");
-  let n = maxWords;
-  while (
-    n > 4 &&
-    /^(of|the|a|an|and|or|to|for|near|with|in|on|at)$/i.test(words[n - 1] || "")
-  ) {
-    n -= 1;
-  }
-  return words.slice(0, n).join(" ");
+export function clipVibeLine(text: string, _maxWords = 24): string {
+  void _maxWords;
+  return stripEmDashes(decodeHtmlEntities(text)).trim();
 }
 
 function withWhatsappOptions(guide: AreaGuide): AreaGuide {
@@ -109,19 +116,21 @@ export function parseAreaGuide(raw: unknown): AreaGuide | null {
   const parsed = AreaGuideSchema.safeParse(normalized);
   if (!parsed.success) return null;
   const guide = withWhatsappOptions({
-    city: parsed.data.city.trim().slice(0, 80),
-    overview: stripEmDashes(parsed.data.overview).slice(0, 280),
+    city: decodeHtmlEntities(parsed.data.city.trim()).slice(0, 80),
+    overview: clipVibeLine(parsed.data.overview),
     areas: parsed.data.areas.map((a) => ({
-      name: a.name.trim().slice(0, 80),
+      name: decodeHtmlEntities(a.name.trim()).slice(0, 80),
       lat: Math.max(-90, Math.min(90, Number(a.lat) || 0)),
       lng: Math.max(-180, Math.min(180, Number(a.lng) || 0)),
       vibe: clipVibeLine(a.vibe),
       bestFor: clipVibeLine(a.bestFor),
       stayStyle: clipVibeLine(a.stayStyle || "Mixed stays"),
-      photoQuery: a.photoQuery.trim().slice(0, 160) || `${a.name} travel`,
+      photoQuery:
+        decodeHtmlEntities(a.photoQuery.trim()).slice(0, 160) ||
+        `${a.name} travel`,
     })),
     whatsappPollOptions: parsed.data.whatsappPollOptions
-      ?.map((o) => String(o).trim().slice(0, 40))
+      ?.map((o) => decodeHtmlEntities(String(o).trim()).slice(0, 40))
       .filter(Boolean),
   });
   return guide;
@@ -408,12 +417,15 @@ export function buildStaticMapProxyUrl(guide: AreaGuide): string | null {
   guide.areas.forEach((a, i) => {
     params.append("pin", `${a.lng},${a.lat},${i + 1}`);
   });
-  const lat =
-    guide.areas.reduce((sum, a) => sum + a.lat, 0) / guide.areas.length;
-  const lng =
-    guide.areas.reduce((sum, a) => sum + a.lng, 0) / guide.areas.length;
-  params.set("center", `${lng},${lat}`);
-  params.set("zoom", "11");
+  // 2+ pins: Mapbox `auto` viewport + padding so edge pins (Laureles, etc.) stay framed.
+  if (guide.areas.length >= 2) {
+    params.set("auto", "1");
+    params.set("padding", "48,48,48,48");
+  } else {
+    const a = guide.areas[0]!;
+    params.set("center", `${a.lng},${a.lat}`);
+    params.set("zoom", "12");
+  }
   params.set("w", "720");
   params.set("h", "360");
   return `/api/maps/static?${params.toString()}`;
@@ -435,8 +447,9 @@ export async function enrichAreaGuide(
       photoQuery: a.photoQuery,
       lat: a.lat,
       lng: a.lng,
+      city: base.city,
     })),
-    { timeoutMs },
+    { timeoutMs, city: base.city },
   );
 
   const byName = new Map(photos.map((p) => [p.name, p]));

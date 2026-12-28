@@ -60,18 +60,23 @@ function allShareSoon(lower: string): boolean {
   );
 }
 
-/** Synthetic names the model or parsers must never invent into the roster. */
+/**
+ * Synthetic names the model must never invent into the roster.
+ * Covers User2, Partner1, Guest 3, Couple1Partner, adult4, member1, etc.
+ */
 const PLACEHOLDER_GUEST_RE =
-  /^(guest(?:\s*\d+)?|user|partner|friend(?:\s*\d+)?|person(?:\s*\d+)?|traveler(?:\s*\d+)?|couple\d*(?:partner)?|solo\d*|shared\d*|you|me|someone|traveller(?:\s*\d+)?)$/i;
+  /^(user|partner|guest|friend|couple|solo|shared|traveler|traveller|person|adult|member|captain|someone|you|me)(?:\s*\d+)?$/i;
 
 export function isPlaceholderGuestName(name: string): boolean {
   const trimmed = name.trim();
   if (!trimmed) return true;
   if (PLACEHOLDER_GUEST_RE.test(trimmed)) return true;
-  if (/^(guest|friend|person|traveler|traveller|couple|solo|shared)\s*\d+$/i.test(trimmed)) {
+  const compact = trimmed.replace(/\s+/g, "");
+  if (/^(user|partner|guest|friend|couple|solo|shared|traveler|traveller|person|adult|member)\d+$/i.test(compact)) {
     return true;
   }
-  if (/^couple\d*partner$/i.test(trimmed.replace(/\s+/g, ""))) return true;
+  if (/partner\d/i.test(compact) || /couple\d/i.test(compact)) return true;
+  if (/^couple\d*partner\d*$/i.test(compact)) return true;
   return false;
 }
 
@@ -251,10 +256,12 @@ export function mergeGuestRoster(
   patch: GuestRosterEntry[] = [],
 ): GuestRosterEntry[] {
   const byName = new Map<string, GuestRosterEntry>();
-  for (const g of base) {
-    byName.set(g.name.toLowerCase(), { ...g });
-  }
-  for (const g of patch) {
+  for (const raw of [...base, ...patch]) {
+    if (!raw.name || isPlaceholderGuestName(raw.name)) continue;
+    const g: GuestRosterEntry =
+      raw.partnerName && isPlaceholderGuestName(raw.partnerName)
+        ? { ...raw, partnerName: undefined }
+        : raw;
     const key = g.name.toLowerCase();
     const prior = byName.get(key);
     byName.set(key, prior ? { ...prior, ...g, id: prior.id || g.id } : { ...g });

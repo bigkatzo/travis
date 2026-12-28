@@ -63,6 +63,21 @@ describe("GET /api/maps/static", () => {
     expect(url).toMatch(/pin-l-1\+073B30\(-43\.21,-22\.99\)/);
   });
 
+  it("uses auto viewport with padding when auto=1 and 2+ pins", async () => {
+    const fetchMock = vi.mocked(fetch);
+    const { GET } = await import("./route");
+    const req = new NextRequest(
+      "http://localhost/api/maps/static?auto=1&padding=48,48,48,48&w=720&h=360&pin=-75.59,6.24,1&pin=-75.56,6.20,2",
+    );
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    const url = String(fetchMock.mock.calls[0]![0]);
+    expect(url).toMatch(/\/auto\//);
+    expect(url).toContain("padding=48,48,48,48");
+    expect(url).toMatch(/pin-l-1\+073B30\(-75\.59,6\.24\)/);
+    expect(url).toMatch(/pin-l-2\+073B30\(-75\.56,6\.2\)/);
+  });
+
   it("sends Referer so Mapbox URL-restricted tokens accept the request", async () => {
     const fetchMock = vi.mocked(fetch);
     const { GET } = await import("./route");

@@ -23,7 +23,7 @@ describe("areaGuide schema", () => {
       expect(area.lng).toBeGreaterThanOrEqual(-180);
       expect(area.lng).toBeLessThanOrEqual(180);
       expect(area.photoQuery.length).toBeGreaterThan(5);
-      expect(area.vibe.split(/\s+/).length).toBeLessThanOrEqual(6);
+      expect(area.vibe.length).toBeGreaterThan(3);
       expect(area.stayStyle).toBeTruthy();
     }
     expect(parsed.overview).not.toContain("\u2014");
@@ -179,11 +179,52 @@ describe("areaGuide schema", () => {
     const url = buildStaticMapProxyUrl(guide);
     expect(url).toMatch(/^\/api\/maps\/static\?/);
     expect(url).not.toMatch(/access_token|MAPBOX|pk\./i);
+    expect(url).toMatch(/auto=1/);
+    expect(url).toMatch(/padding=48/);
     expect(placePhotoProxyUrl("places/abc/photos/xyz")).toMatch(
       /^\/api\/maps\/place-photo\?/,
     );
     expect(placePhotoProxyUrl("places/abc/photos/xyz")).not.toMatch(
       /GOOGLE|AIza/i,
     );
+  });
+
+  it("decodes HTML entities and does not mid-slice vibe blurbs", () => {
+    const parsed = parseAreaGuide({
+      city: "Medellín",
+      overview: "Day trip to Guatap&#233; for the rock.",
+      areas: [
+        {
+          name: "Laureles",
+          lat: 6.245,
+          lng: -75.594,
+          vibe: "Iconic beach culture with a lively atmosphere and plenty of cafes nearby",
+          bestFor: "Quiet crew base with walkable nights",
+          stayStyle: "Apartment stays",
+          photoQuery: "Laureles Medellin",
+        },
+        {
+          name: "Provenza",
+          lat: 6.209,
+          lng: -75.567,
+          vibe: "Nightlife & restaurants",
+          bestFor: "Social evenings",
+          stayStyle: "Boutique hotels",
+          photoQuery: "Provenza Medellin",
+        },
+        {
+          name: "El Poblado",
+          lat: 6.208,
+          lng: -75.566,
+          vibe: "Hotels parks & easy access",
+          bestFor: "First-timer convenience",
+          stayStyle: "Upscale hotels",
+          photoQuery: "El Poblado Medellin",
+        },
+      ],
+    });
+    expect(parsed?.overview).toContain("Guatapé");
+    expect(parsed?.overview).not.toContain("&#233;");
+    expect(parsed?.areas[0]?.vibe).toMatch(/plenty of cafes nearby/);
   });
 });

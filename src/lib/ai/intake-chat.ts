@@ -15,8 +15,12 @@ import {
   buildCloserMessage,
   closerSuggestionChips,
   countUserTurns,
+  enforceFirstPersonVoice,
+  extractPreferredAreaFromText,
   hasCloserEssentials,
+  isBadSuggestionChip,
   shouldForceClose,
+  signalsNeighborhoodOrStayConfirm,
   signalsTakeTheLead,
 } from "@/lib/ai/intake-closer";
 import {
@@ -543,6 +547,7 @@ export function normalizeNullableProfilePatch(
   takeString("stayStyle");
   takeString("title");
   takeString("orientedCity");
+  takeString("preferredArea");
   takeStringArray("activities");
   takeStringArray("origins");
   takeStringArray("destinations");
@@ -1637,6 +1642,11 @@ export function extractProfilePatchFromText(
     }
   }
 
+  const preferredArea = extractPreferredAreaFromText(raw);
+  if (preferredArea) {
+    patch.preferredArea = preferredArea;
+  }
+
   return patch;
 }
 
@@ -2060,6 +2070,7 @@ function sanitizeSuggestionChips(
   let chips = suggestions
     .map((s) => s.trim())
     .filter(Boolean)
+    .filter((s) => !isBadSuggestionChip(s))
     .filter((s) => {
       // Once a destination is known, drop generic destination-picker chips,
       // except on the origin beat where hubs like Mexico City are valid.
@@ -2082,7 +2093,14 @@ function sanitizeSuggestionChips(
               : stageReadyToPitch(profile)
                 ? "lockin"
                 : "dates");
-    chips = [...chips, ...contextChipsForBeat(fallbackBeat, profile)];
+    const fallback =
+      beat === "lockin" || stageReadyToPitch(profile)
+        ? closerSuggestionChips(Boolean(profile.preferredArea), profile)
+        : contextChipsForBeat(fallbackBeat, profile);
+    chips = [
+      ...chips,
+      ...fallback.filter((s) => !isBadSuggestionChip(s)),
+    ];
   }
 
   return takeThree(chips);
@@ -2191,7 +2209,7 @@ function applyHardClose(input: {
       ? llmReply
       : buildCloserMessage(profile);
   // Closing means areaGuide is null: never claim we're dropping a neighborhood guide.
-  honestCloser = honestCloser
+  honestCloser = enforceFirstPersonVoice(honestCloser)
     .replace(
       /\b(?:dropping|showing|here(?:'?s| is)(?: a)?)\s+(?:a\s+)?(?:neighborhood|area)\s+guide\b[^.?!]*[.?!]?\s*/gi,
       "",
@@ -2202,7 +2220,8 @@ function applyHardClose(input: {
       if (nights && m === `${nights + 1}-day`) return m;
       if (profile.dates.start && profile.dates.end) return m;
       return "this trip";
-    });
+    })
+    .replace(/^(Got it,?\s*|Understood,?\s*|Noted,?\s*)/i, "");
 
   return {
     readyToBuild: true,
@@ -2846,6 +2865,22 @@ async function runParallelIntakeRoles(
     };
   }
 
+  // Persist chosen neighborhood from "Base us in X" / confirm / voice focus.
+  {
+    const fromText = extractPreferredAreaFromText(last);
+    const fromFocus =
+      voiceResult.object?.areaFocus &&
+      (signalsNeighborhoodOrStayConfirm(last) ||
+        voiceResult.object.readyToBuild ||
+        /\bbase us in\b/i.test(last))
+        ? voiceResult.object.areaFocus
+        : null;
+    const preferred = fromText || fromFocus || null;
+    if (preferred) {
+      patch = { ...patch, preferredArea: preferred };
+    }
+  }
+
   let profile = mergeTripProfile(prior, patch);
   // Never clobber previously extracted couples on later turns.
   if (
@@ -3051,7 +3086,7 @@ async function runParallelIntakeRoles(
   });
 
   return {
-    assistantMessage: stripEmDashes(assistantMessage),
+    assistantMessage: stripEmDashes(enforceFirstPersonVoice(assistantMessage)),
     profile,
     profilePatch: patch,
     missingFields: missingSearchFields(profile),
@@ -3059,7 +3094,7 @@ async function runParallelIntakeRoles(
     readyToBuild: closed.readyToBuild,
     tripBrief: closed.tripBrief,
     suggestions: closed.readyToBuild
-      ? closed.suggestions
+      ? closed.suggestions.filter((s) => !isBadSuggestionChip(s))
       : sanitizeSuggestionChips(
           voice?.suggestions?.length
             ? voice.suggestions

@@ -114,6 +114,11 @@ export type TripProfile = {
    * Prevents repeating the map/photo card every turn.
    */
   orientedCity?: string;
+  /**
+   * Neighborhood / area the user confirmed (Ipanema, Laureles, Downtown Aspen).
+   * Drives closing chips and the trip brief home base.
+   */
+  preferredArea?: string;
 };
 
 export type TripBrief = {
@@ -125,6 +130,8 @@ export type TripBrief = {
   roomsLabel: string;
   vibePurpose: string;
   stayStyle: string;
+  /** Confirmed neighborhood when the user picked one. */
+  preferredArea?: string;
   budgetCurrency: string;
   activities: string[];
   origin: string;
@@ -507,15 +514,22 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
     [profile.archetype, profile.purpose, profile.vibe]
       .filter(Boolean)
       .join(" · ") || "Vibe TBD";
-  const stayStyle = String(profile.stayStyle || "Stay TBD");
+  const preferredArea = profile.preferredArea?.trim() || undefined;
+  const stayStyle = preferredArea
+    ? preferredArea
+    : String(profile.stayStyle || "Stay TBD");
   const budgetCurrency = profile.budget?.perPerson
     ? `~${currency} ${profile.budget.perPerson}/person`
-    : profile.budget?.tier
-      ? `${String(profile.budget.tier)} · ${currency}`
-      : currency;
+    : profile.budget?.total
+      ? `~${currency} ${profile.budget.total} total`
+      : profile.budget?.tier
+        ? `${String(profile.budget.tier)} · ${currency}`
+        : currency;
   const title =
     profile.title ||
-    `${destination.split(",")[0]!.trim()} Trip`;
+    (preferredArea
+      ? `${preferredArea} · ${destination.split(",")[0]!.trim()} Trip`
+      : `${destination.split(",")[0]!.trim()} Trip`);
   const activities = profile.activities.slice(0, 8);
   const friendsSignal =
     assumedFriends ||
@@ -545,7 +559,11 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
     datesLabel,
     travelersLabel,
     vibePurpose !== "Vibe TBD" ? vibePurpose : null,
-    stayStyle !== "Stay TBD" ? stayStyle : null,
+    preferredArea
+      ? `Base: ${preferredArea}`
+      : stayStyle !== "Stay TBD"
+        ? stayStyle
+        : null,
     activities.length ? `Focus: ${activities.join(", ")}` : null,
     profile.nonNegotiables.length
       ? `Non-negotiables: ${profile.nonNegotiables.join(", ")}`
@@ -561,6 +579,7 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
     roomsLabel,
     vibePurpose,
     stayStyle,
+    preferredArea,
     budgetCurrency,
     activities,
     origin,
