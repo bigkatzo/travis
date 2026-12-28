@@ -5,6 +5,19 @@
  */
 
 import {
+  parseAreaGuide,
+  resolveAreaGuideForTurn,
+  type AreaGuideWithPhotos,
+} from "@/lib/ai/area-guide";
+import {
+  buildCloserMessage,
+  closerSuggestionChips,
+  countUserTurns,
+  hasCloserEssentials,
+  shouldForceClose,
+  signalsTakeTheLead,
+} from "@/lib/ai/intake-closer";
+import {
   buildIntakeChatSystemPrompt,
 } from "@/lib/ai/prompts";
 import {
@@ -69,8 +82,12 @@ export type IntakeChatResponse = {
   profilePatch: Partial<TripProfile>;
   missingFields: string[];
   readyForApproval: boolean;
+  /** Alias / hard-close flag that triggers trip-building handoff. */
+  readyToBuild: boolean;
   tripBrief: TripBrief | null;
   suggestions: string[];
+  /** Inline neighborhood orientation card (once per city). */
+  areaGuide: AreaGuideWithPhotos | null;
   meta: {
     usedLlm: boolean;
     model: string;
@@ -271,11 +288,31 @@ const IntakeProfilePatchLlmSchema = z.object({
   title: z.string().nullable(),
 });
 
+const AreaGuideLlmSchema = z
+  .object({
+    city: z.string(),
+    overview: z.string(),
+    areas: z
+      .array(
+        z.object({
+          name: z.string(),
+          lat: z.number(),
+          lng: z.number(),
+          vibe: z.string(),
+          bestFor: z.string(),
+          photoQuery: z.string(),
+        }),
+      )
+      .nullable(),
+  })
+  .nullable();
+
 export const IntakeLlmSchema = z.object({
   assistantMessage: z.string().min(1),
   profilePatch: IntakeProfilePatchLlmSchema,
   suggestions: z.array(z.string()),
   readyForApproval: z.boolean(),
+  areaGuide: AreaGuideLlmSchema,
 });
 
 export type IntakeLlmObject = z.infer<typeof IntakeLlmSchema>;
@@ -300,6 +337,8 @@ const KNOWN_DESTINATIONS = [
   "Barcelona",
   "Paris",
   "Tokyo",
+  "Rio de Janeiro",
+  "Rio",
   "Mexico City",
   "New York",
   "London",
@@ -376,6 +415,7 @@ export function normalizeNullableProfilePatch(
   takeString("destination");
   takeString("stayStyle");
   takeString("title");
+  takeString("orientedCity");
   takeStringArray("activities");
   takeStringArray("origins");
   takeStringArray("destinations");
@@ -703,6 +743,33 @@ export function parseIntakeLlmObject(raw: unknown): IntakeLlmObject {
       ? base.suggestions.filter((s): s is string => typeof s === "string")
       : [],
     readyForApproval: Boolean(base.readyForApproval),
+    areaGuide:
+      base.areaGuide && typeof base.areaGuide === "object"
+        ? (() => {
+            const g = base.areaGuide as Record<string, unknown>;
+            const areas = Array.isArray(g.areas)
+              ? g.areas
+                  .filter(
+                    (a): a is Record<string, unknown> =>
+                      Boolean(a) && typeof a === "object",
+                  )
+                  .map((a) => ({
+                    name: String(a.name || "").trim(),
+                    lat: typeof a.lat === "number" ? a.lat : 0,
+                    lng: typeof a.lng === "number" ? a.lng : 0,
+                    vibe: String(a.vibe || "").trim(),
+                    bestFor: String(a.bestFor || "").trim(),
+                    photoQuery: String(a.photoQuery || a.name || "").trim(),
+                  }))
+                  .filter((a) => a.name)
+              : null;
+            return {
+              city: String(g.city || "").trim() || "City",
+              overview: String(g.overview || "").trim() || "Key areas",
+              areas,
+            };
+          })()
+        : null,
   };
 
   return IntakeLlmSchema.parse(normalized);
@@ -903,6 +970,17 @@ export function extractProfilePatchFromText(
       const candidate = destOnly[1]!.trim();
       if (!SKIP_PLACE.test(candidate)) dest = candidate;
     }
+    // Carnival / Brazil in Feb (or explicit carnival) => Rio, not a vague country stall.
+    if (
+      !dest &&
+      /\b(?:brazil|brasil|carnival|carnaval)\b/i.test(lower) &&
+      (/\bcarnival|carnaval\b/i.test(lower) ||
+        /\bfebruary|feb\b/i.test(lower) ||
+        /\bboys?\b|\bguys\b|\bcrew\b|\bfriends?\b/i.test(lower))
+    ) {
+      dest = "Rio de Janeiro";
+    }
+    if (dest && /^rio$/i.test(dest)) dest = "Rio de Janeiro";
 
     if (dest) {
       patch.destination = dest;
@@ -1032,7 +1110,12 @@ export function extractProfilePatchFromText(
   const couplesMatch = lower.match(/(\d+)\s+couples?/);
   const friendsMatch = lower.match(/(\d+)\s+(?:friends?|solos?|singles?)/);
   const peopleMatch =
-    lower.match(/\b(\d{1,2})\s*(?:people|of us|travelers|pax|friends|boys|girls|guys)\b/) ||
+    lower.match(
+      /\b(\d{1,2})\s*(?:people|of us|travelers|pax|friends|boys|girls|guys)\b/,
+    ) ||
+    lower.match(
+      /\b(\d{1,2})\s+of\s+(?:the\s+)?(?:boys|girls|guys|friends|crew)\b/,
+    ) ||
     lower.match(/\b(?:we are|we're|group of|party of|crew of)\s*(\d{1,2})\b/) ||
     lower.match(/\bfor\s+(\d{1,2})\b/);
 
@@ -1749,31 +1832,178 @@ function sanitizeSuggestionChips(
   return takeThree(chips);
 }
 
-function localTurn(
+async function attachAreaGuide(
+  profile: TripProfile,
+  llmGuide: unknown,
+  readyToBuild: boolean,
+): Promise<{
+  areaGuide: AreaGuideWithPhotos | null;
+  profile: TripProfile;
+  profilePatch: Partial<TripProfile>;
+}> {
+  const areaGuide = await resolveAreaGuideForTurn({
+    destination: profile.destination || profile.destinations[0],
+    orientedCity: profile.orientedCity,
+    llmGuide,
+    readyToBuild,
+  });
+  if (!areaGuide) {
+    return { areaGuide: null, profile, profilePatch: {} };
+  }
+  const orientedPatch: Partial<TripProfile> = {
+    orientedCity: areaGuide.city,
+  };
+  return {
+    areaGuide,
+    profile: mergeTripProfile(profile, orientedPatch),
+    profilePatch: orientedPatch,
+  };
+}
+
+function applyHardClose(input: {
+  request: IntakeChatRequest;
+  profile: TripProfile;
+  patch: Partial<TripProfile>;
+  last: string;
+  assistantMessage?: string;
+  suggestions?: string[];
+}): {
+  readyToBuild: boolean;
+  readyForApproval: boolean;
+  assistantMessage: string;
+  suggestions: string[];
+  tripBrief: TripBrief | null;
+  profile: TripProfile;
+  patch: Partial<TripProfile>;
+} {
+  const userTurnCount = countUserTurns(input.request.messages);
+  const forceClose = shouldForceClose({
+    profile: input.profile,
+    userTurnCount,
+    userText: input.last,
+    forceApproval: input.request.forceApproval,
+  });
+  const takeLead = signalsTakeTheLead(input.last) || userSignalsApproval(input.last);
+  const readyToBuild =
+    forceClose ||
+    (hasCloserEssentials(input.profile) &&
+      (takeLead || Boolean(input.request.forceApproval)));
+
+  if (!readyToBuild) {
+    return {
+      readyToBuild: false,
+      readyForApproval: false,
+      assistantMessage: stripEmDashes(
+        input.assistantMessage ||
+          "What else should I lock before I build this?",
+      ),
+      suggestions: sanitizeSuggestionChips(
+        input.suggestions || closerSuggestionChips(false),
+        input.profile,
+      ),
+      tripBrief: hasCloserEssentials(input.profile)
+        ? buildTripBrief(input.profile)
+        : null,
+      profile: input.profile,
+      patch: input.patch,
+    };
+  }
+
+  // Expert takes the wheel: fill soft stay defaults when missing.
+  let profile = input.profile;
+  let patch = { ...input.patch };
+  if (!profile.stayStyle && /rio|carnival/i.test(String(profile.destination || ""))) {
+    patch = { ...patch, stayStyle: "boutique_hotel" };
+    profile = mergeTripProfile(profile, { stayStyle: "boutique_hotel" });
+  }
+  if (!profile.vibe && /rio|carnival|party|boys|nightlife/i.test(
+    `${profile.destination || ""} ${profile.purpose || ""} ${input.last}`,
+  )) {
+    patch = { ...patch, vibe: "nightlife" };
+    profile = mergeTripProfile(profile, { vibe: "nightlife" });
+  }
+
+  return {
+    readyToBuild: true,
+    readyForApproval: true,
+    assistantMessage: stripEmDashes(
+      input.assistantMessage && /building your trip now/i.test(input.assistantMessage)
+        ? input.assistantMessage
+        : buildCloserMessage(profile),
+    ),
+    suggestions: closerSuggestionChips(true),
+    tripBrief: buildTripBrief(profile),
+    profile,
+    patch,
+  };
+}
+
+async function localTurn(
   request: IntakeChatRequest,
   prior: TripProfile,
   fallbackReason: string | null = "local-heuristic",
-): IntakeChatResponse {
+): Promise<IntakeChatResponse> {
   const last = lastUserMessage(request.messages);
   const patch = extractProfilePatchFromText(last, prior);
-  const profile = mergeTripProfile(prior, patch);
+  let profile = mergeTripProfile(prior, patch);
   const missing = missingSearchFields(profile);
-  const searchReady = isSearchReady(profile);
-  const approved =
-    Boolean(request.forceApproval) ||
-    (searchReady && userSignalsApproval(last));
+  const userTurnCount = countUserTurns(request.messages);
 
-  if (approved && searchReady) {
-    const brief = buildTripBrief(profile);
+  const closed = applyHardClose({
+    request,
+    profile,
+    patch,
+    last,
+  });
+  profile = closed.profile;
+
+  if (closed.readyToBuild) {
     return {
-      assistantMessage:
-        "Brief is ready. Approve and I will search live flights, stays, and dates.",
+      assistantMessage: closed.assistantMessage,
       profile,
-      profilePatch: patch,
+      profilePatch: closed.patch,
       missingFields: missing,
       readyForApproval: true,
-      tripBrief: brief,
-      suggestions: contextChipsForBeat("lockin", profile),
+      readyToBuild: true,
+      tripBrief: closed.tripBrief,
+      suggestions: closed.suggestions,
+      areaGuide: null,
+      meta: {
+        usedLlm: false,
+        model: "local-heuristic",
+        tier: null,
+        fallbackReason,
+        latencyMs: 0,
+        costMicrocents: 0,
+      },
+    };
+  }
+
+  // Orient with area guide once before asking another gap question.
+  const guided = await attachAreaGuide(profile, null, false);
+  profile = guided.profile;
+  const mergedPatch = { ...closed.patch, ...guided.profilePatch };
+
+  // If essentials already exist on turn 1, show guide + lead CTA instead of logistics.
+  if (hasCloserEssentials(profile) && userTurnCount <= 1) {
+    const dest = profile.destination || profile.destinations[0] || "town";
+    const message = guided.areaGuide
+      ? stripEmDashes(
+          `${guided.areaGuide.overview} Pick a home-base vibe or let me take the lead.`,
+        )
+      : stripEmDashes(
+          `I have enough to build ${dest}. Want me to take the lead, or tweak one piece first?`,
+        );
+    return {
+      assistantMessage: message,
+      profile,
+      profilePatch: mergedPatch,
+      missingFields: missing,
+      readyForApproval: false,
+      readyToBuild: false,
+      tripBrief: buildTripBrief(profile),
+      suggestions: closerSuggestionChips(false),
+      areaGuide: guided.areaGuide,
       meta: {
         usedLlm: false,
         model: "local-heuristic",
@@ -1786,17 +2016,34 @@ function localTurn(
   }
 
   const next = nextQuestion(profile);
-  // Lead with the concierge beat. Do not echo the user or open with Got it / Noted.
-  const assistantMessage = stripEmDashes(next.message);
+  // Never stall on origin/budget/rooming micro-beats once closer essentials exist.
+  const beat =
+    hasCloserEssentials(profile) && (next.beat === "origin" || next.beat === "budget" || next.beat === "rooming")
+      ? ("lockin" as const)
+      : next.beat;
+  const assistantMessage =
+    beat === "lockin" && hasCloserEssentials(profile)
+      ? stripEmDashes(
+          guided.areaGuide
+            ? `${guided.areaGuide.overview} Pick a base or say you take the lead and I'll build it.`
+            : `I have the shape. Say you take the lead and I'll build it, or refine one piece.`,
+        )
+      : stripEmDashes(next.message);
 
   return {
     assistantMessage,
     profile,
-    profilePatch: patch,
+    profilePatch: mergedPatch,
     missingFields: missing,
     readyForApproval: false,
-    tripBrief: searchReady ? buildTripBrief(profile) : null,
-    suggestions: sanitizeSuggestionChips(next.suggestions, profile, next.beat),
+    readyToBuild: false,
+    tripBrief: hasCloserEssentials(profile) ? buildTripBrief(profile) : null,
+    suggestions: sanitizeSuggestionChips(
+      beat === "lockin" ? closerSuggestionChips(false) : next.suggestions,
+      profile,
+      beat,
+    ),
+    areaGuide: guided.areaGuide,
     meta: {
       usedLlm: false,
       model: "local-heuristic",
@@ -1848,23 +2095,26 @@ function extractJsonObject(text: string): unknown | null {
 }
 
 function buildIntakePrompt(request: IntakeChatRequest, prior: TripProfile): string {
+  const userTurnCount = countUserTurns(request.messages);
   return JSON.stringify({
     messages: request.messages,
     profile: prior,
     forceApproval: Boolean(request.forceApproval),
+    userTurnCount,
     notes: [
-      "Speak like a sharp, well-traveled insider friend: warm, calm, confident, inferential.",
+      "Speak like a decisive expert closer: warm, calm, confident, inferential.",
       "HARD BAN: never open with Understood / Got it / Noted / Sounds great. Never echo or repeat the user's message. Never use brochure filler (large country with diverse experiences, offers something for everyone).",
-      "Be proactive: connect seasonal, cultural, and group-type dots immediately (Carnival in February Brazil with the boys, ski season, wedding logistics) without being asked.",
-      "Offer 2 concrete angles with an honest trade-off, then ask ONE sharp question that shapes the itinerary.",
+      "Be proactive: connect seasonal, cultural, and group-type dots immediately (Carnival in February Brazil with the boys => Rio, ski season, wedding logistics) without being asked.",
+      "HARD BAN micro-logistics A-or-B: never ask cabs vs car service, same-night transitions vs dedicated nights, or tiny neighborhood hop logistics.",
+      "Required to close: destination + rough dates + group vibe. Origin and budget are optional helpers, never blockers.",
+      `By Turn 2 close when essentials exist. HARD CAP Turn 3 (current userTurnCount=${userTurnCount}).`,
+      "When closing, set readyForApproval true and talk like you already have the blueprint.",
+      "Populate areaGuide once when orienting a city (3-4 areas with real lat/lng, vibe, bestFor, photoQuery). Never repeat if orientedCity is set.",
       "NEVER re-ask for destination/group/vibe they already gave.",
-      "Never repeat a question the user skipped or moved past; advance to the next useful gap.",
-      "Lead with real destination trade-offs (neighborhoods, stay style, airports, pace).",
-      "Ask at most one focused concierge follow-up (or two tightly paired facts).",
+      "Never repeat a question the user skipped or moved past; advance or close.",
       "Keep replies to 2 to 3 crisp sentences. Zero long em dashes.",
-      "Return exactly 3 short chips that answer the question you just asked.",
+      "Return exactly 3 short chips. Prefer You take the lead / Build my trip once essentials exist.",
       "Once a destination is known, never return Lisbon / Mexico City / somewhere warm chips.",
-      "readyForApproval only when origin, destination, dates/length, travelers are known AND user signaled alignment (unless forceApproval).",
       "Never invent couples from a headcount. Never resolve yearless months into past dates.",
       "Lock friend-named places into userRecommendations; never drop them.",
       "Zero salesy language, zero artificial urgency, zero commission-driven bias.",
@@ -1873,7 +2123,7 @@ function buildIntakePrompt(request: IntakeChatRequest, prior: TripProfile): stri
   });
 }
 
-function finalizeLlmTurn(input: {
+async function finalizeLlmTurn(input: {
   request: IntakeChatRequest;
   prior: TripProfile;
   llmObject: IntakeLlmObject;
@@ -1882,12 +2132,12 @@ function finalizeLlmTurn(input: {
   fallbackReason?: string | null;
   latencyMs?: number;
   costMicrocents?: number;
-}): IntakeChatResponse {
+}): Promise<IntakeChatResponse> {
   const { request, prior, llmObject, model, tier } = input;
   const rawPatch = normalizeNullableProfilePatch(llmObject.profilePatch);
   const last = lastUserMessage(request.messages);
   const localPatch = extractProfilePatchFromText(last, prior);
-  const patch = sanitizeCouplesFromPatch(
+  let patch = sanitizeCouplesFromPatch(
     { ...localPatch, ...rawPatch },
     last,
   );
@@ -1908,7 +2158,7 @@ function finalizeLlmTurn(input: {
     };
   }
   const mergedPatch = mergeTripProfile(createEmptyTripProfile(), patch);
-  const profile = mergeTripProfile(prior, {
+  let profile = mergeTripProfile(prior, {
     ...patch,
     activities: mergedPatch.activities,
     origins: mergedPatch.origins,
@@ -1918,30 +2168,48 @@ function finalizeLlmTurn(input: {
   });
 
   const missing = missingSearchFields(profile);
-  const searchReady = isSearchReady(profile);
-  const readyForApproval =
-    searchReady &&
-    (Boolean(request.forceApproval) ||
-      llmObject.readyForApproval ||
-      userSignalsApproval(last));
-
-  const suggestions = sanitizeSuggestionChips(
-    llmObject.suggestions || [],
+  const closed = applyHardClose({
+    request,
     profile,
-  );
+    patch,
+    last,
+    assistantMessage: llmObject.assistantMessage,
+    suggestions: llmObject.suggestions,
+  });
+  profile = closed.profile;
+  patch = closed.patch;
+
+  const guided = closed.readyToBuild
+    ? { areaGuide: null as AreaGuideWithPhotos | null, profile, profilePatch: {} }
+    : await attachAreaGuide(
+        profile,
+        "areaGuide" in llmObject ? (llmObject as { areaGuide?: unknown }).areaGuide : null,
+        false,
+      );
+  profile = guided.profile;
+  patch = { ...patch, ...guided.profilePatch };
 
   const fallbackReason = input.fallbackReason ?? null;
   const latencyMs = input.latencyMs ?? 0;
   logIntakeSuccess({ model, latencyMs, fallbackReason });
 
   return {
-    assistantMessage: stripEmDashes(llmObject.assistantMessage),
+    assistantMessage: closed.assistantMessage,
     profile,
     profilePatch: patch,
     missingFields: missing,
-    readyForApproval,
-    tripBrief: readyForApproval || searchReady ? buildTripBrief(profile) : null,
-    suggestions,
+    readyForApproval: closed.readyForApproval,
+    readyToBuild: closed.readyToBuild,
+    tripBrief: closed.tripBrief,
+    suggestions: closed.readyToBuild
+      ? closed.suggestions
+      : sanitizeSuggestionChips(
+          hasCloserEssentials(profile)
+            ? closerSuggestionChips(false)
+            : llmObject.suggestions || [],
+          profile,
+        ),
+    areaGuide: guided.areaGuide,
     meta: {
       usedLlm: true,
       model,
@@ -1983,7 +2251,7 @@ async function tryStructuredIntake(
     deadlineAt: startedAt + TOTAL_LLM_BUDGET_MS,
   });
   const llmObject = parseIntakeLlmObject(result.object);
-  return finalizeLlmTurn({
+  return await finalizeLlmTurn({
     request,
     prior,
     llmObject,
@@ -2015,7 +2283,7 @@ async function tryTextJsonFallback(
     system: [
       buildIntakeChatSystemPrompt(promptCtx),
       "Return a single JSON object only (no markdown) with keys:",
-      'assistantMessage (string), profilePatch (object with nullable fields), suggestions (string[]), readyForApproval (boolean).',
+      "assistantMessage (string), profilePatch (object with nullable fields), suggestions (string[]), readyForApproval (boolean), areaGuide (object|null).",
       "If you cannot fill a field, use null. Never use long em dashes.",
     ].join("\n"),
     prompt: buildIntakePrompt(request, prior),
@@ -2031,24 +2299,35 @@ async function tryTextJsonFallback(
     // Conversational text without JSON: keep the reply, merge local extraction.
     const last = lastUserMessage(request.messages);
     const localPatch = extractProfilePatchFromText(last, prior);
-    const profile = mergeTripProfile(prior, localPatch);
+    let profile = mergeTripProfile(prior, localPatch);
     const missing = missingSearchFields(profile);
-    const searchReady = isSearchReady(profile);
+    const closed = applyHardClose({
+      request,
+      profile,
+      patch: localPatch,
+      last,
+      assistantMessage: result.text,
+    });
+    profile = closed.profile;
+    const guided = closed.readyToBuild
+      ? { areaGuide: null as AreaGuideWithPhotos | null, profilePatch: {} }
+      : await attachAreaGuide(profile, null, false);
+    profile = mergeTripProfile(profile, guided.profilePatch);
     logIntakeSuccess({
       model: result.model,
       latencyMs: result.latencyMs,
       fallbackReason,
     });
     return {
-      assistantMessage: stripEmDashes(result.text),
+      assistantMessage: closed.assistantMessage,
       profile,
-      profilePatch: localPatch,
+      profilePatch: { ...closed.patch, ...guided.profilePatch },
       missingFields: missing,
-      readyForApproval:
-        searchReady &&
-        (Boolean(request.forceApproval) || userSignalsApproval(last)),
-      tripBrief: searchReady ? buildTripBrief(profile) : null,
-      suggestions: sanitizeSuggestionChips([], profile),
+      readyForApproval: closed.readyForApproval,
+      readyToBuild: closed.readyToBuild,
+      tripBrief: closed.tripBrief,
+      suggestions: closed.suggestions,
+      areaGuide: guided.areaGuide,
       meta: {
         usedLlm: true,
         model: result.model,
@@ -2061,7 +2340,7 @@ async function tryTextJsonFallback(
   }
 
   const llmObject = parseIntakeLlmObject(parsed);
-  return finalizeLlmTurn({
+  return await finalizeLlmTurn({
     request,
     prior,
     llmObject,

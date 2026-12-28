@@ -147,6 +147,10 @@ describe("intake local voice", () => {
       /large country with diverse experiences|offers something for everyone/i,
     );
     expect(turn.profile.dates?.start).toMatch(/^2027-02-/);
+    expect(turn.profile.destination?.toLowerCase()).toMatch(/rio/);
+    expect(turn.assistantMessage).not.toContain("\u2014");
+    expect(turn.readyToBuild).toBe(false);
+    expect(turn.areaGuide?.city.toLowerCase()).toMatch(/rio/);
   });
 });
 

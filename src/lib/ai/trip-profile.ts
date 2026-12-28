@@ -106,6 +106,11 @@ export type TripProfile = {
    */
   userRecommendations: string[];
   title?: string;
+  /**
+   * City key already oriented with an inline Area Guide card this intake.
+   * Prevents repeating the map/photo card every turn.
+   */
+  orientedCity?: string;
 };
 
 export type TripBrief = {
@@ -320,7 +325,7 @@ export function isSearchReady(profile: TripProfile): boolean {
 }
 
 const APPROVAL_SIGNAL =
-  /\b(got it|love it|let'?s do it|create it|perfect|sounds good|lock it in|approve|yes,? (?:that'?s|looks) (?:great|perfect|good)|ready|ship it|do it)\b/i;
+  /\b(got it|love it|let'?s do it|create it|perfect|sounds good|lock it in|approve|yes,? (?:that'?s|looks) (?:great|perfect|good)|ready|ship it|do it|you take the lead|take the lead|build my trip|build it|let'?s build)\b/i;
 
 export function userSignalsApproval(text: string): boolean {
   return APPROVAL_SIGNAL.test(text.trim());

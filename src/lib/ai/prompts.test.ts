@@ -23,6 +23,9 @@ describe("Travis prompt modules", () => {
     expect(TRAVIS_VOICE_LAWS).toMatch(/2 to 3/);
     expect(TRAVIS_VOICE_LAWS).toMatch(/Zero sales pressure/);
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/readyForApproval/);
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/HARD CAP/);
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/You take the lead/);
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/areaGuide/);
     expect(TRAVIS_TRUTHFULNESS_RULES).toMatch(/Never invent live prices/);
   });
 
@@ -36,9 +39,8 @@ describe("Travis prompt modules", () => {
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/Never echo|never echo/i);
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/proactive|inferential/i);
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/Carnival/);
-    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(
-      /Never repeat a question the user skipped/,
-    );
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/micro-logistics/);
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/decisive expert closer/);
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/2 to 3 crisp sentences/);
     expect(TRAVIS_INTAKE_CONVERSATION).not.toContain("\u2014");
     expect(TRAVIS_VOICE_LAWS).toMatch(/Understood/);
@@ -47,6 +49,7 @@ describe("Travis prompt modules", () => {
     const composed = buildIntakeChatSystemPrompt();
     expect(composed).toMatch(/HARD BAN/);
     expect(composed).toMatch(/Carnival/);
+    expect(composed).toMatch(/HARD CAP/);
     expect(composed).not.toMatch(/ALWAYS acknowledge what (they|the user) just said/);
   });
 
