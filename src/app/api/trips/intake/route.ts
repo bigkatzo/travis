@@ -1,5 +1,9 @@
 import { connection, type NextRequest, NextResponse } from "next/server";
 import {
+  enforceAnonAiCredit,
+  finalizeAnonAiCredit,
+} from "@/lib/security/anon-credits";
+import {
   enforceIpRateLimit,
   RATE_LIMITS,
 } from "@/lib/security/rate-limit";
@@ -36,6 +40,11 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  const creditGuard = await enforceAnonAiCredit(req, "intake", corsHeaders());
+  if (!creditGuard.ok) {
+    return creditGuard.response;
+  }
+
   try {
     const body = (await req.json()) as Partial<IntakeTurnRequest>;
     const messages = Array.isArray(body.messages) ? body.messages : [];
@@ -60,10 +69,12 @@ export async function POST(req: NextRequest) {
       skipToPlan: Boolean(body.skipToPlan),
     });
 
-    return NextResponse.json(
-      { ok: true, ...response },
-      { headers: corsHeaders() },
-    );
+    return finalizeAnonAiCredit({
+      guard: creditGuard,
+      endpoint: "intake",
+      body: { ok: true, ...response },
+      headers: corsHeaders(),
+    });
   } catch (err) {
     return NextResponse.json(
       {

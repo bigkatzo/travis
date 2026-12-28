@@ -8,6 +8,10 @@ import {
   TripQueryPlanSchema,
   type TripQueryPlan,
 } from "@/lib/ai/trip-planner";
+import {
+  enforceAnonAiCredit,
+  finalizeAnonAiCredit,
+} from "@/lib/security/anon-credits";
 import { enforceIpRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 
 const HEADERS = { "Cache-Control": "no-store" };
@@ -31,6 +35,9 @@ export async function POST(req: Request) {
 
   const limited = await enforceIpRateLimit(req, RATE_LIMITS.planFromChat);
   if (limited) return limited;
+
+  const creditGuard = await enforceAnonAiCredit(req, "plan-from-chat", HEADERS);
+  if (!creditGuard.ok) return creditGuard.response;
 
   let body: Body;
   try {
@@ -75,8 +82,10 @@ export async function POST(req: Request) {
         body.hideTestInventory ?? process.env.NODE_ENV === "production",
     });
 
-    return NextResponse.json(
-      {
+    return finalizeAnonAiCredit({
+      guard: creditGuard,
+      endpoint: "plan-from-chat",
+      body: {
         ok: true,
         plan: result.plan,
         recommendations: result.recommendations,
@@ -94,8 +103,8 @@ export async function POST(req: Request) {
           fallbackReason: meta.fallbackReason,
         },
       },
-      { status: 200, headers: HEADERS },
-    );
+      headers: HEADERS,
+    });
   } catch (error) {
     if (error instanceof TripDraftIncompleteError) {
       return NextResponse.json(

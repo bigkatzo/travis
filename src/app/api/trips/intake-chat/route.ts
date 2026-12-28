@@ -6,6 +6,10 @@ import {
   type TripProfile,
 } from "@/lib/ai/trip-profile";
 import {
+  enforceAnonAiCredit,
+  finalizeAnonAiCredit,
+} from "@/lib/security/anon-credits";
+import {
   enforceIpRateLimit,
   RATE_LIMITS,
 } from "@/lib/security/rate-limit";
@@ -27,6 +31,7 @@ export async function OPTIONS() {
  * Multi-turn brain-picking chat that builds a TripProfile and gates
  * readyForApproval + tripBrief for the Approval Card.
  * Per-IP rate limited so AI-gateway quota cannot be drained.
+ * Anonymous callers also hit a rolling AI credit allowance.
  */
 export async function POST(req: NextRequest) {
   await connection();
@@ -41,6 +46,15 @@ export async function POST(req: NextRequest) {
       status: limited.status,
       headers,
     });
+  }
+
+  const creditGuard = await enforceAnonAiCredit(
+    req,
+    "intake-chat",
+    corsHeaders(),
+  );
+  if (!creditGuard.ok) {
+    return creditGuard.response;
   }
 
   try {
@@ -78,10 +92,12 @@ export async function POST(req: NextRequest) {
       forceApproval: Boolean(body.forceApproval),
     });
 
-    return NextResponse.json(
-      { ok: true, ...response },
-      { headers: corsHeaders() },
-    );
+    return finalizeAnonAiCredit({
+      guard: creditGuard,
+      endpoint: "intake-chat",
+      body: { ok: true, ...response },
+      headers: corsHeaders(),
+    });
   } catch (err) {
     return NextResponse.json(
       {

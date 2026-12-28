@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
@@ -11,6 +11,8 @@ import {
   TravisChatThread,
   type TravisChatThreadMessage,
 } from "@/components/travis-chat";
+import { AnonCreditGateCard } from "@/components/create-trip/AnonCreditGateCard";
+import { CreateLoginGate } from "@/components/create-trip/CreateLoginGate";
 import { TripBriefApprovalCard } from "@/components/create-trip/TripBriefApprovalCard";
 import { useDemoStore } from "@/lib/demo-store";
 import type { IntakeChatResponse } from "@/lib/ai/intake-chat";
@@ -20,6 +22,17 @@ import {
   type TripBrief,
   type TripProfile,
 } from "@/lib/ai/trip-profile";
+import { useSession } from "@/lib/auth-client";
+import {
+  buildPendingCreateDraft,
+  clearPendingCreateDraft,
+  consumePendingCreateDraft,
+  savePendingCreateDraft,
+} from "@/lib/create-trip/pending-draft";
+import {
+  ANON_CREDIT_LIMIT_CODE,
+  ANON_CREDIT_LIMIT_MESSAGE,
+} from "@/lib/security/anon-credits-shared";
 import {
   planSnapshotMetadata,
   recommendationsToExploreItems,
@@ -28,7 +41,13 @@ import {
 import { coverForDestination } from "@/lib/trip-covers";
 import { tripWorkspacePath } from "@/lib/trip-project";
 
-type Step = "compose" | "chat" | "brief" | "searching" | "error";
+type Step =
+  | "compose"
+  | "chat"
+  | "brief"
+  | "searching"
+  | "login_gate"
+  | "error";
 
 const SAMPLE =
   "Family trip to Madrid for Rafa and Maia's wedding at Castillo de Viñuelas, late May 2027. 7 of us: Arik, Batya, Adina, Eitan & Gabi, Noy & Sebas. Need flights TLV-MAD, stays near Chamberí / Malasaña, a Toledo day trip, and group dinners. Mix of couples and shared rooms.";
@@ -52,6 +71,14 @@ const SEARCH_BEATS = [
   "Building your trip",
 ] as const;
 
+class AnonCreditLimitError extends Error {
+  readonly code = ANON_CREDIT_LIMIT_CODE;
+  constructor(message = ANON_CREDIT_LIMIT_MESSAGE) {
+    super(message);
+    this.name = "AnonCreditLimitError";
+  }
+}
+
 async function callIntakeChat(body: {
   messages: TravisChatThreadMessage[];
   profile: TripProfile;
@@ -65,7 +92,19 @@ async function callIntakeChat(body: {
   const json = (await res.json().catch(() => ({}))) as IntakeChatResponse & {
     ok?: boolean;
     error?: string;
+    message?: string;
+    code?: string;
+    requiresAuth?: boolean;
   };
+  if (
+    res.status === 402 ||
+    res.status === 429 ||
+    json.code === ANON_CREDIT_LIMIT_CODE
+  ) {
+    throw new AnonCreditLimitError(
+      json.message || json.error || ANON_CREDIT_LIMIT_MESSAGE,
+    );
+  }
   if (!res.ok || json.ok === false) {
     throw new Error(json.error || "Intake request failed");
   }
@@ -76,6 +115,8 @@ export default function CreateTripPage() {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
   const { ready, createTripFromIntake, finalizeTrip } = useDemoStore();
+  const { data: session, isPending: sessionPending } = useSession();
+  const isAuthenticated = Boolean(session?.user?.id);
 
   const reactId = useId().replace(/:/g, "");
   const [step, setStep] = useState<Step>("compose");
@@ -88,18 +129,41 @@ export default function CreateTripPage() {
   const [beat, setBeat] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [chipSuggestions, setChipSuggestions] = useState<string[]>([]);
+  const [creditGated, setCreditGated] = useState(false);
+  const resumeHandled = useRef(false);
+  const createInFlight = useRef(false);
 
   const fade = reduceMotion
     ? undefined
     : { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 } };
 
   useEffect(() => {
-    if (step !== "searching") return;
+    if (step !== "searching" && step !== "login_gate") return;
     const timer = window.setInterval(() => {
       setBeat((b) => Math.min(b + 1, SEARCH_BEATS.length - 1));
     }, 2200);
     return () => window.clearInterval(timer);
   }, [step]);
+
+  function persistDraft(
+    resumeAction: "create_trip" | "continue_chat",
+    overrides?: {
+      messages?: TravisChatThreadMessage[];
+      profile?: TripProfile;
+      brief?: TripBrief | null;
+    },
+  ) {
+    savePendingCreateDraft(
+      buildPendingCreateDraft({
+        messages: overrides?.messages ?? messages,
+        profile: overrides?.profile ?? profile,
+        brief: overrides?.brief !== undefined ? overrides.brief : brief,
+        composer,
+        chipSuggestions,
+        resumeAction,
+      }),
+    );
+  }
 
   async function runTurn(
     nextMessages: TravisChatThreadMessage[],
@@ -117,6 +181,7 @@ export default function CreateTripPage() {
         forceApproval: opts?.forceApproval,
       });
       setProfile(turn.profile);
+      setCreditGated(false);
 
       const assistantMsg: TravisChatThreadMessage = {
         role: "assistant",
@@ -136,7 +201,24 @@ export default function CreateTripPage() {
         setBrief(turn.tripBrief);
         setStep("chat");
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof AnonCreditLimitError) {
+        setCreditGated(true);
+        persistDraft("continue_chat", {
+          messages: nextMessages,
+          profile: nextProfile,
+        });
+        setMessages([
+          ...nextMessages,
+          {
+            role: "assistant",
+            content: ANON_CREDIT_LIMIT_MESSAGE,
+            id: `a_limit_${Date.now()}`,
+          },
+        ]);
+        setStep("chat");
+        return;
+      }
       setChipSuggestions([]);
       setMessages([
         ...nextMessages,
@@ -165,13 +247,14 @@ export default function CreateTripPage() {
     setRaw("");
     setComposer("");
     setChipSuggestions([]);
+    setCreditGated(false);
     setStep("chat");
     await runTurn(nextMessages, createEmptyTripProfile());
   }
 
   async function onChatSend(textOverride?: string) {
     const text = (textOverride ?? composer).trim();
-    if (!text || drafting) return;
+    if (!text || drafting || creditGated) return;
     const userMsg: TravisChatThreadMessage = {
       role: "user",
       content: text,
@@ -184,28 +267,42 @@ export default function CreateTripPage() {
     await runTurn(nextMessages, profile);
   }
 
-  async function onApproveAndSearch() {
-    if (!brief || drafting) return;
+  async function finishCreateTrip(activeBrief: TripBrief) {
+    if (createInFlight.current) return;
+    createInFlight.current = true;
     setStep("searching");
     setBeat(0);
     setError(null);
 
     try {
-      const searchMessage = tripBriefToSearchMessage(brief);
+      const searchMessage = tripBriefToSearchMessage(activeBrief);
       const planRes = await fetch("/api/trips/plan-from-chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: searchMessage,
-          currency: brief.currency,
+          currency: activeBrief.currency,
         }),
       });
       const planJson = (await planRes.json().catch(() => ({}))) as Partial<TripPlanSnapshot> & {
         ok?: boolean;
         error?: string;
+        message?: string;
         missingFields?: string[];
         code?: string;
+        requiresAuth?: boolean;
       };
+
+      if (
+        planRes.status === 402 ||
+        planRes.status === 429 ||
+        planJson.code === ANON_CREDIT_LIMIT_CODE
+      ) {
+        setCreditGated(true);
+        persistDraft("create_trip", { brief: activeBrief });
+        setStep("login_gate");
+        return;
+      }
 
       if (!planRes.ok || !planJson.ok || !planJson.plan || !planJson.recommendations) {
         const missing = Array.isArray(planJson.missingFields)
@@ -227,8 +324,8 @@ export default function CreateTripPage() {
       };
       const { plan } = snapshot;
       const destination =
-        plan.destination.label || plan.destination.raw || brief.destination;
-      const title = brief.title || destination.split(",")[0]!.trim() || "Trip";
+        plan.destination.label || plan.destination.raw || activeBrief.destination;
+      const title = activeBrief.title || destination.split(",")[0]!.trim() || "Trip";
 
       const persistRes = await fetch("/api/trips", {
         method: "POST",
@@ -240,8 +337,8 @@ export default function CreateTripPage() {
           startDate: plan.dates.anchorDepart,
           endDate: plan.dates.anchorReturn,
           // Prefer the approved brief currency (e.g. MXN) over plan default USD.
-          currency: brief.currency || plan.currency,
-          travelers: brief.travelerCount || plan.party?.travelers,
+          currency: activeBrief.currency || plan.currency,
+          travelers: activeBrief.travelerCount || plan.party?.travelers,
           displayName: "Captain",
           status: "planning",
           plan: snapshot.plan,
@@ -250,14 +347,10 @@ export default function CreateTripPage() {
           advocacyHighlights: snapshot.advocacyHighlights,
           metadata: {
             ...planSnapshotMetadata(snapshot),
-            intakeProfile: brief.profile,
-            travelerCount: brief.travelerCount || plan.party?.travelers,
-            travelerMix: brief.profile.travelerMix,
-            guestRoster: brief.profile.guestRoster || [],
+            intakeProfile: activeBrief.profile,
+            travelerCount: activeBrief.travelerCount || plan.party?.travelers,
             source: "intake-chat",
           },
-          guestRoster: brief.profile.guestRoster || [],
-          travelerMix: brief.profile.travelerMix,
           exploreItems: recommendationsToExploreItems(snapshot),
         }),
       });
@@ -267,6 +360,8 @@ export default function CreateTripPage() {
         shareCode?: string;
         error?: string;
       };
+
+      clearPendingCreateDraft();
 
       if (persistRes.ok && persistJson.ok && persistJson.trip) {
         const code =
@@ -283,15 +378,15 @@ export default function CreateTripPage() {
       const { trip } = createTripFromIntake(searchMessage, {
         name: title,
         destination,
-        destinations: brief.profile.destinations,
+        destinations: activeBrief.profile.destinations,
         destinationMode: "single",
-        travelerCount: brief.travelerCount,
+        travelerCount: activeBrief.travelerCount,
         dateRange: {
           start: plan.dates.anchorDepart,
           end: plan.dates.anchorReturn,
-          label: brief.datesLabel,
+          label: activeBrief.datesLabel,
         },
-        interests: brief.activities,
+        interests: activeBrief.activities,
         notes: [],
       });
       finalizeTrip(trip.id);
@@ -301,8 +396,60 @@ export default function CreateTripPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Search failed");
       setStep("error");
+    } finally {
+      createInFlight.current = false;
     }
   }
+
+  async function onApproveAndSearch() {
+    if (!brief || drafting) return;
+
+    if (!isAuthenticated) {
+      persistDraft("create_trip");
+      setBeat(0);
+      setStep("login_gate");
+      return;
+    }
+
+    await finishCreateTrip(brief);
+  }
+
+  // After Better Auth redirect (or in-place OTP), restore draft and finish.
+  useEffect(() => {
+    if (sessionPending || resumeHandled.current) return;
+    if (!isAuthenticated) return;
+
+    const resume = consumePendingCreateDraft();
+    if (!resume) return;
+    resumeHandled.current = true;
+
+    const { draft } = resume;
+    setMessages(
+      draft.messages.map((m, i) => ({
+        role: m.role,
+        content: m.content,
+        id: m.id || `restored_${i}`,
+      })),
+    );
+    setProfile(draft.profile);
+    setBrief(draft.brief);
+    setComposer(draft.composer || "");
+    setChipSuggestions(draft.chipSuggestions || []);
+    setCreditGated(false);
+
+    if (resume.shouldCreateTrip && draft.brief) {
+      void finishCreateTrip(draft.brief);
+      return;
+    }
+
+    if (draft.brief) {
+      setStep("brief");
+    } else if (draft.messages.length > 0) {
+      setStep("chat");
+    }
+    // finishCreateTrip is stable enough for post-login resume; omit from deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, sessionPending]);
 
   if (!ready) {
     return <TravisBrandSplash className="min-h-dvh w-full" />;
@@ -319,6 +466,10 @@ export default function CreateTripPage() {
           type="button"
           className="mb-4 self-start text-[15px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
           onClick={() => {
+            if (step === "login_gate") {
+              setStep("brief");
+              return;
+            }
             if (step === "brief") {
               setStep("chat");
               return;
@@ -329,6 +480,7 @@ export default function CreateTripPage() {
               setProfile(createEmptyTripProfile());
               setBrief(null);
               setChipSuggestions([]);
+              setCreditGated(false);
               setError(null);
               return;
             }
@@ -368,9 +520,15 @@ export default function CreateTripPage() {
               onComposerChange={setComposer}
               onSendMessage={() => void onChatSend()}
               onWidgetSubmit={() => undefined}
-              composerPlaceholder="Reply to Travis"
+              composerPlaceholder={
+                creditGated ? "Log in to continue" : "Reply to Travis"
+              }
               footer={
-                drafting ? null : chipSuggestions.length ? (
+                creditGated ? (
+                  <AnonCreditGateCard
+                    onLoginClick={() => persistDraft("continue_chat")}
+                  />
+                ) : drafting ? null : chipSuggestions.length ? (
                   <div
                     className="flex flex-wrap gap-2"
                     aria-label="Quick replies"
@@ -421,6 +579,22 @@ export default function CreateTripPage() {
               onKeepTweaking={() => setStep("chat")}
             />
           </motion.div>
+        )}
+
+        {step === "login_gate" && (
+          <CreateLoginGate
+            thinkingLabel={SEARCH_BEATS[beat] || "Building your trip"}
+            resumeAction="create_trip"
+            onAuthenticated={() => {
+              if (!brief) {
+                setStep("brief");
+                return;
+              }
+              persistDraft("create_trip");
+              void finishCreateTrip(brief);
+            }}
+            onDismiss={() => setStep("brief")}
+          />
         )}
 
         {step === "searching" && (

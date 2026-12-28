@@ -14,7 +14,7 @@ Enterprise-grade architecture blueprint for **Path A** (backend, travel supply e
 - **AI COGS target:** <$3.50/trip ($2.10 modeled per 5-day group trip with 3-tier routing + prompt caching).
 - **PCI posture:** 0 raw PANs touched (cleanest PCI DSS v4.0.1 SAQ-A via Stripe Checkout Redirect; no Travis payment DOM; no consumer PAN-replay proxy). Full hardenings: `docs/SECURITY_VAULT_ARCHITECTURE.md`.
 - **Financial math invariant:** 100% cent-exact integer minor units across every ledger path (`sum(balances) === 0`).
-- **Identity model:** Creator must authenticate (`owner_user_id`). Invited friends join `/t/<hash>` with zero login wall via signed guest session, then atomically claim their `trip_member` row on sign-in to unlock My Trips and Travis Wallet.
+- **Identity model:** Creator authenticates before Postgres trip create (`owner_user_id`). Invited friends join `/t/<hash>` with zero login wall via signed guest session, then atomically claim their `trip_member` row on sign-in. WhatsApp-origin trips skip login (verified phone) and merge into the app account when the same phone signs in later (`identity_links`).
 - **Locked fintech guardrails:** 70%-80% Stripe + Bridge. No Stripe Treasury or Connect for consumer P2P pots, never absorb 3% card on-ramp fees, keep KYC out of the viral loop, and skip idle pot yield early (GENIUS Act / MiCA / tax risk).
 - **Messaging rollout order:** 1) Telegram Bot API 10.5 + Mini Apps ($0, instant Rick/Rose feel). 2) iMessage/RCS via Linq or Sendblue (US viral wedge). 3) WhatsApp Official Cloud Groups API (<=8 friends, LatAm/Israel/Europe). 4) Discord later.
 
@@ -352,10 +352,22 @@ Every API route under `/api/*` must accept both HTTP-only session cookies (web) 
 | **Privy (Wallet Layer Only)** | Passkeys + embedded Solana/EVM wallets | Free <500 MAU; $299/mo (to 2.5k), $499/mo (to 10k) | Do NOT use as core login wall. Attach Privy strictly when a user activates Travis Wallet / Bridge rails. |
 
 ### Multi-Channel Identity Resolution
-Store a single canonical `user_id` (nullable until claimed) mapped to an `identity_links` table (`channel`, `external_id`, `verified_at`):
-1. **Zero-Friction Guest Entry (`/t/<hash>`):** Signed HttpOnly guest token creates a `trip_member` row (`user_id = null`).
-2. **Atomic Claim on Sign-In:** One Postgres transaction binds `user_id` to all matching `trip_member` rows across trips and migrates ledger history.
+Store a single canonical `user_id` mapped to an `identity_links` table (`channel`, `external_id`, `verified_at`). Schema: migration `0005_identity_links.sql` + Drizzle `identityLinks` / `identityChannel`. Helpers: `src/lib/identity/whatsapp-merge.ts`.
+
+1. **Zero-Friction Guest Entry (`/t/<hash>`):** Signed HttpOnly guest token creates a `trip_member` row (`user_id = null` until claim).
+2. **Atomic Claim on Sign-In:** One Postgres transaction binds `user_id` to all matching `trip_member` rows across trips and migrates ledger / votes history (`claimGuestTrips`).
 3. **Chat Handle Binding:** WhatsApp and iMessage match on verified E.164 phone number; Telegram binds via 1-tap signed deep-link (`t.me/travisbot?start=<nonce>`) or Mini App `initData`.
+4. **WhatsApp zero-login → app merge:** WhatsApp Cloud API messages already carry a verified phone, so chat-origin trip start / group add needs no signup. Upsert `identity_links` (`channel = whatsapp`, `external_id` = digits-only E.164). On later web/app sign-in with that same phone, `mergeWhatsAppIdentityIntoUser` claims phone-matched seats or folds them into the user's existing seat on that trip (preferences, dietary notes, friend recs, votes). Never leave duplicate profiles for one phone.
+
+### Unauthenticated Create Trip PLG (web/app)
+
+| Concern | Implementation |
+| --- | --- |
+| Login gate on trip-card create | `/app/create`: unauth Approve & Search → thinking state + `CreateLoginGate` (Better Auth email OTP). Draft in `sessionStorage` / `localStorage` (`src/lib/create-trip/pending-draft.ts`). Post-login resume finishes create as Captain → `/t/<slug>`. Auth users skip the gate. Shared `/t/<slug>` guests unchanged. |
+| Why the gate exists | Attribute the trip to a real Captain and capture a durable contact id (email or WhatsApp) so Travis can follow up and keep planning. |
+| Anonymous AI credit cap | `src/lib/security/anon-credits.ts` on `/api/trips/intake-chat`, `/api/trips/intake`, `/api/trips/plan-from-chat`. Identity = signed `travis_guest` + hashed IP. Upstash Redis via `src/lib/cache/redis` (memory fallback). 24h rolling window. Env: `TRAVIS_ANON_CREDIT_LIMIT_CENTS` (default 250¢ ≈ 4 to 6 intake turns) or `TRAVIS_ANON_CREDIT_LIMIT`. |
+| Limit response | HTTP `402` with `{ code: "ANON_CREDIT_LIMIT_REACHED", message: "Log in to continue planning your trip", requiresAuth: true }`. Chat shows that exact copy via `AnonCreditGateCard`. |
+| Why the cap exists | Protect Travis AI intelligence / gateway spend from anonymous abuse once free credits are spent. |
 
 ### Traveler types, roster seats & request attribution
 
@@ -378,6 +390,8 @@ Three traveler types drive room occupancy + Tab units (`solo` | `shared` | `coup
 - votes
 
 Helper: `src/lib/trips/guest-attribution.ts` (`resolveMemberAttribution`). Prefer phone match on WhatsApp; prefer claimed `memberId` on web/app. Room math: `buildRoomOccupancies` / `roomOccupanciesFromMix` in `src/lib/ai/traveler-mix.ts` + `trip-planner.ts`.
+
+**WhatsApp ↔ app account merge readiness:** `identity_links` + `mergeWhatsAppIdentityIntoUser` / `planWhatsAppSeatMerge` / `normalizeWhatsAppExternalId` in `src/lib/identity/whatsapp-merge.ts`. Call from phone OTP / WhatsApp sign-in claim paths once verified phone is present on the Better Auth session.
 
 ---
 

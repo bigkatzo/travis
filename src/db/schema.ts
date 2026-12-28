@@ -218,6 +218,45 @@ export const user = pgTable(
   () => [denyClientAccess("user")],
 );
 
+/**
+ * Multi-channel identity graph: one canonical user_id mapped to verified
+ * external handles (WhatsApp E.164, email, Telegram, etc.). Enables WhatsApp
+ * zero-login trips to merge cleanly when the same phone later signs into web/app.
+ */
+export const identityChannel = pgEnum("identity_channel", [
+  "whatsapp",
+  "phone",
+  "email",
+  "telegram",
+  "imessage",
+  "apple",
+  "google",
+]);
+
+export const identityLinks = pgTable(
+  "identity_links",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    channel: identityChannel("channel").notNull(),
+    /** Channel-native external id (E.164 digits for WhatsApp / phone). */
+    externalId: text("external_id").notNull(),
+    verifiedAt: timestamptz("verified_at").notNull().defaultNow(),
+    metadata: jsonObject("metadata").notNull().default({}),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("identity_links_channel_external_uidx").on(
+      t.channel,
+      t.externalId,
+    ),
+    index("identity_links_user_id_idx").on(t.userId),
+    denyClientAccess("identity_links"),
+  ],
+);
+
 export const session = pgTable(
   "session",
   {
