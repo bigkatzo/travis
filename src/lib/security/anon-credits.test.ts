@@ -1,0 +1,221 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { __resetCacheForTests } from "@/lib/cache/redis";
+import { signGuestIdentity } from "@/lib/guest-session";
+import {
+  ANON_CREDIT_LIMIT_CODE,
+  ANON_CREDIT_LIMIT_MESSAGE,
+  ANON_CREDIT_COSTS,
+  DEFAULT_ANON_CREDIT_LIMIT_CENTS,
+  __resetAnonCreditsForTests,
+  __seedAnonCreditForTests,
+  anonCreditLimitResponse,
+  buildAnonCreditIdentityKey,
+  costForEndpoint,
+  enforceAnonAiCredit,
+  getAnonCreditLimitCents,
+  hashClientIp,
+  peekAnonCredit,
+  recordAnonCreditSpend,
+  resolveAnonCreditIdentity,
+} from "./anon-credits";
+
+function clearEnv() {
+  delete process.env.TRAVIS_ANON_CREDIT_LIMIT_CENTS;
+  delete process.env.TRAVIS_ANON_CREDIT_LIMIT;
+  delete process.env.UPSTASH_REDIS_REST_URL;
+  delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  delete process.env.KV_REST_API_URL;
+  delete process.env.KV_REST_API_TOKEN;
+}
+
+describe("anon credit config", () => {
+  afterEach(() => {
+    clearEnv();
+  });
+
+  it("defaults to a ~4-6 turn allowance", () => {
+    clearEnv();
+    expect(getAnonCreditLimitCents()).toBe(DEFAULT_ANON_CREDIT_LIMIT_CENTS);
+    expect(
+      Math.floor(DEFAULT_ANON_CREDIT_LIMIT_CENTS / ANON_CREDIT_COSTS["intake-chat"]),
+    ).toBeGreaterThanOrEqual(4);
+    expect(
+      Math.floor(DEFAULT_ANON_CREDIT_LIMIT_CENTS / ANON_CREDIT_COSTS["intake-chat"]),
+    ).toBeLessThanOrEqual(6);
+  });
+
+  it("reads TRAVIS_ANON_CREDIT_LIMIT_CENTS", () => {
+    process.env.TRAVIS_ANON_CREDIT_LIMIT_CENTS = "180";
+    expect(getAnonCreditLimitCents()).toBe(180);
+  });
+
+  it("treats TRAVIS_ANON_CREDIT_LIMIT as intake-chat turn units", () => {
+    process.env.TRAVIS_ANON_CREDIT_LIMIT = "4";
+    expect(getAnonCreditLimitCents()).toBe(4 * ANON_CREDIT_COSTS["intake-chat"]);
+  });
+
+  it("exposes deterministic per-endpoint costs", () => {
+    expect(costForEndpoint("intake-chat")).toBe(45);
+    expect(costForEndpoint("plan-from-chat")).toBe(80);
+  });
+});
+
+describe("anon credit identity", () => {
+  beforeEach(() => {
+    process.env.BETTER_AUTH_SECRET = "test-secret-for-anon-credits";
+  });
+
+  it("hashes IP stably and builds guest+ip keys", () => {
+    const a = hashClientIp("1.2.3.4");
+    const b = hashClientIp("1.2.3.4");
+    const c = hashClientIp("9.9.9.9");
+    expect(a).toBe(b);
+    expect(a).not.toBe(c);
+    expect(a).toHaveLength(32);
+    expect(buildAnonCreditIdentityKey("guest-1", a)).toContain("guest-1");
+    expect(buildAnonCreditIdentityKey("guest-1", a)).toContain(a);
+  });
+
+  it("mints or reuses guest identity from the request cookie", () => {
+    const cookie = signGuestIdentity({ guestId: "11111111-1111-4111-8111-111111111111" });
+    const req = new Request("http://localhost/api/trips/intake-chat", {
+      headers: {
+        cookie: `travis_guest=${cookie}`,
+        "x-forwarded-for": "203.0.113.10",
+      },
+    });
+    const resolved = resolveAnonCreditIdentity(req);
+    expect(resolved.identityKey).toContain("11111111-1111-4111-8111-111111111111");
+    expect(resolved.isNew).toBe(false);
+  });
+});
+
+describe("anon credit tracking + enforcement", () => {
+  beforeEach(() => {
+    __resetAnonCreditsForTests();
+    __resetCacheForTests();
+    clearEnv();
+    process.env.BETTER_AUTH_SECRET = "test-secret-for-anon-credits";
+    process.env.TRAVIS_ANON_CREDIT_LIMIT_CENTS = "90";
+  });
+
+  afterEach(() => {
+    __resetAnonCreditsForTests();
+    __resetCacheForTests();
+    clearEnv();
+    vi.restoreAllMocks();
+  });
+
+  it("tracks spend and blocks once the rolling limit is exceeded", async () => {
+    const key = buildAnonCreditIdentityKey("g1", hashClientIp("10.0.0.1"));
+    const first = await peekAnonCredit(key, "intake-chat");
+    expect(first.allowed).toBe(true);
+    await recordAnonCreditSpend(key, "intake-chat");
+    await recordAnonCreditSpend(key, "intake-chat");
+    const blocked = await peekAnonCredit(key, "intake-chat");
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.snapshot.usedCents).toBe(90);
+    expect(blocked.snapshot.remainingCents).toBe(0);
+  });
+
+  it("returns ANON_CREDIT_LIMIT_REACHED with the product copy", async () => {
+    const key = buildAnonCreditIdentityKey("g2", hashClientIp("10.0.0.2"));
+    await __seedAnonCreditForTests(key, 90);
+    const response = anonCreditLimitResponse({
+      limitCents: 90,
+      usedCents: 90,
+      remainingCents: 0,
+      windowSeconds: 86_400,
+      costCents: 45,
+    });
+    expect(response.status).toBe(402);
+    const body = await response.json();
+    expect(body.code).toBe(ANON_CREDIT_LIMIT_CODE);
+    expect(body.message).toBe(ANON_CREDIT_LIMIT_MESSAGE);
+    expect(body.requiresAuth).toBe(true);
+  });
+
+});
+
+describe("enforceAnonAiCredit authenticated bypass (mocked auth)", () => {
+  beforeEach(() => {
+    __resetAnonCreditsForTests();
+    __resetCacheForTests();
+    clearEnv();
+    process.env.BETTER_AUTH_SECRET = "test-secret-for-anon-credits";
+    process.env.TRAVIS_ANON_CREDIT_LIMIT_CENTS = "45";
+    vi.resetModules();
+  });
+
+  afterEach(() => {
+    vi.doUnmock("@/lib/auth");
+    vi.resetModules();
+    __resetAnonCreditsForTests();
+    clearEnv();
+  });
+
+  it("skips spend checks when getSession returns a user", async () => {
+    vi.doMock("@/lib/auth", () => ({
+      isAuthConfigured: () => true,
+      getAuth: () => ({
+        api: {
+          getSession: async () => ({ user: { id: "user_1", email: "a@t.run" } }),
+        },
+      }),
+    }));
+
+    const { enforceAnonAiCredit: enforce } = await import("./anon-credits");
+    const req = new Request("http://localhost/api/trips/intake-chat", {
+      method: "POST",
+      headers: { "x-forwarded-for": "198.51.100.1" },
+    });
+    const result = await enforce(req, "intake-chat");
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.authenticated).toBe(true);
+      expect(result.identityKey).toBeUndefined();
+    }
+  });
+
+  it("blocks anonymous callers who already spent the limit", async () => {
+    vi.doMock("@/lib/auth", () => ({
+      isAuthConfigured: () => true,
+      getAuth: () => ({
+        api: {
+          getSession: async () => null,
+        },
+      }),
+    }));
+
+    const {
+      enforceAnonAiCredit: enforce,
+      resolveAnonCreditIdentity: resolve,
+      __seedAnonCreditForTests: seed,
+      ANON_CREDIT_LIMIT_MESSAGE: msg,
+      ANON_CREDIT_LIMIT_CODE: code,
+    } = await import("./anon-credits");
+
+    const cookie = signGuestIdentity({
+      guestId: "22222222-2222-4222-8222-222222222222",
+    });
+    const req = new Request("http://localhost/api/trips/intake-chat", {
+      method: "POST",
+      headers: {
+        cookie: `travis_guest=${encodeURIComponent(cookie)}`,
+        "x-forwarded-for": "198.51.100.9",
+      },
+    });
+    const { identityKey } = resolve(req);
+    await seed(identityKey, 45);
+
+    const result = await enforce(req, "intake-chat");
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.response.status).toBe(402);
+      const body = await result.response.json();
+      expect(body.code).toBe(code);
+      expect(body.message).toBe(msg);
+      expect(body.requiresAuth).toBe(true);
+    }
+  });
+});

@@ -57,7 +57,7 @@ The wedge is open now: group spend is already online, chat is where decisions ha
 - **Group container:** A trip is a universal group container (never a one-off wedding or dinner template). Same primitives from create through final settlement.
 - **Roles:** Organizer is `Captain` (never "Leader"). Travelers can be solo or paired as couples so headcounts, room needs, votes, and expense splits weight accurately.
 - **Destination modes from day one:** Single-destination, multi-destination routes (e.g. Eurotrip), and open vibe-first trips ("we want to ski") where Travis proposes destinations for the group to vote on.
-- **Viral invites:** Clean short-hash URLs (`/t/<prefix>-<8-char-hash>`, e.g. `/t/mad-9k4x7p2q`). Taste first, auth after: anyone can create or join with zero login wall; signing in later claims their seat and unlocks My Trips, Travis Wallet, and cross-trip balances.
+- **Viral invites:** Clean short-hash URLs (`/t/<prefix>-<8-char-hash>`, e.g. `/t/mad-9k4x7p2q`). Taste first, auth after for invited guests on `/t/<hash>` (zero login wall to view, vote, and claim a seat). Web `/app/create` lets travelers chat anonymously until trip-card create or free AI credits run out, then a minimalist login gate captures a real contact identifier. WhatsApp starts with zero login because the phone is already verified. Signing in (or WhatsApp phone match) claims seats and unlocks My Trips, Travis Wallet, and cross-trip balances.
 - **Booking readiness:** Trip status (`Planning`, `Partially booked`, `All set`) is derived from real flights, stays, and plan items, never toggled with fake Booked/Cancel buttons.
 - **Individual exit:** Any traveler can decline or leave for themselves without breaking the group for everyone else (Splitwise-group semantics).
 
@@ -198,7 +198,7 @@ Travis distributes in strict priority order. Chat-native presence comes first. T
    Travis joins the group as a participant (Rick / Rose pattern): parses pasted links, logs expenses into Tab, runs votes, and drops `/t/<hash>` invite links plus `/pay/<token>` checkout links. WhatsApp is the primary viral surface; Telegram and iMessage follow with the same member behaviors.
 
 2. **App & Web (`travis.run`)**  
-   Taste-first, auth-after visual multiplayer canvas. Guests land on exciting `/t/<hash>` invites with **zero login wall**. Signed-in travelers deepen into `/app`. Soft auth nudges appear only at natural keep / share / pay moments. Hard auth is reserved for Wallet, real payouts, cross-device My Trips, and real bookings. Passwordless only: Apple, Google, and email magic link / code.
+   Taste-first, auth-after visual multiplayer canvas. Guests land on exciting `/t/<hash>` invites with **zero login wall**. Signed-in travelers deepen into `/app`. Soft auth nudges appear at natural keep / share / pay moments. On `/app/create`, unauthenticated travelers can chat until the trip brief card create CTA (or until free anonymous AI credits are spent), then a minimalist login gate runs while Travis "thinks." Hard auth remains required for Wallet, real payouts, cross-device My Trips, and real bookings. Passwordless only: Apple, Google, WhatsApp / phone OTP, and email magic link / code.
 
 3. **MCP (`mcp.travis.run`)**  
    Personal AI assistants plan and pay under the same vault and spend-policy invariants as first-party Travis. Discovery via well-known MCP / agent-card / llms.txt documents. x402 / USDC paths pay Travis for its own services (API / concierge / Pass), not unlicensed multi-merchant routing.
@@ -270,6 +270,24 @@ Friend-style intake example: `"ski trip with the boys, we are 8"` → infer flex
 
 - **Web / App:** Captain creates from `/app/create`; Travis persists the mapped guest roster onto trip members / metadata. Captain can add/edit guests and types (solo / shared / couple + pairing) in a minimal visual editor before or after sharing `/t/<slug>`. Invited guests pick and claim their mapped profile (Netflix-style seat picker) on the invite page.
 - **WhatsApp:** Trip creation maps each traveler by WhatsApp phone (`phoneNumber` / `whatsappPhone`). Because every inbound WhatsApp message carries the sender's phone number, Travis **automatically attributes** that person's individual requests (room preference, solo/shared/couple status, dietary needs, budget notes, bring-your-own friend recs, votes) directly to their guest profile by phone. Zero form needed. Web/App guests still attribute via the claimed profile seat after picker claim.
+
+#### Unauthenticated Create Trip PLG (web/app)
+
+Unauthenticated travelers may open `/app/create`, chat with Travis, and shape a trip brief freely until one of two gates:
+
+1. **Trip-card create CTA:** Clicking Approve & Search (or the trip summary card) while signed out transitions into the calm "building your trip" thinking state and presents a minimalist **Login Gate** on top (Better Auth email OTP / magic link and other passwordless options already in-repo). The intake draft + chat transcript persist in `sessionStorage` / `localStorage` across redirect. After sign-in, Travis finishes create as Captain and routes to `/t/<slug>` without losing chat, traveler mix, or friend recommendations. Authenticated users skip the gate and create immediately. Shared `/t/<slug>` guest viewers stay on the existing zero-wall invite / claim flow.
+2. **Anonymous AI credit cap:** Server-side spend tracking on unauthenticated AI planning endpoints (starting with `/api/trips/intake-chat`, plus `/api/trips/intake` and `/api/trips/plan-from-chat`) uses the signed `travis_guest` cookie + hashed client IP, persisted in Upstash Redis (in-memory fallback locally) on a 24h rolling window. Configurable via `TRAVIS_ANON_CREDIT_LIMIT_CENTS` (or `TRAVIS_ANON_CREDIT_LIMIT`). When exhausted, the API returns `402` with `{ code: "ANON_CREDIT_LIMIT_REACHED", message: "Log in to continue planning your trip", requiresAuth: true }` and the chat shows that exact copy with a Log in button that preserves and resumes the draft.
+
+**Why these gates exist**
+
+- **Save + attribute the trip** to a real Captain account, and give Travis a durable contact identifier (email or WhatsApp) so he can follow up and keep planning with the group.
+- **Protect Travis AI intelligence** from anonymous / unauthorized abuse by requiring an identifier once the free anonymous credit allowance is spent.
+
+#### WhatsApp zero-login + seamless account merge
+
+- Starting a trip or adding Travis to a WhatsApp group requires **no login or signup**: the WhatsApp phone number is already a verified identifier.
+- Individual WhatsApp intents attribute to `trip_members` by `whatsapp_phone` / `phone_number` (see guest-attribution helpers).
+- When that traveler later visits the web/app and signs in with the **same WhatsApp / phone number**, Travis **automatically merges** their WhatsApp-originated identity (trips, guest roster seat, preferences, dietary notes, friend recs, votes) into the authenticated app account via `identity_links` + seat claim/fold helpers. Never create duplicate profiles for the same phone.
 
 #### Trip Archetype Matrix
 
