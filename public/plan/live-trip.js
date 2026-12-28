@@ -106,6 +106,16 @@ async function loadRates(currencies) {
 }
 
 export async function hydrateLiveTrip(code, data) {
+  try {
+    return await loadLiveTrip(code, data);
+  } catch (error) {
+    console.error("[travis/live-trip]", error);
+    showLoadError(0);
+    await new Promise(() => {});
+  }
+}
+
+async function loadLiveTrip(code, data) {
   const { status, json } = await fetchTrip(code);
   if (!json?.ok || json.demo || !json.trip) {
     // Legacy device-only demo trips keep their previous workspace.
@@ -340,10 +350,11 @@ export async function hydrateLiveTrip(code, data) {
   const dateMatrix = list(json.dateMatrix)
     .filter(r => r && isoDate(r.depart) && isoDate(r.return))
     .map(r => ({
-      id: idOf(r.id),
-    address: str(r.address, place),
-    lat: finite(r.lat),
-    lng: finite(r.lng),
+      datePairId: idOf(r.datePairId),
+      depart: r.depart,
+      return: r.return,
+      isAnchor: Boolean(r.isAnchor),
+      complete: Boolean(r.complete),
       flightTotal: usd(r.flightTotal, tripCurrency),
       stayTotal: usd(r.stayTotal, tripCurrency),
       tripTotal: usd(r.tripTotal, tripCurrency),
