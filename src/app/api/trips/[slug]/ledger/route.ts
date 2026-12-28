@@ -1,7 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { connection, type NextRequest } from "next/server";
 import { isDatabaseConfigured, requireDb, schema } from "@/db";
-import { getAuth, isAuthConfigured } from "@/lib/auth";
 import {
   computeTripBalances,
   LedgerValidationError,
@@ -10,10 +9,11 @@ import {
   assertNonZeroIntegerCents,
   type LedgerSplit,
 } from "@/lib/ledger/tab";
+import { resolveTripBySlugOrId } from "@/lib/trips/access";
 import {
-  findTripMembership,
-  resolveTripBySlugOrId,
-} from "@/lib/trips/access";
+  findActorMembership,
+  resolveTripActor,
+} from "@/lib/trips/membership";
 import { isUniqueViolation } from "@/lib/webhooks/verify";
 
 const HEADERS = { "Cache-Control": "no-store" };
@@ -46,27 +46,21 @@ async function requireLedgerAccess(
   request: NextRequest,
   slug: string,
 ): Promise<
-  | { ok: true; tripId: string; userId: string }
+  | { ok: true; tripId: string; memberId: string; actorId: string }
   | { ok: false; response: Response }
 > {
   if (!isDatabaseConfigured()) {
     // Demo fallback when Postgres is unset (local / preview without DB).
-    return { ok: true, tripId: slug, userId: "demo" };
+    return { ok: true, tripId: slug, memberId: "demo", actorId: "demo" };
   }
 
-  if (!isAuthConfigured()) {
+  const { actor, rawGuest } = await resolveTripActor(request);
+  // No Better Auth session and no guest cookie: require identity before trip lookup.
+  if (!actor && !rawGuest) {
     return {
       ok: false,
-      response: json(
-        { ok: false, configured: false, error: "Database auth is not configured" },
-        503,
-      ),
+      response: json({ ok: false, error: "Sign in required" }, 401),
     };
-  }
-
-  const session = await getAuth().api.getSession({ headers: request.headers });
-  if (!session?.user?.id) {
-    return { ok: false, response: json({ ok: false, error: "Sign in required" }, 401) };
   }
 
   const db = requireDb();
@@ -75,7 +69,7 @@ async function requireLedgerAccess(
     return { ok: false, response: json({ ok: false, error: "Trip not found" }, 404) };
   }
 
-  const member = await findTripMembership(db, trip.id, session.user.id);
+  const member = await findActorMembership(db, trip.id, actor, rawGuest);
   if (!member) {
     return {
       ok: false,
@@ -83,7 +77,14 @@ async function requireLedgerAccess(
     };
   }
 
-  return { ok: true, tripId: trip.id, userId: session.user.id };
+  const actorId =
+    actor?.kind === "user"
+      ? actor.userId
+      : actor?.kind === "guest"
+        ? actor.guestId
+        : member.id;
+
+  return { ok: true, tripId: trip.id, memberId: member.id, actorId };
 }
 
 /**

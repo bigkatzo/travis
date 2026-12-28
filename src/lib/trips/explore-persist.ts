@@ -380,10 +380,18 @@ export function exploreItemsToLivePayload(input: {
         ),
         buckets: meta.buckets || [],
       };
-      flights.push(ui);
+      // Prefer explore_items UUID so Postgres votes FK cleanly.
+      const flightId = item.id;
+      const flightUi = {
+        ...ui,
+        id: flightId,
+        exploreItemId: item.id,
+        externalId: item.externalId || (typeof ui.id === "string" ? ui.id : null),
+      };
+      flights.push(flightUi);
       const buckets = (meta.buckets as FlightBucketKey[] | undefined) || [];
       for (const b of buckets) {
-        if (flightBuckets[b] && ui.id) flightBuckets[b].push(String(ui.id));
+        if (flightBuckets[b]) flightBuckets[b].push(flightId);
       }
     } else if (item.category === "stay") {
       const ui = (meta.ui as Record<string, unknown> | undefined) || {
@@ -399,10 +407,17 @@ export function exploreItemsToLivePayload(input: {
         ),
         buckets: meta.buckets || [],
       };
-      stays.push(ui);
+      const stayId = item.id;
+      const stayUi = {
+        ...ui,
+        id: stayId,
+        exploreItemId: item.id,
+        externalId: item.externalId || (typeof ui.id === "string" ? ui.id : null),
+      };
+      stays.push(stayUi);
       const buckets = (meta.buckets as StayBucketKey[] | undefined) || [];
       for (const b of buckets) {
-        if (stayBuckets[b] && ui.id) stayBuckets[b].push(String(ui.id));
+        if (stayBuckets[b]) stayBuckets[b].push(stayId);
       }
     }
   }

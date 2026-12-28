@@ -10,15 +10,40 @@ import {
   inviteTabTitle,
   resolveTripInvitePoster,
 } from "@/lib/trip-invite-og";
+import { classifyShareCode } from "@/lib/trips/resolve-share";
+import { loadResolvedTripView } from "@/lib/trips/resolve-share-page";
 import JoinByCodePage from "./join-client";
 
 type Props = { params: Promise<{ code: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { code } = await params;
-  if (!isValidShareCodeFormat(code)) {
+  const decision = classifyShareCode(code);
+  if (decision.kind === "invalid" || !decision.code) {
     return { title: "Not found", robots: NOINDEX_ROBOTS };
   }
+
+  if (decision.kind === "postgres_lookup") {
+    const trip = await loadResolvedTripView(decision.code);
+    if (!trip) {
+      return { title: "Trip not found", robots: NOINDEX_ROBOTS };
+    }
+    const title = trip.title;
+    const description = [trip.destination, "Plan together on Travis"]
+      .filter(Boolean)
+      .join(". ");
+    return {
+      title,
+      description,
+      robots: NOINDEX_ROBOTS,
+      openGraph: {
+        title: `${title} · Travis`,
+        description,
+        url: `${SITE_URL}/t/${trip.slug}`,
+      },
+    };
+  }
+
   const poster = resolveTripInvitePoster(code);
   const normalized = poster.code || "trip";
   const tabTitle = inviteTabTitle(poster);
@@ -27,7 +52,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const ogImageUrl = `${SITE_URL}/t/${normalized}/opengraph-image`;
 
   return {
-    // Becomes `<Trip> · Travis` via the root title template.
     title: tabTitle,
     description,
     robots: NOINDEX_ROBOTS,
@@ -58,9 +82,26 @@ function Fallback() {
 }
 
 async function JoinByCodeGate({ params }: Props) {
-  const { code } = await params;
-  if (!isValidShareCodeFormat(code)) notFound();
-  return <JoinByCodePage code={code} />;
+  const { code: raw } = await params;
+  if (!isValidShareCodeFormat(raw)) notFound();
+
+  const decision = classifyShareCode(raw);
+  if (decision.kind === "invalid" || !decision.code) notFound();
+
+  if (decision.kind === "madrid_demo") {
+    return <JoinByCodePage code={decision.code} />;
+  }
+
+  const trip = await loadResolvedTripView(decision.code);
+  if (!trip) notFound();
+
+  return (
+    <JoinByCodePage
+      code={decision.code}
+      initialTrip={trip}
+      initialViewer={trip.viewer}
+    />
+  );
 }
 
 export default function TripShareCodePage({ params }: Props) {
