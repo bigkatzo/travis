@@ -30,20 +30,60 @@ type Pricing = {
   dateLabel?: string | null;
 };
 
+type TravelerDraft = {
+  givenName: string;
+  familyName: string;
+  email: string;
+  phone: string;
+  bornOn: string;
+};
+
 type IntentResponse = {
   ok?: boolean;
   error?: string;
+  bookingId?: string;
   clientSecret?: string;
   pricing?: Pricing;
+};
+
+type ExecuteResponse = {
+  ok?: boolean;
+  error?: string;
+  status?: string;
+  confirmationCode?: string | null;
+  pnr?: string | null;
+  providerOrderId?: string | null;
+  captured?: boolean;
+  released?: boolean;
 };
 
 type SheetState =
   | { kind: "closed" }
   | { kind: "loading"; request: BookingCheckoutRequest }
   | { kind: "review"; request: BookingCheckoutRequest; pricing: Pricing; message: string }
-  | { kind: "ready"; request: BookingCheckoutRequest; clientSecret: string; pricing: Pricing; stripe: Stripe }
+  | {
+      kind: "ready";
+      request: BookingCheckoutRequest;
+      bookingId: string;
+      clientSecret: string;
+      pricing: Pricing;
+      stripe: Stripe;
+    }
   | { kind: "error"; request: BookingCheckoutRequest; message: string; signIn?: boolean }
-  | { kind: "confirmed"; request: BookingCheckoutRequest; pricing: Pricing; captured: boolean };
+  | {
+      kind: "confirmed";
+      request: BookingCheckoutRequest;
+      pricing: Pricing;
+      confirmationCode: string | null;
+      pnr: string | null;
+    }
+  | {
+      kind: "failed";
+      request: BookingCheckoutRequest;
+      pricing: Pricing;
+      message: string;
+      released: boolean;
+    };
 
 const PUBLISHABLE_KEY = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim() || "";
 let stripePromise: Promise<Stripe | null> | null = null;
@@ -63,11 +103,30 @@ function money(cents: number, currency: string) {
 const PRIMARY =
   "flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#073B30] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] disabled:opacity-50";
 
-function PaymentForm({ pricing, onConfirmed }: { pricing: Pricing; onConfirmed: (captured: boolean) => void }) {
+const FIELD =
+  "h-11 w-full rounded-2xl border border-[#E6E4DC] bg-white px-3 text-sm font-semibold text-[#073B30] outline-none focus:border-[#19C76B] focus:ring-2 focus:ring-[#19C76B]/25";
+
+function emptyTraveler(): TravelerDraft {
+  return { givenName: "", familyName: "", email: "", phone: "", bornOn: "" };
+}
+
+function PaymentForm({
+  pricing,
+  bookingId,
+  onConfirmed,
+  onFailed,
+}: {
+  pricing: Pricing;
+  bookingId: string;
+  onConfirmed: (result: { confirmationCode: string | null; pnr: string | null }) => void;
+  onFailed: (message: string, released: boolean) => void;
+}) {
   const stripe = useStripe();
   const elements = useElements();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [traveler, setTraveler] = useState<TravelerDraft>(emptyTraveler);
+  const needsDob = pricing.bookingType === "flight";
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -75,6 +134,23 @@ function PaymentForm({ pricing, onConfirmed }: { pricing: Pricing; onConfirmed: 
     setSubmitting(true);
     setError(null);
     try {
+      if (!traveler.givenName.trim() || !traveler.familyName.trim()) {
+        setError("Enter the traveler first and last name.");
+        return;
+      }
+      if (!traveler.email.trim() || !traveler.email.includes("@")) {
+        setError("Enter a valid traveler email.");
+        return;
+      }
+      if (!traveler.phone.trim()) {
+        setError("Enter a traveler phone number.");
+        return;
+      }
+      if (needsDob && !/^\d{4}-\d{2}-\d{2}$/.test(traveler.bornOn.trim())) {
+        setError("Flights need a date of birth (YYYY-MM-DD).");
+        return;
+      }
+
       const result = await stripe.confirmPayment({
         elements,
         redirect: "if_required",
@@ -85,13 +161,40 @@ function PaymentForm({ pricing, onConfirmed }: { pricing: Pricing; onConfirmed: 
         return;
       }
       const status = result.paymentIntent?.status;
-      if (status === "requires_capture" || status === "succeeded" || status === "processing") {
-        onConfirmed(status === "succeeded");
+      if (status !== "requires_capture" && status !== "succeeded" && status !== "processing") {
+        setError("Payment was not completed. Try again.");
         return;
       }
-      setError("Payment was not completed. Try again.");
+
+      const executeRes = await fetch("/api/payments/execute-booking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookingId,
+          idempotencyKey: `execute:${bookingId}`,
+          traveler: {
+            givenName: traveler.givenName.trim(),
+            familyName: traveler.familyName.trim(),
+            email: traveler.email.trim(),
+            phone: traveler.phone.trim(),
+            bornOn: traveler.bornOn.trim() || undefined,
+          },
+        }),
+      });
+      const executeData = (await executeRes.json().catch(() => null)) as ExecuteResponse | null;
+      if (!executeRes.ok || !executeData?.ok) {
+        onFailed(
+          executeData?.error || "The supplier could not complete this booking.",
+          Boolean(executeData?.released) || executeRes.status === 409,
+        );
+        return;
+      }
+      onConfirmed({
+        confirmationCode: executeData.confirmationCode ?? executeData.providerOrderId ?? null,
+        pnr: executeData.pnr ?? null,
+      });
     } catch {
-      setError("Payment failed. Try again.");
+      setError("Booking failed. Try again.");
     } finally {
       setSubmitting(false);
     }
@@ -99,6 +202,62 @@ function PaymentForm({ pricing, onConfirmed }: { pricing: Pricing; onConfirmed: 
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
+      <div className="space-y-3">
+        <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#4A635C]">
+          Traveler details
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <input
+            className={FIELD}
+            name="givenName"
+            autoComplete="given-name"
+            placeholder="First name"
+            value={traveler.givenName}
+            onChange={(e) => setTraveler((t) => ({ ...t, givenName: e.target.value }))}
+            required
+          />
+          <input
+            className={FIELD}
+            name="familyName"
+            autoComplete="family-name"
+            placeholder="Last name"
+            value={traveler.familyName}
+            onChange={(e) => setTraveler((t) => ({ ...t, familyName: e.target.value }))}
+            required
+          />
+        </div>
+        <input
+          className={FIELD}
+          name="email"
+          type="email"
+          autoComplete="email"
+          placeholder="Email"
+          value={traveler.email}
+          onChange={(e) => setTraveler((t) => ({ ...t, email: e.target.value }))}
+          required
+        />
+        <input
+          className={FIELD}
+          name="phone"
+          type="tel"
+          autoComplete="tel"
+          placeholder="Phone (+1...)"
+          value={traveler.phone}
+          onChange={(e) => setTraveler((t) => ({ ...t, phone: e.target.value }))}
+          required
+        />
+        {needsDob ? (
+          <input
+            className={FIELD}
+            name="bornOn"
+            type="date"
+            autoComplete="bday"
+            value={traveler.bornOn}
+            onChange={(e) => setTraveler((t) => ({ ...t, bornOn: e.target.value }))}
+            required
+          />
+        ) : null}
+      </div>
       <PaymentElement options={{ layout: "tabs" }} />
       {error ? (
         <p role="alert" className="rounded-2xl border border-[#E8C4C4] bg-[#FFF6F6] px-4 py-3 text-sm font-semibold text-[#7A2E2E]">
@@ -106,7 +265,7 @@ function PaymentForm({ pricing, onConfirmed }: { pricing: Pricing; onConfirmed: 
         </p>
       ) : null}
       <button type="submit" disabled={!stripe || !elements || submitting} className={PRIMARY}>
-        {submitting ? "Authorizing…" : `Pay ${money(pricing.totalCents, pricing.currency)}`}
+        {submitting ? "Booking…" : `Pay ${money(pricing.totalCents, pricing.currency)}`}
       </button>
       <p className="text-center text-xs text-[#4A635C]">
         Your card is held now and charged once the booking is confirmed.
@@ -208,7 +367,7 @@ export function BookingCheckoutSheet() {
         settle({ kind: "review", request, pricing: data.pricing, message: data.error || "This offer changed." });
         return;
       }
-      if (!res.ok || !data?.ok || !data.clientSecret || !data.pricing) {
+      if (!res.ok || !data?.ok || !data.clientSecret || !data.pricing || !data.bookingId) {
         settle({ kind: "error", request, message: data?.error || "Could not start checkout. Try again." });
         return;
       }
@@ -216,7 +375,14 @@ export function BookingCheckoutSheet() {
         settle({ kind: "error", request, message: "Could not load secure payment. Try again." });
         return;
       }
-      settle({ kind: "ready", request, clientSecret: data.clientSecret, pricing: data.pricing, stripe });
+      settle({
+        kind: "ready",
+        request,
+        bookingId: data.bookingId,
+        clientSecret: data.clientSecret,
+        pricing: data.pricing,
+        stripe,
+      });
     } catch {
       settle({ kind: "error", request, message: "Could not start checkout. Check your connection and try again." });
     }
@@ -318,16 +484,46 @@ export function BookingCheckoutSheet() {
           {state.kind === "confirmed" ? (
             <div role="status" className="space-y-4 pt-2">
               <div className="text-center">
-                <p className="font-display text-2xl font-bold">{state.captured ? "Booking confirmed" : "Payment authorized"}</p>
+                <p className="font-display text-2xl font-bold">Booking confirmed</p>
                 <p className="mt-1 text-sm text-[#4A635C]">
-                  {state.captured
-                    ? "Your confirmation email is on its way."
-                    : "We will email your confirmation once the booking is final."}
+                  Your confirmation email is on its way from hello@travis.run.
                 </p>
+                {state.confirmationCode || state.pnr ? (
+                  <p className="mt-3 rounded-2xl border border-[#D7EADF] bg-[#EEF7F1] px-4 py-3 text-sm font-bold text-[#073B30]">
+                    {state.pnr ? `PNR ${state.pnr}` : null}
+                    {state.pnr && state.confirmationCode && state.pnr !== state.confirmationCode
+                      ? " · "
+                      : null}
+                    {state.confirmationCode && state.confirmationCode !== state.pnr
+                      ? `Ref ${state.confirmationCode}`
+                      : null}
+                  </p>
+                ) : null}
               </div>
               <Breakdown pricing={state.pricing} />
               <button type="button" onClick={close} className={PRIMARY}>
                 Back to trip
+              </button>
+            </div>
+          ) : null}
+
+          {state.kind === "failed" ? (
+            <div className="space-y-4 pt-2">
+              <p role="alert" className="rounded-2xl border border-[#E8C4C4] bg-[#FFF6F6] px-4 py-3 text-sm font-semibold text-[#7A2E2E]">
+                {state.message}
+              </p>
+              <p className="text-sm text-[#4A635C]">
+                {state.released
+                  ? "Your card hold was released. You were not charged."
+                  : "If a hold remains on your card, it will clear automatically."}
+              </p>
+              <Breakdown pricing={state.pricing} />
+              <button
+                type="button"
+                onClick={() => void startCheckout(state.request)}
+                className="flex h-11 w-full items-center justify-center rounded-2xl bg-[#073B30] text-sm font-bold text-[#F6F5EF]"
+              >
+                Try again
               </button>
             </div>
           ) : null}
@@ -355,8 +551,24 @@ export function BookingCheckoutSheet() {
               >
                 <PaymentForm
                   pricing={state.pricing}
-                  onConfirmed={(captured) =>
-                    setState({ kind: "confirmed", request: state.request, pricing: state.pricing, captured })
+                  bookingId={state.bookingId}
+                  onConfirmed={(result) =>
+                    setState({
+                      kind: "confirmed",
+                      request: state.request,
+                      pricing: state.pricing,
+                      confirmationCode: result.confirmationCode,
+                      pnr: result.pnr,
+                    })
+                  }
+                  onFailed={(message, released) =>
+                    setState({
+                      kind: "failed",
+                      request: state.request,
+                      pricing: state.pricing,
+                      message,
+                      released,
+                    })
                   }
                 />
               </Elements>

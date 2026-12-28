@@ -885,4 +885,118 @@ export async function prebookStayOffer(
   };
 }
 
+export type NuiteeBookGuest = {
+  occupancyNumber: number;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone?: string;
+  remarks?: string;
+};
+
+export type NuiteeBookHolder = {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+};
+
+export type BookStayOfferInput = {
+  prebookId: string;
+  holder: NuiteeBookHolder;
+  guests: NuiteeBookGuest[];
+  /** Travis booking UUID (Nuitee idempotency via clientReference). */
+  clientReference: string;
+};
+
+export type NuiteeBookResult = {
+  bookingId: string;
+  confirmationCode: string | null;
+  status: string | null;
+  hotelConfirmationCode: string | null;
+  raw: unknown;
+};
+
+/**
+ * POST /rates/book after a successful Stripe authorization hold.
+ * Uses ACC_CREDIT_CARD when Travis is merchant of record (sandbox + live MoR).
+ */
+export async function bookStayOffer(
+  input: BookStayOfferInput,
+): Promise<NuiteeBookResult> {
+  if (!isNuiteeConfigured()) {
+    throw new Error("NUITEE_API_KEY / NUITEE_SANDBOX_API_KEY not configured");
+  }
+  const prebookId = input.prebookId.trim();
+  if (!prebookId) throw new Error("prebookId is required for Nuitee book");
+  if (!input.guests.length) {
+    throw new Error("At least one guest is required for Nuitee book");
+  }
+
+  const response = await nuiteeRequest<{
+    data?: {
+      bookingId?: string;
+      status?: string;
+      hotelConfirmationCode?: string | null;
+      confirmationCode?: string | null;
+      supplierBookingId?: string | null;
+    };
+    error?: { code?: number; message?: string };
+  }>(BOOK_BASE, "/rates/book", {
+    method: "POST",
+    timeoutMs: PREBOOK_TIMEOUT_MS,
+    body: {
+      prebookId,
+      holder: {
+        firstName: input.holder.firstName.trim(),
+        lastName: input.holder.lastName.trim(),
+        email: input.holder.email.trim(),
+        phone: input.holder.phone.trim(),
+      },
+      guests: input.guests.map((guest) => ({
+        occupancyNumber: guest.occupancyNumber,
+        firstName: guest.firstName.trim(),
+        lastName: guest.lastName.trim(),
+        email: guest.email.trim(),
+        ...(guest.phone?.trim() ? { phone: guest.phone.trim() } : {}),
+        ...(guest.remarks?.trim() ? { remarks: guest.remarks.trim() } : {}),
+      })),
+      payment: { method: "ACC_CREDIT_CARD" },
+      clientReference: input.clientReference.trim(),
+    },
+  });
+
+  if (response.error?.message) {
+    throw new Error(response.error.message);
+  }
+
+  const data = response.data ?? {};
+  const bookingId = typeof data.bookingId === "string" ? data.bookingId.trim() : "";
+  if (!bookingId) {
+    throw new Error("Nuitee book response missing bookingId");
+  }
+
+  const confirmationCode =
+    (typeof data.hotelConfirmationCode === "string" && data.hotelConfirmationCode.trim()
+      ? data.hotelConfirmationCode.trim()
+      : null) ||
+    (typeof data.confirmationCode === "string" && data.confirmationCode.trim()
+      ? data.confirmationCode.trim()
+      : null) ||
+    (typeof data.supplierBookingId === "string" && data.supplierBookingId.trim()
+      ? data.supplierBookingId.trim()
+      : null);
+
+  return {
+    bookingId,
+    confirmationCode,
+    status: typeof data.status === "string" ? data.status : null,
+    hotelConfirmationCode:
+      typeof data.hotelConfirmationCode === "string"
+        ? data.hotelConfirmationCode.trim() || null
+        : null,
+    raw: data,
+  };
+}
+
 export { isNuiteeConfigured };

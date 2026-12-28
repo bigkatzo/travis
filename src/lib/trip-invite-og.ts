@@ -43,7 +43,7 @@ function formatInviteDateRange(startDate?: string, endDate?: string): string | n
       timeZone: "UTC",
     });
   };
-  // En dash (–), never em dash (—).
+  // En dash (U+2013), never em dash (U+2014).
   return `${fmt(startDate)} – ${fmt(endDate)}`;
 }
 
@@ -87,9 +87,9 @@ export function resolveTripInvitePoster(rawCode: string): TripInvitePoster {
   };
 }
 
-/** Replace em dashes in user-written copy shown on share previews. */
+/** Replace em dashes (U+2014) in user-written copy shown on share previews. */
 export function withoutEmDashes(value: string): string {
-  return value.replace(/\s*—\s*/g, ", ").trim();
+  return value.replace(/\s*\u2014\s*/g, ", ").trim();
 }
 
 export type LiveTripPosterInput = {

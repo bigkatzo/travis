@@ -31,6 +31,9 @@ import {
   searchStays,
   type NormalizedStayOption,
 } from "@/lib/providers/nuitee";
+import { searchAllStays, stayOptionToNormalized } from "@/lib/providers/stays";
+import { isTravalaConfigured } from "@/lib/providers/travala";
+import type { StayOption } from "@/lib/providers/stay-types";
 import type { ResolvedPlace } from "@/lib/ai/schemas";
 
 export type ProviderUnitStatus =
@@ -70,6 +73,8 @@ export type OrchestratorResult = {
   providerStatus: ProviderUnitResult<unknown>[];
   flightsByDate: Record<string, NormalizedFlightOffer[]>;
   staysByDate: Record<string, NormalizedStayOption[]>;
+  /** Aggregated Nuitee + Travala stays (provider-tagged StayOption). */
+  stayOptionsByDate: Record<string, StayOption[]>;
 };
 
 export async function resolveLocation(
@@ -221,6 +226,7 @@ export async function runSearchOrchestrator(
   const providerStatus: ProviderUnitResult<unknown>[] = [];
   const flightsByDate: Record<string, NormalizedFlightOffer[]> = {};
   const staysByDate: Record<string, NormalizedStayOption[]> = {};
+  const stayOptionsByDate: Record<string, StayOption[]> = {};
   const flightTotals: Record<string, number | null> = {};
   const stayTotals: Record<string, number | null> = {};
 
@@ -270,27 +276,37 @@ export async function runSearchOrchestrator(
   );
 
   const stayUnits = plan.dates.matrix.map((pair) =>
-    settledUnit("nuitee", pair.id, async () => {
-      if (!isNuiteeConfigured()) {
-        throw new Error("Nuitee not configured");
-      }
-      return searchStays({
-        checkin: pair.depart,
-        checkout: pair.return,
-        currency: plan.currency,
-        occupancies: plan.party.rooms.map((r) => ({
-          adults: r.adults,
-          children: r.children,
-        })),
-        placeId: placeId ?? undefined,
-        cityName: placeId ? undefined : plan.destination.raw,
-        countryCode: plan.destination.countryCode ?? undefined,
-        latitude: plan.destination.nuitee?.latitude ?? undefined,
-        longitude: plan.destination.nuitee?.longitude ?? undefined,
-        limit: 20,
-        roomMapping: true,
-      });
-    }),
+    settledUnit(
+      isNuiteeConfigured() || isTravalaConfigured() ? "stays" : "nuitee",
+      pair.id,
+      async () => {
+        if (!isNuiteeConfigured() && !isTravalaConfigured()) {
+          throw new Error("No stay providers configured");
+        }
+        const aggregated = await searchAllStays({
+          checkin: pair.depart,
+          checkout: pair.return,
+          currency: plan.currency,
+          occupancies: plan.party.rooms.map((r) => ({
+            adults: r.adults,
+            children: r.children,
+          })),
+          placeId: placeId ?? undefined,
+          cityName: placeId ? undefined : plan.destination.raw,
+          countryCode: plan.destination.countryCode ?? undefined,
+          latitude: plan.destination.nuitee?.latitude ?? undefined,
+          longitude: plan.destination.nuitee?.longitude ?? undefined,
+          location: plan.destination.label || plan.destination.raw,
+          limit: 20,
+          roomMapping: true,
+          providers: [
+            ...(isNuiteeConfigured() ? (["nuitee"] as const) : []),
+            ...(isTravalaConfigured() ? (["travala"] as const) : []),
+          ],
+        });
+        return aggregated.stays;
+      },
+    ),
   );
 
   const pinUnit = settledUnit("nuitee:min-rates", plan.dates.matrix[0]?.id, async () => {
@@ -346,23 +362,26 @@ export async function runSearchOrchestrator(
   for (const unit of stayResults) {
     providerStatus.push(unit);
     if (unit.datePairId && unit.status === "ok") {
-      let stays = unit.results as NormalizedStayOption[];
+      let stayOptions = unit.results as StayOption[];
       if (plan.stays.refundablePreference === "required") {
-        stays = stays.filter((s) =>
+        stayOptions = stayOptions.filter((s) =>
           s.rates.some((r) => r.cancellationPolicies.refundableTag === "RFN"),
         );
       }
       if (typeof plan.stays.minStars === "number") {
-        stays = stays.filter(
+        stayOptions = stayOptions.filter(
           (s) => (s.starRating ?? 0) >= (plan.stays.minStars ?? 0),
         );
       }
+      stayOptionsByDate[unit.datePairId] = stayOptions;
+      const stays = stayOptions.map(stayOptionToNormalized);
       staysByDate[unit.datePairId] = stays;
       const prices = stays
         .flatMap((s) => s.rates.map((r) => r.totalAmount))
         .filter((n): n is number => typeof n === "number");
       stayTotals[unit.datePairId] = prices.length ? Math.min(...prices) : null;
     } else if (unit.datePairId) {
+      stayOptionsByDate[unit.datePairId] = [];
       staysByDate[unit.datePairId] = [];
       stayTotals[unit.datePairId] = null;
     }
@@ -451,5 +470,6 @@ export async function runSearchOrchestrator(
     providerStatus,
     flightsByDate,
     staysByDate,
+    stayOptionsByDate,
   };
 }
