@@ -48,21 +48,34 @@ export function normalizeCacheKey(parts: Array<string | number | boolean | null 
     .join("|");
 }
 
-export function isUpstashConfigured(): boolean {
-  return Boolean(
-    process.env.UPSTASH_REDIS_REST_URL?.trim() &&
-      process.env.UPSTASH_REDIS_REST_TOKEN?.trim(),
+function getUpstashUrl(): string | null {
+  return (
+    process.env.UPSTASH_REDIS_REST_URL?.trim() ||
+    process.env.KV_REST_API_URL?.trim() ||
+    null
   );
 }
 
+function getUpstashToken(): string | null {
+  return (
+    process.env.UPSTASH_REDIS_REST_TOKEN?.trim() ||
+    process.env.KV_REST_API_TOKEN?.trim() ||
+    null
+  );
+}
+
+export function isUpstashConfigured(): boolean {
+  return Boolean(getUpstashUrl() && getUpstashToken());
+}
+
 function getUpstash(): Redis | null {
-  if (!isUpstashConfigured()) {
+  const url = getUpstashUrl();
+  const token = getUpstashToken();
+  if (!url || !token) {
     globalForCache.__travisUpstash = null;
     return null;
   }
 
-  const url = process.env.UPSTASH_REDIS_REST_URL!.trim();
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN!.trim();
   const existing = globalForCache.__travisUpstash;
   if (existing) return existing;
 

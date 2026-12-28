@@ -4,10 +4,18 @@ import {
   cacheGet,
   cacheGetOrSet,
   cacheSet,
+  isUpstashConfigured,
   normalizeCacheKey,
   RateLimitError,
   withRateLimit,
 } from "./redis";
+
+function clearRedisEnv() {
+  delete process.env.UPSTASH_REDIS_REST_URL;
+  delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  delete process.env.KV_REST_API_URL;
+  delete process.env.KV_REST_API_TOKEN;
+}
 
 describe("normalizeCacheKey", () => {
   it("normalizes case, whitespace, and drops empties", () => {
@@ -24,12 +32,12 @@ describe("normalizeCacheKey", () => {
 describe("memory cache fallback", () => {
   beforeEach(() => {
     __resetCacheForTests();
-    delete process.env.UPSTASH_REDIS_REST_URL;
-    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    clearRedisEnv();
   });
 
   afterEach(() => {
     __resetCacheForTests();
+    clearRedisEnv();
     vi.useRealTimers();
   });
 
@@ -55,6 +63,27 @@ describe("memory cache fallback", () => {
     expect(first).toEqual({ value: 42 });
     expect(second).toEqual({ value: 42 });
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Vercel KV_REST_API_* aliases", () => {
+  beforeEach(() => {
+    __resetCacheForTests();
+    clearRedisEnv();
+  });
+
+  afterEach(() => {
+    __resetCacheForTests();
+    clearRedisEnv();
+  });
+
+  it("treats KV_REST_API_URL/TOKEN as configured when UPSTASH_* is unset", () => {
+    expect(isUpstashConfigured()).toBe(false);
+
+    process.env.KV_REST_API_URL = " https://example-kv.upstash.io ";
+    process.env.KV_REST_API_TOKEN = " kv-token ";
+
+    expect(isUpstashConfigured()).toBe(true);
   });
 });
 
