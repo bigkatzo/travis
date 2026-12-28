@@ -10,7 +10,9 @@ import {
   assertNonZeroIntegerCents,
   type LedgerSplit,
 } from "@/lib/ledger/tab";
+import { assertLedgerIdempotencyOwnership, IdempotencyOwnershipError } from "@/lib/ledger/idempotency";
 import {
+  assertBookingMutator,
   findTripMembership,
   resolveTripBySlugOrId,
 } from "@/lib/trips/access";
@@ -258,6 +260,13 @@ export async function POST(
       }
     }
 
+    if (bookingId) {
+      const bookingAccess = await assertBookingMutator(db, bookingId, access.userId);
+      if (!bookingAccess.ok || bookingAccess.booking.tripId !== tripId) {
+        return json({ ok: false, error: "Booking owner or trip Captain required" }, 403);
+      }
+    }
+
     let inserted: typeof schema.ledgerEntries.$inferSelect;
     try {
       const [row] = await db
@@ -289,9 +298,12 @@ export async function POST(
         .where(eq(schema.ledgerEntries.idempotencyKey, idempotencyKey))
         .limit(1);
       if (!existing) throw error;
-      if (existing.tripId !== tripId) {
-        return json({ ok: false, error: "idempotencyKey is already in use" }, 409);
-      }
+      assertLedgerIdempotencyOwnership(existing, {
+        tripId,
+        bookingId,
+        entryType,
+        payerMemberId,
+      });
       inserted = existing;
     }
 
@@ -322,6 +334,9 @@ export async function POST(
       settlements: computed.settlements,
     });
   } catch (error) {
+    if (error instanceof IdempotencyOwnershipError) {
+      return json({ ok: false, error: "idempotencyKey is already in use" }, 409);
+    }
     if (error instanceof LedgerValidationError) {
       return json({ ok: false, error: error.message }, 400);
     }

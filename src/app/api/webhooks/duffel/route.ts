@@ -1,6 +1,7 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { connection, type NextRequest } from "next/server";
 import { isDatabaseConfigured, requireDb, schema } from "@/db";
+import { notifyBookingConfirmed } from "@/lib/email/booking-confirmation";
 import {
   claimWebhookEvent,
   markWebhookProcessed,
@@ -61,6 +62,23 @@ async function handleDuffelEvent(
         });
       }
     }
+    return "processed";
+  }
+
+  if (type === "order.created") {
+    if (!orderId) return "ignored";
+    const [booking] = await db
+      .select()
+      .from(schema.bookings)
+      .where(and(eq(schema.bookings.provider, "duffel"), eq(schema.bookings.providerOrderId, orderId)))
+      .limit(1);
+    if (!booking || booking.status === "cancelled" || booking.status === "refunded") return "ignored";
+    const [updated] = await db
+      .update(schema.bookings)
+      .set({ status: "confirmed", updatedAt: new Date() })
+      .where(eq(schema.bookings.id, booking.id))
+      .returning();
+    if (updated) await notifyBookingConfirmed(db, updated);
     return "processed";
   }
 

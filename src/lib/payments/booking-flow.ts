@@ -11,6 +11,11 @@ import {
   validateSplits,
 } from "@/lib/ledger/tab";
 import {
+  assertLedgerIdempotencyOwnership,
+  IdempotencyOwnershipError,
+} from "@/lib/ledger/idempotency";
+import { notifyBookingConfirmed } from "@/lib/email/booking-confirmation";
+import {
   capturePaymentIntent,
   createManualCapturePaymentIntent,
   getOrCreateStripeCustomer,
@@ -20,9 +25,24 @@ import {
   type BookingProvider,
   type BookingType,
 } from "@/lib/payments/stripe";
+import { assertBookingMutator } from "@/lib/trips/access";
 import type Stripe from "stripe";
 
 type StripeClient = Stripe;
+
+export { assertLedgerIdempotencyOwnership, IdempotencyOwnershipError };
+
+async function assertReplayActor(
+  db: TravisDb,
+  booking: typeof schema.bookings.$inferSelect,
+  actorUserId: string | undefined,
+): Promise<void> {
+  if (!actorUserId || booking.userId === actorUserId) return;
+  const access = await assertBookingMutator(db, booking.id, actorUserId);
+  if (!access.ok) {
+    throw new IdempotencyOwnershipError("idempotencyKey belongs to another user");
+  }
+}
 
 export type CreateBookingHoldInput = {
   tripId: string;
@@ -121,6 +141,7 @@ export async function captureBookingHold(
     splits: LedgerSplit[];
     note?: string | null;
     idempotencyKey: string;
+    actorUserId?: string;
     amountToCapture?: number;
     stripe?: StripeClient;
   },
@@ -134,13 +155,19 @@ export async function captureBookingHold(
   if (!booking.stripePaymentIntentId) {
     throw new Error("Booking has no PaymentIntent");
   }
-  if (booking.status === "confirmed") {
-    const [existing] = await db
-      .select()
-      .from(schema.ledgerEntries)
-      .where(eq(schema.ledgerEntries.idempotencyKey, input.idempotencyKey))
-      .limit(1);
-    if (existing) return { booking, ledgerId: existing.id };
+  const [existing] = await db
+    .select()
+    .from(schema.ledgerEntries)
+    .where(eq(schema.ledgerEntries.idempotencyKey, input.idempotencyKey))
+    .limit(1);
+  if (existing) {
+    assertLedgerIdempotencyOwnership(existing, {
+      tripId: booking.tripId,
+      bookingId: booking.id,
+      entryType: "booking_charge",
+    });
+    await assertReplayActor(db, booking, input.actorUserId);
+    return { booking, ledgerId: existing.id };
   }
 
   const amountCents = input.amountToCapture ?? booking.amountCents;
@@ -169,6 +196,8 @@ export async function captureBookingHold(
     note: input.note ?? null,
     idempotencyKey: input.idempotencyKey,
   });
+
+  await notifyBookingConfirmed(db, updated);
 
   return { booking: updated, ledgerId };
 }
@@ -209,6 +238,7 @@ export async function refundBooking(
     amountCents?: number;
     note?: string | null;
     idempotencyKey: string;
+    actorUserId?: string;
     reason?: Stripe.RefundCreateParams.Reason;
     stripe?: StripeClient;
   },
@@ -228,12 +258,19 @@ export async function refundBooking(
   }
 
   // Idempotency: return an already-recorded refund before calling Stripe again.
+  // Ownership check prevents cross-trip / cross-booking key collisions.
   const [existingRefund] = await db
     .select()
     .from(schema.ledgerEntries)
     .where(eq(schema.ledgerEntries.idempotencyKey, input.idempotencyKey))
     .limit(1);
-  if (existingRefund && existingRefund.entryType === "refund") {
+  if (existingRefund) {
+    assertLedgerIdempotencyOwnership(existingRefund, {
+      tripId: booking.tripId,
+      bookingId: booking.id,
+      entryType: "refund",
+    });
+    await assertReplayActor(db, booking, input.actorUserId);
     return {
       booking,
       refundId: existingRefund.stripeRefundId ?? "",
@@ -278,7 +315,7 @@ export async function refundBooking(
   return { booking: updated, refundId: refund.id, ledgerId };
 }
 
-async function insertLedgerIdempotent(
+export async function insertLedgerIdempotent(
   db: TravisDb,
   values: typeof schema.ledgerEntries.$inferInsert,
 ): Promise<string> {
@@ -291,11 +328,16 @@ async function insertLedgerIdempotent(
     const err = error as { code?: string; cause?: { code?: string } };
     if (err?.code !== "23505" && err?.cause?.code !== "23505") throw error;
     const [existing] = await db
-      .select({ id: schema.ledgerEntries.id })
+      .select()
       .from(schema.ledgerEntries)
       .where(eq(schema.ledgerEntries.idempotencyKey, values.idempotencyKey))
       .limit(1);
     if (!existing) throw error;
+    assertLedgerIdempotencyOwnership(existing, {
+      tripId: values.tripId,
+      bookingId: values.bookingId ?? null,
+      entryType: values.entryType,
+    });
     return existing.id;
   }
 }

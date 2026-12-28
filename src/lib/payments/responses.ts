@@ -27,7 +27,25 @@ export function paymentsNotFound(error = "Not found") {
   return NextResponse.json({ ok: false, error }, { status: 404, headers: HEADERS });
 }
 
+export function paymentsConflict(error: string, code?: string, extra?: Record<string, unknown>) {
+  return NextResponse.json(
+    { ok: false, error, ...(code ? { code } : {}), ...extra },
+    { status: 409, headers: HEADERS },
+  );
+}
+
+export function paymentsUnprocessable(error: string, code?: string) {
+  return NextResponse.json(
+    { ok: false, error, ...(code ? { code } : {}) },
+    { status: 422, headers: HEADERS },
+  );
+}
+
 export function paymentsError(error: unknown, fallback = "Payment request failed") {
+  if (error instanceof LedgerValidationError && error.name === "IdempotencyOwnershipError") {
+    return paymentsConflict(error.message, "idempotency_conflict");
+  }
+  if (error instanceof SyntaxError) return paymentsBadRequest("Invalid JSON body");
   if (error instanceof LedgerValidationError) {
     return paymentsBadRequest(error.message);
   }

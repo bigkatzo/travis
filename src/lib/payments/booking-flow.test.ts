@@ -38,11 +38,17 @@ vi.mock("stripe", () => {
 });
 
 import {
+  assertLedgerIdempotencyOwnership,
   captureBookingHold,
   createBookingHold,
+  IdempotencyOwnershipError,
   refundBooking,
   releaseBookingHold,
 } from "./booking-flow";
+
+vi.mock("@/lib/email/booking-confirmation", () => ({
+  notifyBookingConfirmed: vi.fn().mockResolvedValue(undefined),
+}));
 
 type Row = Record<string, unknown>;
 
@@ -297,6 +303,8 @@ describe("booking-flow (mocked Stripe)", () => {
     const existingLedger = {
       id: "66666666-6666-6666-6666-666666666666",
       entryType: "refund",
+      tripId: booking.tripId,
+      bookingId: booking.id,
       idempotencyKey: "refund:pi_123",
       stripeRefundId: "re_existing",
     };
@@ -330,5 +338,79 @@ describe("booking-flow (mocked Stripe)", () => {
       refundId: "re_existing",
       ledgerId: existingLedger.id,
     });
+  });
+
+  it("refundBooking rejects idempotency keys owned by another booking", async () => {
+    const booking = {
+      id: "11111111-1111-1111-1111-111111111111",
+      tripId: "22222222-2222-2222-2222-222222222222",
+      status: "confirmed",
+      currency: "USD",
+      amountCents: 5000,
+      stripePaymentIntentId: "pi_123",
+    };
+    const foreignLedger = {
+      id: "66666666-6666-6666-6666-666666666666",
+      entryType: "refund",
+      tripId: "99999999-9999-9999-9999-999999999999",
+      bookingId: "88888888-8888-8888-8888-888888888888",
+      idempotencyKey: "refund:shared-key",
+      stripeRefundId: "re_foreign",
+    };
+    let selectCount = 0;
+    const fakeDb = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => {
+              selectCount += 1;
+              if (selectCount === 1) return [booking];
+              return [foreignLedger];
+            },
+          }),
+        }),
+      }),
+    };
+
+    await expect(
+      refundBooking(fakeDb as never, {
+        bookingId: booking.id,
+        payerMemberId: "44444444-4444-4444-4444-444444444444",
+        splits: [
+          { memberId: "44444444-4444-4444-4444-444444444444", amountCents: 5000 },
+        ],
+        idempotencyKey: "refund:shared-key",
+      }),
+    ).rejects.toBeInstanceOf(IdempotencyOwnershipError);
+    expect(refundCreateMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("assertLedgerIdempotencyOwnership", () => {
+  it("allows matching trip and booking", () => {
+    expect(() =>
+      assertLedgerIdempotencyOwnership(
+        { tripId: "t1", bookingId: "b1", entryType: "refund" },
+        { tripId: "t1", bookingId: "b1", entryType: "refund" },
+      ),
+    ).not.toThrow();
+  });
+
+  it("rejects a replay onto an entry with no booking", () => {
+    expect(() =>
+      assertLedgerIdempotencyOwnership(
+        { tripId: "t1", bookingId: null, entryType: "refund" },
+        { tripId: "t1", bookingId: "b1", entryType: "refund" },
+      ),
+    ).toThrow(IdempotencyOwnershipError);
+  });
+
+  it("rejects cross-trip collisions", () => {
+    expect(() =>
+      assertLedgerIdempotencyOwnership(
+        { tripId: "t-other", bookingId: "b1" },
+        { tripId: "t1", bookingId: "b1" },
+      ),
+    ).toThrow(IdempotencyOwnershipError);
   });
 });

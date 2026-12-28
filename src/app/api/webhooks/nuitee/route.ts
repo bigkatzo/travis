@@ -1,6 +1,11 @@
-import { and, eq } from "drizzle-orm";
+import { createHash } from "node:crypto";
 import { connection, type NextRequest } from "next/server";
-import { isDatabaseConfigured, requireDb, schema } from "@/db";
+import { isDatabaseConfigured, requireDb } from "@/db";
+import { handleNuiteeEvent } from "@/lib/webhooks/nuitee-handler";
+import {
+  resolveNuiteeEventName,
+  type NuiteeWebhookPayload,
+} from "@/lib/webhooks/nuitee-payload";
 import {
   claimWebhookEvent,
   markWebhookProcessed,
@@ -13,102 +18,11 @@ function getNuiteeWebhookSecret(): string | null {
   return process.env.NUITEE_WEBHOOK_SECRET?.trim() || null;
 }
 
-type NuiteePayload = {
-  id?: string;
-  event_id?: string;
-  type?: string;
-  event?: string;
-  event_type?: string;
-  event_name?: string;
-  status?: string;
-  bookingId?: string;
-  booking_id?: string;
-  data?: {
-    bookingId?: string;
-    booking_id?: string;
-    status?: string;
-    [key: string]: unknown;
-  };
-  [key: string]: unknown;
-};
-
-function resolveNuiteeEventName(payload: NuiteePayload): string {
-  const candidates = [
-    payload.event_name,
-    payload.event,
-    payload.type,
-    payload.event_type,
-  ];
-  for (const value of candidates) {
-    if (typeof value === "string" && value.trim()) return value.trim();
-  }
-  return "";
-}
-
-async function handleNuiteeEvent(
-  db: ReturnType<typeof requireDb>,
-  payload: NuiteePayload,
-): Promise<"processed" | "ignored"> {
-  const type = resolveNuiteeEventName(payload).toLowerCase();
-  const status = (
-    payload.status ||
-    payload.data?.status ||
-    ""
-  ).toLowerCase();
-  const orderId =
-    payload.bookingId ||
-    payload.booking_id ||
-    payload.data?.bookingId ||
-    payload.data?.booking_id ||
-    null;
-
-  if (!orderId || typeof orderId !== "string") return "ignored";
-
-  const cancelled =
-    type.includes("cancel") ||
-    status === "cancelled" ||
-    status === "canceled";
-  const confirmed =
-    type.includes("confirm") ||
-    type === "booking.book" ||
-    type.endsWith(".book") ||
-    status === "confirmed" ||
-    status === "booked" ||
-    status === "completed";
-
-  if (cancelled) {
-    await db
-      .update(schema.bookings)
-      .set({ status: "cancelled", updatedAt: new Date() })
-      .where(
-        and(
-          eq(schema.bookings.provider, "nuitee"),
-          eq(schema.bookings.providerOrderId, orderId),
-        ),
-      );
-    return "processed";
-  }
-
-  if (confirmed) {
-    await db
-      .update(schema.bookings)
-      .set({ status: "confirmed", updatedAt: new Date() })
-      .where(
-        and(
-          eq(schema.bookings.provider, "nuitee"),
-          eq(schema.bookings.providerOrderId, orderId),
-        ),
-      );
-    return "processed";
-  }
-
-  return "ignored";
-}
-
 /**
  * POST /api/webhooks/nuitee
  * Accepts LiteAPI Authorization token and/or X-Nuitee-Signature, then syncs
- * booking confirmation / cancellation (dispatches on event_name / event / type).
+ * booking confirmation / cancellation. Parses JSON-stringified request/response
+ * and matches exact event names (booking.book, booking.cancel, …).
  */
 export async function POST(request: NextRequest) {
   await connection();
@@ -150,18 +64,21 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let payload: NuiteePayload;
+  let payload: NuiteeWebhookPayload;
   try {
-    payload = JSON.parse(rawBody) as NuiteePayload;
+    payload = JSON.parse(rawBody) as NuiteeWebhookPayload;
   } catch {
     return Response.json({ ok: false, error: "Invalid JSON" }, { status: 400, headers: HEADERS });
   }
 
+  if (!payload || typeof payload !== "object") {
+    return Response.json({ ok: false, error: "Invalid JSON" }, { status: 400, headers: HEADERS });
+  }
   const eventName = resolveNuiteeEventName(payload);
   const eventId =
     (typeof payload.event_id === "string" && payload.event_id) ||
     (typeof payload.id === "string" && payload.id) ||
-    `nuitee:${eventName || "unknown"}:${rawBody.length}`;
+    `nuitee:${eventName || "unknown"}:${createHash("sha256").update(rawBody).digest("hex")}`;
   const eventType = eventName || "unknown";
 
   const db = requireDb();

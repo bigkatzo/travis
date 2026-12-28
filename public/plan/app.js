@@ -6936,18 +6936,49 @@ function sheetFootHtml(id, ctaHtml) {
     (ctaHtml || "") +
     "</div>";
 }
+function sheetFootCtaBook(item, bookingType) {
+  if (!live.enabled || window.parent === window) return "";
+  const exploreItemId = item?.exploreItemId || live.idMap.toDb.get(String(item?.id || ""));
+  const tripRef = live.tripId || live.slug;
+  if (!exploreItemId || !tripRef) return "";
+  return (
+    '<button type="button" class="sheet-foot-cta" data-travis-book' +
+    ' data-explore-item-id="' + esc(exploreItemId) + '"' +
+    ' data-trip-id="' + esc(tripRef) + '"' +
+    ' data-booking-type="' + esc(bookingType) + '"' +
+    ' data-title="' + esc(item?.name || item?.airline || "Booking") + '"' +
+    ">Book</button>"
+  );
+}
 function sheetFootCtaListing(stay) {
+  const book = sheetFootCtaBook(stay, "stay");
+  if (book) return book;
   const url = listingUrl(stay);
   if (!url) return "";
   return '<a class="sheet-foot-cta" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" data-listing-link aria-label="Open listing on ' + esc(listingSiteName(url)) + ' (opens in a new tab)">Open listing <span aria-hidden="true">↗</span></a>';
 }
 function sheetFootCtaFlight(f) {
+  const book = sheetFootCtaBook(f, "flight");
+  if (book) return book;
   const d = flightDatesIso(f);
   if (!d) return "";
   const gq = `Flights from TLV to MAD on ${d.out} through ${d.ret}`;
   const google = `https://www.google.com/travel/flights?q=${encodeURIComponent(gq)}&hl=en&curr=USD`;
   return '<a class="sheet-foot-cta" href="' + esc(google) + '" target="_blank" rel="noopener noreferrer" data-engine-link>Google Flights <span aria-hidden="true">↗</span></a>';
 }
+document.addEventListener("click", (e) => {
+  const btn = e.target?.closest?.("[data-travis-book]");
+  if (!btn || window.parent === window) return;
+  e.preventDefault();
+  e.stopPropagation();
+  window.parent.postMessage({
+    type: "travis:booking-checkout",
+    tripId: btn.getAttribute("data-trip-id") || "",
+    exploreItemId: btn.getAttribute("data-explore-item-id") || "",
+    title: btn.getAttribute("data-title") || undefined,
+    bookingType: btn.getAttribute("data-booking-type") || undefined,
+  }, window.location.origin);
+}, true);
 /** @deprecated Prefer sheetAvsRow + sheetFootHtml */
 function sheetVoteBlock(id) {
   return sheetFootHtml(id, "");
@@ -8407,7 +8438,7 @@ async function renderStayModalMap(stay) {
   L.marker([stay.lat, stay.lng], { icon: pin, zIndexOffset: 600, title: stay.name }).addTo(map);
   const cityBounds = [[stay.lat, stay.lng]];
   const allBounds = [[stay.lat, stay.lng]];
-  for (const area of KEY_PLACES) {
+  for (const area of (stay.exploreItemId ? [] : KEY_PLACES)) {
     const icon = L.divIcon({ className: "stay-map-area" + (area.kind === "venue" ? " venue" : ""), html: `<span>${esc(area.name)}</span>`, iconSize: [0, 0] });
     L.marker([area.lat, area.lng], { icon, zIndexOffset: area.kind === "venue" ? 400 : 100, title: area.name, interactive: false }).addTo(map);
     allBounds.push([area.lat, area.lng]);
@@ -8427,7 +8458,7 @@ async function renderStayModalMap(stay) {
     if (showingVenue) fitAll(); else fitCity();
     toggle.textContent = showingVenue ? "Back to the city" : "Meetup spot";
   });
-  el.appendChild(toggle);
+  if (!stay.exploreItemId) el.appendChild(toggle);
   setTimeout(() => { if (stayModalMap === map) { map.invalidateSize(); if (showingVenue) fitAll(); else fitCity(); } }, 280);
 }
 
@@ -8451,7 +8482,7 @@ function openStaySheet(stayId) {
         <div>
           <div class="sheet-title">${esc(stay.name)}</div>
           ${stay.weddingHotel ? `<div style="margin:4px 0">${WEDDING_BADGE_INLINE}</div>` : ""}
-          <div class="sheet-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ★ ${esc(stay.rating)} (${esc(stay.reviews)})</div>
+          <div class="sheet-sub">${stay.exploreItemId ? esc([stay.stars ? `${stay.stars}-star hotel` : "Hotel", stay.area, stay.rating != null ? `★ ${stay.rating}` : ""].filter(Boolean).join(" · ")) : `${esc(stay.categoryLabel)} · ${esc(stay.area)} · ★ ${esc(stay.rating)} (${esc(stay.reviews)})`}</div>
           <div class="sheet-dates" data-stay-dates>${esc(stayWindowLine)}</div>
         </div>
       </div>
@@ -8464,15 +8495,15 @@ function openStaySheet(stayId) {
 
       <div class="sheet-sec">
         <h4>Setup &amp; location</h4>
-        <div>${esc(stay.setup)}</div>
-        <div class="muted" style="margin-top:4px">${esc(stay.vinuelas)} to the meetup spot</div>
+        <div>${esc(stay.setup || stay.area)}</div>
+        ${stay.vinuelas ? `<div class="muted" style="margin-top:4px">${esc(stay.vinuelas)} to the meetup spot</div>` : ""}
         ${stay.lat != null && stay.lng != null ? `<div class="stay-modal-map" id="stayModalMap" aria-label="Map showing ${esc(stay.name)} and key areas"></div>` : ""}
       </div>
 
-      <div class="sheet-sec">
+      ${stay.pros?.length || stay.cons?.length ? `<div class="sheet-sec">
         <h4>Pros &amp; trade-offs</h4>
-        <ul>${stay.pros.map(x => `<li>${esc(x)}</li>`).join("")}${stay.cons.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
-      </div>
+        <ul>${(stay.pros || []).map(x => `<li>${esc(x)}</li>`).join("")}${(stay.cons || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+      </div>` : ""}
 
       ${commentsBlock(stay.id, t)}
     </div>

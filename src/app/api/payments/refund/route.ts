@@ -81,6 +81,7 @@ export async function POST(request: NextRequest) {
       amountCents: typeof body.amountCents === "number" ? body.amountCents : undefined,
       note: typeof body.note === "string" ? body.note : null,
       idempotencyKey,
+      actorUserId: session.user.id,
       reason,
     });
 
