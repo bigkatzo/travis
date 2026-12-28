@@ -1,9 +1,14 @@
 /**
- * Thin Resend wrapper for auth mail.
+ * Thin Resend wrapper for Travis mail.
  * When RESEND_API_KEY is unset, development logs the message to the console.
  * Production refuses to send and never logs sign-in secrets.
  */
 import { Resend } from "resend";
+import {
+  resolveTravisEmailFrom,
+  TRAVIS_EMAIL_REPLY_TO,
+  escapeHtml,
+} from "@/lib/email";
 
 let resendClient: Resend | null = null;
 
@@ -14,14 +19,7 @@ function getResend(): Resend | null {
   return resendClient;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
+export { resolveTravisEmailFrom, TRAVIS_EMAIL_REPLY_TO };
 
 export async function sendAuthEmail(input: {
   to: string;
@@ -42,18 +40,30 @@ export async function sendAuthEmail(input: {
     return;
   }
 
-  const from =
-    process.env.RESEND_FROM_EMAIL?.trim() || "Travis <onboarding@travis.run>";
+  const from = resolveTravisEmailFrom();
 
   const result = await client.emails.send({
     from,
+    replyTo: TRAVIS_EMAIL_REPLY_TO,
     to: input.to,
     subject: input.subject,
     text: input.text,
-    html: input.html ?? `<p>${escapeHtml(input.text).replace(/\n/g, "<br/>")}</p>`,
+    html:
+      input.html ??
+      `<p>${escapeHtml(input.text).replace(/\n/g, "<br/>")}</p>`,
   });
 
   if (result.error) {
     throw new Error(result.error.message || "Failed to send email via Resend");
   }
+}
+
+/** Send any Travis transactional email with branded from/reply-to. */
+export async function sendTravisEmail(input: {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}): Promise<void> {
+  await sendAuthEmail(input);
 }
