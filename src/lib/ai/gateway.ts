@@ -174,6 +174,16 @@ function gatewayProviderOptions(fallbacks: readonly string[]) {
   };
 }
 
+function abortSignalForTimeout(timeoutMs: number | undefined): AbortSignal | undefined {
+  if (!timeoutMs || timeoutMs <= 0) return undefined;
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return AbortSignal.timeout(timeoutMs);
+  }
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), timeoutMs);
+  return controller.signal;
+}
+
 /**
  * Structured object generation via AI Gateway with dual fallback:
  * 1) native providerOptions.gateway.models for the remaining chain
@@ -186,6 +196,8 @@ export async function generateStructured<T>(options: {
   tier?: IntelligenceTier;
   model?: string;
   models?: string[];
+  /** Per-model attempt timeout. Keeps multi-model fallback from dragging. */
+  timeoutMs?: number;
 }): Promise<StructuredGenerationResult<T>> {
   assertAiGatewayConfigured();
   const tier = options.tier ?? "structured";
@@ -210,6 +222,7 @@ export async function generateStructured<T>(options: {
         prompt: options.prompt,
         output: Output.object({ schema: options.schema }),
         providerOptions: gatewayProviderOptions(fallbacks),
+        abortSignal: abortSignalForTimeout(options.timeoutMs),
       });
 
       if (result.output === undefined || result.output === null) {
@@ -234,6 +247,70 @@ export async function generateStructured<T>(options: {
   const detail = sanitizeErrorMessage(lastError);
   throw new Error(
     `All ${tier} tier models failed after ${attempts.length} attempt(s): ${detail}`,
+  );
+}
+
+export type TextGenerationResult = {
+  text: string;
+} & TierRouteMeta;
+
+/**
+ * Plain-text generation via AI Gateway with the same dual-fallback strategy.
+ * Used as a JSON-in-text escape hatch when structured output fails.
+ */
+export async function generateTravisText(options: {
+  system: string;
+  prompt: string;
+  tier?: IntelligenceTier;
+  model?: string;
+  models?: string[];
+  timeoutMs?: number;
+}): Promise<TextGenerationResult> {
+  assertAiGatewayConfigured();
+  const tier = options.tier ?? "fast";
+  const models =
+    options.models?.length
+      ? options.models
+      : options.model
+        ? [options.model, ...resolveTierModels(tier).filter((m) => m !== options.model)]
+        : resolveTierModels(tier);
+
+  const attempts: ModelAttemptFailure[] = [];
+  const started = Date.now();
+  let lastError: unknown;
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i]!;
+    const fallbacks = models.slice(i + 1);
+    try {
+      const result = await generateText({
+        model,
+        system: options.system,
+        prompt: options.prompt,
+        providerOptions: gatewayProviderOptions(fallbacks),
+        abortSignal: abortSignalForTimeout(options.timeoutMs),
+      });
+      const text = (result.text || "").trim();
+      if (!text) {
+        throw new Error("AI Gateway returned empty text");
+      }
+      return {
+        text,
+        tier,
+        model,
+        latencyMs: Date.now() - started,
+        usage: extractUsage(result.usage),
+        attempts,
+      };
+    } catch (error) {
+      lastError = error;
+      attempts.push({ model, error: sanitizeErrorMessage(error) });
+    }
+  }
+
+  const detail = sanitizeErrorMessage(lastError);
+  throw new Error(
+    `All ${tier} tier text models failed after ${attempts.length} attempt(s): ${detail}`,
   );
 }
 
