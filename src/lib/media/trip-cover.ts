@@ -13,13 +13,20 @@ import {
   buildTripCoverPrompt,
   generateTravisImage,
   isAiGatewayConfigured,
+  sanitizeErrorMessage,
   type AssetPurpose,
 } from "@/lib/ai/image-router";
-import { isPlaceholderCover } from "@/lib/trip-covers";
 import {
   isTravisAssetsConfigured,
+  isTravisAssetUrl,
   uploadTripCoverAsset,
 } from "@/lib/media/storage";
+
+type TripRow = typeof schema.trips.$inferSelect;
+type Metadata = Record<string, unknown>;
+
+/** A generation older than this is treated as abandoned. */
+const GENERATION_LOCK_MS = 3 * 60_000;
 
 export type TripCoverMeta = {
   coverImageUrl?: string | null;
@@ -28,53 +35,52 @@ export type TripCoverMeta = {
   coverPrompt?: string | null;
   coverModel?: string | null;
   coverGeneratedAt?: string | null;
+  coverStartedAt?: string | null;
 };
 
+function str(value: unknown): string | undefined {
+  return typeof value === "string" && value ? value : undefined;
+}
+
 export function readTripCoverMeta(
-  metadata: Record<string, unknown> | null | undefined,
+  metadata: Metadata | null | undefined,
 ): TripCoverMeta {
   const meta = metadata || {};
   return {
-    coverImageUrl:
-      typeof meta.coverImageUrl === "string"
-        ? meta.coverImageUrl
-        : typeof meta.cover_image_url === "string"
-          ? meta.cover_image_url
-          : null,
-    coverSource:
-      typeof meta.coverSource === "string"
-        ? meta.coverSource
-        : typeof meta.cover_source === "string"
-          ? meta.cover_source
-          : undefined,
-    coverStatus:
-      typeof meta.coverStatus === "string"
-        ? meta.coverStatus
-        : typeof meta.cover_status === "string"
-          ? meta.cover_status
-          : undefined,
-    coverPrompt:
-      typeof meta.coverPrompt === "string"
-        ? meta.coverPrompt
-        : typeof meta.cover_prompt === "string"
-          ? meta.cover_prompt
-          : null,
-    coverModel: typeof meta.coverModel === "string" ? meta.coverModel : null,
-    coverGeneratedAt:
-      typeof meta.coverGeneratedAt === "string" ? meta.coverGeneratedAt : null,
+    coverImageUrl: str(meta.coverImageUrl) ?? str(meta.cover_image_url) ?? null,
+    coverSource: str(meta.coverSource) ?? str(meta.cover_source),
+    coverStatus: str(meta.coverStatus) ?? str(meta.cover_status),
+    coverPrompt: str(meta.coverPrompt) ?? str(meta.cover_prompt) ?? null,
+    coverModel: str(meta.coverModel) ?? null,
+    coverGeneratedAt: str(meta.coverGeneratedAt) ?? null,
+    coverStartedAt: str(meta.coverStartedAt) ?? null,
   };
 }
 
-export function hasCachedAiCover(
-  metadata: Record<string, unknown> | null | undefined,
-): boolean {
+/**
+ * True when the trip already has a bespoke cover. Curated /images presets
+ * are placeholders that generation replaces.
+ */
+export function hasCachedAiCover(metadata: Metadata | null | undefined): boolean {
   const { coverImageUrl, coverSource } = readTripCoverMeta(metadata);
-  if (!coverImageUrl || isPlaceholderCover(coverImageUrl)) return false;
-  // Curated destination presets are local /images paths; AI covers are remote CDN URLs
-  // or explicitly marked ai_generated.
-  if (coverSource === "ai_generated") return true;
-  if (/^https?:\/\//i.test(coverImageUrl)) return true;
-  return false;
+  if (!coverImageUrl) return false;
+  if (isTravisAssetUrl(coverImageUrl)) return true;
+  return coverSource === "upload" && /^https:\/\//i.test(coverImageUrl);
+}
+
+export function isTripCoverGenerationConfigured(): boolean {
+  return isAiGatewayConfigured() && isTravisAssetsConfigured();
+}
+
+function planOf(meta: Metadata): { party?: { travelers?: unknown }; vibe?: unknown } {
+  return meta.plan && typeof meta.plan === "object"
+    ? (meta.plan as { party?: { travelers?: unknown }; vibe?: unknown })
+    : {};
+}
+
+export function plannedTravelerCount(meta: Metadata | null | undefined): number | null {
+  const n = planOf(meta || {}).party?.travelers;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
 }
 
 export type GenerateTripCoverResult =
@@ -92,31 +98,52 @@ export type GenerateTripCoverResult =
         | "ai_gateway_unconfigured"
         | "storage_unconfigured"
         | "missing_destination"
+        | "in_progress"
         | "upload_failed"
         | "generation_failed";
       detail?: string;
     };
 
-async function patchTripCoverMetadata(
+/** Read-modify-write trip metadata under a row lock. */
+async function updateCoverMetadata<T>(
   db: TravisDb,
   tripId: string,
-  current: Record<string, unknown>,
-  patch: TripCoverMeta & Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  const next = {
-    ...current,
-    ...patch,
-    // Keep snake_case mirrors for blueprint compatibility.
-    cover_image_url: patch.coverImageUrl ?? current.cover_image_url,
-    cover_source: patch.coverSource ?? current.cover_source,
-    cover_status: patch.coverStatus ?? current.cover_status,
-    cover_prompt: patch.coverPrompt ?? current.cover_prompt,
+  mutate: (meta: Metadata) => { patch?: TripCoverMeta; value: T },
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ metadata: schema.trips.metadata })
+      .from(schema.trips)
+      .where(eq(schema.trips.id, tripId))
+      .for("update");
+    const current = (row?.metadata || {}) as Metadata;
+    const { patch, value } = mutate(current);
+    if (row && patch) {
+      await tx
+        .update(schema.trips)
+        .set({ metadata: { ...current, ...patch }, updatedAt: new Date() })
+        .where(eq(schema.trips.id, tripId));
+    }
+    return value;
+  });
+}
+
+function cachedResult(meta: Metadata): GenerateTripCoverResult {
+  const existing = readTripCoverMeta(meta);
+  return {
+    ok: true,
+    cached: true,
+    coverImageUrl: existing.coverImageUrl!,
+    model: existing.coverModel || undefined,
+    prompt: existing.coverPrompt || undefined,
   };
-  await db
-    .update(schema.trips)
-    .set({ metadata: next, updatedAt: new Date() })
-    .where(eq(schema.trips.id, tripId));
-  return next;
+}
+
+function isLocked(meta: Metadata): boolean {
+  const { coverStatus, coverStartedAt } = readTripCoverMeta(meta);
+  if (coverStatus !== "generating" || !coverStartedAt) return false;
+  const started = Date.parse(coverStartedAt);
+  return Number.isFinite(started) && Date.now() - started < GENERATION_LOCK_MS;
 }
 
 /**
@@ -125,7 +152,7 @@ async function patchTripCoverMetadata(
  */
 export async function generateAndCacheTripCover(
   db: TravisDb,
-  trip: typeof schema.trips.$inferSelect,
+  trip: TripRow,
   options: {
     force?: boolean;
     assetPurpose?: AssetPurpose;
@@ -134,19 +161,9 @@ export async function generateAndCacheTripCover(
     vibe?: string | null;
   } = {},
 ): Promise<GenerateTripCoverResult> {
-  const meta = (trip.metadata || {}) as Record<string, unknown>;
-  const existing = readTripCoverMeta(meta);
+  const meta = (trip.metadata || {}) as Metadata;
 
-  if (!options.force && hasCachedAiCover(meta) && existing.coverImageUrl) {
-    return {
-      ok: true,
-      cached: true,
-      coverImageUrl: existing.coverImageUrl,
-      model: existing.coverModel || undefined,
-      prompt: existing.coverPrompt || undefined,
-    };
-  }
-
+  if (!options.force && hasCachedAiCover(meta)) return cachedResult(meta);
   if (!isAiGatewayConfigured()) {
     return { ok: false, skipped: true, reason: "ai_gateway_unconfigured" };
   }
@@ -159,18 +176,53 @@ export async function generateAndCacheTripCover(
     return { ok: false, skipped: true, reason: "missing_destination" };
   }
 
+  const planVibe = planOf(meta).vibe;
+  const vibe =
+    options.vibe ||
+    (Array.isArray(planVibe)
+      ? planVibe.filter((v): v is string => typeof v === "string").slice(0, 3).join(", ")
+      : null);
   const prompt = buildTripCoverPrompt({
     destination,
     title: trip.title,
     occasion: options.occasion,
-    vibe: options.vibe,
-    travelerCount: options.travelerCount,
+    vibe,
+    travelerCount: options.travelerCount ?? plannedTravelerCount(meta),
   });
 
-  await patchTripCoverMetadata(db, trip.id, meta, {
-    coverStatus: "generating",
-    coverPrompt: prompt,
-  });
+  const startedAt = new Date().toISOString();
+  const blocked = await updateCoverMetadata<GenerateTripCoverResult | null>(
+    db,
+    trip.id,
+    (current) => {
+      if (!options.force && hasCachedAiCover(current)) {
+        return { value: cachedResult(current) };
+      }
+      if (isLocked(current)) {
+        return { value: { ok: false, skipped: true, reason: "in_progress" } };
+      }
+      return {
+        patch: { coverStatus: "generating", coverStartedAt: startedAt },
+        value: null,
+      };
+    },
+  );
+  if (blocked) return blocked;
+
+  const fail = async (
+    reason: "storage_unconfigured" | "upload_failed" | "generation_failed",
+    detail?: string,
+  ): Promise<GenerateTripCoverResult> => {
+    try {
+      await updateCoverMetadata(db, trip.id, (current) => ({
+        patch: { coverStatus: hasCachedAiCover(current) ? "ready" : "failed" },
+        value: null,
+      }));
+    } catch {
+      /* best-effort status update */
+    }
+    return { ok: false, skipped: true, reason, detail };
+  };
 
   try {
     const image = await generateTravisImage({
@@ -187,72 +239,55 @@ export async function generateAndCacheTripCover(
     });
 
     if (!uploaded.ok) {
-      await patchTripCoverMetadata(db, trip.id, meta, {
-        coverStatus: "failed",
-        coverPrompt: prompt,
-      });
-      return {
-        ok: false,
-        skipped: true,
-        reason:
-          uploaded.reason === "storage_unconfigured"
-            ? "storage_unconfigured"
-            : "upload_failed",
-        detail: "detail" in uploaded ? uploaded.detail : undefined,
-      };
+      return fail(
+        uploaded.reason === "storage_unconfigured"
+          ? "storage_unconfigured"
+          : "upload_failed",
+        uploaded.detail,
+      );
     }
 
-    await patchTripCoverMetadata(db, trip.id, meta, {
-      coverImageUrl: uploaded.publicUrl,
-      coverSource: "ai_generated",
-      coverStatus: "ready",
-      coverPrompt: prompt,
-      coverModel: image.model,
-      coverGeneratedAt: new Date().toISOString(),
-    });
+    const generatedAt = new Date().toISOString();
+    // A forced regeneration overwrites the same object, so bust CDN caches.
+    const coverImageUrl = options.force
+      ? `${uploaded.publicUrl}?v=${Date.parse(generatedAt)}`
+      : uploaded.publicUrl;
 
-    return {
-      ok: true,
-      cached: false,
-      coverImageUrl: uploaded.publicUrl,
-      model: image.model,
-      prompt,
-    };
+    await updateCoverMetadata(db, trip.id, () => ({
+      patch: {
+        coverImageUrl,
+        coverSource: "ai_generated",
+        coverStatus: "ready",
+        coverPrompt: prompt,
+        coverModel: image.model,
+        coverGeneratedAt: generatedAt,
+      },
+      value: null,
+    }));
+
+    return { ok: true, cached: false, coverImageUrl, model: image.model, prompt };
   } catch (error) {
-    const detail =
-      error instanceof Error ? error.message.slice(0, 280) : "generation failed";
-    try {
-      await patchTripCoverMetadata(db, trip.id, meta, {
-        coverStatus: "failed",
-        coverPrompt: prompt,
-      });
-    } catch {
-      /* best-effort status update */
-    }
-    return {
-      ok: false,
-      skipped: true,
-      reason: "generation_failed",
-      detail,
-    };
+    return fail("generation_failed", sanitizeErrorMessage(error));
   }
 }
 
+export function shouldGenerateTripCover(trip: TripRow): boolean {
+  return (
+    isTripCoverGenerationConfigured() &&
+    Boolean((trip.destination || "").trim()) &&
+    !hasCachedAiCover((trip.metadata || {}) as Metadata)
+  );
+}
+
 /**
- * Fire-and-forget cover generation for a newly created trip.
- * Never throws; logs and returns.
+ * Background cover generation for a newly created trip. Never throws.
  */
 export async function maybeGenerateTripCoverInBackground(
   db: TravisDb,
-  trip: typeof schema.trips.$inferSelect,
+  trip: TripRow,
 ): Promise<void> {
   try {
-    if (hasCachedAiCover((trip.metadata || {}) as Record<string, unknown>)) {
-      return;
-    }
-    if (!(trip.destination || "").trim()) return;
-    if (!isAiGatewayConfigured() || !isTravisAssetsConfigured()) return;
-
+    if (!shouldGenerateTripCover(trip)) return;
     const result = await generateAndCacheTripCover(db, trip, {
       assetPurpose: "trip_cover",
     });
@@ -266,7 +301,7 @@ export async function maybeGenerateTripCoverInBackground(
   } catch (error) {
     console.error("[travis/trip-cover] background failed", {
       slug: trip.slug,
-      error,
+      error: sanitizeErrorMessage(error),
     });
   }
 }

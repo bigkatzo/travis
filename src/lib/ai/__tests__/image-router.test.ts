@@ -49,10 +49,9 @@ describe("3-tier generative image router", () => {
     ]);
 
     expect(IMAGE_TIER_DEFAULTS.cover.primary).toBe("bfl/flux-3.1-image");
-    expect(IMAGE_TIER_DEFAULTS.cover.providerOptions?.blackForestLabs).toEqual({
-      quality: "fast",
-      outputFormat: "webp",
-    });
+    expect(
+      IMAGE_TIER_DEFAULTS.cover.modelOptions?.["bfl/flux-3.1-image"]?.blackForestLabs,
+    ).toEqual({ mode: "fast", outputFormat: "png" });
   });
 
   it("honors env overrides and keeps default primary in the fallback chain", async () => {
@@ -80,9 +79,23 @@ describe("3-tier generative image router", () => {
     expect(prompt).toContain("#F6F5EF");
     expect(prompt).toContain("#073B30");
     expect(prompt).toMatch(/Kinfolk|Cereal/i);
-    expect(prompt).toMatch(/No logos|no watermarks|no typography/i);
+    expect(prompt).toMatch(/No text/i);
+    expect(prompt).toMatch(/no watermarks/i);
     expect(prompt).not.toContain("—");
-    expect(prompt).toMatch(/Never depict a specific hotel room/i);
+  });
+
+  it("buildTripCoverPrompt strips em dashes and venue mentions from trip copy", async () => {
+    const { buildTripCoverPrompt, assertImageTruthfulness } = await import(
+      "@/lib/ai/image-router"
+    );
+    const prompt = buildTripCoverPrompt({
+      destination: "Lisbon — Portugal",
+      title: "Weekend at the Hilton hotel",
+    });
+    expect(prompt).toContain("Lisbon, Portugal");
+    expect(prompt).not.toContain("—");
+    expect(prompt).not.toMatch(/hilton|hotel/i);
+    expect(() => assertImageTruthfulness({ assetPurpose: "trip_cover", prompt })).not.toThrow();
   });
 
   it("truthfulness guard rejects fake hotel / restaurant photo requests", async () => {
@@ -103,6 +116,17 @@ describe("3-tier generative image router", () => {
         prompt: "Realistic photo of restaurant dining room at Four Seasons",
       }),
     ).toThrow(ImageTruthfulnessError);
+
+    for (const prompt of [
+      "A cozy hotel lobby in Rome",
+      "Interior of a luxury suite",
+      "Dinner at Noma restaurant in Copenhagen",
+      "Photo of a bedroom with a sea view",
+    ]) {
+      expect(() => assertImageTruthfulness({ assetPurpose: "custom_activity", prompt })).toThrow(
+        ImageTruthfulnessError,
+      );
+    }
 
     expect(() =>
       assertImageTruthfulness({
@@ -161,19 +185,21 @@ describe("3-tier generative image router", () => {
     expect(generateImage).toHaveBeenCalledTimes(3);
     const firstCall = generateImage.mock.calls[0]?.[0] as {
       model: string;
+      prompt: string;
       aspectRatio?: string;
-      providerOptions?: {
-        gateway?: { models?: string[] };
-        blackForestLabs?: { quality?: string };
-      };
+      providerOptions?: { blackForestLabs?: { mode?: string } };
     };
     expect(firstCall.model).toBe("bfl/flux-3.1-image");
     expect(firstCall.aspectRatio).toBe("16:9");
-    expect(firstCall.providerOptions?.blackForestLabs?.quality).toBe("fast");
-    expect(firstCall.providerOptions?.gateway?.models).toEqual([
-      "bfl/flux-3-image-klein",
-      "meta/muse-image-2.0",
-    ]);
+    expect(firstCall.prompt).toContain("no text");
+    expect(firstCall.providerOptions?.blackForestLabs?.mode).toBe("fast");
+
+    const thirdCall = generateImage.mock.calls[2]?.[0] as {
+      model: string;
+      providerOptions?: unknown;
+    };
+    expect(thirdCall.model).toBe("meta/muse-image-2.0");
+    expect(thirdCall.providerOptions).toBeUndefined();
   });
 
   it("throws after every model in the tier chain fails", async () => {
@@ -189,5 +215,42 @@ describe("3-tier generative image router", () => {
       }),
     ).rejects.toThrow(/All illustration image tier models failed/);
     expect(generateImage).toHaveBeenCalledTimes(2);
+  });
+
+  it("selects the tier from assetPurpose and reference images", async () => {
+    process.env.AI_GATEWAY_API_KEY = "test-key";
+    generateImage.mockResolvedValue({
+      image: { base64: "AAAA", uint8Array: new Uint8Array([1]), mediaType: "image/png" },
+    });
+    const { generateTravisImage } = await import("@/lib/ai/image-router");
+
+    const cover = await generateTravisImage({ prompt: "Kyoto hills", assetPurpose: "og_card" });
+    expect(cover.tier).toBe("cover");
+    const art = await generateTravisImage({
+      prompt: "A paper map",
+      assetPurpose: "editorial_illustration",
+    });
+    expect(art.tier).toBe("illustration");
+    const locked = await generateTravisImage({
+      prompt: "A paper map",
+      assetPurpose: "editorial_illustration",
+      referenceImages: ["AAAA"],
+    });
+    expect(locked.tier).toBe("style_locked");
+    expect(generateImage.mock.calls[2]?.[0]).toMatchObject({
+      model: "minimax/minimax-h3-image",
+      prompt: { images: ["AAAA"] },
+    });
+  });
+
+  it("never calls the gateway when the truthfulness guard fails", async () => {
+    process.env.AI_GATEWAY_API_KEY = "test-key";
+    const { generateTravisImage, ImageTruthfulnessError } = await import(
+      "@/lib/ai/image-router"
+    );
+    await expect(
+      generateTravisImage({ prompt: "Hotel room photo", assetPurpose: "trip_cover" }),
+    ).rejects.toThrow(ImageTruthfulnessError);
+    expect(generateImage).not.toHaveBeenCalled();
   });
 });

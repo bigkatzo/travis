@@ -12,7 +12,7 @@
  * fake photos of real hotels, rooms, or restaurants.
  */
 
-import { generateImage } from "ai";
+import { generateImage, type DataContent } from "ai";
 import {
   AiGatewayAuthError,
   assertAiGatewayConfigured,
@@ -24,12 +24,15 @@ export { AiGatewayAuthError, isAiGatewayConfigured, sanitizeErrorMessage };
 
 export type ImageTier = "cover" | "illustration" | "style_locked";
 
+export const ASSET_PURPOSES = [
+  "trip_cover",
+  "og_card",
+  "editorial_illustration",
+  "custom_activity",
+] as const;
+
 /** Allowed generation intents. Never invent photoreal hotel/room/restaurant shots. */
-export type AssetPurpose =
-  | "trip_cover"
-  | "og_card"
-  | "editorial_illustration"
-  | "custom_activity";
+export type AssetPurpose = (typeof ASSET_PURPOSES)[number];
 
 export type ImageAttemptFailure = {
   model: string;
@@ -61,12 +64,14 @@ export class ImageTruthfulnessError extends Error {
   }
 }
 
+type ProviderOptionMap = Record<string, Record<string, string | number | boolean>>;
+
 type TierDefaults = {
   primary: string;
   fallbacks: readonly string[];
   envKeys: readonly string[];
-  /** Extra providerOptions applied on every attempt for this tier. */
-  providerOptions?: Record<string, Record<string, unknown>>;
+  /** Provider options applied only when that specific model is called. */
+  modelOptions?: Record<string, ProviderOptionMap>;
 };
 
 /**
@@ -78,8 +83,14 @@ export const IMAGE_TIER_DEFAULTS: Record<ImageTier, TierDefaults> = {
     primary: "bfl/flux-3.1-image",
     fallbacks: ["bfl/flux-3-image-klein", "meta/muse-image-2.0"],
     envKeys: ["TRAVIS_IMAGE_MODEL_COVER", "TRAVIS_COVER_IMAGE_MODEL"],
-    providerOptions: {
-      blackForestLabs: { quality: "fast", outputFormat: "webp" },
+    modelOptions: {
+      // FLUX 3.1 exposes its quality setting as `mode` and only emits png/jpeg.
+      "bfl/flux-3.1-image": {
+        blackForestLabs: { mode: "fast", outputFormat: "png" },
+      },
+      "bfl/flux-3-image-klein": {
+        blackForestLabs: { outputFormat: "png" },
+      },
     },
   },
   illustration: {
@@ -94,22 +105,24 @@ export const IMAGE_TIER_DEFAULTS: Record<ImageTier, TierDefaults> = {
   },
 };
 
-const ASSET_PURPOSES: readonly AssetPurpose[] = [
-  "trip_cover",
-  "og_card",
-  "editorial_illustration",
-  "custom_activity",
-] as const;
+export const PURPOSE_TIERS: Record<AssetPurpose, ImageTier> = {
+  trip_cover: "cover",
+  og_card: "cover",
+  editorial_illustration: "illustration",
+  custom_activity: "illustration",
+};
 
-/**
- * Positive requests for deceptive hospitality venue photography.
- * Mentions inside a "never depict…" safety clause must not match.
- */
-const FORBIDDEN_VENUE_REQUEST =
-  /\b(?:(?:photoreal(?:istic)?|realistic)\s+(?:photo|photograph|image|shot)\s+of|(?:photo|photograph|image|shot)\s+of\s+(?:(?:an?|the)\s+)?(?:hotel|hostel|motel|resort|inn|restaurant|bistro|cafe|café)|(?:hotel|hostel|motel|resort)\s+(?:room|suite)\s+(?:photo|interior|tour|image)|(?:interior|lobby)\s+shot\s+of|(?:fake|staged)\s+(?:hotel|restaurant)\s+(?:photo|review))\b/i;
+const MODEL_TIMEOUT_MS = 40_000;
 
-const FORBIDDEN_VENUE_BRAND =
-  /\b(?:hilton|marriott|hyatt|ihg|intercontinental|four\s+seasons|ritz[- ]?carlton|accor|novotel|ibis|airbnb|booking\.com|tripadvisor)\b/i;
+/** Hospitality venue subjects that must come from real provider photos. */
+const VENUE_SUBJECT =
+  /\b(?:hotels?|hostels?|motels?|resorts?|guesthouses?|guest\s+houses?|bed\s+and\s+breakfast|lodging|accommodations?|airbnb|vrbo|aparthotel|ryokan|boutique\s+stays?|rooms?|bedrooms?|suites?|lobb(?:y|ies)|penthouse|restaurants?|ristorante|trattoria|osteria|bistros?|brasseries?|eater(?:y|ies)|caf[eé]s?|diners?|dining\s+(?:room|hall)|steakhouses?|pizzerias?|izakayas?|taverns?|pubs?|(?:cocktail|wine|rooftop|sports)\s+bars?)(?![a-z])/i;
+
+const VENUE_BRAND =
+  /\b(?:hilton|marriott|hyatt|ihg|intercontinental|four\s+seasons|ritz[- ]?carlton|accor|novotel|sheraton|westin|radisson|sofitel|mandarin\s+oriental|booking\.com|tripadvisor|expedia|opentable|resy)\b/i;
+
+const SAFETY_CLAUSE =
+  "Show only public outdoor scenery or a generic atmosphere. Do not depict any specific bookable venue or branded property. Absolutely no text, letters, numbers, signage, logos, or watermarks.";
 
 function readEnvModel(keys: readonly string[]): string | undefined {
   for (const key of keys) {
@@ -142,9 +155,13 @@ export function isAssetPurpose(value: unknown): value is AssetPurpose {
   );
 }
 
+export function mentionsHospitalityVenue(text: string): boolean {
+  return VENUE_SUBJECT.test(text) || VENUE_BRAND.test(text);
+}
+
 /**
  * Strict truthfulness guard: require a known purpose and reject requests that
- * ask for photoreal photos of real hotels, rooms, or restaurants.
+ * depict hotels, rooms, or restaurants.
  */
 export function assertImageTruthfulness(options: {
   assetPurpose: AssetPurpose;
@@ -152,7 +169,7 @@ export function assertImageTruthfulness(options: {
 }): void {
   if (!isAssetPurpose(options.assetPurpose)) {
     throw new ImageTruthfulnessError(
-      "assetPurpose is required and must be one of: trip_cover, og_card, editorial_illustration, custom_activity",
+      `assetPurpose is required and must be one of: ${ASSET_PURPOSES.join(", ")}`,
     );
   }
 
@@ -161,9 +178,7 @@ export function assertImageTruthfulness(options: {
     throw new ImageTruthfulnessError("Image prompt must not be empty");
   }
 
-  // Atmospheric destination covers / editorial art are allowed. Photoreal
-  // hospitality venue photography that could pass as a real listing is not.
-  if (FORBIDDEN_VENUE_REQUEST.test(prompt) || FORBIDDEN_VENUE_BRAND.test(prompt)) {
+  if (mentionsHospitalityVenue(prompt)) {
     throw new ImageTruthfulnessError(
       "Travis never generates fake photos of real hotels, rooms, or restaurants. Use atmospheric destination covers or editorial illustration instead.",
     );
@@ -178,6 +193,17 @@ export type TripCoverPromptInput = {
   travelerCount?: number | null;
 };
 
+function cleanPromptField(value: string | null | undefined, max = 80): string {
+  const cleaned = String(value ?? "")
+    .replace(/\s*[—–]\s*/g, ", ")
+    .replace(/["“”`\n\r\t]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max)
+    .trim();
+  return mentionsHospitalityVenue(cleaned) ? "" : cleaned;
+}
+
 /**
  * Art direction for trip hero / OG covers.
  * Warm sunlit minimalist editorial photography matching Travis brand mood.
@@ -185,55 +211,41 @@ export type TripCoverPromptInput = {
  * Never uses em dashes.
  */
 export function buildTripCoverPrompt(input: TripCoverPromptInput): string {
-  const destination = (input.destination || "a beautiful destination").trim();
-  const title = (input.title || "").trim();
-  const occasion = (input.occasion || input.vibe || "group trip").trim();
+  const destination = cleanPromptField(input.destination) || "a scenic travel destination";
+  const title = cleanPromptField(input.title);
+  const occasion =
+    [
+      cleanPromptField(input.occasion || input.vibe),
+      title.toLowerCase() !== destination.toLowerCase() ? title : "",
+    ]
+      .filter(Boolean)
+      .join(", ") || "group trip";
   const travelers =
     typeof input.travelerCount === "number" && input.travelerCount > 0
       ? `${Math.min(Math.floor(input.travelerCount), 12)} friends traveling together`
       : "a small group of friends";
 
-  const subject = title
-    ? `${destination}, inspired by "${title}", ${occasion}`
-    : `${destination}, ${occasion}`;
-
   return [
-    `Warm sunlit travel editorial photograph of ${subject}.`,
-    `Atmosphere for ${travelers}.`,
-    "Minimalist Kinfolk and Cereal magazine aesthetic: soft natural light, shallow depth of field, quiet composition, tactile textures.",
-    "Palette: warm canvas light #F6F5EF, deep forest greens #073B30, gentle golden hour highlights.",
-    "Focus on place, landscape, street atmosphere, or architecture from a respectful distance.",
-    "Never depict a specific hotel room, restaurant interior, or branded lodging listing.",
-    "No people faces in sharp focus, no logos, no watermarks, no typography, no text overlays.",
-    "High-taste cinematic 16:9 travel cover, photoreal but never deceptive about a bookable venue.",
+    `Warm, sunlit travel editorial photograph of ${destination}.`,
+    `Mood: ${occasion}, for ${travelers}.`,
+    "Minimalist Kinfolk and Cereal magazine aesthetic: soft natural light, shallow depth of field, quiet composition, tactile textures, generous negative space.",
+    "Palette: warm canvas light #F6F5EF, deep natural greens #073B30, gentle golden hour highlights.",
+    "Focus on landscape, coastline, gardens, or street atmosphere from a respectful distance.",
+    "Any people are small, distant, and turned away.",
+    "No text, no typography, no signage, no logos, no watermarks.",
+    "High-taste widescreen travel cover.",
   ].join(" ");
-}
-
-function gatewayProviderOptions(
-  fallbacks: readonly string[],
-  tierExtras?: Record<string, Record<string, unknown>>,
-) {
-  const gateway =
-    fallbacks.length > 0 ? { models: [...fallbacks] } : undefined;
-  return {
-    ...(tierExtras || {}),
-    ...(gateway ? { gateway } : {}),
-  };
 }
 
 function mediaTypeFrom(result: { mediaType?: string } | undefined): string {
   const raw = result?.mediaType?.trim().toLowerCase();
-  if (raw === "image/webp" || raw === "image/png" || raw === "image/jpeg") {
-    return raw;
-  }
   if (raw?.startsWith("image/")) return raw;
   return "image/png";
 }
 
 /**
- * Generate an image via AI Gateway with dual fallback:
- * 1) native providerOptions.gateway.models for the remaining chain
- * 2) sequential retry across the tier model list when a call throws
+ * Generate an image via AI Gateway, retrying sequentially across the tier
+ * model list so each model receives only its own provider options.
  */
 export async function generateTravisImage(options: {
   prompt: string;
@@ -242,67 +254,60 @@ export async function generateTravisImage(options: {
   model?: string;
   models?: string[];
   aspectRatio?: `${number}:${number}`;
-  /** Optional reference images for style_locked / edit flows. */
-  referenceImages?: Array<string | Uint8Array>;
+  /** Optional reference images for style_locked flows. */
+  referenceImages?: DataContent[];
 }): Promise<GeneratedTravisImage> {
-  assertAiGatewayConfigured();
   assertImageTruthfulness({
     assetPurpose: options.assetPurpose,
     prompt: options.prompt,
   });
+  assertAiGatewayConfigured();
 
+  const hasReferences = Boolean(options.referenceImages?.length);
   const tier =
     options.tier ??
-    (options.assetPurpose === "editorial_illustration" ||
-    options.assetPurpose === "custom_activity"
-      ? "illustration"
-      : "cover");
+    (hasReferences ? "style_locked" : PURPOSE_TIERS[options.assetPurpose]);
 
-  const models =
-    options.models?.length
-      ? options.models
-      : options.model
-        ? [
-            options.model,
-            ...resolveImageTierModels(tier).filter((m) => m !== options.model),
-          ]
-        : resolveImageTierModels(tier);
+  const models = options.models?.length
+    ? options.models
+    : options.model
+      ? [
+          options.model,
+          ...resolveImageTierModels(tier).filter((m) => m !== options.model),
+        ]
+      : resolveImageTierModels(tier);
 
   const attempts: ImageAttemptFailure[] = [];
   const started = Date.now();
   let lastError: unknown;
-  const tierExtras = IMAGE_TIER_DEFAULTS[tier].providerOptions;
   const aspectRatio = options.aspectRatio ?? "16:9";
+  const text = `${options.prompt.trim()} ${SAFETY_CLAUSE}`;
+  const prompt = hasReferences
+    ? { text, images: options.referenceImages! }
+    : text;
 
-  for (let i = 0; i < models.length; i++) {
-    const model = models[i]!;
-    const fallbacks = models.slice(i + 1);
+  for (const model of models) {
     try {
-      const prompt =
-        options.referenceImages && options.referenceImages.length > 0
-          ? {
-              text: options.prompt,
-              images: options.referenceImages,
-            }
-          : options.prompt;
-
       const result = await generateImage({
         model,
         prompt,
         aspectRatio,
         n: 1,
-        providerOptions: gatewayProviderOptions(fallbacks, tierExtras),
+        maxRetries: 0,
+        abortSignal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
+        providerOptions: IMAGE_TIER_DEFAULTS[tier].modelOptions?.[model],
       });
 
       const image = result.image;
-      if (!image?.uint8Array?.length && !image?.base64) {
+      const bytes =
+        image?.uint8Array?.length > 0
+          ? image.uint8Array
+          : image?.base64
+            ? new Uint8Array(Buffer.from(image.base64, "base64"))
+            : new Uint8Array();
+      if (!bytes.length) {
         throw new Error("AI Gateway returned no image bytes");
       }
-
-      const bytes =
-        image.uint8Array?.length > 0
-          ? image.uint8Array
-          : Uint8Array.from(Buffer.from(image.base64, "base64"));
 
       return {
         bytes,
@@ -316,7 +321,6 @@ export async function generateTravisImage(options: {
         prompt: options.prompt,
       };
     } catch (error) {
-      if (error instanceof ImageTruthfulnessError) throw error;
       lastError = error;
       attempts.push({ model, error: sanitizeErrorMessage(error) });
     }

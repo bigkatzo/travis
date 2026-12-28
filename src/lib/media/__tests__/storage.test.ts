@@ -115,42 +115,43 @@ describe("travis-assets storage helper", () => {
   });
 });
 
-describe("trip cover metadata helpers", () => {
+describe("storage URL safety", () => {
   beforeEach(() => {
-    vi.resetModules();
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role";
+  });
+  afterEach(() => {
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  });
+
+  it("only trusts travis-assets URLs and rejects traversal paths", async () => {
+    const { isTravisAssetUrl, uploadTravisAsset } = await import("@/lib/media/storage");
+    const prefix = "https://example.supabase.co/storage/v1/object/public/travis-assets/";
+    expect(isTravisAssetUrl(`${prefix}trips/a/cover.png?v=1`)).toBe(true);
+    expect(isTravisAssetUrl(`${prefix}../other/x.png`)).toBe(false);
+    expect(isTravisAssetUrl("https://evil.example/cover.png")).toBe(false);
+    expect(
+      await uploadTravisAsset({ path: "../x.png", bytes: new Uint8Array([1]), contentType: "image/png" }),
+    ).toMatchObject({ ok: false, reason: "invalid_path" });
+  });
+});
+
+describe("trip cover metadata helpers", () => {
+  afterEach(() => {
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
   });
 
   it("reads camelCase and snake_case cover fields from trip metadata", async () => {
-    const { readTripCoverMeta, hasCachedAiCover } = await import(
-      "@/lib/media/trip-cover"
-    );
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+    const { readTripCoverMeta, hasCachedAiCover } = await import("@/lib/media/trip-cover");
+    const stored =
+      "https://example.supabase.co/storage/v1/object/public/travis-assets/trips/a/cover.png";
 
-    expect(
-      readTripCoverMeta({
-        coverImageUrl: "https://cdn.example/cover.webp",
-        coverSource: "ai_generated",
-      }).coverImageUrl,
-    ).toBe("https://cdn.example/cover.webp");
-
-    expect(
-      readTripCoverMeta({
-        cover_image_url: "https://cdn.example/cover2.webp",
-      }).coverImageUrl,
-    ).toBe("https://cdn.example/cover2.webp");
-
-    expect(
-      hasCachedAiCover({
-        coverImageUrl: "https://cdn.example/cover.webp",
-        coverSource: "ai_generated",
-      }),
-    ).toBe(true);
-
-    expect(
-      hasCachedAiCover({
-        coverImageUrl: "/images/trips/destination-plaza.jpg",
-      }),
-    ).toBe(false);
-
+    expect(readTripCoverMeta({ coverImageUrl: stored }).coverImageUrl).toBe(stored);
+    expect(readTripCoverMeta({ cover_image_url: stored }).coverImageUrl).toBe(stored);
+    expect(hasCachedAiCover({ coverImageUrl: stored, coverSource: "ai_generated" })).toBe(true);
+    expect(hasCachedAiCover({ coverImageUrl: "/images/trips/destination-plaza.jpg" })).toBe(false);
     expect(hasCachedAiCover({ coverImageUrl: null })).toBe(false);
   });
 });

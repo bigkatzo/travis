@@ -2,13 +2,16 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
-import { NOINDEX_ROBOTS, SITE_URL } from "@/lib/seo";
+import { loadLiveTripPoster } from "@/lib/media/trip-poster";
+import { NOINDEX_ROBOTS } from "@/lib/seo";
 import { isValidShareCodeFormat, MADRID_SHARE_CODE } from "@/lib/share-code";
 import {
   invitePosterDescription,
+  invitePosterImageUrl,
   invitePosterTitle,
   inviteTabTitle,
-  resolveTripInvitePosterAsync,
+  resolveTripInvitePoster,
+  type TripInvitePoster,
 } from "@/lib/trip-invite-og";
 import { isDatabaseConfigured } from "@/db";
 import { TripNotFoundScreen } from "@/components/brand/TripNotFoundScreen";
@@ -21,27 +24,24 @@ type Props = { params: Promise<{ code: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { code } = await params;
-  if (!isValidShareCodeFormat(code) && !isMadridDemoCode(code)) {
-    if (isDatabaseConfigured()) {
-      const link = await loadShareLink(code);
-      if (link.kind !== "trip") {
-        return { title: "Trip not found", robots: NOINDEX_ROBOTS };
-      }
-    } else {
+  let poster: TripInvitePoster;
+  if (isDatabaseConfigured() && !isMadridDemoCode(code)) {
+    const link = await loadShareLink(code);
+    if (link.kind !== "trip") return { title: "Trip not found", robots: NOINDEX_ROBOTS };
+    poster = await loadLiveTripPoster(link.trip);
+  } else {
+    if (!isValidShareCodeFormat(code) && !isMadridDemoCode(code)) {
       return { title: "Not found", robots: NOINDEX_ROBOTS };
     }
+    poster = resolveTripInvitePoster(isValidShareCodeFormat(code) ? code : MADRID_SHARE_CODE);
   }
-
-  const posterCode = isValidShareCodeFormat(code) ? code : MADRID_SHARE_CODE;
-  const poster = await resolveTripInvitePosterAsync(posterCode);
-  const normalized = poster.code || "trip";
   const tabTitle = inviteTabTitle(poster);
   const ogTitle = invitePosterTitle(poster);
   const description = invitePosterDescription(poster);
-  const ogImageUrl = `${SITE_URL}/t/${normalized}/opengraph-image`;
+  const ogImageUrl = invitePosterImageUrl(poster);
 
   return {
-    // Becomes `<Trip> · Travis` via the root title template. No em dashes.
+    // Becomes `<Trip> · Travis` via the root title template.
     title: tabTitle,
     description,
     robots: NOINDEX_ROBOTS,

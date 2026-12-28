@@ -7,12 +7,17 @@
 export const TRAVIS_ASSETS_BUCKET =
   process.env.TRAVIS_ASSETS_BUCKET?.trim() || "travis-assets";
 
+const STORAGE_TIMEOUT_MS = 15_000;
+const MAX_ASSET_BYTES = 15 * 1024 * 1024;
+
+export type AssetExtension = "webp" | "png" | "jpg";
+
 export type UploadAssetInput = {
   /** Object path inside the bucket, e.g. trips/abc/cover.webp */
   path: string;
   bytes: Uint8Array | ArrayBuffer | Buffer;
   contentType: string;
-  /** Overwrite an existing object (default true for generate-once cache). */
+  /** Overwrite an existing object (default true). */
   upsert?: boolean;
 };
 
@@ -27,16 +32,25 @@ export type UploadAssetResult = {
 export type UploadAssetSkipped = {
   ok: false;
   skipped: true;
-  reason: "storage_unconfigured" | "empty_bytes" | "upload_failed";
+  reason: "storage_unconfigured" | "empty_bytes" | "invalid_path" | "upload_failed";
   detail?: string;
 };
 
 function supabaseUrl(): string | undefined {
-  return process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || undefined;
+  return process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, "") || undefined;
 }
 
 function serviceRoleKey(): string | undefined {
   return process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || undefined;
+}
+
+function normalizePath(path: string): string | null {
+  const clean = path.replace(/^\/+/, "");
+  const parts = clean.split("/");
+  const valid = parts.every(
+    (part) => /^[a-zA-Z0-9._-]+$/.test(part) && part !== "." && part !== "..",
+  );
+  return valid ? clean : null;
 }
 
 /** True when URL + service role are present for server-side uploads. */
@@ -44,16 +58,28 @@ export function isTravisAssetsConfigured(): boolean {
   return Boolean(supabaseUrl() && serviceRoleKey());
 }
 
-export function publicAssetUrl(path: string): string | null {
+function publicPrefix(): string | null {
   const base = supabaseUrl();
-  if (!base) return null;
-  const clean = path.replace(/^\/+/, "");
-  return `${base.replace(/\/+$/, "")}/storage/v1/object/public/${TRAVIS_ASSETS_BUCKET}/${clean}`;
+  return base ? `${base}/storage/v1/object/public/${TRAVIS_ASSETS_BUCKET}/` : null;
+}
+
+export function publicAssetUrl(path: string): string | null {
+  const prefix = publicPrefix();
+  const clean = normalizePath(path);
+  return prefix && clean ? `${prefix}${clean}` : null;
+}
+
+/** True only for URLs served from this project's travis-assets bucket. */
+export function isTravisAssetUrl(url: string | null | undefined): url is string {
+  const prefix = publicPrefix();
+  if (!prefix || !url || !url.startsWith(prefix)) return false;
+  const rest = url.slice(prefix.length).split("?")[0] ?? "";
+  return normalizePath(rest) === rest;
 }
 
 export function tripCoverObjectPath(
   tripSlug: string,
-  ext: "webp" | "png" | "jpg" = "webp",
+  ext: AssetExtension = "webp",
 ): string {
   const slug =
     tripSlug
@@ -64,17 +90,35 @@ export function tripCoverObjectPath(
   return `trips/${slug}/cover.${ext}`;
 }
 
-function extensionForContentType(contentType: string): "webp" | "png" | "jpg" {
+function extensionForContentType(contentType: string): AssetExtension {
   const ct = contentType.toLowerCase();
   if (ct.includes("webp")) return "webp";
   if (ct.includes("jpeg") || ct.includes("jpg")) return "jpg";
   return "png";
 }
 
-export function contentTypeForExtension(ext: "webp" | "png" | "jpg"): string {
+export function contentTypeForExtension(ext: AssetExtension): string {
   if (ext === "webp") return "image/webp";
   if (ext === "jpg") return "image/jpeg";
   return "image/png";
+}
+
+/** Detect the raster format from magic bytes. */
+export function sniffImageContentType(bytes: Uint8Array): string | null {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return "image/png";
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (
+    bytes.length >= 12 &&
+    String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" &&
+    String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP"
+  ) {
+    return "image/webp";
+  }
+  return null;
 }
 
 /**
@@ -99,9 +143,13 @@ export async function uploadTravisAsset(
     return { ok: false, skipped: true, reason: "storage_unconfigured" };
   }
 
-  const path = input.path.replace(/^\/+/, "");
+  const path = normalizePath(input.path);
+  const publicUrl = path ? publicAssetUrl(path) : null;
+  if (!path || !publicUrl) {
+    return { ok: false, skipped: true, reason: "invalid_path" };
+  }
   const upsert = input.upsert !== false;
-  const endpoint = `${base.replace(/\/+$/, "")}/storage/v1/object/${TRAVIS_ASSETS_BUCKET}/${path}`;
+  const endpoint = `${base}/storage/v1/object/${TRAVIS_ASSETS_BUCKET}/${path}`;
 
   try {
     const response = await fetch(endpoint, {
@@ -111,9 +159,10 @@ export async function uploadTravisAsset(
         apikey: key,
         "Content-Type": input.contentType,
         "x-upsert": upsert ? "true" : "false",
-        "cache-control": "public, max-age=31536000, immutable",
+        "cache-control": "max-age=31536000",
       },
       body: Buffer.from(bytes),
+      signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS),
     });
 
     if (!response.ok) {
@@ -124,11 +173,6 @@ export async function uploadTravisAsset(
         reason: "upload_failed",
         detail: `${response.status} ${detail}`.trim(),
       };
-    }
-
-    const publicUrl = publicAssetUrl(path);
-    if (!publicUrl) {
-      return { ok: false, skipped: true, reason: "storage_unconfigured" };
     }
 
     return {
@@ -151,11 +195,35 @@ export async function uploadTripCoverAsset(options: {
   bytes: Uint8Array | ArrayBuffer | Buffer;
   contentType: string;
 }): Promise<UploadAssetResult | UploadAssetSkipped> {
-  const ext = extensionForContentType(options.contentType);
+  const bytes =
+    options.bytes instanceof Uint8Array ? options.bytes : new Uint8Array(options.bytes);
+  const ext = extensionForContentType(sniffImageContentType(bytes) ?? options.contentType);
   return uploadTravisAsset({
     path: tripCoverObjectPath(options.tripSlug, ext),
-    bytes: options.bytes,
+    bytes,
     contentType: contentTypeForExtension(ext),
     upsert: true,
   });
+}
+
+/** Download a travis-assets image for server-side rendering. */
+export async function fetchTravisAsset(
+  url: string,
+): Promise<{ bytes: Buffer; contentType: string } | null> {
+  if (!isTravisAssetUrl(url)) return null;
+  try {
+    const res = await fetch(url, {
+      redirect: "error",
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!res.ok) return null;
+    const length = Number(res.headers.get("content-length") || 0);
+    if (length > MAX_ASSET_BYTES) return null;
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (!bytes.length || bytes.length > MAX_ASSET_BYTES) return null;
+    const contentType = sniffImageContentType(bytes);
+    return contentType ? { bytes, contentType } : null;
+  } catch {
+    return null;
+  }
 }

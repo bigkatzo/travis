@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
-import { resolveTripInvitePosterAsync } from "@/lib/trip-invite-og";
+import { fetchTravisAsset } from "@/lib/media/storage";
+import { resolveInvitePoster } from "@/lib/media/trip-poster";
+import { coverForDestination, GENERATED_COVER_PRESETS } from "@/lib/trip-covers";
 
 export const alt = "Travis trip invite";
 export const size = { width: 1200, height: 630 };
@@ -18,19 +20,20 @@ const EYE_L =
 const EYE_R =
   "M78 47 A6 6 0 0 1 84 53 V65 A6 6 0 0 1 72 65 V53 A6 6 0 0 1 78 47 Z";
 
-async function loadCoverSrc(coverPath: string): Promise<string> {
-  if (/^https?:\/\//i.test(coverPath) || coverPath.startsWith("data:")) {
-    return coverPath;
+async function loadCoverSrc(coverPath: string, destination: string): Promise<string> {
+  if (!GENERATED_COVER_PRESETS.includes(coverPath)) {
+    const asset = await fetchTravisAsset(coverPath);
+    if (asset) return `data:${asset.contentType};base64,${asset.bytes.toString("base64")}`;
   }
-  const rel = coverPath.replace(/^\//, "");
-  const buf = await readFile(join(process.cwd(), "public", rel));
-  const lower = rel.toLowerCase();
-  const mime = lower.endsWith(".png")
-    ? "image/png"
-    : lower.endsWith(".webp")
-      ? "image/webp"
-      : "image/jpeg";
-  return `data:${mime};base64,${buf.toString("base64")}`;
+  const local = GENERATED_COVER_PRESETS.includes(coverPath)
+    ? coverPath
+    : coverForDestination(destination);
+  const buf = await readFile(join(process.cwd(), "public", local.slice(1)));
+  return `data:image/jpeg;base64,${buf.toString("base64")}`;
+}
+
+function clip(value: string, max: number): string {
+  return value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
 }
 
 type Props = { params: Promise<{ code: string }> };
@@ -42,10 +45,11 @@ type Props = { params: Promise<{ code: string }> };
  */
 export default async function TripInviteOpenGraphImage({ params }: Props) {
   const { code: rawCode } = await params;
-  const poster = await resolveTripInvitePosterAsync(rawCode);
-  const coverSrc = await loadCoverSrc(poster.coverPath);
+  const poster = await resolveInvitePoster(rawCode);
+  if (!poster) return new Response("Not found", { status: 404 });
+  const coverSrc = await loadCoverSrc(poster.coverPath, poster.destination);
 
-  const metaBits = [poster.destination, poster.dateLine].filter(Boolean);
+  const metaBits = [clip(poster.destination, 40), poster.dateLine].filter(Boolean);
   const metaLine = metaBits.join(" · ");
   const goingLabel =
     poster.going != null
@@ -104,7 +108,6 @@ export default async function TripInviteOpenGraphImage({ params }: Props) {
             border: "2px solid rgba(7, 59, 48, 0.12)",
           }}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={coverSrc}
             alt=""
@@ -208,7 +211,7 @@ export default async function TripInviteOpenGraphImage({ params }: Props) {
               maxWidth: 980,
             }}
           >
-            {poster.title}
+            {clip(poster.title, 48)}
           </div>
 
           {metaLine ? (
