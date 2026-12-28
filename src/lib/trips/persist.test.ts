@@ -544,7 +544,7 @@ describe("createTripWithCaptain persistence", () => {
     );
     expect(insertExplore).toHaveBeenCalled();
     expect(result.trip.slug).toMatch(
-      /^[23456789abcdefghjkmnpqrstuvwxyz]{3}-[23456789abcdefghjkmnpqrstuvwxyz]{8}$/,
+      /^[a-z]{3}-[23456789abcdefghjkmnpqrstuvwxyz]{8}$/,
     );
     expect(result.member.role).toBe("captain");
     expect(result.exploreItems.length).toBeGreaterThan(0);

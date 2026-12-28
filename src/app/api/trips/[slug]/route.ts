@@ -1,22 +1,60 @@
 import { connection } from "next/server";
 import { type NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, requireDb } from "@/db";
+import { planFromChat } from "@/lib/ai/plan-from-chat";
+import { runSearchOrchestrator } from "@/lib/ai/search-orchestrator";
+import {
+  TripDraftIncompleteError,
+  TripQueryPlanSchema,
+  type TripQueryPlan,
+} from "@/lib/ai/trip-planner";
 import { MADRID_SHARE_CODE, codesMatch } from "@/lib/share-code";
+import { enforceIpRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
+import type { TripPlanSnapshot } from "@/lib/trips/explore-persist";
 import {
   findActorMembership,
   resolveTripActor,
 } from "@/lib/trips/membership";
+import {
+  archiveTripAsCaptain,
+  buildReplanMessage,
+  isCaptainMember,
+  sanitizeAnonymousTripPayload,
+  updateTripAsCaptain,
+} from "@/lib/trips/mutate";
 import { loadTripExploreBySlug } from "@/lib/trips/persist";
+import { resolveTripBySlugOrId } from "@/lib/trips/access";
 
 const HEADERS = { "Cache-Control": "no-store" };
+
+type PatchBody = {
+  title?: string;
+  destination?: string | null;
+  origin?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  travelers?: number;
+  currency?: string;
+  vibe?: string | null;
+  notes?: string | null;
+  status?: "draft" | "planning" | "booking" | "active" | "archived";
+  /** Re-run plan-from-chat with existingPlan to refresh flights/stays. */
+  replan?: boolean;
+};
+
+function fail(status: number, error: string, extra?: Record<string, unknown>) {
+  return NextResponse.json(
+    { ok: false, error, ...extra },
+    { status, headers: HEADERS },
+  );
+}
 
 /**
  * GET /api/trips/[slug]
  * Resolve a trip by slug / share code and return metadata, members, and
  * explore_items (plus live Explore UI payloads for ranked buckets).
  *
- * Keeps the `[slug]` dynamic segment name so it coexists with
- * `/api/trips/[slug]/ledger`, `/join`, `/votes`, and `/claim`.
+ * Anonymous viewers get guestOwnerId and member userIds stripped.
  */
 export async function GET(
   request: NextRequest,
@@ -75,12 +113,16 @@ export async function GET(
       rawGuest,
     );
 
+    const body = membership
+      ? payload
+      : sanitizeAnonymousTripPayload(payload);
+
     return NextResponse.json(
       {
         ok: true,
         configured: true,
         demo: false,
-        ...payload,
+        ...body,
         viewer: membership
           ? {
               memberId: membership.id,
@@ -97,5 +139,177 @@ export async function GET(
       { ok: false, error: "Failed to load trip" },
       { status: 500, headers: HEADERS },
     );
+  }
+}
+
+/**
+ * PATCH /api/trips/[slug]
+ * Captain-only update. Optionally re-runs plan-from-chat with existingPlan.
+ */
+export async function PATCH(
+  request: NextRequest,
+  context: { params: Promise<{ slug: string }> },
+) {
+  await connection();
+
+  const { slug: rawSlug } = await context.params;
+  const slug = (rawSlug ?? "").trim();
+  if (!slug) return fail(400, "Missing trip slug");
+
+  if (!isDatabaseConfigured()) {
+    return fail(503, "Database is not configured", { configured: false });
+  }
+
+  let body: PatchBody;
+  try {
+    body = (await request.json()) as PatchBody;
+  } catch {
+    return fail(400, "Invalid JSON body");
+  }
+
+  try {
+    const db = requireDb();
+    const trip = await resolveTripBySlugOrId(db, slug);
+    if (!trip) return fail(404, "Trip not found");
+
+    const { actor, rawGuest } = await resolveTripActor(request);
+    const membership = await findActorMembership(db, trip.id, actor, rawGuest);
+    if (!isCaptainMember(membership)) {
+      return fail(403, "Only the Captain can edit this trip");
+    }
+
+    let planSnapshot: TripPlanSnapshot | undefined;
+    if (body.replan) {
+      const limited = await enforceIpRateLimit(request, RATE_LIMITS.planFromChat);
+      if (limited) return limited;
+
+      const meta = (trip.metadata || {}) as Record<string, unknown>;
+      let existingPlan: TripQueryPlan | null = null;
+      if (meta.plan && typeof meta.plan === "object") {
+        const parsed = TripQueryPlanSchema.safeParse(meta.plan);
+        if (parsed.success) existingPlan = parsed.data;
+      }
+
+      const message = buildReplanMessage({
+        existingPlan,
+        origin: body.origin,
+        destination: body.destination ?? trip.destination,
+        startDate: body.startDate ?? trip.startDate,
+        endDate: body.endDate ?? trip.endDate,
+        travelers: body.travelers,
+        currency: body.currency ?? trip.currency,
+        notes: body.notes,
+      });
+
+      try {
+        const { plan } = await planFromChat({
+          message,
+          existingPlan: existingPlan ?? undefined,
+          tripId: trip.id,
+          currency: body.currency ?? trip.currency,
+        });
+        const result = await runSearchOrchestrator(plan, {
+          hideTestInventory: process.env.NODE_ENV === "production",
+        });
+        planSnapshot = {
+          plan: result.plan,
+          recommendations: result.recommendations,
+          dateMatrix: result.dateMatrix,
+          advocacyHighlights: result.advocacyHighlights,
+        };
+      } catch (error) {
+        if (error instanceof TripDraftIncompleteError) {
+          return fail(422, error.message, {
+            code: error.code,
+            missingFields: error.missingFields,
+          });
+        }
+        throw error;
+      }
+    }
+
+    const updated = await updateTripAsCaptain(db, trip.id, membership!, {
+      title: body.title,
+      destination: body.destination,
+      origin: body.origin,
+      startDate: body.startDate,
+      endDate: body.endDate,
+      travelers: body.travelers,
+      currency: body.currency,
+      vibe: body.vibe,
+      notes: body.notes,
+      status: body.status,
+      planSnapshot,
+    });
+
+    return NextResponse.json(
+      {
+        ok: true,
+        trip: {
+          id: updated.id,
+          slug: updated.slug,
+          title: updated.title,
+          destination: updated.destination,
+          startDate: updated.startDate,
+          endDate: updated.endDate,
+          currency: updated.currency,
+          status: updated.status,
+        },
+        replanned: Boolean(planSnapshot),
+      },
+      { status: 200, headers: HEADERS },
+    );
+  } catch (error) {
+    console.error("[travis/trips/patch]", error);
+    return fail(
+      500,
+      error instanceof Error ? error.message : "Failed to update trip",
+    );
+  }
+}
+
+/**
+ * DELETE /api/trips/[slug]
+ * Captain-only soft delete (status = archived).
+ */
+export async function DELETE(
+  request: NextRequest,
+  context: { params: Promise<{ slug: string }> },
+) {
+  await connection();
+
+  const { slug: rawSlug } = await context.params;
+  const slug = (rawSlug ?? "").trim();
+  if (!slug) return fail(400, "Missing trip slug");
+
+  if (!isDatabaseConfigured()) {
+    return fail(503, "Database is not configured", { configured: false });
+  }
+
+  try {
+    const db = requireDb();
+    const trip = await resolveTripBySlugOrId(db, slug);
+    if (!trip) return fail(404, "Trip not found");
+
+    const { actor, rawGuest } = await resolveTripActor(request);
+    const membership = await findActorMembership(db, trip.id, actor, rawGuest);
+    if (!isCaptainMember(membership)) {
+      return fail(403, "Only the Captain can delete this trip");
+    }
+
+    const archived = await archiveTripAsCaptain(db, trip.id);
+    return NextResponse.json(
+      {
+        ok: true,
+        deleted: true,
+        trip: archived
+          ? { id: archived.id, slug: archived.slug, status: archived.status }
+          : { id: trip.id, slug: trip.slug, status: "archived" },
+      },
+      { status: 200, headers: HEADERS },
+    );
+  } catch (error) {
+    console.error("[travis/trips/delete]", error);
+    return fail(500, "Failed to delete trip");
   }
 }

@@ -27,7 +27,15 @@ export function LiveTrip({ trip, tab }: { trip: ResolvedTripView; tab?: string |
   const [error, setError] = useState<string | null>(null);
 
   if (memberId) {
-    return <PlanWorkspaceEmbed tripId={trip.slug} tab={tab} profileId={memberId} />;
+    const canEdit = trip.viewer?.role === "captain";
+    return (
+      <PlanWorkspaceEmbed
+        tripId={trip.slug}
+        tab={tab}
+        profileId={memberId}
+        canEdit={canEdit}
+      />
+    );
   }
 
   async function join(e: FormEvent) {
@@ -63,11 +71,12 @@ export function LiveTrip({ trip, tab }: { trip: ResolvedTripView; tab?: string |
     coverImageUrl: trip.coverImageUrl,
     destination: trip.destination,
   });
-  const count = trip.members.length;
+  const count = trip.travelerCount || trip.members.length;
   const details = [
     trip.destination,
     formatRange(trip.startDate, trip.endDate),
     count ? `${count} ${count === 1 ? "traveler" : "travelers"}` : null,
+    trip.currency ? trip.currency : null,
   ]
     .filter(Boolean)
     .join(" · ");

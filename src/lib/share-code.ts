@@ -11,8 +11,14 @@
 
 import { SITE_URL } from "./seo";
 
-/** Unambiguous 32-char alphabet (lowercase canonical). */
+/** Unambiguous 32-char alphabet (lowercase canonical) for the random hash. */
 export const SHARE_CODE_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
+
+/**
+ * Destination prefix may keep i/l/o so city names stay readable
+ * (Tulum → tul, not tuj). Hash chars still use SHARE_CODE_ALPHABET.
+ */
+export const SHARE_CODE_PREFIX_ALPHABET = "abcdefghijklmnopqrstuvwxyz";
 
 /** Canonical Madrid demo code (stable hashed form). */
 export const MADRID_SHARE_CODE = "mad-9k4x7p2q";
@@ -89,19 +95,23 @@ export function canonicalizeShareCode(raw: string): string {
     return MADRID_SHARE_CODE;
   }
 
-  // Already hyphenated prefix-hash
+  // Already hyphenated prefix-hash (prefix may include i/l/o for city names).
   const dashed = String(raw || "")
     .trim()
     .toLowerCase()
     .replace(/\s+/g, "");
   const dashedMatch = dashed.match(
-    /^([23456789abcdefghjkmnpqrstuvwxyz]{3})-([23456789abcdefghjkmnpqrstuvwxyz]{8})$/,
+    /^([a-z]{3})-([23456789abcdefghjkmnpqrstuvwxyz]{8})$/,
   );
   if (dashedMatch) return `${dashedMatch[1]}-${dashedMatch[2]}`;
 
-  // Compact 3+8 → insert hyphen
-  if (key.length === PREFIX_LEN + HASH_LEN) {
-    return `${key.slice(0, PREFIX_LEN)}-${key.slice(PREFIX_LEN)}`;
+  // Compact 3+8 → insert hyphen (preserve destination letters i/l/o).
+  const compact = dashed.replace(/[^a-z0-9]/g, "");
+  if (
+    compact.length === PREFIX_LEN + HASH_LEN &&
+    /^[a-z]{3}[23456789abcdefghjkmnpqrstuvwxyz]{8}$/.test(compact)
+  ) {
+    return `${compact.slice(0, PREFIX_LEN)}-${compact.slice(PREFIX_LEN)}`;
   }
 
   // Pure random hash (no destination yet)
@@ -122,21 +132,16 @@ export function normalizeShareCode(raw: string): string {
 }
 
 /**
- * 3-letter destination prefix from a label (Madrid → mad).
- * Ambiguous letters remapped into the safe alphabet.
+ * 3-letter destination prefix from a label (Madrid → mad, Tulum → tul).
+ * Keeps real city letters including i/l/o (do not remap l→j).
  */
 export function destinationPrefix(label: string): string {
   const letters = String(label || "")
     .toLowerCase()
     .replace(/[^a-z]/g, "");
-  let cleaned = "";
-  for (const ch of letters) {
-    cleaned += mapAmbiguousChar(ch);
-  }
-  // Prefer letters that remain in SHARE_CODE_ALPHABET
   let prefix = "";
-  for (const ch of cleaned) {
-    if (SHARE_CODE_ALPHABET.includes(ch)) prefix += ch;
+  for (const ch of letters) {
+    if (SHARE_CODE_PREFIX_ALPHABET.includes(ch)) prefix += ch;
     if (prefix.length >= PREFIX_LEN) break;
   }
   if (prefix.length >= PREFIX_LEN) return prefix.slice(0, PREFIX_LEN);
@@ -206,7 +211,7 @@ export function generateShareCode(opts: GenerateShareCodeOptions = {}): string {
 export function isCanonicalHashFormat(code: string): boolean {
   const c = canonicalizeShareCode(code);
   return (
-    /^[23456789abcdefghjkmnpqrstuvwxyz]{3}-[23456789abcdefghjkmnpqrstuvwxyz]{8}$/.test(c) ||
+    /^[a-z]{3}-[23456789abcdefghjkmnpqrstuvwxyz]{8}$/.test(c) ||
     /^[23456789abcdefghjkmnpqrstuvwxyz]{10}$/.test(c)
   );
 }
