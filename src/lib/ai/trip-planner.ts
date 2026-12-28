@@ -153,8 +153,35 @@ export function ensureFutureDateRange(
 }
 
 /**
+ * Keep a human date label aligned with a resolved ISO start.
+ * "February 2026" + start 2027-02-14 -> "February 2027"
+ * "in February" / "February" + start 2027-02-14 -> "February 2027"
+ */
+export function syncDateLabelToRange(
+  label: string | undefined,
+  start: string,
+): string | undefined {
+  if (!label?.trim()) return label;
+  if (!IsoDate.safeParse(start).success) return label;
+  const year = start.slice(0, 4);
+  const trimmed = label.trim();
+  if (/\b20\d{2}\b/.test(trimmed)) {
+    return trimmed.replace(/\b20\d{2}\b/, year);
+  }
+  if (
+    /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b/i.test(
+      trimmed,
+    )
+  ) {
+    return `${trimmed} ${year}`;
+  }
+  return trimmed;
+}
+
+/**
  * Resolve fuzzy month language ("mid February", "in May") into a future ISO range.
- * Yearless mentions always land on the next upcoming occurrence.
+ * Yearless mentions always land on the next upcoming occurrence
+ * (e.g. "February" on Dec 28, 2026 -> February 2027, never February 2026).
  */
 export function resolveFuzzyMonthRange(
   text: string,
@@ -175,9 +202,6 @@ export function resolveFuzzyMonthRange(
 
   const explicitYear = lower.match(/\b(20\d{2})\b/)?.[1];
   const todayDate = parseIso(today);
-  const year = explicitYear
-    ? Number(explicitYear)
-    : todayDate.getUTCFullYear();
 
   let day = 15;
   if (qualifier === "early") day = 5;
@@ -191,6 +215,18 @@ export function resolveFuzzyMonthRange(
     const end = addDays(start, nights);
     return { start, end };
   };
+
+  let year: number;
+  if (explicitYear) {
+    year = Number(explicitYear);
+  } else {
+    // Next upcoming occurrence of this month relative to today.
+    const thisYear = build(todayDate.getUTCFullYear());
+    year =
+      thisYear.start < today
+        ? todayDate.getUTCFullYear() + 1
+        : todayDate.getUTCFullYear();
+  }
 
   let range = build(year);
   const guarded = ensureFutureDateRange(range.start, range.end, today);

@@ -34,6 +34,7 @@ import {
 import {
   ensureFutureDateRange,
   resolveFuzzyMonthRange,
+  syncDateLabelToRange,
 } from "@/lib/ai/trip-planner";
 import {
   buildTripBrief,
@@ -76,10 +77,25 @@ export type IntakeChatResponse = {
     tier: IntelligenceTier | null;
     /** null when structured LLM succeeded; concise reason when falling back. */
     fallbackReason: string | null;
+    /** End-to-end LLM latency for this turn in ms (0 for local-heuristic). */
+    latencyMs: number;
     /** Real AI spend for this turn in microcents (0 for local-heuristic). */
     costMicrocents: number;
   };
 };
+
+/** Concise production diagnostic line for successful intake LLM turns. */
+export function logIntakeSuccess(meta: {
+  model: string;
+  latencyMs: number;
+  fallbackReason: string | null;
+}): void {
+  console.info("[intake-chat]", {
+    model: meta.model,
+    latencyMs: meta.latencyMs,
+    fallbackReason: meta.fallbackReason,
+  });
+}
 
 /**
  * Wall-clock budget so intake-chat always returns HTTP 200 before Vercel's
@@ -88,24 +104,25 @@ export type IntakeChatResponse = {
  */
 export const TOTAL_LLM_BUDGET_MS = 32_000;
 /** Per structured attempt (clamped to remaining wall-clock budget). */
-export const STRUCTURED_ATTEMPT_TIMEOUT_MS = 14_000;
+export const STRUCTURED_ATTEMPT_TIMEOUT_MS = 8_000;
 /** Per text-fallback attempt (clamped to remaining wall-clock budget). */
 export const TEXT_FALLBACK_TIMEOUT_MS = 8_000;
 /** At most two Gateway models for intake structured / text chains. */
 export const INTAKE_MODEL_LIMIT = 2;
 
 /**
- * Fastest reliable Gateway models for intake (live: zai/glm-5.4 ~9.4s;
- * zai/glm-5.3-flash was ~30.7s and burned the budget).
+ * Fastest reliable Gateway models for intake.
+ * Live: google/gemini-2.5-flash ~3.8s; zai/glm-5.4 ~16.4s (use as fallback only).
+ * Putting glm first burned ~14s waiting to time out before Gemini rescued the turn.
  */
 export const INTAKE_STRUCTURED_PREFERRED = [
-  "zai/glm-5.4",
   "google/gemini-2.5-flash",
+  "zai/glm-5.4",
 ] as const;
 
 export const INTAKE_TEXT_PREFERRED = [
-  "zai/glm-5.4",
   "google/gemini-2.5-flash",
+  "zai/glm-5.4",
 ] as const;
 
 /** Pick at most `limit` models: preferred first, then fill from the tier chain. */
@@ -492,9 +509,11 @@ export function normalizeNullableProfilePatch(
         const guarded = ensureFutureDateRange(dates.start, dates.end);
         dates.start = guarded.start;
         dates.end = guarded.end;
+        dates.label = syncDateLabelToRange(dates.label, guarded.start);
       } else if (dates.start) {
         const guarded = ensureFutureDateRange(dates.start, dates.start);
         dates.start = guarded.start;
+        dates.label = syncDateLabelToRange(dates.label, guarded.start);
       }
       patch.dates = dates;
     }
@@ -571,7 +590,7 @@ export function parseIntakeLlmObject(raw: unknown): IntakeLlmObject {
     assistantMessage:
       typeof base.assistantMessage === "string" && base.assistantMessage.trim()
         ? base.assistantMessage.trim()
-        : "Got it. What else should I lock in?",
+        : "What else should I lock in for this trip?",
     profilePatch: {
       purpose: nullableString(patchRaw.purpose),
       vibe: nullableString(patchRaw.vibe),
@@ -961,10 +980,20 @@ export function extractProfilePatchFromText(
     lower.match(/\b(jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b/)?.[1];
   const year = lower.match(/\b(20\d{2})\b/)?.[1];
   if (month && !patch.dates?.label && !prior.dates.label) {
-    const label = [month[0]!.toUpperCase() + month.slice(1), year]
+    // Prefer the resolved future ISO year over a bare month or a past year.
+    const resolvedYear =
+      year ||
+      patch.dates?.start?.slice(0, 4) ||
+      resolveFuzzyMonthRange(raw, { today })?.start.slice(0, 4);
+    const label = [month[0]!.toUpperCase() + month.slice(1), resolvedYear]
       .filter(Boolean)
       .join(" ");
     patch.dates = { ...(patch.dates || prior.dates || {}), label };
+  } else if (patch.dates?.start && patch.dates.label) {
+    patch.dates = {
+      ...patch.dates,
+      label: syncDateLabelToRange(patch.dates.label, patch.dates.start),
+    };
   }
   if (nights) {
     patch.dates = {
@@ -1471,29 +1500,6 @@ function conciergeInsight(profile: TripProfile): string | null {
   return null;
 }
 
-function acknowledgeLine(patch: Partial<TripProfile>): string {
-  const dest = patch.destination;
-  const audience = patch.audience;
-  if (dest && audience === "friends") return `${dest} with friends.`;
-  if (dest && audience === "couple") return `${dest} for a couple.`;
-  if (dest && audience === "family") return `${dest} with family.`;
-  if (dest && audience === "solo") return `Solo ${dest}.`;
-  if (dest) return `${dest}.`;
-  if (audience === "friends") return "A friends trip.";
-  if (audience === "couple") return "A couple trip.";
-  if (audience === "family") return "A family trip.";
-  if (audience === "solo") return "A solo trip.";
-  if (patch.vibe) return "Pace noted.";
-  if (patch.dates) return "Timing noted.";
-  if (patch.origin) return `Departing ${patch.origin}.`;
-  if (patch.attendees?.travelerCount) {
-    return `${patch.attendees.travelerCount} travelers.`;
-  }
-  if (patch.stayStyle) return "Stay style noted.";
-  if (patch.budget?.tier) return "Budget comfort noted.";
-  return "";
-}
-
 function stageReadyToPitch(profile: TripProfile): boolean {
   const dest = profile.destination || profile.destinations[0];
   const hasGroup =
@@ -1773,17 +1779,15 @@ function localTurn(
         model: "local-heuristic",
         tier: null,
         fallbackReason,
+        latencyMs: 0,
         costMicrocents: 0,
       },
     };
   }
 
   const next = nextQuestion(profile);
-  const ack = acknowledgeLine(patch);
-  // Keep local replies to 2-3 sentences: acknowledgment + one focused concierge beat.
-  const assistantMessage = stripEmDashes(
-    [ack, next.message].filter(Boolean).join(" ").replace(/\s+/g, " ").trim(),
-  );
+  // Lead with the concierge beat. Do not echo the user or open with Got it / Noted.
+  const assistantMessage = stripEmDashes(next.message);
 
   return {
     assistantMessage,
@@ -1798,6 +1802,7 @@ function localTurn(
       model: "local-heuristic",
       tier: null,
       fallbackReason,
+      latencyMs: 0,
       costMicrocents: 0,
     },
   };
@@ -1848,11 +1853,15 @@ function buildIntakePrompt(request: IntakeChatRequest, prior: TripProfile): stri
     profile: prior,
     forceApproval: Boolean(request.forceApproval),
     notes: [
-      "Speak like a sharp private travel concierge: warm, calm, confident, incisive.",
-      "ALWAYS acknowledge what the user just said in the first sentence.",
+      "Speak like a sharp, well-traveled insider friend: warm, calm, confident, inferential.",
+      "HARD BAN: never open with Understood / Got it / Noted / Sounds great. Never echo or repeat the user's message. Never use brochure filler (large country with diverse experiences, offers something for everyone).",
+      "Be proactive: connect seasonal, cultural, and group-type dots immediately (Carnival in February Brazil with the boys, ski season, wedding logistics) without being asked.",
+      "Offer 2 concrete angles with an honest trade-off, then ask ONE sharp question that shapes the itinerary.",
       "NEVER re-ask for destination/group/vibe they already gave.",
+      "Never repeat a question the user skipped or moved past; advance to the next useful gap.",
       "Lead with real destination trade-offs (neighborhoods, stay style, airports, pace).",
       "Ask at most one focused concierge follow-up (or two tightly paired facts).",
+      "Keep replies to 2 to 3 crisp sentences. Zero long em dashes.",
       "Return exactly 3 short chips that answer the question you just asked.",
       "Once a destination is known, never return Lisbon / Mexico City / somewhere warm chips.",
       "readyForApproval only when origin, destination, dates/length, travelers are known AND user signaled alignment (unless forceApproval).",
@@ -1871,6 +1880,7 @@ function finalizeLlmTurn(input: {
   model: string;
   tier: IntelligenceTier;
   fallbackReason?: string | null;
+  latencyMs?: number;
   costMicrocents?: number;
 }): IntakeChatResponse {
   const { request, prior, llmObject, model, tier } = input;
@@ -1887,6 +1897,14 @@ function finalizeLlmTurn(input: {
       ...patch.dates,
       start: guarded.start,
       end: guarded.end,
+      label: syncDateLabelToRange(patch.dates.label, guarded.start),
+    };
+  } else if (patch.dates?.start) {
+    const guarded = ensureFutureDateRange(patch.dates.start, patch.dates.start);
+    patch.dates = {
+      ...patch.dates,
+      start: guarded.start,
+      label: syncDateLabelToRange(patch.dates.label, guarded.start),
     };
   }
   const mergedPatch = mergeTripProfile(createEmptyTripProfile(), patch);
@@ -1912,6 +1930,10 @@ function finalizeLlmTurn(input: {
     profile,
   );
 
+  const fallbackReason = input.fallbackReason ?? null;
+  const latencyMs = input.latencyMs ?? 0;
+  logIntakeSuccess({ model, latencyMs, fallbackReason });
+
   return {
     assistantMessage: stripEmDashes(llmObject.assistantMessage),
     profile,
@@ -1924,7 +1946,8 @@ function finalizeLlmTurn(input: {
       usedLlm: true,
       model,
       tier,
-      fallbackReason: input.fallbackReason ?? null,
+      fallbackReason,
+      latencyMs,
       costMicrocents: input.costMicrocents ?? 0,
     },
   };
@@ -1943,7 +1966,7 @@ async function tryStructuredIntake(
   if (timeoutMs < 250) {
     throw new Error("wall-clock budget exhausted before structured attempt");
   }
-  // At most 2 fast models so 2 × 14s stays under the 32s wall-clock budget.
+  // At most 2 fast models so 2 × 8s stays under the 32s wall-clock budget.
   const models = pickIntakeModels(
     INTAKE_STRUCTURED_PREFERRED,
     resolveTierModels("structured"),
@@ -1966,6 +1989,7 @@ async function tryStructuredIntake(
     llmObject,
     model: result.model,
     tier: result.tier,
+    latencyMs: result.latencyMs,
     costMicrocents: result.costMicrocents,
   });
 }
@@ -2010,6 +2034,11 @@ async function tryTextJsonFallback(
     const profile = mergeTripProfile(prior, localPatch);
     const missing = missingSearchFields(profile);
     const searchReady = isSearchReady(profile);
+    logIntakeSuccess({
+      model: result.model,
+      latencyMs: result.latencyMs,
+      fallbackReason,
+    });
     return {
       assistantMessage: stripEmDashes(result.text),
       profile,
@@ -2025,6 +2054,7 @@ async function tryTextJsonFallback(
         model: result.model,
         tier: result.tier,
         fallbackReason,
+        latencyMs: result.latencyMs,
         costMicrocents: result.costMicrocents,
       },
     };
@@ -2038,6 +2068,7 @@ async function tryTextJsonFallback(
     model: result.model,
     tier: result.tier,
     fallbackReason,
+    latencyMs: result.latencyMs,
     costMicrocents: result.costMicrocents,
   });
 }

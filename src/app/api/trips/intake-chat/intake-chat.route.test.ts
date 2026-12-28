@@ -110,6 +110,7 @@ describe("POST /api/trips/intake-chat anonymous credit limit", () => {
         model: "openai/gpt-4o-mini",
         tier: "structured",
         fallbackReason: null,
+        latencyMs: 1200,
         costMicrocents: 2_400, // $0.0024 → 0.24¢
       },
     });
@@ -152,6 +153,7 @@ describe("POST /api/trips/intake-chat anonymous credit limit", () => {
         model: "local-heuristic",
         tier: null,
         fallbackReason: "structured-failed",
+        latencyMs: 0,
         costMicrocents: 0,
       },
     });

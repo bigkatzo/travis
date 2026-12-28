@@ -203,6 +203,18 @@ describe("future-year date guard", () => {
     expect(patch.dates?.start).toMatch(/^2027-02-/);
     expect(patch.dates?.start).not.toMatch(/^2026-02-/);
   });
+
+  it('resolves bare "in february" to February 2027 on Dec 28 2026', () => {
+    const patch = extractProfilePatchFromText(
+      "Going to brazil in february, 4 of the boys",
+      createEmptyTripProfile(),
+      { today: "2026-12-28" },
+    );
+    expect(patch.dates?.start).toMatch(/^2027-02-/);
+    expect(patch.dates?.start).not.toMatch(/^2026-02-/);
+    expect(patch.dates?.label).toMatch(/2027/);
+    expect(patch.dates?.label).not.toMatch(/2026/);
+  });
 });
 
 describe("never fabricate couples", () => {

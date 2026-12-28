@@ -54,8 +54,13 @@ describe("live QA: local-heuristic origin vs destination", () => {
     });
     expect(turn.profile.destination).toBe("Aspen");
     expect(turn.profile.origin).toBe("Mexico City");
-    expect(turn.assistantMessage).toMatch(/Aspen/i);
+    expect(turn.assistantMessage).not.toMatch(
+      /^(Understood|Got it|Noted|Sounds great)\b/i,
+    );
     expect(turn.assistantMessage).not.toMatch(/^Mexico City with friends/i);
+    expect(turn.assistantMessage.toLowerCase()).toMatch(
+      /powder|apres|ski|pace|mix/,
+    );
   });
 });
 

@@ -15,7 +15,6 @@ import { AnonCreditGateCard } from "@/components/create-trip/AnonCreditGateCard"
 import { CreateLoginGate } from "@/components/create-trip/CreateLoginGate";
 import { TripBriefApprovalCard } from "@/components/create-trip/TripBriefApprovalCard";
 import { useDemoStore } from "@/lib/demo-store";
-import type { IntakeChatResponse } from "@/lib/ai/intake-chat";
 import {
   createEmptyTripProfile,
   tripBriefToSearchMessage,
@@ -23,6 +22,10 @@ import {
   type TripProfile,
 } from "@/lib/ai/trip-profile";
 import { useSession } from "@/lib/auth-client";
+import {
+  AnonCreditLimitError,
+  callIntakeChat,
+} from "@/lib/create-trip/intake-client";
 import {
   buildPendingCreateDraft,
   clearPendingCreateDraft,
@@ -71,46 +74,6 @@ const SEARCH_BEATS = [
   "Building your trip",
 ] as const;
 
-class AnonCreditLimitError extends Error {
-  readonly code = ANON_CREDIT_LIMIT_CODE;
-  constructor(message = ANON_CREDIT_LIMIT_MESSAGE) {
-    super(message);
-    this.name = "AnonCreditLimitError";
-  }
-}
-
-async function callIntakeChat(body: {
-  messages: TravisChatThreadMessage[];
-  profile: TripProfile;
-  forceApproval?: boolean;
-}): Promise<IntakeChatResponse> {
-  const res = await fetch("/api/trips/intake-chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const json = (await res.json().catch(() => ({}))) as IntakeChatResponse & {
-    ok?: boolean;
-    error?: string;
-    message?: string;
-    code?: string;
-    requiresAuth?: boolean;
-  };
-  if (
-    res.status === 402 ||
-    res.status === 429 ||
-    json.code === ANON_CREDIT_LIMIT_CODE
-  ) {
-    throw new AnonCreditLimitError(
-      json.message || json.error || ANON_CREDIT_LIMIT_MESSAGE,
-    );
-  }
-  if (!res.ok || json.ok === false) {
-    throw new Error(json.error || "Intake request failed");
-  }
-  return json;
-}
-
 export default function CreateTripPage() {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
@@ -130,8 +93,15 @@ export default function CreateTripPage() {
   const [error, setError] = useState<string | null>(null);
   const [chipSuggestions, setChipSuggestions] = useState<string[]>([]);
   const [creditGated, setCreditGated] = useState(false);
+  const [turnError, setTurnError] = useState(false);
   const resumeHandled = useRef(false);
   const createInFlight = useRef(false);
+  const turnInFlight = useRef(false);
+  const failedTurn = useRef<{
+    messages: TravisChatThreadMessage[];
+    profile: TripProfile;
+    forceApproval?: boolean;
+  } | null>(null);
 
   const fade = reduceMotion
     ? undefined
@@ -170,16 +140,19 @@ export default function CreateTripPage() {
     nextProfile: TripProfile,
     opts?: { forceApproval?: boolean },
   ) {
-    // Clear stale chips immediately so a prior question never sits above the input.
-    setChipSuggestions([]);
+    // Guard accidental double-submission (rapid chip taps on iOS).
+    if (turnInFlight.current) return;
+    turnInFlight.current = true;
     setDrafting(true);
     setError(null);
+    setTurnError(false);
     try {
       const turn = await callIntakeChat({
         messages: nextMessages,
         profile: nextProfile,
         forceApproval: opts?.forceApproval,
       });
+      failedTurn.current = null;
       setProfile(turn.profile);
       setCreditGated(false);
 
@@ -202,6 +175,7 @@ export default function CreateTripPage() {
         setStep("chat");
       }
     } catch (err) {
+      console.error("[create] intake turn failed:", err);
       if (err instanceof AnonCreditLimitError) {
         setCreditGated(true);
         persistDraft("continue_chat", {
@@ -219,24 +193,31 @@ export default function CreateTripPage() {
         setStep("chat");
         return;
       }
-      setChipSuggestions([]);
-      setMessages([
-        ...nextMessages,
-        {
-          role: "assistant",
-          content: "Something went sideways. Try that again?",
-          id: `a_err_${Date.now()}`,
-        },
-      ]);
+      // Keep existing suggestion chips visible and offer a clean retry.
+      failedTurn.current = {
+        messages: nextMessages,
+        profile: nextProfile,
+        forceApproval: opts?.forceApproval,
+      };
+      setTurnError(true);
       setStep("chat");
     } finally {
       setDrafting(false);
+      turnInFlight.current = false;
     }
+  }
+
+  async function retryFailedTurn() {
+    const failed = failedTurn.current;
+    if (!failed || drafting) return;
+    await runTurn(failed.messages, failed.profile, {
+      forceApproval: failed.forceApproval,
+    });
   }
 
   async function onComposeSend() {
     const text = raw.trim();
-    if (text.length < 8) return;
+    if (text.length < 8 || drafting || turnInFlight.current) return;
     const userMsg: TravisChatThreadMessage = {
       role: "user",
       content: text,
@@ -248,22 +229,31 @@ export default function CreateTripPage() {
     setComposer("");
     setChipSuggestions([]);
     setCreditGated(false);
+    setTurnError(false);
+    failedTurn.current = null;
     setStep("chat");
     await runTurn(nextMessages, createEmptyTripProfile());
   }
 
   async function onChatSend(textOverride?: string) {
     const text = (textOverride ?? composer).trim();
-    if (!text || drafting || creditGated) return;
+    if (!text || drafting || creditGated || turnInFlight.current) return;
+    // If the prior turn failed, drop the orphaned user message before sending again.
+    const baseMessages =
+      turnError && messages[messages.length - 1]?.role === "user"
+        ? messages.slice(0, -1)
+        : messages;
     const userMsg: TravisChatThreadMessage = {
       role: "user",
       content: text,
       id: `u_${Date.now()}`,
     };
-    const nextMessages = [...messages, userMsg];
+    const nextMessages = [...baseMessages, userMsg];
     setMessages(nextMessages);
     setComposer("");
-    setChipSuggestions([]);
+    setTurnError(false);
+    failedTurn.current = null;
+    // Keep prior chips in state so a failed turn can restore them in the footer.
     await runTurn(nextMessages, profile);
   }
 
@@ -528,33 +518,47 @@ export default function CreateTripPage() {
                   <AnonCreditGateCard
                     onLoginClick={() => persistDraft("continue_chat")}
                   />
-                ) : drafting ? null : chipSuggestions.length ? (
-                  <div
-                    className="flex flex-wrap gap-2"
-                    aria-label="Quick replies"
-                  >
-                    {chipSuggestions.map((chip) => (
+                ) : drafting ? null : (
+                  <div className="flex w-full flex-col gap-2">
+                    {turnError ? (
                       <button
-                        key={chip}
                         type="button"
-                        onClick={() => void onChatSend(chip)}
-                        className="rounded-full border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[13px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))]"
+                        onClick={() => void retryFailedTurn()}
+                        className="flex h-11 w-full items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[14px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))]"
                       >
-                        {chip}
+                        Try again
                       </button>
-                    ))}
+                    ) : null}
+                    {chipSuggestions.length ? (
+                      <div
+                        className="flex flex-wrap gap-2"
+                        aria-label="Quick replies"
+                      >
+                        {chipSuggestions.map((chip) => (
+                          <button
+                            key={chip}
+                            type="button"
+                            disabled={turnError}
+                            onClick={() => void onChatSend(chip)}
+                            className="rounded-full border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[13px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))] disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {chip}
+                          </button>
+                        ))}
+                      </div>
+                    ) : brief && !turnError ? (
+                      <button
+                        type="button"
+                        className="w-full text-center text-[13px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
+                        onClick={() => {
+                          setStep("brief");
+                        }}
+                      >
+                        Show trip brief
+                      </button>
+                    ) : null}
                   </div>
-                ) : brief ? (
-                  <button
-                    type="button"
-                    className="w-full text-center text-[13px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
-                    onClick={() => {
-                      setStep("brief");
-                    }}
-                  >
-                    Show trip brief
-                  </button>
-                ) : null
+                )
               }
             />
           </motion.div>

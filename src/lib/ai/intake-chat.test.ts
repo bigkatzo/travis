@@ -125,7 +125,28 @@ describe("intake meta.fallbackReason", () => {
     });
     expect(turn.meta.usedLlm).toBe(false);
     expect(turn.meta.fallbackReason).toBe("ai-gateway-not-configured");
+    expect(turn.meta.latencyMs).toBe(0);
     expect(turn.meta.costMicrocents).toBe(0);
+  });
+});
+
+describe("intake local voice", () => {
+  it("does not open with Got it / Understood / echo filler", async () => {
+    const turn = await runIntakeChatTurn({
+      messages: [
+        {
+          role: "user",
+          content: "Going to brazil in february, 4 of the boys",
+        },
+      ],
+    });
+    expect(turn.assistantMessage).not.toMatch(
+      /^(Understood|Got it|Noted|Sounds great)\b/i,
+    );
+    expect(turn.assistantMessage).not.toMatch(
+      /large country with diverse experiences|offers something for everyone/i,
+    );
+    expect(turn.profile.dates?.start).toMatch(/^2027-02-/);
   });
 });
 
@@ -137,7 +158,9 @@ describe("Tulum with the friends intake turn", () => {
 
     expect(turn.profile.destination).toBe("Tulum");
     expect(turn.profile.audience).toBe("friends");
-    expect(turn.assistantMessage.toLowerCase()).toContain("tulum");
+    expect(turn.assistantMessage).not.toMatch(
+      /^(Understood|Got it|Noted|Sounds great)\b/i,
+    );
     expect(turn.assistantMessage).not.toMatch(/Where are we headed/i);
     expect(turn.assistantMessage.toLowerCase()).toMatch(
       /aldea zama|la veleta|beach club|cenote|cun|tqo|villa/,
