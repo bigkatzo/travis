@@ -2,6 +2,7 @@
  * Intake-chat route: anonymous credit limit response shape.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MICROCENTS_PER_CENT } from "@/lib/ai/metering";
 import { signGuestIdentity } from "@/lib/guest-session";
 import {
   ANON_CREDIT_LIMIT_CODE,
@@ -63,7 +64,7 @@ describe("POST /api/trips/intake-chat anonymous credit limit", () => {
     __resetIpRateLimitForTests();
     runIntakeChatTurnMock.mockReset();
     process.env.BETTER_AUTH_SECRET = "test-secret-intake-route";
-    process.env.TRAVIS_ANON_CREDIT_LIMIT_CENTS = "10";
+    process.env.TRAVIS_ANON_CREDIT_LIMIT_CENTS = "75";
     delete process.env.UPSTASH_REDIS_REST_URL;
     delete process.env.UPSTASH_REDIS_REST_TOKEN;
   });
@@ -73,7 +74,7 @@ describe("POST /api/trips/intake-chat anonymous credit limit", () => {
     const cookie = signGuestIdentity({ guestId });
     const reqForKey = makeRequest({}, cookie);
     const { identityKey } = resolveAnonCreditIdentity(reqForKey as never);
-    await __seedAnonCreditForTests(identityKey, 10);
+    await __seedAnonCreditForTests(identityKey, 75 * MICROCENTS_PER_CENT);
 
     const res = await POST(
       makeRequest(
@@ -95,7 +96,7 @@ describe("POST /api/trips/intake-chat anonymous credit limit", () => {
     expect(runIntakeChatTurnMock).not.toHaveBeenCalled();
   });
 
-  it("allows anonymous turns under the cap and returns ok", async () => {
+  it("allows anonymous turns under the cap and records real spend", async () => {
     runIntakeChatTurnMock.mockResolvedValue({
       assistantMessage: "Sounds fun. Sharing rooms?",
       profile: {},
@@ -105,10 +106,11 @@ describe("POST /api/trips/intake-chat anonymous credit limit", () => {
       tripBrief: null,
       suggestions: ["We're sharing"],
       meta: {
-        usedLlm: false,
-        model: "local",
-        tier: null,
-        fallbackReason: "test",
+        usedLlm: true,
+        model: "openai/gpt-4o-mini",
+        tier: "structured",
+        fallbackReason: null,
+        costMicrocents: 2_400, // $0.0024 → 0.24¢
       },
     });
 
@@ -130,7 +132,46 @@ describe("POST /api/trips/intake-chat anonymous credit limit", () => {
     expect(json.ok).toBe(true);
     expect(json.assistantMessage).toContain("Sharing rooms");
     expect(json.anonCredits).toBeTruthy();
-    expect(json.anonCredits.usedCents).toBe(10);
+    expect(json.anonCredits.usedCents).toBe(0.24);
+    expect(json.anonCredits.limitCents).toBe(75);
+    expect(json.anonCredits.costCents).toBe(0.24);
     expect(runIntakeChatTurnMock).toHaveBeenCalledOnce();
+  });
+
+  it("records 0 spend for local-heuristic turns", async () => {
+    runIntakeChatTurnMock.mockResolvedValue({
+      assistantMessage: "Where are you flying from?",
+      profile: {},
+      profilePatch: {},
+      missingFields: ["origin"],
+      readyForApproval: false,
+      tripBrief: null,
+      suggestions: ["Tel Aviv"],
+      meta: {
+        usedLlm: false,
+        model: "local-heuristic",
+        tier: null,
+        fallbackReason: "structured-failed",
+        costMicrocents: 0,
+      },
+    });
+
+    const cookie = signGuestIdentity({
+      guestId: "55555555-5555-4555-8555-555555555555",
+    });
+    const res = await POST(
+      makeRequest(
+        {
+          messages: [{ role: "user", content: "beach trip" }],
+          profile: {},
+        },
+        cookie,
+      ) as never,
+    );
+
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.anonCredits.usedCents).toBe(0);
+    expect(json.anonCredits.costCents).toBe(0);
   });
 });

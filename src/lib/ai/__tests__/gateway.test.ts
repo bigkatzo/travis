@@ -130,6 +130,7 @@ describe("3-tier intelligence gateway", () => {
     expect(result.tier).toBe("fast");
     expect(result.model).toBe("openai/gpt-5-nano");
     expect(result.usage).toEqual({ inputTokens: 12, outputTokens: 4 });
+    expect(result.costMicrocents).toBeGreaterThan(0);
     expect(result.latencyMs).toBeGreaterThanOrEqual(0);
     expect(result.attempts).toHaveLength(2);
     expect(result.attempts[0]?.model).toBe("zai/glm-5.3-flash");

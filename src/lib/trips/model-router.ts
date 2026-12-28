@@ -4,6 +4,7 @@
  * optionally calls an external LLM when a gateway / provider key is set.
  */
 
+import { meterAiCallCostMicrocents } from "@/lib/ai/metering";
 import {
   DEFAULT_MODEL_ROUTE_CONFIG,
   resolveGatewayModel,
@@ -18,6 +19,7 @@ export type ModelRouterJsonResult<T> = {
   model: string;
   tier: ModelTier;
   source: "llm";
+  costMicrocents: number;
 } | {
   ok: false;
   reason: "no_key" | "request_failed" | "invalid_json";
@@ -134,6 +136,9 @@ export class ModelRouter {
 
       const body = (await res.json()) as {
         choices?: Array<{ message?: { content?: string } }>;
+        usage?: unknown;
+        provider_metadata?: unknown;
+        providerMetadata?: unknown;
       };
       const content = body.choices?.[0]?.message?.content?.trim();
       if (!content) {
@@ -147,6 +152,12 @@ export class ModelRouter {
         model: endpoint.model,
         tier,
         source: "llm",
+        costMicrocents: meterAiCallCostMicrocents({
+          usedLlm: true,
+          model: endpoint.model,
+          usage: body.usage,
+          providerMetadata: body.providerMetadata ?? body.provider_metadata,
+        }),
       };
     } catch (err) {
       return {

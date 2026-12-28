@@ -76,6 +76,8 @@ export type IntakeChatResponse = {
     tier: IntelligenceTier | null;
     /** null when structured LLM succeeded; concise reason when falling back. */
     fallbackReason: string | null;
+    /** Real AI spend for this turn in microcents (0 for local-heuristic). */
+    costMicrocents: number;
   };
 };
 
@@ -1712,6 +1714,7 @@ function localTurn(
         model: "local-heuristic",
         tier: null,
         fallbackReason,
+        costMicrocents: 0,
       },
     };
   }
@@ -1736,6 +1739,7 @@ function localTurn(
       model: "local-heuristic",
       tier: null,
       fallbackReason,
+      costMicrocents: 0,
     },
   };
 }
@@ -1808,6 +1812,7 @@ function finalizeLlmTurn(input: {
   model: string;
   tier: IntelligenceTier;
   fallbackReason?: string | null;
+  costMicrocents?: number;
 }): IntakeChatResponse {
   const { request, prior, llmObject, model, tier } = input;
   const rawPatch = normalizeNullableProfilePatch(llmObject.profilePatch);
@@ -1861,6 +1866,7 @@ function finalizeLlmTurn(input: {
       model,
       tier,
       fallbackReason: input.fallbackReason ?? null,
+      costMicrocents: input.costMicrocents ?? 0,
     },
   };
 }
@@ -1888,6 +1894,7 @@ async function tryStructuredIntake(
     llmObject,
     model: result.model,
     tier: result.tier,
+    costMicrocents: result.costMicrocents,
   });
 }
 
@@ -1937,6 +1944,7 @@ async function tryTextJsonFallback(
         model: result.model,
         tier: result.tier,
         fallbackReason,
+        costMicrocents: result.costMicrocents,
       },
     };
   }
@@ -1949,6 +1957,7 @@ async function tryTextJsonFallback(
     model: result.model,
     tier: result.tier,
     fallbackReason,
+    costMicrocents: result.costMicrocents,
   });
 }
 

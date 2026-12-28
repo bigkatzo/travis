@@ -10,6 +10,10 @@
 
 import { generateText, Output, streamText, type ModelMessage } from "ai";
 import type { z } from "zod";
+import {
+  meterAiCallCostMicrocents,
+  normalizeTokenUsage,
+} from "@/lib/ai/metering";
 
 export class AiGatewayAuthError extends Error {
   constructor(
@@ -38,6 +42,10 @@ export type TierRouteMeta = {
   latencyMs: number;
   usage: TokenUsage;
   attempts: ModelAttemptFailure[];
+  /** Raw provider metadata (Gateway may include `gateway.cost`). */
+  providerMetadata?: unknown;
+  /** Exact or estimated spend for this successful call, in microcents. */
+  costMicrocents: number;
 };
 
 export type StructuredGenerationResult<T> = {
@@ -182,13 +190,53 @@ export function isModelAccessError(error: unknown): boolean {
   );
 }
 
-function extractUsage(usage: {
-  inputTokens?: number | undefined;
-  outputTokens?: number | undefined;
-} | undefined): TokenUsage {
+function extractUsage(usage: unknown): TokenUsage {
+  const normalized = normalizeTokenUsage(usage);
+  // Preserve "undefined" when the provider reported nothing at all.
+  if (
+    !usage ||
+    typeof usage !== "object" ||
+    (normalized.inputTokens === 0 &&
+      normalized.outputTokens === 0 &&
+      !("inputTokens" in (usage as object)) &&
+      !("promptTokens" in (usage as object)) &&
+      !("prompt_tokens" in (usage as object)) &&
+      !("outputTokens" in (usage as object)) &&
+      !("completionTokens" in (usage as object)) &&
+      !("completion_tokens" in (usage as object)))
+  ) {
+    return { inputTokens: undefined, outputTokens: undefined };
+  }
   return {
-    inputTokens: usage?.inputTokens,
-    outputTokens: usage?.outputTokens,
+    inputTokens: normalized.inputTokens,
+    outputTokens: normalized.outputTokens,
+  };
+}
+
+function extractProviderMetadata(result: {
+  providerMetadata?: unknown;
+  experimental_providerMetadata?: unknown;
+}): unknown {
+  return result.providerMetadata ?? result.experimental_providerMetadata;
+}
+
+function meterSuccessfulCall(model: string, result: {
+  usage?: unknown;
+  providerMetadata?: unknown;
+  experimental_providerMetadata?: unknown;
+}): { usage: TokenUsage; providerMetadata: unknown; costMicrocents: number } {
+  const providerMetadata = extractProviderMetadata(result);
+  const usage = extractUsage(result.usage);
+  return {
+    usage,
+    providerMetadata,
+    costMicrocents: meterAiCallCostMicrocents({
+      usedLlm: true,
+      model,
+      usage: result.usage,
+      providerMetadata,
+      experimental_providerMetadata: result.experimental_providerMetadata,
+    }),
   };
 }
 
@@ -256,13 +304,16 @@ export async function generateStructured<T>(options: {
         throw new Error("AI Gateway returned no structured object");
       }
 
+      const metered = meterSuccessfulCall(model, result);
       return {
         object: result.output as T,
         text: result.text,
         tier,
         model,
         latencyMs: Date.now() - started,
-        usage: extractUsage(result.usage),
+        usage: metered.usage,
+        providerMetadata: metered.providerMetadata,
+        costMicrocents: metered.costMicrocents,
         attempts,
       };
     } catch (error) {
@@ -321,12 +372,15 @@ export async function generateTravisText(options: {
       if (!text) {
         throw new Error("AI Gateway returned empty text");
       }
+      const metered = meterSuccessfulCall(model, result);
       return {
         text,
         tier,
         model,
         latencyMs: Date.now() - started,
-        usage: extractUsage(result.usage),
+        usage: metered.usage,
+        providerMetadata: metered.providerMetadata,
+        costMicrocents: metered.costMicrocents,
         attempts,
       };
     } catch (error) {
@@ -386,6 +440,7 @@ export async function streamTravisChat(options: {
           model,
           latencyMs: Date.now() - started,
           usage: { inputTokens: undefined, outputTokens: undefined },
+          costMicrocents: 0,
           attempts,
         } satisfies TierRouteMeta,
       });

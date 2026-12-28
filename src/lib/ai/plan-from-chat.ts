@@ -30,6 +30,8 @@ export type PlanFromChatMeta = {
   attempts: ModelAttemptFailure[];
   aiGatewayConfigured: boolean;
   fallbackReason: string | null;
+  /** Real AI spend for this call in microcents (0 for local-heuristic). */
+  costMicrocents: number;
 };
 
 export type PlanFromChatResult = {
@@ -198,6 +200,7 @@ export async function planFromChat(input: {
         fallbackReason: patched.usedLlm
           ? selectionReason
           : patched.fallbackReason ?? "local-heuristic",
+        costMicrocents: patched.costMicrocents,
       },
     };
   }
@@ -239,6 +242,7 @@ export async function planFromChat(input: {
       fallbackReason: parsed.usedLlm
         ? selectionReason
         : parsed.fallbackReason ?? "local-heuristic",
+      costMicrocents: parsed.costMicrocents,
     },
   };
 }

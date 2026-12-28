@@ -893,7 +893,7 @@ export async function runIntakeTurn(
   let planned: IntakeTurnResponse;
 
   if (enriched.skipToPlan) {
-    planned = planIntakeTurnLocal(enriched);
+    planned = { ...planIntakeTurnLocal(enriched), costMicrocents: 0 };
   } else if (ModelRouter.isConfigured()) {
     const llm = await ModelRouter.completeJson<IntakeTurnResponse>({
       task: "chat_triage",
@@ -935,12 +935,13 @@ export async function runIntakeTurn(
         readyForCard: Boolean(data.readyForCard),
         conflicts: data.conflicts?.length ? data.conflicts : conflicts,
         context: mergeIntakeContext(enriched.context, extractedPatch),
+        costMicrocents: llm.costMicrocents,
       };
     } else {
-      planned = planIntakeTurnLocal(enriched);
+      planned = { ...planIntakeTurnLocal(enriched), costMicrocents: 0 };
     }
   } else {
-    planned = planIntakeTurnLocal(enriched);
+    planned = { ...planIntakeTurnLocal(enriched), costMicrocents: 0 };
   }
 
   return persistTurnMemory(enriched, planned);

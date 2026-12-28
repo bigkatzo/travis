@@ -72,6 +72,7 @@ export async function POST(req: NextRequest) {
     return finalizeAnonAiCredit({
       guard: creditGuard,
       endpoint: "intake",
+      costMicrocents: response.costMicrocents ?? 0,
       body: { ok: true, ...response },
       headers: corsHeaders(),
     });
