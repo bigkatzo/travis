@@ -284,6 +284,13 @@ export const NUITEE_RATE_LIMIT: RateLimitOptions = {
   windowMs: 1_000,
 };
 
+/** Travala default: 30 requests / minute. */
+export const TRAVALA_RATE_LIMIT: RateLimitOptions = {
+  name: "travala",
+  maxRequests: positiveInt(process.env.TRAVALA_RATE_LIMIT_PER_MIN, 30),
+  windowMs: 60_000,
+};
+
 /** Test helper: clear memory cache + rate buckets. */
 export function __resetCacheForTests(): void {
   getMemoryStore().entries.clear();

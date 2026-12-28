@@ -26,6 +26,26 @@ export function isNuiteeConfigured(): boolean {
   return Boolean(getNuiteeApiKey());
 }
 
+export function getTravalaApiKey(): string | null {
+  const key = process.env.TRAVALA_API_KEY?.trim() || "";
+  return key || null;
+}
+
+export function getTravalaMcpUrl(): string | null {
+  const url = process.env.TRAVALA_MCP_URL?.trim() || "";
+  return url || null;
+}
+
+export function getTravalaApiBaseUrl(): string | null {
+  const url = process.env.TRAVALA_API_BASE_URL?.trim() || "";
+  return url || null;
+}
+
+/** Travala is configured when an API key or MCP URL is present. */
+export function isTravalaConfigured(): boolean {
+  return Boolean(getTravalaApiKey() || getTravalaMcpUrl());
+}
+
 export function getGoogleMapsApiKey(): string | null {
   const key = process.env.GOOGLE_MAPS_API_KEY?.trim() || "";
   return key || null;

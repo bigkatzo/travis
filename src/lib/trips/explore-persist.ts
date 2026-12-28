@@ -6,6 +6,7 @@ import type { AdvocacyHighlight, DateMatrixRow, TripQueryPlan } from "@/lib/ai/t
 import type { OrchestratorRecommendations } from "@/lib/ai/search-orchestrator";
 import type { NormalizedFlightOffer } from "@/lib/providers/duffel";
 import type { NormalizedStayOption } from "@/lib/providers/nuitee";
+import type { StayOption } from "@/lib/providers/stay-types";
 
 export type FlightBucketKey =
   | "best_overall"
@@ -139,7 +140,7 @@ function flightUiShape(
 }
 
 function stayUiShape(
-  stay: NormalizedStayOption,
+  stay: NormalizedStayOption | StayOption,
   plan: TripQueryPlan,
   buckets: StayBucketKey[],
 ): Record<string, unknown> {
@@ -218,15 +219,19 @@ export function recommendationsToExploreItems(
   addFlight("best_refundable_value", recommendations.flights.best_refundable_value);
 
   const stayBuckets: Record<string, StayBucketKey[]> = {};
-  const stayOffers: Record<string, NormalizedStayOption> = {};
+  const stayOffers: Record<string, NormalizedStayOption | StayOption> = {};
 
-  const addStay = (bucket: StayBucketKey, stays: NormalizedStayOption[]) => {
+  const addStay = (bucket: StayBucketKey, stays: Array<NormalizedStayOption | StayOption>) => {
     for (const stay of stays) {
       if (!stay?.hotelId) continue;
-      stayOffers[stay.hotelId] = stay;
-      const prev = stayBuckets[stay.hotelId] || [];
+      const key =
+        "provider" in stay && stay.provider
+          ? `${stay.provider}:${stay.hotelId}`
+          : stay.hotelId;
+      stayOffers[key] = stay;
+      const prev = stayBuckets[key] || [];
       if (!prev.includes(bucket)) prev.push(bucket);
-      stayBuckets[stay.hotelId] = prev;
+      stayBuckets[key] = prev;
     }
   };
 
@@ -268,16 +273,20 @@ export function recommendationsToExploreItems(
     });
   }
 
-  for (const [hotelId, stay] of Object.entries(stayOffers)) {
-    const buckets = stayBuckets[hotelId] || [];
+  for (const [stayKey, stay] of Object.entries(stayOffers)) {
+    const buckets = stayBuckets[stayKey] || [];
     const amounts = stay.rates
       .map((r) => r.totalAmount)
       .filter((n): n is number => typeof n === "number");
     const cheapest = amounts.length ? Math.min(...amounts) : null;
+    const provider =
+      "provider" in stay && (stay.provider === "travala" || stay.provider === "nuitee")
+        ? stay.provider
+        : "nuitee";
     items.push({
       category: "stay",
-      provider: "nuitee",
-      externalId: hotelId,
+      provider,
+      externalId: stay.hotelId,
       title: stay.name || "Stay",
       priceMinor: toMinor(cheapest),
       currency: stay.currency || plan.currency || "USD",

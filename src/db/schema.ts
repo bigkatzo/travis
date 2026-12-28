@@ -161,6 +161,8 @@ export const paymentBookingStatus = pgEnum("payment_booking_status", [
   "confirmed",
   "cancelled",
   "failed",
+  /** Provider booking failed; Stripe hold was cancelled so the card is not charged. */
+  "failed_released",
   "refunded",
 ]);
 
