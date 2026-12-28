@@ -70,6 +70,7 @@ function canonicalizeShareCodeLocal(raw) {
   if (/^[a-z0-9]{3}-[a-z0-9]{8}$/.test(s)) return s;
   const compact = s.replace(/-/g, "");
   if (compact === "mad9k4x7p2q") return SHARE_CODE;
+  if (/^[a-z0-9]+-[a-z0-9]+$/.test(s)) return s;
   if (compact.length === 11) return `${compact.slice(0, 3)}-${compact.slice(3)}`;
   return s;
 }

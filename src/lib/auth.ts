@@ -8,6 +8,11 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { emailOTP, magicLink } from "better-auth/plugins";
 import { getDb, isDatabaseConfigured, schema, type TravisDb } from "@/db";
+import {
+  renderMagicLinkEmail,
+  renderOtpSignInEmail,
+  renderPasswordResetEmail,
+} from "@/lib/email";
 import { sendAuthEmail } from "@/lib/mail";
 
 export function isAuthConfigured(): boolean {
@@ -15,6 +20,9 @@ export function isAuthConfigured(): boolean {
     isDatabaseConfigured() && Boolean(process.env.BETTER_AUTH_SECRET?.trim())
   );
 }
+
+const OTP_EXPIRES_SECONDS = 300;
+const OTP_EXPIRES_MINUTES = OTP_EXPIRES_SECONDS / 60;
 
 function createAuth(db: TravisDb, secret: string) {
   return betterAuth({
@@ -35,10 +43,15 @@ function createAuth(db: TravisDb, secret: string) {
       enabled: true,
       requireEmailVerification: false,
       sendResetPassword: async ({ user, url }) => {
+        const email = renderPasswordResetEmail({
+          url,
+          recipientName: user.name || undefined,
+        });
         await sendAuthEmail({
           to: user.email,
-          subject: "Reset your Travis password",
-          text: `Reset your Travis password:\n\n${url}\n\nIf you did not request this, you can ignore this email.`,
+          subject: email.subject,
+          text: email.text,
+          html: email.html,
         });
       },
     },
@@ -46,23 +59,30 @@ function createAuth(db: TravisDb, secret: string) {
       magicLink({
         storeToken: "hashed",
         sendMagicLink: async ({ email, url }) => {
+          const content = renderMagicLinkEmail({ url });
           await sendAuthEmail({
             to: email,
-            subject: "Your Travis sign-in link",
-            text: `Sign in to Travis:\n\n${url}\n\nThis link expires soon. If you did not request it, you can ignore this email.`,
+            subject: content.subject,
+            text: content.text,
+            html: content.html,
           });
         },
       }),
       emailOTP({
         otpLength: 6,
-        expiresIn: 300,
+        expiresIn: OTP_EXPIRES_SECONDS,
         allowedAttempts: 3,
         storeOTP: "hashed",
         sendVerificationOTP: async ({ email, otp }) => {
+          const content = renderOtpSignInEmail({
+            code: otp,
+            expiresMinutes: OTP_EXPIRES_MINUTES,
+          });
           await sendAuthEmail({
             to: email,
-            subject: "Your Travis code",
-            text: `Your Travis verification code is ${otp}.\n\nIt expires in 5 minutes.`,
+            subject: content.subject,
+            text: content.text,
+            html: content.html,
           });
         },
       }),

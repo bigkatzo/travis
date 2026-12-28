@@ -6,14 +6,21 @@
 export function PlanWorkspaceEmbed({
   tripId,
   tab,
+  profileId,
 }: {
   tripId: string;
   /** Optional plan tab deep link (`votes`, `explore`, …). */
   tab?: string | null;
+  /** Postgres trip_members id for live trips. */
+  profileId?: string | null;
 }) {
   const params = new URLSearchParams();
   params.set("trip", tripId);
   if (tab) params.set("tab", tab);
+  if (profileId) {
+    params.set("profile", profileId);
+    params.set("live", "1");
+  }
   const src = `/plan/index.html?${params.toString()}`;
 
   return (

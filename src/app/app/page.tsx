@@ -11,6 +11,7 @@ import { useDemoStore } from "@/lib/demo-store";
 import { resolveTripCover } from "@/lib/trip-covers";
 import { tripWorkspacePath } from "@/lib/trip-project";
 import type { Trip } from "@/lib/types";
+import { useSession } from "@/lib/auth-client";
 
 type HubMember = {
   id: string;
@@ -22,26 +23,28 @@ type HubMember = {
 type HubTrip = {
   trip: Trip;
   members: HubMember[];
-  source: "postgres";
+  source: "postgres" | "local";
 };
 
 type ApiTrip = {
   id: string;
   slug: string;
-  shareCode?: string | null;
-  title?: string | null;
-  name?: string | null;
-  destination?: string | null;
-  startDate?: string | null;
-  endDate?: string | null;
-  currency?: string | null;
-  status?: string | null;
+  shareCode: string;
+  title: string;
+  name: string;
+  destination: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  currency: string;
+  status: string;
   coverImageUrl?: string | null;
+  createdAt: string;
   members?: Array<{
     id: string;
     displayName: string;
-    color?: string | null;
-    avatarUrl?: string | null;
+    role: string;
+    avatarUrl: string | null;
+    color: string;
   }>;
 };
 
@@ -57,44 +60,6 @@ function formatTripRange(startDate?: string, endDate?: string) {
     });
   };
   return `${fmt(startDate)} – ${fmt(endDate)}`;
-}
-
-const MEMBER_COLORS = [
-  "#FF385C",
-  "#008A05",
-  "#0070F3",
-  "#7928CA",
-  "#D97706",
-  "#0F766E",
-];
-
-function apiTripToHub(row: ApiTrip): HubTrip {
-  const shareCode = row.shareCode || row.slug;
-  const trip: Trip = {
-    id: row.id,
-    shareCode,
-    ownerId: "postgres",
-    name: row.title || row.name || "Trip",
-    destination: row.destination || "Somewhere great",
-    startDate: row.startDate || undefined,
-    endDate: row.endDate || undefined,
-    groupSize: Math.max(1, row.members?.length || 1),
-    currency: row.currency || "USD",
-    status: (row.status as Trip["status"]) || "planning",
-    invitePinEnabled: false,
-    coverImageUrl: row.coverImageUrl || undefined,
-    createdAt: new Date().toISOString(),
-  };
-  return {
-    trip,
-    members: (row.members || []).map((m, i) => ({
-      id: m.id,
-      displayName: m.displayName,
-      color: m.color || MEMBER_COLORS[i % MEMBER_COLORS.length]!,
-      photoUrl: m.avatarUrl || undefined,
-    })),
-    source: "postgres",
-  };
 }
 
 function TripCard({
@@ -124,7 +89,7 @@ function TripCard({
         />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/65 via-black/25 to-transparent" />
         <p className="absolute bottom-3 left-4 right-4 truncate font-display text-lg font-bold text-white drop-shadow">
-          {trip.destination.split(",")[0]}
+          {(trip.destination || trip.name).split(",")[0]}
         </p>
       </div>
       <div className="flex flex-1 flex-col gap-3 p-4 sm:p-5">
@@ -194,20 +159,54 @@ function TripCardSkeleton() {
   );
 }
 
+function apiTripToHub(row: ApiTrip): HubTrip {
+  const trip: Trip = {
+    id: row.id,
+    shareCode: row.shareCode || row.slug,
+    ownerId: "",
+    name: row.name || row.title,
+    destination: row.destination || row.title,
+    startDate: row.startDate || undefined,
+    endDate: row.endDate || undefined,
+    groupSize: Math.max(1, row.members?.length || 1),
+    currency: row.currency || "USD",
+    status: "planning",
+    coverImageUrl: row.coverImageUrl || undefined,
+    invitePinEnabled: false,
+    createdAt: row.createdAt,
+  };
+  return {
+    trip,
+    members: (row.members || []).map((m) => ({
+      id: m.id,
+      displayName: m.displayName,
+      color: m.color,
+      photoUrl: m.avatarUrl || undefined,
+    })),
+    source: "postgres",
+  };
+}
+
 function AppHomePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { data: session } = useSession();
   const {
     ready,
     currentUser,
+    myTrips,
     markSplashSeen,
     store,
+    getMembers,
     reloadFromStorage,
   } = useDemoStore();
   const [splashDone, setSplashDone] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
   const [apiTrips, setApiTrips] = useState<HubTrip[]>([]);
+  const [postgresTrips, setPostgresTrips] = useState(false);
   const [apiLoading, setApiLoading] = useState(true);
+
+  const signedIn = Boolean(session?.user || currentUser);
 
   const loadApiTrips = useCallback(async () => {
     setApiLoading(true);
@@ -219,6 +218,7 @@ function AppHomePage() {
       };
       if (res.ok && json.ok && Array.isArray(json.trips)) {
         setApiTrips(json.trips.map(apiTripToHub));
+        setPostgresTrips(true);
       } else {
         setApiTrips([]);
       }
@@ -256,7 +256,8 @@ function AppHomePage() {
     }
   }, [ready, store.splashSeenAt]);
 
-  // No silent Madrid demo seed. Hub shows real Postgres trips only.
+  // No silent Madrid demo seed. Hub shows Postgres trips (and local
+  // fallbacks only when the API is unavailable).
 
   useEffect(() => {
     if (!ready || !splashDone) return;
@@ -275,9 +276,38 @@ function AppHomePage() {
     }
   }, [ready, splashDone, searchParams, router]);
 
-  const trips = useMemo(() => apiTrips, [apiTrips]);
+  const hubTrips = useMemo(() => {
+    const out: HubTrip[] = [];
+    const seenCodes = new Set<string>();
 
-  if (!ready || (splashDone && apiLoading && trips.length === 0)) {
+    for (const row of apiTrips) {
+      const code = row.trip.shareCode;
+      if (!code || seenCodes.has(code)) continue;
+      seenCodes.add(code);
+      out.push(row);
+    }
+
+    // Local demo-store trips for unsigned preview fallbacks only.
+    // With Postgres, /t/<code> only resolves stored trips.
+    for (const t of postgresTrips ? [] : myTrips()) {
+      if (t.shareCode && seenCodes.has(t.shareCode)) continue;
+      if (t.shareCode) seenCodes.add(t.shareCode);
+      out.push({
+        trip: t,
+        members: getMembers(t.id).map((m) => ({
+          id: m.id,
+          displayName: m.displayName,
+          color: m.color,
+          photoUrl: m.photoUrl,
+        })),
+        source: "local",
+      });
+    }
+
+    return out;
+  }, [apiTrips, postgresTrips, getMembers, myTrips]);
+
+  if (!ready) {
     return (
       <div className="travis-shell flex min-h-dvh flex-col pb-8 pt-5 sm:pb-10 sm:pt-6">
         <div className="flex flex-1 flex-col px-4 sm:px-6 lg:px-8 xl:px-10">
@@ -305,6 +335,8 @@ function AppHomePage() {
   if (!splashDone) {
     return <AppSplash onDone={onSplashDone} />;
   }
+
+  const trips = hubTrips;
 
   return (
     <div className="travis-shell flex min-h-dvh flex-col pb-8 pt-5 sm:pb-10 sm:pt-6">
@@ -342,12 +374,22 @@ function AppHomePage() {
               className="inline-flex h-10 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3.5 text-sm font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))] sm:h-11 sm:px-5"
               onClick={() => router.push("/app/auth")}
             >
-              {currentUser ? "Settings" : "Sign in"}
+              {signedIn ? "Settings" : "Sign in"}
             </button>
           </div>
         </header>
 
-        {trips.length === 0 ? (
+        {apiLoading && trips.length === 0 ? (
+          <section className="flex-1">
+            <h1 className="mb-4 font-display text-xl font-bold tracking-tight lg:mb-6 lg:text-3xl xl:text-4xl">
+              Trips
+            </h1>
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
+              <TripCardSkeleton />
+              <TripCardSkeleton />
+            </div>
+          </section>
+        ) : trips.length === 0 ? (
           <section className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-10 text-center lg:py-16">
             <Travis size={96} expression="waiting" pose="hover" />
             <h1 className="mt-5 font-display text-2xl font-bold tracking-tight">No trips yet</h1>
@@ -372,7 +414,7 @@ function AppHomePage() {
             </h1>
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
               {trips.map((row) => (
-                <TripCard key={row.trip.id} trip={row.trip} members={row.members} />
+                <TripCard key={`${row.source}:${row.trip.id}`} trip={row.trip} members={row.members} />
               ))}
             </div>
           </section>
