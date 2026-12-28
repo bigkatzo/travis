@@ -19,6 +19,14 @@ export function paymentsUnauthorized(error = "Sign in required") {
   return NextResponse.json({ ok: false, error }, { status: 401, headers: HEADERS });
 }
 
+export function paymentsForbidden(error = "Forbidden") {
+  return NextResponse.json({ ok: false, error }, { status: 403, headers: HEADERS });
+}
+
+export function paymentsNotFound(error = "Not found") {
+  return NextResponse.json({ ok: false, error }, { status: 404, headers: HEADERS });
+}
+
 export function paymentsError(error: unknown, fallback = "Payment request failed") {
   if (error instanceof LedgerValidationError) {
     return paymentsBadRequest(error.message);

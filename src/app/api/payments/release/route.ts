@@ -6,16 +6,20 @@ import { isStripeConfigured } from "@/lib/payments/stripe";
 import {
   paymentsBadRequest,
   paymentsError,
+  paymentsForbidden,
+  paymentsNotFound,
   paymentsOk,
   paymentsUnauthorized,
   paymentsUnavailable,
 } from "@/lib/payments/responses";
+import { assertBookingMutator } from "@/lib/trips/access";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * POST /api/payments/release
  * Cancels an uncaptured PaymentIntent when the supplier booking fails.
+ * Requires booking owner or trip Captain.
  */
 export async function POST(request: NextRequest) {
   await connection();
@@ -34,6 +38,13 @@ export async function POST(request: NextRequest) {
     const body = (await request.json()) as { bookingId?: unknown };
     const bookingId = typeof body.bookingId === "string" ? body.bookingId : "";
     if (!UUID_RE.test(bookingId)) return paymentsBadRequest("bookingId must be a UUID");
+
+    const access = await assertBookingMutator(requireDb(), bookingId, session.user.id);
+    if (!access.ok) {
+      return access.reason === "not_found"
+        ? paymentsNotFound("Booking not found")
+        : paymentsForbidden("Booking owner or trip Captain required");
+    }
 
     const booking = await releaseBookingHold(requireDb(), { bookingId });
     return paymentsOk({

@@ -1,6 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { connection, type NextRequest } from "next/server";
 import { isDatabaseConfigured, requireDb, schema } from "@/db";
+import { getAuth, isAuthConfigured } from "@/lib/auth";
 import {
   computeTripBalances,
   LedgerValidationError,
@@ -9,10 +10,13 @@ import {
   assertNonZeroIntegerCents,
   type LedgerSplit,
 } from "@/lib/ledger/tab";
+import {
+  findTripMembership,
+  resolveTripBySlugOrId,
+} from "@/lib/trips/access";
 import { isUniqueViolation } from "@/lib/webhooks/verify";
 
 const HEADERS = { "Cache-Control": "no-store" };
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const ENTRY_TYPES = new Set([
   "booking_charge",
@@ -38,26 +42,75 @@ function emptyLedger(tripId: string) {
   });
 }
 
+async function requireLedgerAccess(
+  request: NextRequest,
+  slug: string,
+): Promise<
+  | { ok: true; tripId: string; userId: string }
+  | { ok: false; response: Response }
+> {
+  if (!isDatabaseConfigured()) {
+    // Demo fallback when Postgres is unset (local / preview without DB).
+    return { ok: true, tripId: slug, userId: "demo" };
+  }
+
+  if (!isAuthConfigured()) {
+    return {
+      ok: false,
+      response: json(
+        { ok: false, configured: false, error: "Database auth is not configured" },
+        503,
+      ),
+    };
+  }
+
+  const session = await getAuth().api.getSession({ headers: request.headers });
+  if (!session?.user?.id) {
+    return { ok: false, response: json({ ok: false, error: "Sign in required" }, 401) };
+  }
+
+  const db = requireDb();
+  const trip = await resolveTripBySlugOrId(db, slug);
+  if (!trip) {
+    return { ok: false, response: json({ ok: false, error: "Trip not found" }, 404) };
+  }
+
+  const member = await findTripMembership(db, trip.id, session.user.id);
+  if (!member) {
+    return {
+      ok: false,
+      response: json({ ok: false, error: "Trip membership required" }, 403),
+    };
+  }
+
+  return { ok: true, tripId: trip.id, userId: session.user.id };
+}
+
 /**
- * GET /api/trips/[tripId]/ledger
+ * GET /api/trips/[slug]/ledger
  * Returns ledger entries, per-member nets, and minimal settlements.
+ * Accepts trip UUID or public slug. Requires auth + trip membership when DB is configured.
  */
 export async function GET(
-  _request: NextRequest,
-  context: { params: Promise<{ tripId: string }> },
+  request: NextRequest,
+  context: { params: Promise<{ slug: string }> },
 ) {
   await connection();
-  const { tripId } = await context.params;
-  if (!UUID_RE.test(tripId)) return json({ ok: false, error: "Invalid tripId" }, 400);
+  const { slug: rawSlug } = await context.params;
+  const slug = (rawSlug ?? "").trim();
+  if (!slug) return json({ ok: false, error: "Missing trip slug" }, 400);
 
-  if (!isDatabaseConfigured()) return emptyLedger(tripId);
+  if (!isDatabaseConfigured()) return emptyLedger(slug);
+
+  const access = await requireLedgerAccess(request, slug);
+  if (!access.ok) return access.response;
 
   try {
     const db = requireDb();
     const entries = await db
       .select()
       .from(schema.ledgerEntries)
-      .where(eq(schema.ledgerEntries.tripId, tripId))
+      .where(eq(schema.ledgerEntries.tripId, access.tripId))
       .orderBy(asc(schema.ledgerEntries.createdAt));
 
     const computed = computeTripBalances(
@@ -74,7 +127,7 @@ export async function GET(
     return json({
       ok: true,
       configured: true,
-      tripId,
+      tripId: access.tripId,
       entries,
       balances: computed.byCurrency,
       settlements: computed.settlements,
@@ -99,16 +152,18 @@ type PostBody = {
 };
 
 /**
- * POST /api/trips/[tripId]/ledger
+ * POST /api/trips/[slug]/ledger
  * Inserts an idempotent ledger entry when splits sum exactly to amountCents.
+ * Requires auth + trip membership when DB is configured.
  */
 export async function POST(
   request: NextRequest,
-  context: { params: Promise<{ tripId: string }> },
+  context: { params: Promise<{ slug: string }> },
 ) {
   await connection();
-  const { tripId } = await context.params;
-  if (!UUID_RE.test(tripId)) return json({ ok: false, error: "Invalid tripId" }, 400);
+  const { slug: rawSlug } = await context.params;
+  const slug = (rawSlug ?? "").trim();
+  if (!slug) return json({ ok: false, error: "Missing trip slug" }, 400);
 
   if (!isDatabaseConfigured()) {
     return json(
@@ -116,6 +171,9 @@ export async function POST(
       503,
     );
   }
+
+  const access = await requireLedgerAccess(request, slug);
+  if (!access.ok) return access.response;
 
   try {
     const body = (await request.json()) as PostBody;
@@ -126,7 +184,7 @@ export async function POST(
 
     const payerMemberId =
       typeof body.payerMemberId === "string" ? body.payerMemberId : "";
-    if (!UUID_RE.test(payerMemberId)) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payerMemberId)) {
       return json({ ok: false, error: "payerMemberId must be a UUID" }, 400);
     }
 
@@ -143,11 +201,13 @@ export async function POST(
     const splits = validateSplits(amountCents, (body.splits as LedgerSplit[]) ?? []);
 
     const bookingId =
-      typeof body.bookingId === "string" && UUID_RE.test(body.bookingId)
+      typeof body.bookingId === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.bookingId)
         ? body.bookingId
         : null;
 
     const db = requireDb();
+    const tripId = access.tripId;
 
     let inserted: typeof schema.ledgerEntries.$inferSelect;
     try {

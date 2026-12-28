@@ -3,8 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import {
   claimWebhookEvent,
   hmacSha256Hex,
+  parseDuffelSignatureHeader,
   timingSafeEqualString,
+  verifyDuffelSignature,
   verifyHmacSha256Signature,
+  verifyNuiteeWebhookAuth,
 } from "./verify";
 
 describe("HMAC webhook verification", () => {
@@ -55,8 +58,140 @@ describe("HMAC webhook verification", () => {
   });
 });
 
+describe("Duffel timestamped signature verification", () => {
+  // Synthetic fixture (not a provider sample). HMAC is over `${t}.${rawBody}`.
+  const secret = "duffel_test_webhook_secret";
+  const body = JSON.stringify({
+    id: "wev_test_1",
+    type: "order.created",
+    data: { object: { id: "ord_test_1" } },
+  });
+  const timestamp = "1700000000";
+  const expectedV1 = createHmac("sha256", secret)
+    .update(`${timestamp}.`, "utf8")
+    .update(body, "utf8")
+    .digest("hex");
+
+  it("parses t=,v1= headers", () => {
+    expect(parseDuffelSignatureHeader(`t=${timestamp},v1=${expectedV1}`)).toEqual({
+      timestamp,
+      signatures: [expectedV1],
+    });
+  });
+
+  it("accepts HMAC over timestamp.rawBody within the replay window", () => {
+    expect(
+      verifyDuffelSignature({
+        secret,
+        rawBody: body,
+        signatureHeader: `t=${timestamp},v1=${expectedV1}`,
+        nowSeconds: Number(timestamp),
+        toleranceSeconds: 300,
+      }),
+    ).toBe(true);
+  });
+
+  it("rejects signatures outside the replay window", () => {
+    expect(
+      verifyDuffelSignature({
+        secret,
+        rawBody: body,
+        signatureHeader: `t=${timestamp},v1=${expectedV1}`,
+        nowSeconds: Number(timestamp) + 301,
+        toleranceSeconds: 300,
+      }),
+    ).toBe(false);
+  });
+
+  it("rejects tampered bodies even with a valid timestamp", () => {
+    expect(
+      verifyDuffelSignature({
+        secret,
+        rawBody: body + " ",
+        signatureHeader: `t=${timestamp},v1=${expectedV1}`,
+        nowSeconds: Number(timestamp),
+      }),
+    ).toBe(false);
+  });
+
+  it("rejects missing or malformed headers", () => {
+    expect(
+      verifyDuffelSignature({
+        secret,
+        rawBody: body,
+        signatureHeader: null,
+        nowSeconds: Number(timestamp),
+      }),
+    ).toBe(false);
+    expect(
+      verifyDuffelSignature({
+        secret,
+        rawBody: body,
+        signatureHeader: `v1=${expectedV1}`,
+        nowSeconds: Number(timestamp),
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("Nuitee Authorization + signature auth", () => {
+  const secret = "nuitee_whsec_test";
+  const body = JSON.stringify({
+    event_id: "evt_1",
+    event_name: "booking.book",
+    booking_id: "bk_1",
+  });
+
+  it("accepts Authorization Bearer tokens", () => {
+    expect(
+      verifyNuiteeWebhookAuth({
+        secret,
+        rawBody: body,
+        authorizationHeader: `Bearer ${secret}`,
+      }),
+    ).toBe(true);
+  });
+
+  it("accepts a raw Authorization secret token", () => {
+    expect(
+      verifyNuiteeWebhookAuth({
+        secret,
+        rawBody: body,
+        authorizationHeader: secret,
+      }),
+    ).toBe(true);
+  });
+
+  it("accepts X-Nuitee-Signature HMAC of the raw body", () => {
+    const sig = hmacSha256Hex(secret, body);
+    expect(
+      verifyNuiteeWebhookAuth({
+        secret,
+        rawBody: body,
+        signatureHeader: sig,
+      }),
+    ).toBe(true);
+  });
+
+  it("rejects wrong tokens and missing auth", () => {
+    expect(
+      verifyNuiteeWebhookAuth({
+        secret,
+        rawBody: body,
+        authorizationHeader: "Bearer wrong",
+      }),
+    ).toBe(false);
+    expect(
+      verifyNuiteeWebhookAuth({
+        secret,
+        rawBody: body,
+      }),
+    ).toBe(false);
+  });
+});
+
 describe("claimWebhookEvent idempotency", () => {
-  it("returns duplicate:true when event_id already exists", async () => {
+  it("short-circuits as duplicate when status is processed", async () => {
     const existing = {
       id: "w1",
       provider: "stripe",
@@ -88,6 +223,15 @@ describe("claimWebhookEvent idempotency", () => {
           }),
         }),
       }),
+      update: () => ({
+        set: () => ({
+          where: () => ({
+            returning: async () => {
+              throw new Error("should not reclaim processed events");
+            },
+          }),
+        }),
+      }),
     };
 
     const first = await claimWebhookEvent(fakeDb as never, {
@@ -106,6 +250,98 @@ describe("claimWebhookEvent idempotency", () => {
     });
     expect(second.duplicate).toBe(true);
     expect(second.event.eventId).toBe("evt_dup");
+  });
+
+  it("allows provider retries when a prior attempt failed", async () => {
+    const failed = {
+      id: "w2",
+      provider: "duffel",
+      eventId: "evt_retry",
+      eventType: "order.creation_failed",
+      payloadJson: { attempt: 1 },
+      status: "failed",
+      errorMessage: "boom",
+      processedAt: new Date(),
+      createdAt: new Date(),
+    };
+    const reclaimed = {
+      ...failed,
+      status: "received",
+      errorMessage: null,
+      processedAt: null,
+      payloadJson: { attempt: 2 },
+    };
+
+    const fakeDb = {
+      insert: () => ({
+        values: () => ({
+          returning: async () => {
+            throw Object.assign(new Error("duplicate"), { code: "23505" });
+          },
+        }),
+      }),
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [failed],
+          }),
+        }),
+      }),
+      update: () => ({
+        set: (values: Record<string, unknown>) => ({
+          where: () => ({
+            returning: async () => [{ ...reclaimed, ...values }],
+          }),
+        }),
+      }),
+    };
+
+    const result = await claimWebhookEvent(fakeDb as never, {
+      provider: "duffel",
+      eventId: "evt_retry",
+      eventType: "order.creation_failed",
+      payload: { attempt: 2 },
+    });
+    expect(result.duplicate).toBe(false);
+    expect(result.event.status).toBe("received");
+  });
+
+  it("short-circuits ignored events as duplicates", async () => {
+    const ignored = {
+      id: "w3",
+      provider: "nuitee",
+      eventId: "evt_ignored",
+      eventType: "booking.unknown",
+      payloadJson: {},
+      status: "ignored",
+      errorMessage: null,
+      processedAt: new Date(),
+      createdAt: new Date(),
+    };
+    const fakeDb = {
+      insert: () => ({
+        values: () => ({
+          returning: async () => {
+            throw Object.assign(new Error("duplicate"), { code: "23505" });
+          },
+        }),
+      }),
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [ignored],
+          }),
+        }),
+      }),
+    };
+
+    const result = await claimWebhookEvent(fakeDb as never, {
+      provider: "nuitee",
+      eventId: "evt_ignored",
+      eventType: "booking.unknown",
+      payload: {},
+    });
+    expect(result.duplicate).toBe(true);
   });
 });
 

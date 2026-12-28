@@ -4,7 +4,7 @@ import { isDatabaseConfigured, requireDb, schema } from "@/db";
 import {
   claimWebhookEvent,
   markWebhookProcessed,
-  verifyHmacSha256Signature,
+  verifyDuffelSignature,
 } from "@/lib/webhooks/verify";
 
 const HEADERS = { "Cache-Control": "no-store" };
@@ -89,7 +89,8 @@ async function handleDuffelEvent(
 
 /**
  * POST /api/webhooks/duffel
- * Verifies X-Duffel-Signature (HMAC-SHA256) and reconciles booking / support state.
+ * Verifies X-Duffel-Signature (`t=<ts>,v1=<hex>` over `${ts}.${rawBody}`) and
+ * reconciles booking / support state.
  */
 export async function POST(request: NextRequest) {
   await connection();
@@ -114,7 +115,7 @@ export async function POST(request: NextRequest) {
     request.headers.get("x-duffel-signature") ||
     request.headers.get("X-Duffel-Signature");
 
-  if (!verifyHmacSha256Signature({ secret, rawBody, signatureHeader: signature })) {
+  if (!verifyDuffelSignature({ secret, rawBody, signatureHeader: signature })) {
     return Response.json(
       { ok: false, error: "Invalid Duffel signature" },
       { status: 400, headers: HEADERS },

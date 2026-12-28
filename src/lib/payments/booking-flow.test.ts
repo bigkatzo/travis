@@ -237,7 +237,9 @@ describe("booking-flow (mocked Stripe)", () => {
           where: () => ({
             limit: async () => {
               selectCount += 1;
+              // 1: booking lookup, 2: pre-Stripe idempotency check (empty)
               if (selectCount === 1) return [booking];
+              if (selectCount === 2) return [];
               return ledger.slice(0, 1);
             },
           }),
@@ -273,12 +275,60 @@ describe("booking-flow (mocked Stripe)", () => {
       idempotencyKey: "refund:pi_123",
     });
 
-    expect(refundCreateMock).toHaveBeenCalledWith({
-      payment_intent: "pi_123",
-    });
+    expect(refundCreateMock).toHaveBeenCalledWith(
+      { payment_intent: "pi_123" },
+      { idempotencyKey: "refund:pi_123" },
+    );
     expect(result.refundId).toBe("re_123");
     expect(result.booking.status).toBe("refunded");
     expect(ledger[0].entryType).toBe("refund");
     expect(ledger[0].stripeRefundId).toBe("re_123");
+  });
+
+  it("refundBooking returns existing ledger refund before calling Stripe", async () => {
+    const booking = {
+      id: "11111111-1111-1111-1111-111111111111",
+      tripId: "22222222-2222-2222-2222-222222222222",
+      status: "refunded",
+      currency: "USD",
+      amountCents: 5000,
+      stripePaymentIntentId: "pi_123",
+    };
+    const existingLedger = {
+      id: "66666666-6666-6666-6666-666666666666",
+      entryType: "refund",
+      idempotencyKey: "refund:pi_123",
+      stripeRefundId: "re_existing",
+    };
+    let selectCount = 0;
+    const fakeDb = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => {
+              selectCount += 1;
+              if (selectCount === 1) return [booking];
+              return [existingLedger];
+            },
+          }),
+        }),
+      }),
+    };
+
+    const result = await refundBooking(fakeDb as never, {
+      bookingId: booking.id,
+      payerMemberId: "44444444-4444-4444-4444-444444444444",
+      splits: [
+        { memberId: "44444444-4444-4444-4444-444444444444", amountCents: 5000 },
+      ],
+      idempotencyKey: "refund:pi_123",
+    });
+
+    expect(refundCreateMock).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      booking,
+      refundId: "re_existing",
+      ledgerId: existingLedger.id,
+    });
   });
 });
