@@ -545,7 +545,150 @@ export async function getSeatMaps(offerId: string): Promise<unknown[]> {
   });
 }
 
-/** Exported for future booking flow (Step 3). */
+/** Exported for live booking execution. */
 export const DUFFEL_ORDER_TIMEOUT_MS = ORDER_TIMEOUT_MS;
+
+export type DuffelOrderPassenger = {
+  /** Duffel offer passenger id (`pas_...`). */
+  id: string;
+  givenName: string;
+  familyName: string;
+  bornOn: string;
+  gender: "m" | "f";
+  title?: string;
+  email: string;
+  phoneNumber: string;
+};
+
+export type CreateDuffelOrderInput = {
+  offerId: string;
+  /** Amount and currency must match the live offer total. */
+  amount: string;
+  currency: string;
+  passengers: DuffelOrderPassenger[];
+  /** Stripe/Travis booking id used as Duffel Idempotency-Key. */
+  idempotencyKey: string;
+  /** Prefer instant when the offer requires immediate payment. */
+  type?: "instant" | "hold";
+};
+
+export type DuffelOrderResult = {
+  orderId: string;
+  bookingReference: string | null;
+  /** Airline PNR / record locator when present. */
+  pnr: string | null;
+  totalAmount: string | null;
+  totalCurrency: string | null;
+  raw: unknown;
+};
+
+/**
+ * Create a live Duffel order for a re-priced offer.
+ * Uses balance payment for Managed Content / Travis MoR sandbox keys.
+ */
+export async function createDuffelOrder(
+  input: CreateDuffelOrderInput,
+): Promise<DuffelOrderResult> {
+  if (!isDuffelConfigured()) {
+    throw new Error("DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
+  }
+  const offerId = input.offerId.trim();
+  if (!offerId) throw new Error("offerId is required for Duffel order");
+  if (!input.passengers.length) {
+    throw new Error("At least one passenger is required for Duffel order");
+  }
+
+  const orderType = input.type ?? "instant";
+  const body: Record<string, unknown> = {
+    type: orderType,
+    selected_offers: [offerId],
+    passengers: input.passengers.map((p) => ({
+      id: p.id,
+      given_name: p.givenName.trim(),
+      family_name: p.familyName.trim(),
+      born_on: p.bornOn.trim(),
+      gender: p.gender,
+      title: p.title?.trim() || undefined,
+      email: p.email.trim(),
+      phone_number: p.phoneNumber.trim(),
+    })),
+  };
+  if (orderType === "instant") {
+    body.payments = [
+      {
+        type: "balance",
+        amount: input.amount,
+        currency: input.currency.toUpperCase(),
+      },
+    ];
+  }
+
+  const token = getDuffelAccessToken();
+  if (!token) {
+    throw new Error("DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
+  }
+
+  const response = await withRateLimit(DUFFEL_RATE_LIMIT, () =>
+    providerFetch<{
+      data?: {
+        id?: string;
+        booking_reference?: string | null;
+        total_amount?: string | null;
+        total_currency?: string | null;
+        slices?: Array<{
+          segments?: Array<{
+            passengers?: Array<{
+              passenger_id?: string | null;
+            }>;
+          }>;
+        }>;
+        synced_at?: string | null;
+        documents?: Array<{
+          passenger_ids?: string[];
+          unique_identifier?: string | null;
+          type?: string | null;
+        }>;
+      };
+    }>({
+      provider: "duffel",
+      url: `${DUFFEL_BASE}/air/orders`,
+      method: "POST",
+      timeoutMs: ORDER_TIMEOUT_MS,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Duffel-Version": "v2",
+        "Accept-Encoding": "gzip",
+        "Idempotency-Key": input.idempotencyKey.slice(0, 255),
+      },
+      body: { data: body },
+    }),
+  );
+
+  const data = response.data ?? {};
+  const orderId = typeof data.id === "string" ? data.id.trim() : "";
+  if (!orderId) {
+    throw new Error("Duffel order response missing order id");
+  }
+
+  const bookingReference =
+    typeof data.booking_reference === "string" && data.booking_reference.trim()
+      ? data.booking_reference.trim()
+      : null;
+  const pnrFromDocs =
+    (data.documents ?? [])
+      .map((doc) =>
+        typeof doc.unique_identifier === "string" ? doc.unique_identifier.trim() : "",
+      )
+      .find(Boolean) || null;
+
+  return {
+    orderId,
+    bookingReference,
+    pnr: bookingReference ?? pnrFromDocs,
+    totalAmount: data.total_amount ?? null,
+    totalCurrency: data.total_currency ?? null,
+    raw: data,
+  };
+}
 
 export { isDuffelConfigured };

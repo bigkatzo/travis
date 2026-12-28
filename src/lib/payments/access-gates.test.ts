@@ -17,6 +17,7 @@ const {
   refundBookingMock,
   createBookingHoldMock,
   resolveExploreItemPriceMock,
+  executeBookingMock,
 } = vi.hoisted(() => ({
   getSessionMock: vi.fn(),
   isDatabaseConfiguredMock: vi.fn(),
@@ -31,6 +32,7 @@ const {
   refundBookingMock: vi.fn(),
   createBookingHoldMock: vi.fn(),
   resolveExploreItemPriceMock: vi.fn(),
+  executeBookingMock: vi.fn(),
 }));
 
 vi.mock("next/server", () => ({
@@ -84,11 +86,22 @@ vi.mock("@/lib/payments/offer-pricing", async () => {
   };
 });
 
+vi.mock("@/lib/payments/execute-booking", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/payments/execute-booking")>(
+    "@/lib/payments/execute-booking",
+  );
+  return {
+    ...actual,
+    executeBooking: (...args: unknown[]) => executeBookingMock(...args),
+  };
+});
+
 import { GET as ledgerGet, POST as ledgerPost } from "@/app/api/trips/[slug]/ledger/route";
 import { POST as capturePost } from "@/app/api/payments/capture/route";
 import { POST as releasePost } from "@/app/api/payments/release/route";
 import { POST as refundPost } from "@/app/api/payments/refund/route";
 import { POST as bookingIntentPost } from "@/app/api/payments/booking-intent/route";
+import { POST as executeBookingPost } from "@/app/api/payments/execute-booking/route";
 import { OfferPricingError } from "@/lib/payments/offer-pricing";
 
 const TRIP_ID = "22222222-2222-2222-2222-222222222222";
@@ -225,6 +238,41 @@ describe("payment mutation ownership gates", () => {
     );
     expect(res.status).toBe(403);
     expect(refundBookingMock).not.toHaveBeenCalled();
+  });
+
+  it("execute-booking returns 401 when unauthenticated", async () => {
+    getSessionMock.mockResolvedValue(null);
+    const res = await executeBookingPost(
+      jsonRequest("http://localhost/api/payments/execute-booking", {
+        bookingId: BOOKING_ID,
+        traveler: {
+          givenName: "Ada",
+          familyName: "Lovelace",
+          email: "ada@travis.run",
+          phone: "+15551234567",
+        },
+      }),
+    );
+    expect(res.status).toBe(401);
+    expect(executeBookingMock).not.toHaveBeenCalled();
+  });
+
+  it("execute-booking returns 403 when caller neither owns booking nor is Captain", async () => {
+    getSessionMock.mockResolvedValue({ user: { id: "user_other" } });
+    assertBookingMutatorMock.mockResolvedValue({ ok: false, reason: "forbidden" });
+    const res = await executeBookingPost(
+      jsonRequest("http://localhost/api/payments/execute-booking", {
+        bookingId: BOOKING_ID,
+        traveler: {
+          givenName: "Ada",
+          familyName: "Lovelace",
+          email: "ada@travis.run",
+          phone: "+15551234567",
+        },
+      }),
+    );
+    expect(res.status).toBe(403);
+    expect(executeBookingMock).not.toHaveBeenCalled();
   });
 });
 
