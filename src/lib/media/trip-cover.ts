@@ -79,7 +79,12 @@ function planOf(meta: Metadata): { party?: { travelers?: unknown }; vibe?: unkno
 }
 
 export function plannedTravelerCount(meta: Metadata | null | undefined): number | null {
-  const n = planOf(meta || {}).party?.travelers;
+  const raw = meta || {};
+  const fromMeta = raw.travelerCount;
+  if (typeof fromMeta === "number" && Number.isFinite(fromMeta) && fromMeta > 0) {
+    return Math.floor(fromMeta);
+  }
+  const n = planOf(raw).party?.travelers;
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
 }
 

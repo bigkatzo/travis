@@ -14,7 +14,7 @@ describe("Travis prompt modules", () => {
     expect(TRAVIS_CORE_SOUL).toMatch(/Travis/);
     expect(TRAVIS_CORE_SOUL).toMatch(/Captain/);
     expect(TRAVIS_CORE_SOUL.toLowerCase()).toMatch(/mascot is travis/);
-    expect(TRAVIS_VOICE_LAWS).toMatch(/2 to 4/);
+    expect(TRAVIS_VOICE_LAWS).toMatch(/2 to 3/);
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/readyForApproval/);
     expect(TRAVIS_TRUTHFULNESS_RULES).toMatch(/Never invent live prices/);
   });

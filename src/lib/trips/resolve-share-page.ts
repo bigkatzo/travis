@@ -8,6 +8,7 @@ import { getDb, schema } from "@/db";
 import { GUEST_COOKIE_NAME } from "@/lib/guest-session";
 import { findActorMembership, resolveActorFrom } from "@/lib/trips/membership";
 import { resolveShareLink } from "@/lib/trips/resolve-share";
+import { plannedTravelerCount } from "@/lib/media/trip-cover";
 import { findTripByShareCode } from "@/lib/trips/share-lookup";
 
 export type ResolvedTripView = {
@@ -19,6 +20,8 @@ export type ResolvedTripView = {
   endDate: string | null;
   currency: string;
   status: string;
+  /** Planned party size (not just joined members). */
+  travelerCount: number;
   coverImageUrl: string | null;
   members: Array<{
     id: string;
@@ -65,6 +68,13 @@ export async function loadResolvedTripView(
   ]);
   const membership = await findActorMembership(db, trip.id, actor, rawGuest);
   const meta = (trip.metadata || {}) as Record<string, unknown>;
+  const captainParty = members.find((m) => m.role === "captain")?.partySize ?? 0;
+  const travelerCount = Math.max(
+    members.length,
+    captainParty,
+    plannedTravelerCount(meta) ?? 0,
+    1,
+  );
 
   return {
     id: trip.id,
@@ -75,6 +85,7 @@ export async function loadResolvedTripView(
     endDate: trip.endDate,
     currency: trip.currency,
     status: trip.status,
+    travelerCount,
     coverImageUrl: typeof meta.coverImageUrl === "string" ? meta.coverImageUrl : null,
     members: members.map((m, i) => ({
       id: m.id,

@@ -43,12 +43,16 @@ export function canonicalizeShareCode(raw) {
     .toLowerCase()
     .replace(/\s+/g, "");
   const dashedMatch = dashed.match(
-    /^([23456789abcdefghjkmnpqrstuvwxyz]{3})-([23456789abcdefghjkmnpqrstuvwxyz]{8})$/,
+    /^([a-z]{3})-([23456789abcdefghjkmnpqrstuvwxyz]{8})$/,
   );
   if (dashedMatch) return `${dashedMatch[1]}-${dashedMatch[2]}`;
 
-  if (key.length === 11) {
-    return `${key.slice(0, 3)}-${key.slice(3)}`;
+  const compact = dashed.replace(/[^a-z0-9]/g, "");
+  if (
+    compact.length === 11 &&
+    /^[a-z]{3}[23456789abcdefghjkmnpqrstuvwxyz]{8}$/.test(compact)
+  ) {
+    return `${compact.slice(0, 3)}-${compact.slice(3)}`;
   }
   if (key.length === 10) return key;
   return key;

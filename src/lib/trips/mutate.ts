@@ -1,0 +1,209 @@
+/**
+ * Captain-scoped trip update / delete helpers for /api/trips/[slug].
+ */
+import { eq } from "drizzle-orm";
+import type { TravisDb } from "@/db";
+import { schema } from "@/db";
+import type { TripQueryPlan } from "@/lib/ai/trip-planner";
+import {
+  recommendationsToExploreItems,
+  type TripPlanSnapshot,
+} from "@/lib/trips/explore-persist";
+import { resolveTripBySlugOrId } from "@/lib/trips/access";
+import type { TripMemberRow } from "@/lib/trips/membership";
+
+export type TripPatchInput = {
+  title?: string;
+  destination?: string | null;
+  origin?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  travelers?: number;
+  currency?: string;
+  vibe?: string | null;
+  notes?: string | null;
+  status?: "draft" | "planning" | "booking" | "active" | "archived";
+  /** When set, replace explore_items from a fresh plan-from-chat run. */
+  planSnapshot?: TripPlanSnapshot;
+};
+
+export function isCaptainMember(member: TripMemberRow | null | undefined): boolean {
+  return member?.role === "captain";
+}
+
+/** Strip internal identity fields from anonymous GET /api/trips/[slug] payloads. */
+export function sanitizeAnonymousTripPayload<T extends {
+  trip: { metadata?: Record<string, unknown> | null };
+  members: Array<Record<string, unknown>>;
+}>(payload: T): T {
+  const meta = { ...(payload.trip.metadata || {}) };
+  delete meta.guestOwnerId;
+  delete meta.guest_owner_id;
+  return {
+    ...payload,
+    trip: {
+      ...payload.trip,
+      metadata: meta,
+    },
+    members: payload.members.map((m) => {
+      const next = { ...m };
+      delete next.userId;
+      delete next.user_id;
+      return next;
+    }),
+  };
+}
+
+export async function updateTripAsCaptain(
+  db: TravisDb,
+  tripId: string,
+  captain: TripMemberRow,
+  input: TripPatchInput,
+): Promise<typeof schema.trips.$inferSelect> {
+  const [existing] = await db
+    .select()
+    .from(schema.trips)
+    .where(eq(schema.trips.id, tripId))
+    .limit(1);
+  if (!existing) throw new Error("Trip not found");
+
+  const meta: Record<string, unknown> = {
+    ...((existing.metadata || {}) as Record<string, unknown>),
+  };
+  if (input.origin !== undefined) meta.origin = input.origin;
+  if (input.vibe !== undefined) meta.vibe = input.vibe;
+  if (input.notes !== undefined) meta.notes = input.notes;
+  if (typeof input.travelers === "number" && input.travelers > 0) {
+    meta.travelerCount = Math.floor(input.travelers);
+  }
+  if (input.planSnapshot) {
+    meta.plan = input.planSnapshot.plan;
+    meta.dateMatrix = input.planSnapshot.dateMatrix;
+    meta.advocacyHighlights = input.planSnapshot.advocacyHighlights;
+    meta.perPerson = input.planSnapshot.recommendations.perPerson;
+    if (input.planSnapshot.plan?.party?.travelers) {
+      meta.travelerCount = input.planSnapshot.plan.party.travelers;
+    }
+  }
+
+  const patch: Partial<typeof schema.trips.$inferInsert> = {
+    metadata: meta,
+    updatedAt: new Date(),
+  };
+  if (typeof input.title === "string" && input.title.trim()) {
+    patch.title = input.title.trim();
+  }
+  if (input.destination !== undefined) {
+    patch.destination = input.destination?.trim() || null;
+  }
+  if (input.startDate !== undefined) patch.startDate = input.startDate;
+  if (input.endDate !== undefined) patch.endDate = input.endDate;
+  if (typeof input.currency === "string" && input.currency.trim()) {
+    patch.currency = input.currency.trim().toUpperCase();
+  }
+  if (input.status) patch.status = input.status;
+
+  const [updated] = await db
+    .update(schema.trips)
+    .set(patch)
+    .where(eq(schema.trips.id, tripId))
+    .returning();
+
+  const travelers =
+    typeof input.travelers === "number" && input.travelers > 0
+      ? Math.floor(input.travelers)
+      : input.planSnapshot?.plan?.party?.travelers;
+  if (typeof travelers === "number" && travelers > 0) {
+    await db
+      .update(schema.tripMembers)
+      .set({ partySize: travelers })
+      .where(eq(schema.tripMembers.id, captain.id));
+  }
+
+  if (input.planSnapshot) {
+    await replaceExploreFromPlan(db, tripId, captain.id, input.planSnapshot);
+  }
+
+  return updated ?? existing;
+}
+
+async function replaceExploreFromPlan(
+  db: TravisDb,
+  tripId: string,
+  captainMemberId: string,
+  snapshot: TripPlanSnapshot,
+) {
+  const items = recommendationsToExploreItems(snapshot);
+  await db.delete(schema.exploreItems).where(eq(schema.exploreItems.tripId, tripId));
+  if (!items.length) return;
+  await db.insert(schema.exploreItems).values(
+    items.map((item) => ({
+      tripId,
+      category: item.category,
+      provider: item.provider ?? null,
+      externalId: item.externalId ?? null,
+      title: item.title,
+      priceMinor: item.priceMinor ?? null,
+      currency: item.currency ?? null,
+      cancellationPolicy: item.cancellationPolicy ?? null,
+      location: item.location ?? null,
+      metadata: item.metadata || {},
+      createdByMemberId: captainMemberId,
+    })),
+  );
+}
+
+/** Soft-delete: archive the trip so share links stop resolving as active. */
+export async function archiveTripAsCaptain(
+  db: TravisDb,
+  tripId: string,
+): Promise<typeof schema.trips.$inferSelect | null> {
+  const [updated] = await db
+    .update(schema.trips)
+    .set({ status: "archived", updatedAt: new Date() })
+    .where(eq(schema.trips.id, tripId))
+    .returning();
+  return updated ?? null;
+}
+
+/** Build a short replan message from patch fields + existing plan. */
+export function buildReplanMessage(input: {
+  existingPlan?: TripQueryPlan | null;
+  origin?: string | null;
+  destination?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  travelers?: number;
+  currency?: string;
+  notes?: string | null;
+}): string {
+  const plan = input.existingPlan;
+  const origin =
+    input.origin?.trim() ||
+    plan?.origin?.raw ||
+    plan?.origin?.label ||
+    "Origin";
+  const destination =
+    input.destination?.trim() ||
+    plan?.destination?.raw ||
+    plan?.destination?.label ||
+    "Destination";
+  const start = input.startDate || plan?.dates.anchorDepart;
+  const end = input.endDate || plan?.dates.anchorReturn;
+  const travelers =
+    input.travelers || plan?.party.travelers || 2;
+  const currency = (input.currency || plan?.currency || "USD").toUpperCase();
+  const bits = [`${origin} to ${destination}`];
+  if (start && end) bits.push(`${start} to ${end}`);
+  bits.push(`${travelers} travelers`);
+  bits.push(currency);
+  if (input.notes?.trim()) bits.push(input.notes.trim());
+  return bits.join(", ");
+}
+
+export async function loadTripForMutation(
+  db: TravisDb,
+  slug: string,
+) {
+  return resolveTripBySlugOrId(db, slug);
+}
