@@ -1,6 +1,8 @@
 /**
  * Duffel flights provider (Managed Content / test tokens).
  * Typed fetch against https://api.duffel.com with Duffel-Version: v2.
+ *
+ * Field paths verified in docs/PROVIDER_PLAYBOOK.md (live sandbox Dec 2026).
  */
 
 import {
@@ -17,6 +19,7 @@ const SEARCH_TIMEOUT_MS = 25_000;
 const ORDER_TIMEOUT_MS = 130_000;
 const OFFER_CACHE_TTL = 180;
 const SEAT_MAP_CACHE_TTL = 60;
+const PLACES_CACHE_TTL = 30 * 24 * 3600;
 
 export type DuffelCabinClass =
   | "economy"
@@ -26,8 +29,15 @@ export type DuffelCabinClass =
 
 export type DuffelCondition = {
   allowed: boolean;
+  /** Keep penalty currency as returned; it may differ from the offer currency. */
   penaltyAmount: string | null;
   penaltyCurrency: string | null;
+};
+
+export type DuffelPaymentRequirements = {
+  requiresInstantPayment: boolean | null;
+  paymentRequiredBy: string | null;
+  priceGuaranteeExpiresAt: string | null;
 };
 
 export type NormalizedFlightOffer = {
@@ -37,6 +47,7 @@ export type NormalizedFlightOffer = {
   taxAmount: string | null;
   baseAmount: string | null;
   cabinClass: string | null;
+  cabinClassMarketingName: string | null;
   airline: {
     iataCode: string | null;
     name: string | null;
@@ -55,8 +66,11 @@ export type NormalizedFlightOffer = {
     refundBeforeDeparture: DuffelCondition | null;
     changeBeforeDeparture: DuffelCondition | null;
   };
+  paymentRequirements: DuffelPaymentRequirements | null;
   expiresAt: string | null;
   rawPassengerIds: string[];
+  /** Duffel Airways (ZZ) synthetic test inventory. */
+  isTestInventory: boolean;
 };
 
 export type NormalizedFlightSlice = {
@@ -65,6 +79,7 @@ export type NormalizedFlightSlice = {
   destination: string | null;
   duration: string | null;
   stops: number;
+  fareBrandName: string | null;
   segments: NormalizedFlightSegment[];
 };
 
@@ -79,6 +94,8 @@ export type NormalizedFlightSegment = {
   operatingCarrier: string | null;
   flightNumber: string | null;
   aircraft: string | null;
+  cabinClass: string | null;
+  cabinClassMarketingName: string | null;
 };
 
 export type FlightSearchInput = {
@@ -87,7 +104,10 @@ export type FlightSearchInput = {
     destination: string;
     departureDate: string;
   }>;
-  passengers: Array<{ type: "adult" | "child" | "infant_without_seat" }>;
+  passengers: Array<{
+    type: "adult" | "child" | "infant_without_seat";
+    age?: number;
+  }>;
   cabinClass?: DuffelCabinClass;
   maxConnections?: number;
 };
@@ -98,12 +118,20 @@ type DuffelOfferConditionRaw = {
   penalty_currency?: string | null;
 } | null;
 
+type DuffelSegmentPassengerRaw = {
+  passenger_id?: string | null;
+  cabin_class?: string | null;
+  cabin_class_marketing_name?: string | null;
+  baggages?: Array<{ type?: string; quantity?: number }>;
+};
+
 type DuffelOfferRaw = {
   id?: string;
   total_amount?: string;
   total_currency?: string;
   tax_amount?: string | null;
   base_amount?: string | null;
+  /** Absent on live offers (verified). Prefer segment passenger cabin_class. */
   cabin_class?: string | null;
   expires_at?: string | null;
   total_emissions_kg?: string | null;
@@ -117,9 +145,15 @@ type DuffelOfferRaw = {
     refund_before_departure?: DuffelOfferConditionRaw;
     change_before_departure?: DuffelOfferConditionRaw;
   } | null;
+  payment_requirements?: {
+    requires_instant_payment?: boolean | null;
+    payment_required_by?: string | null;
+    price_guarantee_expires_at?: string | null;
+  } | null;
   slices?: Array<{
     id?: string;
     duration?: string | null;
+    fare_brand_name?: string | null;
     origin?: { iata_code?: string | null } | null;
     destination?: { iata_code?: string | null } | null;
     segments?: Array<{
@@ -133,10 +167,7 @@ type DuffelOfferRaw = {
       operating_carrier?: { iata_code?: string | null } | null;
       marketing_carrier_flight_number?: string | null;
       aircraft?: { name?: string | null } | null;
-      passengers?: Array<{
-        cabin_class?: string | null;
-        baggages?: Array<{ type?: string; quantity?: number }>;
-      }>;
+      passengers?: DuffelSegmentPassengerRaw[];
     }>;
   }>;
   passengers?: Array<{ id?: string }>;
@@ -145,6 +176,7 @@ type DuffelOfferRaw = {
 
 function normalizeCondition(raw: DuffelOfferConditionRaw): DuffelCondition | null {
   if (!raw || typeof raw.allowed !== "boolean") return null;
+  // Never assume offer currency for the penalty (verified: GBP penalties on USD offers).
   return {
     allowed: raw.allowed,
     penaltyAmount: raw.penalty_amount ?? null,
@@ -183,20 +215,70 @@ function summarizeBaggage(offer: DuffelOfferRaw): NormalizedFlightOffer["baggage
   };
 }
 
+/**
+ * Cabin class lives on slices[].segments[].passengers[] (verified).
+ * There is no top-level cabin_class on the offer.
+ */
+export function extractCabinClass(offer: DuffelOfferRaw): {
+  cabinClass: string | null;
+  cabinClassMarketingName: string | null;
+} {
+  const cabins = new Set<string>();
+  const marketing = new Set<string>();
+
+  for (const slice of offer.slices ?? []) {
+    for (const segment of slice.segments ?? []) {
+      for (const passenger of segment.passengers ?? []) {
+        if (passenger.cabin_class) cabins.add(passenger.cabin_class);
+        if (passenger.cabin_class_marketing_name) {
+          marketing.add(passenger.cabin_class_marketing_name);
+        }
+      }
+    }
+  }
+
+  if (cabins.size === 0) {
+    // Fallback only for fixtures that still set the legacy field.
+    return {
+      cabinClass: offer.cabin_class ?? null,
+      cabinClassMarketingName: null,
+    };
+  }
+
+  if (cabins.size === 1) {
+    return {
+      cabinClass: [...cabins][0] ?? null,
+      cabinClassMarketingName:
+        marketing.size === 1 ? ([...marketing][0] ?? null) : null,
+    };
+  }
+
+  return {
+    cabinClass: `mixed (${[...cabins].sort().join(", ")})`,
+    cabinClassMarketingName:
+      marketing.size > 0 ? [...marketing].sort().join(", ") : null,
+  };
+}
+
 export function normalizeDuffelOffer(raw: DuffelOfferRaw): NormalizedFlightOffer {
   const slices: NormalizedFlightSlice[] = (raw.slices ?? []).map((slice) => {
-    const segments: NormalizedFlightSegment[] = (slice.segments ?? []).map((segment) => ({
-      id: segment.id ?? "",
-      origin: segment.origin?.iata_code ?? null,
-      destination: segment.destination?.iata_code ?? null,
-      departingAt: segment.departing_at ?? null,
-      arrivingAt: segment.arriving_at ?? null,
-      duration: segment.duration ?? null,
-      marketingCarrier: segment.marketing_carrier?.iata_code ?? null,
-      operatingCarrier: segment.operating_carrier?.iata_code ?? null,
-      flightNumber: segment.marketing_carrier_flight_number ?? null,
-      aircraft: segment.aircraft?.name ?? null,
-    }));
+    const segments: NormalizedFlightSegment[] = (slice.segments ?? []).map((segment) => {
+      const firstPax = segment.passengers?.[0];
+      return {
+        id: segment.id ?? "",
+        origin: segment.origin?.iata_code ?? null,
+        destination: segment.destination?.iata_code ?? null,
+        departingAt: segment.departing_at ?? null,
+        arrivingAt: segment.arriving_at ?? null,
+        duration: segment.duration ?? null,
+        marketingCarrier: segment.marketing_carrier?.iata_code ?? null,
+        operatingCarrier: segment.operating_carrier?.iata_code ?? null,
+        flightNumber: segment.marketing_carrier_flight_number ?? null,
+        aircraft: segment.aircraft?.name ?? null,
+        cabinClass: firstPax?.cabin_class ?? null,
+        cabinClassMarketingName: firstPax?.cabin_class_marketing_name ?? null,
+      };
+    });
 
     return {
       id: slice.id ?? "",
@@ -207,12 +289,27 @@ export function normalizeDuffelOffer(raw: DuffelOfferRaw): NormalizedFlightOffer
         null,
       duration: slice.duration ?? null,
       stops: Math.max(0, segments.length - 1),
+      fareBrandName: slice.fare_brand_name ?? null,
       segments,
     };
   });
 
   const stops = slices.reduce((sum, slice) => sum + slice.stops, 0);
   const duration = slices.map((s) => s.duration).filter(Boolean).join("+") || null;
+  const cabin = extractCabinClass(raw);
+  const ownerCode = raw.owner?.iata_code ?? null;
+
+  const payment = raw.payment_requirements
+    ? {
+        requiresInstantPayment:
+          typeof raw.payment_requirements.requires_instant_payment === "boolean"
+            ? raw.payment_requirements.requires_instant_payment
+            : null,
+        paymentRequiredBy: raw.payment_requirements.payment_required_by ?? null,
+        priceGuaranteeExpiresAt:
+          raw.payment_requirements.price_guarantee_expires_at ?? null,
+      }
+    : null;
 
   return {
     id: raw.id ?? "",
@@ -220,9 +317,10 @@ export function normalizeDuffelOffer(raw: DuffelOfferRaw): NormalizedFlightOffer
     totalCurrency: raw.total_currency ?? "USD",
     taxAmount: raw.tax_amount ?? null,
     baseAmount: raw.base_amount ?? null,
-    cabinClass: raw.cabin_class ?? null,
+    cabinClass: cabin.cabinClass,
+    cabinClassMarketingName: cabin.cabinClassMarketingName,
     airline: {
-      iataCode: raw.owner?.iata_code ?? null,
+      iataCode: ownerCode,
       name: raw.owner?.name ?? null,
       logoLockupUrl: raw.owner?.logo_lockup_url ?? null,
       logoSymbolUrl: raw.owner?.logo_symbol_url ?? null,
@@ -239,10 +337,12 @@ export function normalizeDuffelOffer(raw: DuffelOfferRaw): NormalizedFlightOffer
         raw.conditions?.change_before_departure ?? null,
       ),
     },
+    paymentRequirements: payment,
     expiresAt: raw.expires_at ?? null,
     rawPassengerIds: (raw.passengers ?? [])
       .map((p) => p.id)
       .filter((id): id is string => Boolean(id)),
+    isTestInventory: ownerCode === "ZZ",
   };
 }
 
@@ -287,7 +387,9 @@ export function flightSearchCacheKey(input: FlightSearchInput): string {
   const sliceKey = input.slices
     .map((s) => `${s.origin}-${s.destination}-${s.departureDate}`)
     .join(",");
-  const paxKey = input.passengers.map((p) => p.type).join(",");
+  const paxKey = input.passengers
+    .map((p) => (typeof p.age === "number" ? `${p.type}:${p.age}` : p.type))
+    .join(",");
   return normalizeCacheKey([
     "duffel",
     "flights",
@@ -297,6 +399,58 @@ export function flightSearchCacheKey(input: FlightSearchInput): string {
     input.cabinClass ?? "economy",
     input.maxConnections ?? "any",
   ]);
+}
+
+export async function searchDuffelPlaces(query: string): Promise<
+  Array<{
+    type: string;
+    name: string;
+    iataCode: string | null;
+    iataCityCode: string | null;
+    iataCountryCode: string | null;
+    cityName: string | null;
+    airportCodes: string[];
+    latitude: number | null;
+    longitude: number | null;
+  }>
+> {
+  if (!isDuffelConfigured()) {
+    throw new Error("DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
+  }
+
+  const key = normalizeCacheKey(["geo", "duffel", "places", query]);
+  return cacheGetOrSet(key, PLACES_CACHE_TTL, async () => {
+    const response = await duffelRequest<{
+      data?: Array<{
+        type?: string;
+        name?: string;
+        iata_code?: string | null;
+        iata_city_code?: string | null;
+        iata_country_code?: string | null;
+        city_name?: string | null;
+        latitude?: number | null;
+        longitude?: number | null;
+        airports?: Array<{ iata_code?: string | null }>;
+        city?: { name?: string | null; iata_code?: string | null } | null;
+      }>;
+    }>("/places/suggestions", {
+      query: { query },
+    });
+
+    return (response.data ?? []).map((place) => ({
+      type: place.type ?? "unknown",
+      name: place.name ?? query,
+      iataCode: place.iata_code ?? null,
+      iataCityCode: place.iata_city_code ?? null,
+      iataCountryCode: place.iata_country_code ?? null,
+      cityName: place.city_name ?? place.city?.name ?? null,
+      airportCodes: (place.airports ?? [])
+        .map((a) => a.iata_code)
+        .filter((code): code is string => Boolean(code)),
+      latitude: typeof place.latitude === "number" ? place.latitude : null,
+      longitude: typeof place.longitude === "number" ? place.longitude : null,
+    }));
+  });
 }
 
 export async function searchFlights(
@@ -321,7 +475,9 @@ export async function searchFlights(
               destination: slice.destination.toUpperCase(),
               departure_date: slice.departureDate,
             })),
-            passengers: input.passengers.map((p) => ({ type: p.type })),
+            passengers: input.passengers.map((p) =>
+              typeof p.age === "number" ? { type: p.type, age: p.age } : { type: p.type },
+            ),
             cabin_class: input.cabinClass ?? "economy",
             ...(typeof input.maxConnections === "number"
               ? { max_connections: input.maxConnections }
@@ -343,7 +499,10 @@ export async function getFlightOffer(
     throw new Error("DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
   }
 
-  const key = normalizeCacheKey(["duffel", "offer", offerId]);
+  // Offer IDs are case-sensitive (verified mixed case).
+  const key = normalizeCacheKey(["duffel", "offer", offerId], {
+    preserveCase: true,
+  });
   return cacheGetOrSet(key, OFFER_CACHE_TTL, async () => {
     const response = await duffelRequest<{ data?: DuffelOfferRaw }>(
       `/air/offers/${encodeURIComponent(offerId)}`,
@@ -365,7 +524,9 @@ export async function getSeatMaps(offerId: string): Promise<unknown[]> {
     throw new Error("DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
   }
 
-  const key = normalizeCacheKey(["duffel", "seat-maps", offerId]);
+  const key = normalizeCacheKey(["duffel", "seat-maps", offerId], {
+    preserveCase: true,
+  });
   return cacheGetOrSet(key, SEAT_MAP_CACHE_TTL, async () => {
     const response = await duffelRequest<{ data?: unknown[] }>("/air/seat_maps", {
       timeoutMs: SEARCH_TIMEOUT_MS,
