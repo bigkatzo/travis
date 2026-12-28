@@ -188,13 +188,22 @@ function apiTripToHub(row: ApiTrip): HubTrip {
   };
 }
 
+async function fetchApiTrips(): Promise<HubTrip[]> {
+  try {
+    const res = await fetch("/api/trips", { cache: "no-store" });
+    const json = (await res.json()) as { ok?: boolean; trips?: ApiTrip[] };
+    return res.ok && json.ok && Array.isArray(json.trips) ? json.trips.map(apiTripToHub) : [];
+  } catch {
+    return [];
+  }
+}
+
 function AppHomePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { data: session } = useSession();
   const {
     ready,
-    currentUser,
     myTrips,
     markSplashSeen,
     store,
@@ -206,29 +215,13 @@ function AppHomePage() {
   const [splashDone, setSplashDone] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
   const [apiTrips, setApiTrips] = useState<HubTrip[]>([]);
-  const [apiLoading, setApiLoading] = useState(true);
 
-  const signedIn = Boolean(session?.user || currentUser);
+  const signedIn = Boolean(session?.user);
 
-  const loadApiTrips = useCallback(async () => {
-    setApiLoading(true);
-    try {
-      const res = await fetch("/api/trips", { cache: "no-store" });
-      const json = (await res.json()) as {
-        ok?: boolean;
-        trips?: ApiTrip[];
-      };
-      if (res.ok && json.ok && Array.isArray(json.trips)) {
-        setApiTrips(json.trips.map(apiTripToHub));
-      } else {
-        setApiTrips([]);
-      }
-    } catch {
-      setApiTrips([]);
-    } finally {
-      setApiLoading(false);
-    }
-  }, []);
+  const loadApiTrips = useCallback(
+    () => fetchApiTrips().then(setApiTrips),
+    [],
+  );
 
   const onSplashDone = useCallback(() => {
     markSplashSeen();
@@ -238,6 +231,7 @@ function AppHomePage() {
   const onPullRefresh = useCallback(async () => {
     reloadFromStorage();
     await loadApiTrips();
+    // Brief pause so the spinner reads as intentional, not a flash.
     await new Promise((r) => setTimeout(r, 420));
   }, [reloadFromStorage, loadApiTrips]);
 
@@ -258,13 +252,20 @@ function AppHomePage() {
   }, [ready, store.splashSeenAt]);
 
   useEffect(() => {
+    // Seed demo trip for signed-in and unsigned visitors so Join / try paths work.
     if (ready) ensureSeedTrip();
   }, [ready, ensureSeedTrip]);
 
   useEffect(() => {
-    if (!ready || !splashDone) return;
-    void loadApiTrips();
-  }, [ready, splashDone, loadApiTrips]);
+    if (!ready) return;
+    let active = true;
+    void fetchApiTrips().then((rows) => {
+      if (active) setApiTrips(rows);
+    });
+    return () => {
+      active = false;
+    };
+  }, [ready]);
 
   useEffect(() => {
     if (!ready || !splashDone) return;
@@ -278,6 +279,8 @@ function AppHomePage() {
     }
   }, [ready, splashDone, searchParams, router]);
 
+  // Taste-first: never hard-redirect /app to auth. Sign-in stays optional
+  // (header button) so visitors can create, join, and try trips immediately.
   const hubTrips = useMemo(() => {
     const out: HubTrip[] = [];
     const seenCodes = new Set<string>();
@@ -298,6 +301,13 @@ function AppHomePage() {
       invitePinEnabled: false,
       createdAt: new Date().toISOString(),
     };
+    for (const row of apiTrips) {
+      const code = row.trip.shareCode;
+      if (!code || code === MADRID_SHARE_CODE || seenCodes.has(code)) continue;
+      seenCodes.add(code);
+      out.push(row);
+    }
+
     out.push({
       trip: madridTrip,
       members: getMembers(MADRID_DEMO.id).map((m) => ({
@@ -309,13 +319,6 @@ function AppHomePage() {
       source: "demo",
     });
     seenCodes.add(MADRID_SHARE_CODE);
-
-    for (const row of apiTrips) {
-      const code = row.trip.shareCode;
-      if (!code || seenCodes.has(code)) continue;
-      seenCodes.add(code);
-      out.push(row);
-    }
 
     // Local demo-store trips (non-Madrid) for unsigned preview fallbacks.
     for (const t of myTrips()) {
@@ -409,20 +412,14 @@ function AppHomePage() {
           </div>
         </header>
 
-        {apiLoading && trips.length === 0 ? (
-          <section className="flex-1">
-            <h1 className="mb-4 font-display text-xl font-bold tracking-tight lg:mb-6 lg:text-3xl xl:text-4xl">
-              Trips
-            </h1>
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
-              <TripCardSkeleton />
-              <TripCardSkeleton />
-            </div>
-          </section>
-        ) : trips.length === 0 ? (
+        {trips.length === 0 ? (
           <section className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-10 text-center lg:py-16">
             <Travis size={96} expression="waiting" pose="hover" />
             <h1 className="mt-5 font-display text-2xl font-bold tracking-tight">No trips yet</h1>
+            {/*
+              Avoid flex-1 in a column: it sets flex-basis:0% and can collapse h-12
+              into a flat strip on iOS. Use w-full + min-h-12 + py for a solid 48px pill.
+            */}
             <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
               <button
                 type="button"

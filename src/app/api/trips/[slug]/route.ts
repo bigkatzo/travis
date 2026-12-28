@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { type NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, requireDb } from "@/db";
 import { MADRID_SHARE_CODE, codesMatch } from "@/lib/share-code";
+import { resolveTripActor } from "@/lib/trips/actor";
 import { loadTripExploreBySlug } from "@/lib/trips/persist";
 
 const HEADERS = { "Cache-Control": "no-store" };
@@ -15,7 +16,7 @@ const HEADERS = { "Cache-Control": "no-store" };
  * `/api/trips/[slug]/ledger` and `/api/trips/[slug]/claim`.
  */
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ slug: string }> },
 ) {
   await connection();
@@ -30,7 +31,7 @@ export async function GET(
   }
 
   // Madrid demo stays on static plan data.js; do not 404 or invent a DB row.
-  if (codesMatch(slug, MADRID_SHARE_CODE)) {
+  if (codesMatch(slug, MADRID_SHARE_CODE) || slug.toLowerCase() === "rafa-maia-madrid-2027") {
     return NextResponse.json(
       {
         ok: true,
@@ -54,7 +55,8 @@ export async function GET(
   }
 
   try {
-    const payload = await loadTripExploreBySlug(requireDb(), slug);
+    const { userId, guest } = await resolveTripActor(request);
+    const payload = await loadTripExploreBySlug(requireDb(), slug, [userId, guest?.guestId]);
     if (!payload) {
       return NextResponse.json(
         { ok: false, error: "Trip not found" },

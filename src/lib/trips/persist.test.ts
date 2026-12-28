@@ -1,23 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { schema } from "@/db";
 import {
   exploreItemsToLivePayload,
   recommendationsToExploreItems,
   type TripPlanSnapshot,
 } from "./explore-persist";
 import {
+  TripInputError,
+  createTripWithCaptain,
+  listTripsForActor,
+  loadTripExploreBySlug,
   normalizeExploreItemsBody,
-  shareCodesCollide,
+  parseCreateTripBody,
 } from "./persist";
 import type { TripQueryPlan } from "@/lib/ai/trip-planner";
 import type { NormalizedFlightOffer } from "@/lib/providers/duffel";
 import type { NormalizedStayOption } from "@/lib/providers/nuitee";
-
-const {
-  createTripWithCaptain,
-  listTripsForActor,
-  loadTripExploreBySlug,
-  ensureGuestOwnerUser,
-} = await import("./persist");
 
 function samplePlan(overrides: Partial<TripQueryPlan> = {}): TripQueryPlan {
   return {
@@ -361,7 +359,7 @@ describe("exploreItemsToLivePayload", () => {
           displayName: "You",
           role: "captain",
           avatarUrl: null,
-          userId: "g1",
+          partySize: 2,
         },
       ],
       exploreItems: items.map((item, i) => ({
@@ -385,188 +383,167 @@ describe("exploreItemsToLivePayload", () => {
   });
 });
 
-describe("shareCodesCollide", () => {
-  it("matches canonical share codes ignoring case and hyphens", () => {
-    expect(shareCodesCollide("mad-9k4x7p2q", "MAD9K4X7P2Q")).toBe(true);
-    expect(shareCodesCollide("mad-9k4x7p2q", "trp-abcdef12")).toBe(false);
+function snapshot(flights: NormalizedFlightOffer[], stays: NormalizedStayOption[] = []): TripPlanSnapshot {
+  return {
+    plan: samplePlan(),
+    recommendations: {
+      flights: {
+        best_overall: flights,
+        cheapest: [...flights].reverse(),
+        fastest_nonstop: [],
+        best_refundable_value: [],
+      },
+      stays: { best_overall: stays, cheapest: stays, best_refundable_value: [] },
+      places: [],
+      perPerson: { cheapestFlight: 150, cheapestStay: null, tripEstimate: null },
+    },
+    dateMatrix: [],
+    advocacyHighlights: [],
+  };
+}
+
+/** Minimal chainable Drizzle stand-in keyed by table. */
+function fakeDb(rows: Map<unknown, unknown[]> = new Map()) {
+  const inserts: Array<{ table: unknown; values: unknown }> = [];
+  const select = () => ({
+    from: (table: unknown) => {
+      const result = rows.get(table) ?? [];
+      const chain = {
+        where: () => chain,
+        orderBy: () => chain,
+        limit: async () => result,
+        then: (resolve: (v: unknown[]) => unknown, reject?: (e: unknown) => unknown) =>
+          Promise.resolve(result).then(resolve, reject),
+      };
+      return chain;
+    },
+  });
+  const insert = (table: unknown) => ({
+    values: (values: unknown) => {
+      inserts.push({ table, values });
+      const list = (Array.isArray(values) ? values : [values]) as Record<string, unknown>[];
+      return {
+        onConflictDoNothing: async () => undefined,
+        returning: async () =>
+          list.map((v, i) => ({ id: `row-${inserts.length}-${i}`, createdAt: new Date(), ...v })),
+      };
+    },
+  });
+  const tx = { select, insert, update: vi.fn() };
+  const db = { ...tx, transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)) };
+  return { db, inserts };
+}
+
+describe("parseCreateTripBody", () => {
+  it("accepts explore_items and a plan snapshot", () => {
+    const input = parseCreateTripBody({
+      name: "Weekend",
+      currency: "eur",
+      explore_items: [{ category: "stay", title: "Hotel", price_minor: 1200.4 }],
+      plan: samplePlan(),
+      dateMatrix: [],
+    });
+    expect(input.title).toBe("Weekend");
+    expect(input.currency).toBe("EUR");
+    expect(input.exploreItems?.[0]?.priceMinor).toBe(1200);
+    expect(input.metadata?.dateMatrix).toEqual([]);
+  });
+
+  it("rejects malformed input", () => {
+    expect(() => parseCreateTripBody(null)).toThrow(TripInputError);
+    expect(() => parseCreateTripBody({ startDate: "2027-02-31" })).toThrow(TripInputError);
+    expect(() => parseCreateTripBody({ startDate: "2027-05-02", endDate: "2027-05-01" })).toThrow(TripInputError);
+    expect(() => parseCreateTripBody({ currency: "dollars" })).toThrow(TripInputError);
+    expect(() => parseCreateTripBody({ recommendations: {} })).toThrow(TripInputError);
   });
 });
 
 describe("createTripWithCaptain persistence", () => {
-  const insertTrip = vi.fn();
-  const insertMember = vi.fn();
-  const insertExplore = vi.fn();
-  const insertUser = vi.fn();
-  const selectUser = vi.fn();
-  const selectSlugs = vi.fn();
-  const selectSlugHit = vi.fn();
+  beforeEach(() => vi.clearAllMocks());
 
-  const tx = {
-    select: vi.fn((cols?: unknown) => {
-      if (cols && typeof cols === "object" && "slug" in (cols as object)) {
-        return {
-          from: () => ({
-            limit: async () => selectSlugs(),
-          }),
-        };
-      }
-      if (cols && typeof cols === "object" && "id" in (cols as object)) {
-        return {
-          from: () => ({
-            where: () => ({
-              limit: async () => selectSlugHit(),
-            }),
-          }),
-        };
-      }
-      return {
-        from: () => ({
-          where: () => ({
-            limit: async () => selectUser(),
-          }),
-        }),
-      };
-    }),
-    insert: vi.fn((table: { [key: string]: unknown }) => {
-      const name = String(
-        (table as { [symbol: symbol]: { name?: string } })[
-          Object.getOwnPropertySymbols(table)[0] || Symbol()
-        ]?.name || "",
-      );
-      // Fall back on call order: user (optional) → trips → members → explore
-      return {
-        values: (vals: unknown) => ({
-          returning: async () => {
-            if (Array.isArray(vals)) {
-              insertExplore(vals);
-              return vals.map((v, i) => ({
-                id: `ei-${i}`,
-                tripId: "trip-1",
-                ...(v as object),
-              }));
-            }
-            const row = vals as Record<string, unknown>;
-            if (row.email) {
-              insertUser(row);
-              return [{ ...row, createdAt: new Date(), updatedAt: new Date() }];
-            }
-            if (row.slug) {
-              insertTrip(row);
-              return [
-                {
-                  id: "trip-1",
-                  createdAt: new Date(),
-                  updatedAt: new Date(),
-                  ...row,
-                },
-              ];
-            }
-            if (row.role === "captain") {
-              insertMember(row);
-              return [
-                {
-                  id: "member-1",
-                  createdAt: new Date(),
-                  updatedAt: new Date(),
-                  ...row,
-                },
-              ];
-            }
-            insertUser(row);
-            return [{ ...row, createdAt: new Date(), updatedAt: new Date() }];
-          },
-        }),
-      };
-    }),
-    update: vi.fn(() => ({
-      set: () => ({
-        where: () => ({
-          returning: async () => [],
-        }),
-      }),
-    })),
-  };
-
-  const db = {
-    transaction: async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
-  };
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    selectUser.mockResolvedValue([]);
-    selectSlugs.mockResolvedValue([]);
-    selectSlugHit.mockResolvedValue([]);
-  });
-
-  it("creates trip + captain for a guest and persists explore items", async () => {
-    const flight = sampleFlight("flt-live", "300");
+  it("creates trip + captain for a guest and persists explore items in one transaction", async () => {
+    const { db, inserts } = fakeDb();
+    const guestId = "33333333-3333-3333-3333-333333333333";
     const result = await createTripWithCaptain(
       db as never,
-      { kind: "guest", guestId: "33333333-3333-3333-3333-333333333333", displayName: "Noy" },
-      {
-        title: "Madrid weekend",
-        destination: "Madrid",
-        planSnapshot: {
-          plan: samplePlan(),
-          recommendations: {
-            flights: {
-              best_overall: [flight],
-              cheapest: [flight],
-              fastest_nonstop: [],
-              best_refundable_value: [],
-            },
-            stays: {
-              best_overall: [],
-              cheapest: [],
-              best_refundable_value: [],
-            },
-            places: [],
-            perPerson: {
-              cheapestFlight: 150,
-              cheapestStay: null,
-              tripEstimate: null,
-            },
-          },
-          dateMatrix: [],
-          advocacyHighlights: [],
-        },
-      },
+      { kind: "guest", guestId, displayName: "Noy" },
+      { title: "Madrid weekend", destination: "Madrid", planSnapshot: snapshot([sampleFlight("flt-live", "300")]) },
     );
-
-    expect(insertUser).toHaveBeenCalled();
-    expect(insertTrip).toHaveBeenCalled();
-    expect(insertMember).toHaveBeenCalledWith(
-      expect.objectContaining({
-        role: "captain",
-        displayName: "Noy",
-        userId: "33333333-3333-3333-3333-333333333333",
-      }),
-    );
-    expect(insertExplore).toHaveBeenCalled();
-    expect(result.trip.slug).toMatch(
-      /^[23456789abcdefghjkmnpqrstuvwxyz]{3}-[23456789abcdefghjkmnpqrstuvwxyz]{8}$/,
-    );
-    expect(result.member.role).toBe("captain");
-    expect(result.exploreItems.length).toBeGreaterThan(0);
+    expect(db.transaction).toHaveBeenCalledTimes(1);
+    expect(inserts.map((i) => i.table)).toEqual([schema.user, schema.trips, schema.tripMembers, schema.exploreItems]);
+    expect(result.trip.slug).toMatch(/^[a-z]{3}-[23456789abcdefghjkmnpqrstuvwxyz]{8}$/);
+    expect(result.trip.startDate).toBe("2027-05-25");
+    expect(result.trip.metadata).not.toHaveProperty("guestOwnerId");
+    expect(result.member).toMatchObject({ role: "captain", displayName: "Noy", userId: guestId, partySize: 2 });
+    expect(result.exploreItems).toHaveLength(1);
   });
 
   it("creates trip for a signed-in user without minting a guest user", async () => {
-    await createTripWithCaptain(
+    const { db, inserts } = fakeDb();
+    const result = await createTripWithCaptain(
       db as never,
       { kind: "user", userId: "user_abc", displayName: "Arik" },
-      { title: "Ski trip", destination: "Chamonix" },
+      { title: "Ski trip", destination: "Chamonix", exploreItems: [{ category: "activity", title: "Ski", metadata: {} }] },
     );
-    expect(insertUser).not.toHaveBeenCalled();
-    expect(insertMember).toHaveBeenCalledWith(
-      expect.objectContaining({
-        role: "captain",
-        userId: "user_abc",
-      }),
-    );
+    expect(inserts.some((i) => i.table === schema.user)).toBe(false);
+    expect(result.member).toMatchObject({ role: "captain", userId: "user_abc" });
+    expect(result.exploreItems[0]?.title).toBe("Ski");
+  });
+
+  it("refuses to reuse a real account as a guest owner", async () => {
+    const { db } = fakeDb(new Map([[schema.user, [{ id: "x", email: "real@example.com", name: "R" }]]]));
+    await expect(
+      createTripWithCaptain(db as never, { kind: "guest", guestId: "x", displayName: "G" }, {}),
+    ).rejects.toThrow("Guest identity conflict");
   });
 });
 
-// Keep unused imports referenced for type-only clarity in IDE.
-void ensureGuestOwnerUser;
-void listTripsForActor;
-void loadTripExploreBySlug;
+describe("trip loaders", () => {
+  const tripRow = {
+    id: "trip-1",
+    slug: "mad-abcdefgh",
+    title: "Madrid",
+    destination: "Madrid",
+    startDate: "2027-05-25",
+    endDate: "2027-06-01",
+    currency: "USD",
+    status: "planning",
+    ownerUserId: "guest-1",
+    createdAt: new Date("2026-12-01T00:00:00Z"),
+    metadata: { coverImageUrl: "/images/trips/a.jpg", intakeRawText: "private", dateMatrix: [] },
+  };
+  const memberRow = { id: "m1", tripId: "trip-1", userId: "guest-1", displayName: "Noy", role: "captain", avatarUrl: null, partySize: 2 };
+
+  it("lists trips for the actor with share codes and members", async () => {
+    const { db } = fakeDb(new Map<unknown, unknown[]>([[schema.trips, [tripRow]], [schema.tripMembers, [memberRow]]]));
+    const trips = await listTripsForActor(db as never, { guestId: "guest-1" });
+    expect(trips).toHaveLength(1);
+    expect(trips[0]).toMatchObject({ shareCode: "mad-abcdefgh", role: "captain", coverImageUrl: "/images/trips/a.jpg" });
+    expect(trips[0]?.members[0]?.displayName).toBe("Noy");
+    expect(await listTripsForActor(db as never, {})).toEqual([]);
+  });
+
+  it("loads a trip by share code with ordered buckets and no private fields", async () => {
+    const items = recommendationsToExploreItems(snapshot([sampleFlight("a", "500"), sampleFlight("b", "300")]))
+      .map((item, i) => ({ id: `e${i}`, ...item }))
+      .reverse();
+    const { db } = fakeDb(new Map<unknown, unknown[]>([
+      [schema.trips, [tripRow]],
+      [schema.tripMembers, [memberRow]],
+      [schema.exploreItems, items],
+    ]));
+    const payload = await loadTripExploreBySlug(db as never, "MADABCDEFGH", ["guest-1"]);
+    expect(payload?.trip.shareCode).toBe("mad-abcdefgh");
+    expect(payload?.viewerMemberId).toBe("m1");
+    expect(payload?.members[0]).not.toHaveProperty("userId");
+    expect(payload?.trip.metadata).not.toHaveProperty("intakeRawText");
+    expect(payload?.flights.map((f) => f.id)).toEqual(["flt-a", "flt-b"]);
+    expect(payload?.buckets.flights.best_overall).toEqual(["flt-a", "flt-b"]);
+    expect(payload?.buckets.flights.cheapest).toEqual(["flt-b", "flt-a"]);
+  });
+
+  it("returns null for an unknown trip", async () => {
+    const { db } = fakeDb();
+    expect(await loadTripExploreBySlug(db as never, "zzz-abcdefgh")).toBeNull();
+  });
+});

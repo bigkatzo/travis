@@ -24,5 +24,9 @@ describe("safeNextPath", () => {
     expect(safeNextPath("/https://evil.example")).toBe("/app");
     expect(safeNextPath("app")).toBe("/app");
     expect(safeNextPath("javascript:alert(1)")).toBe("/app");
+    expect(safeNextPath("/\t/evil.example")).toBe("/app");
+    expect(safeNextPath("/%2F/evil.example")).toBe("/app");
+    expect(safeNextPath("/%5Cevil.example")).toBe("/app");
+    expect(safeNextPath("/app?to=https://evil.example")).toBe("/app");
   });
 });

@@ -1,20 +1,25 @@
 /**
  * Postgres trip create / list / load for Wave 1 guest-captain wiring.
  */
-import { desc, eq, inArray } from "drizzle-orm";
+import { asc, desc, eq, inArray } from "drizzle-orm";
+import { TripQueryPlanSchema } from "@/lib/ai/schemas";
 import type { TravisDb, TravisTx } from "@/db";
 import { schema } from "@/db";
-import { generateShareCode, shareCodeMatchKey } from "@/lib/share-code";
+import { GUEST_EMAIL_DOMAIN } from "@/lib/guest-session";
+import { generateShareCode } from "@/lib/share-code";
 import { resolveTripBySlugOrId } from "@/lib/trips/access";
 import {
   exploreItemsToLivePayload,
+  planSnapshotMetadata,
   recommendationsToExploreItems,
   type ExploreItemInsert,
   type LiveExplorePayload,
   type TripPlanSnapshot,
 } from "@/lib/trips/explore-persist";
 
-const GUEST_EMAIL_DOMAIN = "guests.travis.local";
+const MAX_EXPLORE_ITEMS = 120;
+
+export class TripInputError extends Error {}
 
 export type CreateTripInput = {
   title?: string;
@@ -45,69 +50,57 @@ function guestEmailFor(guestId: string): string {
 }
 
 /**
- * Ensure a shadow Better Auth user exists so trips.owner_user_id FK stays valid
- * for zero-wall guest captains.
+ * Ensure a shadow user row exists so the trips.owner_user_id FK stays valid
+ * for zero-wall guest captains. The .invalid domain can never receive mail.
  */
 export async function ensureGuestOwnerUser(
   tx: TravisTx,
   guestId: string,
   displayName: string,
-): Promise<typeof schema.user.$inferSelect> {
+): Promise<void> {
+  const name = displayName.trim() || "Guest";
+  const email = guestEmailFor(guestId);
   const [existing] = await tx
     .select()
     .from(schema.user)
     .where(eq(schema.user.id, guestId))
     .limit(1);
   if (existing) {
-    if (displayName.trim() && existing.name !== displayName.trim()) {
-      const [updated] = await tx
+    if (existing.email !== email) throw new Error("Guest identity conflict");
+    if (existing.name !== name) {
+      await tx
         .update(schema.user)
-        .set({ name: displayName.trim(), updatedAt: new Date() })
+        .set({ name, updatedAt: new Date() })
         .where(eq(schema.user.id, guestId))
         .returning();
-      return updated ?? existing;
     }
-    return existing;
+    return;
   }
-
-  const [created] = await tx
+  await tx
     .insert(schema.user)
-    .values({
-      id: guestId,
-      name: displayName.trim() || "Guest",
-      email: guestEmailFor(guestId),
-      emailVerified: false,
-    })
-    .returning();
-  return created;
+    .values({ id: guestId, name, email, emailVerified: false })
+    .onConflictDoNothing();
 }
 
-async function mintUniqueShareCode(
-  tx: TravisTx,
-  label?: string | null,
-): Promise<string> {
-  const existingRows = await tx
-    .select({ slug: schema.trips.slug })
-    .from(schema.trips)
-    .limit(500);
-  const existing = existingRows.map((r) => r.slug);
+async function mintUniqueShareCode(tx: TravisTx, label?: string | null): Promise<string> {
+  const taken: string[] = [];
   for (let attempt = 0; attempt < 8; attempt++) {
-    const code = generateShareCode({
-      label: label || undefined,
-      existing,
-    });
+    const code = generateShareCode({ label: label || undefined, existing: taken });
     const [hit] = await tx
       .select({ id: schema.trips.id })
       .from(schema.trips)
       .where(eq(schema.trips.slug, code))
       .limit(1);
     if (!hit) return code;
-    existing.push(code);
+    taken.push(code);
   }
-  return generateShareCode({
-    label: label || undefined,
-    existing: [...existing, crypto.randomUUID()],
-  });
+  throw new Error("Could not mint a unique share code");
+}
+
+/** Heuristic plans can return lowercase place names such as "rome". */
+function titleCaseIfLower(value: string): string {
+  if (value !== value.toLowerCase()) return value;
+  return value.replace(/(^|[\s-])(\p{L})/gu, (_, sep: string, ch: string) => sep + ch.toUpperCase());
 }
 
 export async function createTripWithCaptain(
@@ -115,54 +108,42 @@ export async function createTripWithCaptain(
   actor: CreateTripActor,
   input: CreateTripInput,
 ): Promise<CreatedTripResult> {
-  const title =
-    input.title?.trim() ||
-    input.destination?.split(",")[0]?.trim() ||
-    "Trip";
-  const destination = input.destination?.trim() || null;
-  const currency = (input.currency || "USD").toUpperCase();
-  const displayName =
-    actor.displayName.trim() ||
-    (actor.kind === "guest" ? "Guest" : "Captain");
-
-  const exploreFromPlan = input.planSnapshot
-    ? recommendationsToExploreItems(input.planSnapshot)
-    : [];
-  const exploreItems = [
-    ...exploreFromPlan,
-    ...(input.exploreItems || []),
-  ];
-
   const metadata: Record<string, unknown> = {
     ...(input.metadata || {}),
+    ...(input.planSnapshot ? planSnapshotMetadata(input.planSnapshot) : {}),
   };
+  delete metadata.guestOwnerId;
+  const parsedPlan = metadata.plan ? TripQueryPlanSchema.safeParse(metadata.plan) : null;
+  const plan = parsedPlan?.success ? parsedPlan.data : null;
+  if (metadata.plan && !plan) throw new TripInputError("Invalid trip plan");
+
+  const rawDestination = input.destination?.trim() || plan?.destination.label || null;
+  const destination = rawDestination ? titleCaseIfLower(rawDestination) : null;
+  const title = titleCaseIfLower(input.title?.trim() || destination?.split(",")[0]?.trim() || "Trip");
+  const currency = (input.currency || plan?.currency || "USD").toUpperCase();
+  const displayName = actor.displayName.trim() || (actor.kind === "guest" ? "Guest" : "Captain");
+  const startDate = input.startDate || plan?.dates.anchorDepart || null;
+  const endDate = input.endDate || plan?.dates.anchorReturn || null;
+  if (startDate && endDate && endDate < startDate) {
+    throw new TripInputError("endDate must be on or after startDate");
+  }
+
+  let fromPlan: ExploreItemInsert[] = [];
   if (input.planSnapshot) {
-    metadata.plan = input.planSnapshot.plan;
-    metadata.dateMatrix = input.planSnapshot.dateMatrix;
-    metadata.advocacyHighlights = input.planSnapshot.advocacyHighlights;
-    metadata.perPerson = input.planSnapshot.recommendations.perPerson;
+    try {
+      fromPlan = recommendationsToExploreItems(input.planSnapshot);
+    } catch {
+      throw new TripInputError("Invalid recommendations");
+    }
   }
-  if (actor.kind === "guest") {
-    metadata.guestOwnerId = actor.guestId;
-  }
+  const exploreItems = [...fromPlan, ...(input.exploreItems || [])].slice(0, MAX_EXPLORE_ITEMS);
 
   return db.transaction(async (tx) => {
-    let ownerUserId = actor.kind === "user" ? actor.userId : actor.guestId;
+    const ownerUserId = actor.kind === "user" ? actor.userId : actor.guestId;
     if (actor.kind === "guest") {
       await ensureGuestOwnerUser(tx, actor.guestId, displayName);
-      ownerUserId = actor.guestId;
     }
-
     const slug = await mintUniqueShareCode(tx, destination || title);
-    const plan = input.planSnapshot?.plan;
-    const startDate =
-      input.startDate ||
-      plan?.dates.anchorDepart ||
-      null;
-    const endDate =
-      input.endDate ||
-      plan?.dates.anchorReturn ||
-      null;
 
     const [trip] = await tx
       .insert(schema.trips)
@@ -186,7 +167,7 @@ export async function createTripWithCaptain(
         userId: ownerUserId,
         displayName,
         role: "captain",
-        partySize: Math.max(1, plan?.party.travelers || 1),
+        partySize: Math.min(50, Math.max(1, plan?.party.travelers || 1)),
         claimedAt: actor.kind === "user" ? new Date() : null,
       })
       .returning();
@@ -196,7 +177,7 @@ export async function createTripWithCaptain(
       insertedExplore = await tx
         .insert(schema.exploreItems)
         .values(
-          exploreItems.map((item) => ({
+          exploreItems.map((item, index) => ({
             tripId: trip.id,
             category: item.category,
             provider: item.provider ?? null,
@@ -206,7 +187,7 @@ export async function createTripWithCaptain(
             currency: item.currency ?? null,
             cancellationPolicy: item.cancellationPolicy ?? null,
             location: item.location ?? null,
-            metadata: item.metadata || {},
+            metadata: { order: index, ...(item.metadata || {}) },
             createdByMemberId: member.id,
           })),
         )
@@ -325,9 +306,22 @@ export async function listTripsForActor(
   });
 }
 
+/** Keys safe to share with anyone holding the trip link. */
+const PUBLIC_METADATA_KEYS = ["coverImageUrl", "plan", "dateMatrix", "advocacyHighlights", "perPerson"];
+
+function publicMetadata(raw: unknown): Record<string, unknown> {
+  const meta = (raw || {}) as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const key of PUBLIC_METADATA_KEYS) {
+    if (meta[key] !== undefined) out[key] = meta[key];
+  }
+  return out;
+}
+
 export async function loadTripExploreBySlug(
   db: TravisDb,
   rawSlug: string,
+  viewerIds: Array<string | null | undefined> = [],
 ): Promise<LiveExplorePayload | null> {
   const trip = await resolveTripBySlugOrId(db, rawSlug);
   if (!trip) return null;
@@ -336,13 +330,16 @@ export async function loadTripExploreBySlug(
     db
       .select()
       .from(schema.tripMembers)
-      .where(eq(schema.tripMembers.tripId, trip.id)),
+      .where(eq(schema.tripMembers.tripId, trip.id))
+      .orderBy(asc(schema.tripMembers.createdAt)),
     db
       .select()
       .from(schema.exploreItems)
       .where(eq(schema.exploreItems.tripId, trip.id))
-      .orderBy(desc(schema.exploreItems.createdAt)),
+      .orderBy(asc(schema.exploreItems.createdAt)),
   ]);
+
+  const viewer = members.find((m) => m.userId && viewerIds.includes(m.userId));
 
   return exploreItemsToLivePayload({
     trip: {
@@ -354,14 +351,15 @@ export async function loadTripExploreBySlug(
       endDate: trip.endDate,
       currency: trip.currency,
       status: trip.status,
-      metadata: (trip.metadata || {}) as Record<string, unknown>,
+      metadata: publicMetadata(trip.metadata),
     },
+    viewerMemberId: viewer?.id ?? null,
     members: members.map((m) => ({
       id: m.id,
       displayName: m.displayName,
       role: m.role,
       avatarUrl: m.avatarUrl,
-      userId: m.userId,
+      partySize: m.partySize,
     })),
     exploreItems: exploreItems.map((item) => ({
       id: item.id,
@@ -371,64 +369,124 @@ export async function loadTripExploreBySlug(
       title: item.title,
       priceMinor: item.priceMinor,
       currency: item.currency,
-      cancellationPolicy:
-        (item.cancellationPolicy as Record<string, unknown> | null) ?? null,
+      cancellationPolicy: (item.cancellationPolicy as Record<string, unknown> | null) ?? null,
       location: (item.location as Record<string, unknown> | null) ?? null,
       metadata: (item.metadata || {}) as Record<string, unknown>,
     })),
   });
 }
 
-/** Pure helper used by unit tests for slug collision / match keys. */
-export function shareCodesCollide(a: string, b: string): boolean {
-  const ka = shareCodeMatchKey(a);
-  const kb = shareCodeMatchKey(b);
-  return Boolean(ka && kb && ka === kb);
+function text(value: unknown, max: number): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined;
+}
+
+function object(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function currency(value: unknown): string | null {
+  const code = typeof value === "string" ? value.trim().toUpperCase() : "";
+  return /^[A-Z]{3}$/.test(code) ? code : null;
+}
+
+function isoDate(value: unknown, field: string): string | null {
+  if (value == null || value === "") return null;
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+    Number.isNaN(Date.parse(`${value}T00:00:00Z`)) ||
+    new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value
+  ) {
+    throw new TripInputError(`${field} must be YYYY-MM-DD`);
+  }
+  return value;
 }
 
 /** Normalize optional explore_items from a POST body. */
-export function normalizeExploreItemsBody(
-  raw: unknown,
-): ExploreItemInsert[] {
+export function normalizeExploreItemsBody(raw: unknown): ExploreItemInsert[] {
   if (!Array.isArray(raw)) return [];
   const out: ExploreItemInsert[] = [];
-  for (const row of raw) {
-    if (!row || typeof row !== "object") continue;
-    const item = row as Record<string, unknown>;
+  for (const row of raw.slice(0, MAX_EXPLORE_ITEMS)) {
+    const item = object(row);
+    if (!item) continue;
     const category = item.category;
-    if (
-      category !== "flight" &&
-      category !== "stay" &&
-      category !== "activity" &&
-      category !== "food"
-    ) {
+    if (category !== "flight" && category !== "stay" && category !== "activity" && category !== "food") {
       continue;
     }
-    const title = typeof item.title === "string" ? item.title.trim() : "";
+    const title = text(item.title, 200);
     if (!title) continue;
+    const price = item.priceMinor ?? item.price_minor;
     out.push({
       category,
-      provider: typeof item.provider === "string" ? item.provider : null,
-      externalId:
-        typeof item.externalId === "string" ? item.externalId : null,
+      provider: text(item.provider, 60) ?? null,
+      externalId: text(item.externalId ?? item.external_id, 200) ?? null,
       title,
       priceMinor:
-        typeof item.priceMinor === "number" ? item.priceMinor : null,
-      currency: typeof item.currency === "string" ? item.currency : null,
-      cancellationPolicy:
-        item.cancellationPolicy &&
-        typeof item.cancellationPolicy === "object"
-          ? (item.cancellationPolicy as Record<string, unknown>)
+        typeof price === "number" && Number.isFinite(price) && price >= 0 && price < 1e12
+          ? Math.round(price)
           : null,
-      location:
-        item.location && typeof item.location === "object"
-          ? (item.location as Record<string, unknown>)
-          : null,
-      metadata:
-        item.metadata && typeof item.metadata === "object"
-          ? (item.metadata as Record<string, unknown>)
-          : {},
+      currency: currency(item.currency),
+      cancellationPolicy: object(item.cancellationPolicy ?? item.cancellation_policy),
+      location: object(item.location),
+      metadata: object(item.metadata) ?? {},
     });
   }
   return out;
+}
+
+/** Validate and normalize a POST /api/trips body. */
+export function parseCreateTripBody(raw: unknown): CreateTripInput {
+  const body = object(raw);
+  if (!body) throw new TripInputError("Invalid JSON body");
+
+  const metadata = { ...(object(body.metadata) ?? {}) };
+  if (body.plan !== undefined) metadata.plan = body.plan;
+  if (body.dateMatrix !== undefined) metadata.dateMatrix = body.dateMatrix;
+  if (body.advocacyHighlights !== undefined) metadata.advocacyHighlights = body.advocacyHighlights;
+  for (const key of ["dateMatrix", "advocacyHighlights"] as const) {
+    if (metadata[key] !== undefined && !Array.isArray(metadata[key])) {
+      throw new TripInputError(`${key} must be an array`);
+    }
+  }
+  const cover = metadata.coverImageUrl;
+  if (cover !== undefined && !(typeof cover === "string" && /^(\/images\/|https:\/\/)/.test(cover))) {
+    delete metadata.coverImageUrl;
+  }
+
+  let planSnapshot: TripPlanSnapshot | undefined;
+  const recommendations = object(body.recommendations);
+  if (recommendations) {
+    const plan = TripQueryPlanSchema.safeParse(metadata.plan);
+    if (!plan.success) throw new TripInputError("recommendations require a valid plan");
+    planSnapshot = {
+      plan: plan.data,
+      recommendations: recommendations as TripPlanSnapshot["recommendations"],
+      dateMatrix: (metadata.dateMatrix as TripPlanSnapshot["dateMatrix"]) ?? [],
+      advocacyHighlights: (metadata.advocacyHighlights as TripPlanSnapshot["advocacyHighlights"]) ?? [],
+    };
+  }
+
+  if (body.currency != null && !currency(body.currency)) {
+    throw new TripInputError("currency must be an ISO 4217 code");
+  }
+  const startDate = isoDate(body.startDate, "startDate");
+  const endDate = isoDate(body.endDate, "endDate");
+  if (startDate && endDate && endDate < startDate) {
+    throw new TripInputError("endDate must be on or after startDate");
+  }
+
+  return {
+    title: text(body.title ?? body.name, 120),
+    destination: text(body.destination, 160) ?? null,
+    startDate,
+    endDate,
+    currency: currency(body.currency) ?? undefined,
+    displayName: text(body.displayName, 80),
+    status: body.status === "draft" ? "draft" : "planning",
+    metadata,
+    exploreItems: normalizeExploreItemsBody(body.exploreItems ?? body.explore_items),
+    planSnapshot,
+  };
 }

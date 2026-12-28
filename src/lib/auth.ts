@@ -8,7 +8,13 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { emailOTP, magicLink } from "better-auth/plugins";
 import { getDb, isDatabaseConfigured, schema, type TravisDb } from "@/db";
+import { eq } from "drizzle-orm";
 import { sendAuthEmail } from "@/lib/mail";
+import { GUEST_EMAIL_DOMAIN } from "@/lib/guest-session";
+
+function isGuestOwnerEmail(email: string | null | undefined): boolean {
+  return Boolean(email?.toLowerCase().endsWith(`@${GUEST_EMAIL_DOMAIN}`));
+}
 
 export function isAuthConfigured(): boolean {
   return (
@@ -31,6 +37,26 @@ function createAuth(db: TravisDb, secret: string) {
         verification: schema.verification,
       },
     }),
+    databaseHooks: {
+      user: {
+        create: {
+          // Shadow guest owners are created by POST /api/trips only.
+          before: async (user) => !isGuestOwnerEmail(user.email),
+        },
+      },
+      session: {
+        create: {
+          before: async (session) => {
+            const [owner] = await db
+              .select({ email: schema.user.email })
+              .from(schema.user)
+              .where(eq(schema.user.id, session.userId))
+              .limit(1);
+            return !isGuestOwnerEmail(owner?.email);
+          },
+        },
+      },
+    },
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: false,
