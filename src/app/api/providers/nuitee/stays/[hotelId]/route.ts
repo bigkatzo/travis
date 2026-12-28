@@ -6,6 +6,7 @@ import {
   providerOk,
   providerUnavailable,
 } from "@/lib/providers/responses";
+import { enforceIpRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 
 type RouteContext = { params: Promise<{ hotelId: string }> };
 
@@ -13,8 +14,12 @@ type RouteContext = { params: Promise<{ hotelId: string }> };
  * GET /api/providers/nuitee/stays/[hotelId]
  * Hotel details + reviews (sentiment).
  */
-export async function GET(_req: Request, context: RouteContext) {
+export async function GET(req: Request, context: RouteContext) {
   await connection();
+
+  const limited = await enforceIpRateLimit(req, RATE_LIMITS.providers);
+  if (limited) return limited;
+
 
   if (!isNuiteeConfigured()) {
     return providerUnavailable(

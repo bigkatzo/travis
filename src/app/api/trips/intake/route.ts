@@ -1,4 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { connection, type NextRequest, NextResponse } from "next/server";
+import {
+  enforceIpRateLimit,
+  RATE_LIMITS,
+} from "@/lib/security/rate-limit";
 import { runIntakeTurn } from "@/lib/trips/intake-engine";
 import type {
   IntakeTurnRequest,
@@ -18,6 +22,20 @@ export async function OPTIONS() {
 }
 
 export async function POST(req: NextRequest) {
+  await connection();
+
+  const limited = await enforceIpRateLimit(req, RATE_LIMITS.intakeChat);
+  if (limited) {
+    const headers = new Headers(limited.headers);
+    for (const [key, value] of Object.entries(corsHeaders())) {
+      headers.set(key, value);
+    }
+    return new NextResponse(limited.body, {
+      status: limited.status,
+      headers,
+    });
+  }
+
   try {
     const body = (await req.json()) as Partial<IntakeTurnRequest>;
     const messages = Array.isArray(body.messages) ? body.messages : [];

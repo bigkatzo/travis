@@ -39,7 +39,7 @@ const CELEBRATING_EYES: Record<BotDesign, { left: string; right: string }> = {
 };
 
 const LABELS: Record<BotDesign, string> = {
-  travis: "Travis the Voyager",
+  travis: "Travis",
   explorer: "Travis the Explorer",
   alien: "Travis the Alien",
 };

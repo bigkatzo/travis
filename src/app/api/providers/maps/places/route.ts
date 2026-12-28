@@ -6,12 +6,17 @@ import {
   providerOk,
   providerUnavailable,
 } from "@/lib/providers/responses";
+import { enforceIpRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 
 /**
  * GET /api/providers/maps/places?q=...&lat=...&lng=...
  */
 export async function GET(req: NextRequest) {
   await connection();
+
+  const limited = await enforceIpRateLimit(req, RATE_LIMITS.providers);
+  if (limited) return limited;
+
 
   if (!isGoogleMapsConfigured()) {
     return providerUnavailable("googleMaps", "GOOGLE_MAPS_API_KEY not configured");

@@ -98,7 +98,7 @@ export function Travis({
   color = TRAVIS_GREEN,
   eyeColor,
   animate = true,
-  label = "Travis the Voyager",
+  label = "Travis",
 }: Props) {
   const reduce = useReducedMotion();
   const uid = useId();

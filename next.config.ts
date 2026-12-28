@@ -58,7 +58,27 @@ const nextConfig: NextConfig = {
         value: "public, max-age=3600, stale-while-revalidate=86400",
       },
     ];
+    // Production security headers. No CSP here so Stripe Elements, Mapbox,
+    // Google Maps, and Supabase assets keep working without allowlist drift.
+    const securityHeaders = [
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "X-Frame-Options", value: "DENY" },
+      {
+        key: "Referrer-Policy",
+        value: "strict-origin-when-cross-origin",
+      },
+      {
+        key: "Permissions-Policy",
+        value:
+          "camera=(), microphone=(), geolocation=(self), payment=(self), usb=(), interest-cohort=()",
+      },
+      {
+        key: "Strict-Transport-Security",
+        value: "max-age=63072000; includeSubDomains; preload",
+      },
+    ];
     return [
+      { source: "/:path*", headers: securityHeaders },
       { source: "/favicon.ico", headers: faviconHeaders },
       { source: "/favicon.svg", headers: faviconHeaders },
       { source: "/icon.svg", headers: faviconHeaders },

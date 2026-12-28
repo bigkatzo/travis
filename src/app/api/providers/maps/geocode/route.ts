@@ -10,12 +10,17 @@ import {
   providerOk,
   providerUnavailable,
 } from "@/lib/providers/responses";
+import { enforceIpRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 
 /**
  * GET /api/providers/maps/geocode?address=... or ?lat=...&lng=...
  */
 export async function GET(req: NextRequest) {
   await connection();
+
+  const limited = await enforceIpRateLimit(req, RATE_LIMITS.providers);
+  if (limited) return limited;
+
 
   if (!isGoogleMapsConfigured() && !isMapboxConfigured()) {
     return providerUnavailable(
