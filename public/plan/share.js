@@ -39,6 +39,21 @@ const SHARE_CODE_STYLES = `
   padding:8px 12px;border-radius:999px;cursor:pointer;
 }
 .share-code-copy.copied{background:var(--text);color:var(--bg);border-color:var(--text)}
+.share-email-row{display:flex;flex-direction:column;gap:8px;margin:14px 0 0;padding-top:12px;border-top:1px solid var(--border)}
+.share-email-label{font-size:12px;font-weight:700;color:var(--muted)}
+.share-email-fields{display:flex;gap:8px}
+.share-email-input{
+  flex:1;min-width:0;height:42px;padding:0 12px;border-radius:14px;
+  border:1px solid var(--border);background:var(--surface);color:var(--text);
+  font:inherit;font-size:14px;
+}
+.share-email-send{
+  height:42px;padding:0 14px;border-radius:14px;border:1px solid var(--border);
+  background:var(--surface);color:var(--text);font:inherit;font-size:13px;font-weight:750;cursor:pointer;
+}
+.share-email-send:disabled{opacity:.55;cursor:default}
+.share-email-error{font-size:12px;font-weight:650;color:#c0392b}
+.share-email-ok{font-size:12px;font-weight:650;color:var(--travis-green,#19C76B)}
 `;
 
 function ensureShareStyles() {
@@ -266,6 +281,14 @@ function sheetHtml(ctx) {
       </button>
     </div>
     ${pinRow}
+    <form class="share-email-row" id="shareEmailForm" autocomplete="on">
+      <label class="share-email-label" for="shareEmailInput">Invite by email</label>
+      <div class="share-email-fields">
+        <input class="share-email-input" id="shareEmailInput" type="email" name="email" inputmode="email" autocomplete="email" placeholder="friend@email.com" />
+        <button type="submit" class="share-email-send" id="shareEmailSend">Send</button>
+      </div>
+      <div id="shareEmailStatus" class="hidden" role="status"></div>
+    </form>
   `;
 }
 
@@ -454,6 +477,53 @@ export function createShareTripController(deps) {
     location.href = href;
   }
 
+  async function sendEmailInvite(e) {
+    e?.preventDefault?.();
+    const input = document.getElementById("shareEmailInput");
+    const btn = document.getElementById("shareEmailSend");
+    const status = document.getElementById("shareEmailStatus");
+    const email = String(input?.value || "").trim();
+    if (!email) {
+      if (status) {
+        status.className = "share-email-error";
+        status.textContent = "Enter an email address";
+        status.classList.remove("hidden");
+      }
+      return;
+    }
+    const code = activeShareCode();
+    if (btn) btn.disabled = true;
+    if (status) {
+      status.className = "share-email-ok";
+      status.textContent = "Sending…";
+      status.classList.remove("hidden");
+    }
+    try {
+      const res = await fetch(`/api/trips/${encodeURIComponent(code)}/invite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Could not send invite");
+      }
+      if (input) input.value = "";
+      if (status) {
+        status.className = "share-email-ok";
+        status.textContent = "Invite sent";
+      }
+      showToast("Invite sent", "check");
+    } catch (err) {
+      if (status) {
+        status.className = "share-email-error";
+        status.textContent = err?.message || "Could not send invite";
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   function wireSheet(sheet) {
     sheet.querySelector("#shareCloseBtn")?.addEventListener("click", closeShareTrip);
     sheet.querySelector("#shareCopyBtn")?.addEventListener("click", () => { void copyInvite(); });
@@ -478,6 +548,9 @@ export function createShareTripController(deps) {
     });
     sheet.querySelector("#sharePinCopy")?.addEventListener("click", () => {
       void copyText(state.pin, "PIN copied");
+    });
+    sheet.querySelector("#shareEmailForm")?.addEventListener("submit", (ev) => {
+      void sendEmailInvite(ev);
     });
   }
 

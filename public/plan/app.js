@@ -3307,6 +3307,9 @@ const live = {
   votesSig: "",
   ledgerSig: "",
   membersSig: "",
+  notificationsSig: "",
+  serverNotifications: [],
+  unreadServerCount: 0,
   pendingWrites: 0,
   writeSeq: 0,
   poller: null,
@@ -3381,19 +3384,35 @@ async function liveGet(path, signal) {
   return r.ok ? r.json().catch(() => null) : null;
 }
 
+function applyLiveNotifications(j) {
+  if (!j?.ok || !Array.isArray(j.notifications)) return false;
+  const sig = JSON.stringify(j.notifications.map((n) => [n.id, n.unread]));
+  if (sig === live.notificationsSig) return false;
+  live.notificationsSig = sig;
+  live.serverNotifications = j.notifications;
+  live.unreadServerCount = Number(j.unreadCount) || 0;
+  return true;
+}
+
 async function refreshLiveTrip(signal) {
   if (!live.enabled || live.pendingWrites) return;
   const seq = live.writeSeq;
-  const [votes, ledger] = await Promise.all([
+  const [votes, ledger, notifications] = await Promise.all([
     liveGet("votes", signal).catch(() => null),
     liveGet("ledger", signal).catch(() => null),
+    liveGet("notifications", signal).catch(() => null),
   ]);
   if (signal?.aborted || live.pendingWrites || seq !== live.writeSeq) return;
   const focused = document.activeElement;
   if (signal && focused && /^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName) && !focused.closest("#sheetContent")) return;
   const votesChanged = applyLiveVotes(votes);
   const ledgerChanged = applyLiveLedger(ledger);
+  const notiChanged = applyLiveNotifications(notifications);
   if (votesChanged || ledgerChanged) withPreservedScroll(() => renderAll());
+  else if (notiChanged) {
+    renderActivityFeed();
+    updateBellBadge();
+  }
 }
 
 async function postLiveVote(body) {
@@ -8490,7 +8509,7 @@ function openStaySheet(stayId) {
 
       <div class="split-grid">
         ${split?.pp != null ? `<div class="split-box"><div class="lbl">Per person (${nights} night${nights === 1 ? "" : "s"})</div><div class="val">${fmt(split.pp)}</div></div>
-        <div class="split-box"><div class="lbl">Per person per night</div><div class="val">${split.ppn != null ? fmt(split.ppn) : "—"}</div></div>` : `<div class="split-box"><div class="lbl">Price</div><div class="val" style="font-size:15px">${GROUP_RATE}</div></div>`}
+        <div class="split-box"><div class="lbl">Per person per night</div><div class="val">${split.ppn != null ? fmt(split.ppn) : "–"}</div></div>` : `<div class="split-box"><div class="lbl">Price</div><div class="val" style="font-size:15px">${GROUP_RATE}</div></div>`}
       </div>
 
       <div class="sheet-sec">
@@ -9115,6 +9134,24 @@ function getActivityFeedEntries() {
   const out = [];
   const seen = new Set();
 
+  // Live Postgres activity (members, votes, Tab, bookings) for real trips.
+  for (const n of (live.enabled ? live.serverNotifications : []) || []) {
+    if (!n || !n.id) continue;
+    if (seen.has(n.id)) continue;
+    seen.add(n.id);
+    out.push({
+      voter: n.actorName || "travis",
+      itemId: "",
+      action: "server",
+      kind: n.kind,
+      name: n.title,
+      comment: n.body || "",
+      at: n.at || null,
+      serverId: n.id,
+      serverUnread: Boolean(n.unread),
+    });
+  }
+
   for (const ev of (state.activity || [])) {
     if (!ev || !ev.voter) continue;
     const voter = renameLegacyProfile(ev.voter);
@@ -9133,21 +9170,24 @@ function getActivityFeedEntries() {
   }
 
   // Synthesize from current votes for existing production votes that predate activity[]
-  for (const p of PROFILES) {
-    const items = state.votes[p.id] || {};
-    for (const [itemId, entry] of Object.entries(items)) {
-      if (!entry || (!entry.vote && !entry.comment)) continue;
-      const already = out.some(e => e.voter === p.id && e.itemId === itemId && (!entry.at || e.at === entry.at || !e.at));
-      if (already) continue;
-      out.push({
-        voter: p.id,
-        itemId,
-        vote: entry.vote || null,
-        prevVote: null,
-        proposedTime: entry.proposedTime || "",
-        comment: entry.comment || "",
-        at: entry.at || null
-      });
+  // Skip when live server notifications already cover Postgres votes.
+  if (!live.enabled) {
+    for (const p of PROFILES) {
+      const items = state.votes[p.id] || {};
+      for (const [itemId, entry] of Object.entries(items)) {
+        if (!entry || (!entry.vote && !entry.comment)) continue;
+        const already = out.some(e => e.voter === p.id && e.itemId === itemId && (!entry.at || e.at === entry.at || !e.at));
+        if (already) continue;
+        out.push({
+          voter: p.id,
+          itemId,
+          vote: entry.vote || null,
+          prevVote: null,
+          proposedTime: entry.proposedTime || "",
+          comment: entry.comment || "",
+          at: entry.at || null
+        });
+      }
     }
   }
 
@@ -9176,7 +9216,9 @@ function renderActivityFeed() {
     const who = esc(p ? p.label : ev.voter);
     const title = esc(feedTitleShort(ev.name || info.title));
     let line = "";
-    if (ev.action === "propose") {
+    if (ev.action === "server") {
+      line = `<strong>${esc(ev.name || "Update")}</strong>`;
+    } else if (ev.action === "propose") {
       line = `<strong>${who}</strong> <span class="feed-verb">proposed</span> <strong>${title}</strong>`;
     } else if (ev.action === "r2-propose") {
       line = `<strong>${who}</strong> <span class="feed-verb">proposed</span> <strong>${title}</strong>`;
@@ -9202,7 +9244,9 @@ function renderActivityFeed() {
     }
 
     const snippet = feedSnippetText(ev.comment);
-    const unread = isFeedEntryUnread(ev, seen, readKeys);
+    const unread = ev.action === "server"
+      ? Boolean(ev.serverUnread)
+      : isFeedEntryUnread(ev, seen, readKeys);
     const entryKey = feedEntryKey(ev);
     const clickable = Boolean(info.open) || info.kind === "flight" || info.kind === "activity" || info.kind === "stay";
     const time = feedRelTime(ev.at);
@@ -10963,7 +11007,7 @@ function replyGuideImport(text) {
   const target = detectGuideTarget(text);
   const scan = scanGuideInput(text, { target });
   if (scan.needsInput) {
-    return `<p class="travis-intro">Paste an Instagram, TikTok, blog, or Maps list URL — or a plain list of spots — and I’ll scan it into Activities or Stays.</p>
+    return `<p class="travis-intro">Paste an Instagram, TikTok, blog, or Maps list URL, or a plain list of spots, and I’ll scan it into Activities or Stays.</p>
       <p class="travis-hint">Try: <button type="button" class="travis-chip-inline" data-chip="add these to the list https://www.instagram.com/madridfoodies/">IG · @madridfoodies</button> or <button type="button" class="travis-chip-inline" data-chip="scan this guide and add to activities https://www.eater.com/maps/best-madrid-restaurants-38">Blog · Eater Madrid 38</button></p>`;
   }
   const added = commitGuideImport(scan);
@@ -11210,7 +11254,7 @@ function renderExploreActivities() {
   const outside = activityOutsideCount(section);
   const outsideNote = outside > 0
     ? datesFlexNoteHtml(
-      `${outside} scheduled pick${outside === 1 ? "" : "s"} fall outside these dates — flexible picks stay available.`,
+      `${outside} scheduled pick${outside === 1 ? "" : "s"} fall outside these dates. Flexible picks stay available.`,
       "actDatesFlexNote"
     )
     : (!exploreDateWindow().all
@@ -12759,6 +12803,7 @@ function clearFeedReadKeys() {
   try { localStorage.removeItem(feedReadKeysStorageKey()); } catch {}
 }
 function isFeedEntryUnread(ev, seen = feedSeenAt(), readKeys = loadFeedReadKeys()) {
+  if (ev?.action === "server") return Boolean(ev.serverUnread);
   if (!ev?.at) return false;
   const ts = Date.parse(ev.at);
   if (!Number.isFinite(ts) || ts <= seen) return false;
@@ -12776,9 +12821,20 @@ function markFeedEntryReadByKey(key) {
   keys.add(key);
   saveFeedReadKeys(keys);
 }
-function markAllFeedRead() {
+async function markAllFeedRead() {
   try { localStorage.setItem("travis_feed_seen_at", new Date().toISOString()); } catch {}
   clearFeedReadKeys();
+  if (live.enabled && live.slug) {
+    try {
+      const r = await fetch(liveApi("notifications"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ markAllRead: true }),
+      });
+      const j = await r.json().catch(() => null);
+      if (r.ok && j?.ok) applyLiveNotifications(j);
+    } catch { /* keep local read state */ }
+  }
   renderActivityFeed();
   updateBellBadge();
 }

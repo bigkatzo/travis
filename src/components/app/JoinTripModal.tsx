@@ -73,7 +73,7 @@ export function JoinTripModal({ open, onClose, onJoin }: Props) {
       inputRef.current?.focus();
     } catch {
       inputRef.current?.focus();
-      setHint("Clipboard unavailable — paste with your keyboard");
+      setHint("Clipboard unavailable. Paste with your keyboard");
       window.setTimeout(() => setHint(""), 2400);
     }
   }

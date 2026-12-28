@@ -1218,7 +1218,7 @@ function craftAssistantReply(
   }
   if (/vegan|vegetarian|gluten|allerg/.test(lower)) {
     return {
-      text: "Noted — I'll bias restaurant picks toward that. Shared with the group as an anonymized food constraint unless you say otherwise.",
+      text: "Noted. I'll bias restaurant picks toward that. Shared with the group as an anonymized food constraint unless you say otherwise.",
       preference: {
         kind: "preference",
         category: "food",
@@ -1263,6 +1263,6 @@ function craftAssistantReply(
     }
   }
   return {
-    text: "I'm on it. In demo mode I can save preferences and talk through the plan — connect an AI model key later for live search. Anything else for your trip?",
+    text: "I'm on it. In demo mode I can save preferences and talk through the plan. Connect an AI model key later for live search. Anything else for your trip?",
   };
 }

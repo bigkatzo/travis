@@ -1,10 +1,14 @@
-import { NextRequest, NextResponse } from "next/server";
+import { connection, type NextRequest, NextResponse } from "next/server";
 import { runIntakeChatTurn } from "@/lib/ai/intake-chat";
 import {
   createEmptyTripProfile,
   mergeTripProfile,
   type TripProfile,
 } from "@/lib/ai/trip-profile";
+import {
+  enforceIpRateLimit,
+  RATE_LIMITS,
+} from "@/lib/security/rate-limit";
 
 function corsHeaders(): HeadersInit {
   return {
@@ -22,8 +26,23 @@ export async function OPTIONS() {
  * POST /api/trips/intake-chat
  * Multi-turn brain-picking chat that builds a TripProfile and gates
  * readyForApproval + tripBrief for the Approval Card.
+ * Per-IP rate limited so AI-gateway quota cannot be drained.
  */
 export async function POST(req: NextRequest) {
+  await connection();
+
+  const limited = await enforceIpRateLimit(req, RATE_LIMITS.intakeChat);
+  if (limited) {
+    const headers = new Headers(limited.headers);
+    for (const [key, value] of Object.entries(corsHeaders())) {
+      headers.set(key, value);
+    }
+    return new NextResponse(limited.body, {
+      status: limited.status,
+      headers,
+    });
+  }
+
   try {
     const body = (await req.json()) as {
       messages?: unknown;

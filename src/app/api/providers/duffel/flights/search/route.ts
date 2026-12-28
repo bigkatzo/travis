@@ -11,6 +11,7 @@ import {
   providerOk,
   providerUnavailable,
 } from "@/lib/providers/responses";
+import { enforceIpRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 
 type SearchBody = {
   slices?: Array<{
@@ -33,6 +34,10 @@ const PAX = new Set(["adult", "child", "infant_without_seat"]);
  */
 export async function POST(req: Request) {
   await connection();
+
+  const limited = await enforceIpRateLimit(req, RATE_LIMITS.providers);
+  if (limited) return limited;
+
 
   if (!isDuffelConfigured()) {
     return providerUnavailable(

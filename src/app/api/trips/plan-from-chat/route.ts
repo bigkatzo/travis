@@ -8,6 +8,7 @@ import {
   TripQueryPlanSchema,
   type TripQueryPlan,
 } from "@/lib/ai/trip-planner";
+import { enforceIpRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 
 const HEADERS = { "Cache-Control": "no-store" };
 
@@ -27,6 +28,9 @@ type Body = {
  */
 export async function POST(req: Request) {
   await connection();
+
+  const limited = await enforceIpRateLimit(req, RATE_LIMITS.planFromChat);
+  if (limited) return limited;
 
   let body: Body;
   try {

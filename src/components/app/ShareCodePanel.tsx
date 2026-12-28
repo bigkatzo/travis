@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { GlassButton } from "@/components/liquid-glass";
 import { copyToClipboard } from "@/lib/clipboard";
 import { displayShareCode, shareUrlForCode } from "@/lib/share-code";
@@ -15,6 +15,11 @@ type Props = {
 export function ShareCodePanel({ shareCode, tripName, className = "" }: Props) {
   const [origin, setOrigin] = useState(SITE_URL);
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
+  const [email, setEmail] = useState("");
+  const [inviteState, setInviteState] = useState<
+    "idle" | "sending" | "sent" | "error"
+  >("idle");
+  const [inviteError, setInviteError] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") setOrigin(window.location.origin);
@@ -48,6 +53,39 @@ export function ShareCodePanel({ shareCode, tripName, className = "" }: Props) {
     await copy("link");
   }
 
+  async function sendInvite(e: FormEvent) {
+    e.preventDefault();
+    const to = email.trim();
+    if (!to || inviteState === "sending") return;
+    setInviteState("sending");
+    setInviteError(null);
+    try {
+      const res = await fetch(
+        `/api/trips/${encodeURIComponent(shareCode)}/invite`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: to }),
+        },
+      );
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (!res.ok || !data?.ok) {
+        setInviteState("error");
+        setInviteError(data?.error || "Could not send invite");
+        return;
+      }
+      setInviteState("sent");
+      setEmail("");
+      window.setTimeout(() => setInviteState("idle"), 2200);
+    } catch {
+      setInviteState("error");
+      setInviteError("Could not send invite");
+    }
+  }
+
   return (
     <div className={`space-y-3 ${className}`}>
       <div className="flex flex-wrap items-center gap-2">
@@ -75,6 +113,49 @@ export function ShareCodePanel({ shareCode, tripName, className = "" }: Props) {
           Share
         </GlassButton>
       </div>
+
+      <form
+        className="flex flex-col gap-2 border-t border-[var(--border)] pt-3"
+        onSubmit={(e) => void sendInvite(e)}
+      >
+        <label className="text-xs font-semibold text-[var(--muted)]" htmlFor="travis-invite-email">
+          Invite by email
+        </label>
+        <div className="flex gap-2">
+          <input
+            id="travis-invite-email"
+            type="email"
+            name="email"
+            autoComplete="email"
+            inputMode="email"
+            placeholder="friend@email.com"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (inviteState === "error") setInviteState("idle");
+            }}
+            className="h-11 min-w-0 flex-1 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm text-[var(--foreground)] outline-none ring-[var(--travis-green)] placeholder:text-[var(--muted)] focus:ring-2"
+          />
+          <GlassButton
+            type="submit"
+            size="sm"
+            surface="frosted"
+            className="h-11 shrink-0 px-4"
+            disabled={!email.trim() || inviteState === "sending"}
+          >
+            {inviteState === "sending"
+              ? "Sending…"
+              : inviteState === "sent"
+                ? "Sent"
+                : "Send"}
+          </GlassButton>
+        </div>
+        {inviteError ? (
+          <p className="text-xs font-medium text-red-600" role="alert">
+            {inviteError}
+          </p>
+        ) : null}
+      </form>
     </div>
   );
 }

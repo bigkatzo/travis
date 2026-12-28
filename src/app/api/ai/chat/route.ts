@@ -8,6 +8,7 @@ import {
 } from "@/lib/ai/gateway";
 import { normalizeChatMessages, type LooseChatMessage } from "@/lib/ai/messages";
 import { createTravisTools, TRAVIS_ASSISTANT_SYSTEM } from "@/lib/ai/tools";
+import { enforceIpRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 
 type ChatBody = {
   messages?: LooseChatMessage[];
@@ -23,6 +24,9 @@ type ChatBody = {
  */
 export async function POST(req: Request) {
   await connection();
+
+  const limited = await enforceIpRateLimit(req, RATE_LIMITS.aiChat);
+  if (limited) return limited;
 
   if (!isAiGatewayConfigured()) {
     return Response.json(

@@ -6,6 +6,7 @@ import {
   providerOk,
   providerUnavailable,
 } from "@/lib/providers/responses";
+import { enforceIpRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 
 type RouteContext = { params: Promise<{ offerId: string }> };
 
@@ -13,8 +14,12 @@ type RouteContext = { params: Promise<{ offerId: string }> };
  * GET /api/providers/duffel/flights/offers/[offerId]
  * Full offer details with available ancillaries/bags.
  */
-export async function GET(_req: Request, context: RouteContext) {
+export async function GET(req: Request, context: RouteContext) {
   await connection();
+
+  const limited = await enforceIpRateLimit(req, RATE_LIMITS.providers);
+  if (limited) return limited;
+
 
   if (!isDuffelConfigured()) {
     return providerUnavailable(

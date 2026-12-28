@@ -99,7 +99,7 @@ async function pasteFromClipboard() {
     setError("");
   } catch {
     input?.focus();
-    setHint("Clipboard unavailable — paste with your keyboard");
+    setHint("Clipboard unavailable. Paste with your keyboard");
   }
 }
 
