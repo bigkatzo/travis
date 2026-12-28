@@ -545,7 +545,112 @@ export async function getSeatMaps(offerId: string): Promise<unknown[]> {
   });
 }
 
-/** Exported for future booking flow (Step 3). */
+/** Exported for live booking execution (Wave 3+). */
 export const DUFFEL_ORDER_TIMEOUT_MS = ORDER_TIMEOUT_MS;
+
+export type DuffelOrderPassenger = {
+  /** Duffel passenger id from the offer (`pas_...`), when known. */
+  id?: string;
+  type?: "adult" | "child" | "infant_without_seat";
+  givenName: string;
+  familyName: string;
+  bornOn: string;
+  email: string;
+  phoneNumber: string;
+  title?: "mr" | "ms" | "mrs" | "miss" | "dr";
+  gender?: "m" | "f";
+};
+
+export type DuffelOrderResult = {
+  orderId: string;
+  bookingReference: string | null;
+  totalAmount: string | null;
+  totalCurrency: string | null;
+  raw: unknown;
+};
+
+/**
+ * Create a live Duffel order against a re-priced offer.
+ * Uses balance settlement when Travis is merchant of record via Stripe hold.
+ */
+export async function createFlightOrder(input: {
+  offerId: string;
+  passengers: DuffelOrderPassenger[];
+  /** Major-unit amount matching the live offer total. */
+  amount: string;
+  currency: string;
+  /** Prefer instant when the offer requires immediate payment. */
+  type?: "instant" | "hold";
+  services?: Array<{ id: string; quantity: number }>;
+}): Promise<DuffelOrderResult> {
+  if (!isDuffelConfigured()) {
+    throw new Error("DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
+  }
+  const offerId = input.offerId.trim();
+  if (!offerId) throw new Error("offerId is required for Duffel order creation");
+  if (!input.passengers.length) {
+    throw new Error("At least one passenger is required for Duffel order creation");
+  }
+
+  const orderType = input.type ?? "instant";
+  const body: Record<string, unknown> = {
+    data: {
+      type: orderType,
+      selected_offers: [offerId],
+      passengers: input.passengers.map((p) => ({
+        ...(p.id ? { id: p.id } : {}),
+        ...(p.type ? { type: p.type } : {}),
+        given_name: p.givenName.trim(),
+        family_name: p.familyName.trim(),
+        born_on: p.bornOn,
+        email: p.email.trim(),
+        phone_number: p.phoneNumber.trim(),
+        ...(p.title ? { title: p.title } : {}),
+        ...(p.gender ? { gender: p.gender } : {}),
+      })),
+      ...(input.services?.length ? { services: input.services } : {}),
+      ...(orderType === "instant"
+        ? {
+            payments: [
+              {
+                type: "balance",
+                amount: input.amount,
+                currency: input.currency.toUpperCase(),
+              },
+            ],
+          }
+        : {}),
+    },
+  };
+
+  const response = await duffelRequest<{
+    data?: {
+      id?: string;
+      booking_reference?: string | null;
+      total_amount?: string | null;
+      total_currency?: string | null;
+    };
+  }>("/air/orders", {
+    method: "POST",
+    timeoutMs: ORDER_TIMEOUT_MS,
+    body,
+  });
+
+  const orderId = typeof response.data?.id === "string" ? response.data.id.trim() : "";
+  if (!orderId) {
+    throw new Error("Duffel order creation returned no order id");
+  }
+
+  return {
+    orderId,
+    bookingReference:
+      typeof response.data?.booking_reference === "string"
+        ? response.data.booking_reference
+        : null,
+    totalAmount: response.data?.total_amount ?? null,
+    totalCurrency: response.data?.total_currency ?? null,
+    raw: response.data ?? response,
+  };
+}
 
 export { isDuffelConfigured };

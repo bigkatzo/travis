@@ -162,6 +162,14 @@ export async function createManualCapturePaymentIntent(
   };
 }
 
+export async function getPaymentIntent(
+  paymentIntentId: string,
+  opts?: { stripe?: Stripe },
+): Promise<Stripe.PaymentIntent> {
+  const stripe = opts?.stripe ?? requireStripe();
+  return stripe.paymentIntents.retrieve(paymentIntentId);
+}
+
 export async function capturePaymentIntent(
   paymentIntentId: string,
   opts?: { amountToCapture?: number; stripe?: Stripe },
