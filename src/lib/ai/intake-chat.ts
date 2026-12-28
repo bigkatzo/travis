@@ -51,6 +51,8 @@ export type IntakeChatResponse = {
     usedLlm: boolean;
     model: string;
     tier: IntelligenceTier | null;
+    /** null when structured LLM succeeded; concise reason when falling back. */
+    fallbackReason: string | null;
   };
 };
 
@@ -445,6 +447,70 @@ function extractAudience(lower: string): string | undefined {
   return undefined;
 }
 
+const ORIGIN_ALIASES: Record<string, string> = {
+  cdmx: "Mexico City",
+  "mexico city": "Mexico City",
+  nyc: "New York",
+  "new york": "New York",
+  "new york city": "New York",
+  la: "Los Angeles",
+  "los angeles": "Los Angeles",
+  tlv: "Tel Aviv",
+  "tel aviv": "Tel Aviv",
+  sf: "San Francisco",
+  "san francisco": "San Francisco",
+};
+
+/** Normalize airport/city shorthand used in "from X" phrases. */
+function canonicalizeOriginPlace(rawPlace: string): string | undefined {
+  const trimmed = rawPlace.trim().replace(/[.,!?]+$/, "");
+  if (!trimmed || SKIP_PLACE.test(trimmed)) return undefined;
+  const aliased = ORIGIN_ALIASES[trimmed.toLowerCase()];
+  if (aliased) return aliased;
+  const known = matchKnownDestination(trimmed);
+  if (known) return known;
+  // Accept capitalized place names / multi-word places.
+  if (/^[A-ZÀ-Ü]/.test(trimmed) || /^[A-Z]{3}$/.test(trimmed)) {
+    return trimmed
+      .split(/\s+/)
+      .map((w) =>
+        /^[A-Z]{2,}$/.test(w)
+          ? w
+          : w[0]!.toUpperCase() + w.slice(1).toLowerCase(),
+      )
+      .join(" ");
+  }
+  return undefined;
+}
+
+/**
+ * Extract departure city from phrases like:
+ * "from Mexico City", "flying from CDMX", "leaving from Miami", "out of NYC".
+ */
+function extractOriginFromText(
+  raw: string,
+  lower: string,
+): string | undefined {
+  const patterned = raw.match(
+    /\b(?:flying from|leaving from|departing from|out of|from)\s+([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24})?|[A-Za-z]{3})\b/,
+  );
+  if (patterned?.[1]) {
+    const place = canonicalizeOriginPlace(patterned[1]);
+    if (place) return place;
+  }
+
+  // Lowercase aliases after "from" / "out of" (e.g. "from cdmx", "out of nyc").
+  const lowerMatch = lower.match(
+    /\b(?:flying from|leaving from|departing from|out of|from)\s+([a-zà-ü][a-zà-ÿ.'-]{1,24}(?:\s+[a-zà-ü][a-zà-ÿ.'-]{1,24})?|[a-z]{3})\b/,
+  );
+  if (lowerMatch?.[1]) {
+    const place = canonicalizeOriginPlace(lowerMatch[1]);
+    if (place) return place;
+  }
+
+  return undefined;
+}
+
 /** Local extractor so CI / demos work without AI Gateway keys. */
 export function extractProfilePatchFromText(
   text: string,
@@ -498,6 +564,14 @@ export function extractProfilePatchFromText(
       patch.destinations = [dest];
       patch.destinationOpen = false;
     }
+  }
+
+  // Origin phrases that are not "City to City": from / flying from / leaving from / out of.
+  // Explicit origin phrases always win so follow-ups can replace an earlier guess.
+  const fromOrigin = extractOriginFromText(raw, lower);
+  if (fromOrigin) {
+    patch.origin = fromOrigin;
+    patch.origins = [fromOrigin];
   }
 
   if (/\bopen (?:to ideas|destination)|not sure where|somewhere warm\b/i.test(lower)) {
@@ -820,7 +894,7 @@ export function contextChipsForBeat(
       return takeThree(["Just us two", "6 friends", "3 couples"]);
     case "origin":
       if (/tulum|cancun|cabo|mexico/.test(dest)) {
-        return takeThree(["New York", "Miami", "Los Angeles"]);
+        return takeThree(["Mexico City", "New York", "Miami"]);
       }
       return takeThree(["New York", "Tel Aviv", "London"]);
     case "budget":
@@ -1106,7 +1180,12 @@ function sanitizeSuggestionChips(
   let chips = suggestions
     .map((s) => s.trim())
     .filter(Boolean)
-    .filter((s) => !(destKnown && STATIC_DEST_CHIPS.test(s)));
+    .filter((s) => {
+      // Once a destination is known, drop generic destination-picker chips,
+      // except on the origin beat where hubs like Mexico City are valid.
+      if (!destKnown || !STATIC_DEST_CHIPS.test(s)) return true;
+      return beat === "origin";
+    });
 
   if (chips.length < 3) {
     const missing = missingSearchFields(profile);
@@ -1132,6 +1211,7 @@ function sanitizeSuggestionChips(
 function localTurn(
   request: IntakeChatRequest,
   prior: TripProfile,
+  fallbackReason: string | null = "local-heuristic",
 ): IntakeChatResponse {
   const last = lastUserMessage(request.messages);
   const patch = extractProfilePatchFromText(last, prior);
@@ -1153,7 +1233,12 @@ function localTurn(
       readyForApproval: true,
       tripBrief: brief,
       suggestions: contextChipsForBeat("lockin", profile),
-      meta: { usedLlm: false, model: "local-heuristic", tier: null },
+      meta: {
+        usedLlm: false,
+        model: "local-heuristic",
+        tier: null,
+        fallbackReason,
+      },
     };
   }
 
@@ -1172,7 +1257,12 @@ function localTurn(
     readyForApproval: false,
     tripBrief: searchReady ? buildTripBrief(profile) : null,
     suggestions: sanitizeSuggestionChips(next.suggestions, profile, next.beat),
-    meta: { usedLlm: false, model: "local-heuristic", tier: null },
+    meta: {
+      usedLlm: false,
+      model: "local-heuristic",
+      tier: null,
+      fallbackReason,
+    },
   };
 }
 
@@ -1218,6 +1308,7 @@ function finalizeLlmTurn(input: {
   llmObject: IntakeLlmObject;
   model: string;
   tier: IntelligenceTier;
+  fallbackReason?: string | null;
 }): IntakeChatResponse {
   const { request, prior, llmObject, model, tier } = input;
   const patch = normalizeNullableProfilePatch(llmObject.profilePatch);
@@ -1261,6 +1352,7 @@ function finalizeLlmTurn(input: {
       usedLlm: true,
       model,
       tier,
+      fallbackReason: input.fallbackReason ?? null,
     },
   };
 }
@@ -1291,6 +1383,7 @@ async function tryStructuredIntake(
 async function tryTextJsonFallback(
   request: IntakeChatRequest,
   prior: TripProfile,
+  structuredFailureReason: string,
 ): Promise<IntakeChatResponse> {
   const models = resolveTierModels("fast").slice(0, 1);
   const result = await generateTravisText({
@@ -1306,6 +1399,7 @@ async function tryTextJsonFallback(
     timeoutMs: TEXT_FALLBACK_TIMEOUT_MS,
   });
 
+  const fallbackReason = `structured-failed: ${structuredFailureReason}`;
   const parsed = extractJsonObject(result.text);
   if (!parsed) {
     // Conversational text without JSON: keep the reply, merge local extraction.
@@ -1324,7 +1418,12 @@ async function tryTextJsonFallback(
         (Boolean(request.forceApproval) || userSignalsApproval(last)),
       tripBrief: searchReady ? buildTripBrief(profile) : null,
       suggestions: sanitizeSuggestionChips([], profile),
-      meta: { usedLlm: true, model: result.model, tier: result.tier },
+      meta: {
+        usedLlm: true,
+        model: result.model,
+        tier: result.tier,
+        fallbackReason,
+      },
     };
   }
 
@@ -1335,6 +1434,7 @@ async function tryTextJsonFallback(
     llmObject,
     model: result.model,
     tier: result.tier,
+    fallbackReason,
   });
 }
 
@@ -1347,28 +1447,45 @@ export async function runIntakeChatTurn(
     : createEmptyTripProfile();
 
   if (!isAiGatewayConfigured()) {
-    return localTurn(request, prior);
+    return localTurn(request, prior, "ai-gateway-not-configured");
   }
 
+  let structuredFailureReason: string | null = null;
   try {
     return await tryStructuredIntake(request, prior);
   } catch (err) {
+    structuredFailureReason = sanitizeErrorMessage(err);
     console.error(
       "[intake-chat] structured LLM failed:",
-      sanitizeErrorMessage(err),
+      structuredFailureReason,
       err instanceof Error ? err.message : err,
     );
   }
 
   try {
-    return await tryTextJsonFallback(request, prior);
+    return await tryTextJsonFallback(
+      request,
+      prior,
+      structuredFailureReason || "structured-failed",
+    );
   } catch (err) {
+    const textFailureReason = sanitizeErrorMessage(err);
     console.error(
       "[intake-chat] fast text JSON fallback failed:",
-      sanitizeErrorMessage(err),
+      textFailureReason,
       err instanceof Error ? err.message : err,
     );
+    return localTurn(
+      request,
+      prior,
+      [
+        structuredFailureReason
+          ? `structured-failed: ${structuredFailureReason}`
+          : null,
+        `text-fallback-failed: ${textFailureReason}`,
+      ]
+        .filter(Boolean)
+        .join("; ") || "local-heuristic",
+    );
   }
-
-  return localTurn(request, prior);
 }

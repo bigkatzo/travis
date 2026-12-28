@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  contextChipsForBeat,
   extractProfilePatchFromText,
   normalizeNullableProfilePatch,
   parseIntakeLlmObject,
@@ -80,6 +81,51 @@ describe("TripProfile extraction", () => {
       ),
     ).toMatchObject({ destination: "Cancun", audience: "family" });
   });
+
+  it('extracts origin from "from / flying from / out of" phrases', () => {
+    expect(
+      extractProfilePatchFromText(
+        "from Mexico City",
+        createEmptyTripProfile(),
+      ),
+    ).toMatchObject({ origin: "Mexico City", origins: ["Mexico City"] });
+    expect(
+      extractProfilePatchFromText(
+        "flying from CDMX",
+        createEmptyTripProfile(),
+      ).origin,
+    ).toBe("Mexico City");
+    expect(
+      extractProfilePatchFromText(
+        "leaving from Miami",
+        createEmptyTripProfile(),
+      ).origin,
+    ).toBe("Miami");
+    expect(
+      extractProfilePatchFromText("out of NYC", createEmptyTripProfile())
+        .origin,
+    ).toBe("New York");
+    expect(
+      extractProfilePatchFromText(
+        "Tulum with friends, flying from CDMX",
+        createEmptyTripProfile(),
+      ),
+    ).toMatchObject({
+      destination: "Tulum",
+      origin: "Mexico City",
+      audience: "friends",
+    });
+  });
+});
+
+describe("intake meta.fallbackReason", () => {
+  it("reports ai-gateway-not-configured when offline", async () => {
+    const turn = await runIntakeChatTurn({
+      messages: [{ role: "user", content: "Tulum with the friends" }],
+    });
+    expect(turn.meta.usedLlm).toBe(false);
+    expect(turn.meta.fallbackReason).toBe("ai-gateway-not-configured");
+  });
 });
 
 describe("Tulum with the friends intake turn", () => {
@@ -127,6 +173,16 @@ describe("Tulum with the friends intake turn", () => {
         /friends|couples|weekend|days|month|just us/i.test(s),
       ),
     ).toBe(true);
+  });
+
+  it("includes Mexico City on Tulum origin chips", () => {
+    const chips = contextChipsForBeat("origin", {
+      ...createEmptyTripProfile(),
+      destination: "Tulum",
+      destinations: ["Tulum"],
+      audience: "friends",
+    });
+    expect(chips).toEqual(["Mexico City", "New York", "Miami"]);
   });
 });
 
