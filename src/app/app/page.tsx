@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AppSplash, TravisBrandSplash } from "@/components/app/AppSplash";
@@ -11,6 +11,39 @@ import { useDemoStore } from "@/lib/demo-store";
 import { resolveTripCover } from "@/lib/trip-covers";
 import { tripWorkspacePath } from "@/lib/trip-project";
 import type { Trip } from "@/lib/types";
+
+type HubMember = {
+  id: string;
+  displayName: string;
+  color: string;
+  photoUrl?: string;
+};
+
+type HubTrip = {
+  trip: Trip;
+  members: HubMember[];
+  source: "postgres";
+};
+
+type ApiTrip = {
+  id: string;
+  slug: string;
+  shareCode?: string | null;
+  title?: string | null;
+  name?: string | null;
+  destination?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  currency?: string | null;
+  status?: string | null;
+  coverImageUrl?: string | null;
+  members?: Array<{
+    id: string;
+    displayName: string;
+    color?: string | null;
+    avatarUrl?: string | null;
+  }>;
+};
 
 function formatTripRange(startDate?: string, endDate?: string) {
   if (!startDate || !endDate) return "Dates TBD";
@@ -26,12 +59,50 @@ function formatTripRange(startDate?: string, endDate?: string) {
   return `${fmt(startDate)} – ${fmt(endDate)}`;
 }
 
+const MEMBER_COLORS = [
+  "#FF385C",
+  "#008A05",
+  "#0070F3",
+  "#7928CA",
+  "#D97706",
+  "#0F766E",
+];
+
+function apiTripToHub(row: ApiTrip): HubTrip {
+  const shareCode = row.shareCode || row.slug;
+  const trip: Trip = {
+    id: row.id,
+    shareCode,
+    ownerId: "postgres",
+    name: row.title || row.name || "Trip",
+    destination: row.destination || "Somewhere great",
+    startDate: row.startDate || undefined,
+    endDate: row.endDate || undefined,
+    groupSize: Math.max(1, row.members?.length || 1),
+    currency: row.currency || "USD",
+    status: (row.status as Trip["status"]) || "planning",
+    invitePinEnabled: false,
+    coverImageUrl: row.coverImageUrl || undefined,
+    createdAt: new Date().toISOString(),
+  };
+  return {
+    trip,
+    members: (row.members || []).map((m, i) => ({
+      id: m.id,
+      displayName: m.displayName,
+      color: m.color || MEMBER_COLORS[i % MEMBER_COLORS.length]!,
+      photoUrl: m.avatarUrl || undefined,
+    })),
+    source: "postgres",
+  };
+}
+
 function TripCard({
   trip,
   members,
 }: {
   trip: Trip;
-  members: Array<{ id: string; displayName: string; color: string; photoUrl?: string }>;
+  members: HubMember[];
 }) {
   const coverSrc = resolveTripCover({
     coverImageUrl: trip.coverImageUrl,
@@ -129,15 +200,34 @@ function AppHomePage() {
   const {
     ready,
     currentUser,
-    myTrips,
     markSplashSeen,
     store,
-    ensureSeedTrip,
-    getMembers,
     reloadFromStorage,
   } = useDemoStore();
   const [splashDone, setSplashDone] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
+  const [apiTrips, setApiTrips] = useState<HubTrip[]>([]);
+  const [apiLoading, setApiLoading] = useState(true);
+
+  const loadApiTrips = useCallback(async () => {
+    setApiLoading(true);
+    try {
+      const res = await fetch("/api/trips", { cache: "no-store" });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        trips?: ApiTrip[];
+      };
+      if (res.ok && json.ok && Array.isArray(json.trips)) {
+        setApiTrips(json.trips.map(apiTripToHub));
+      } else {
+        setApiTrips([]);
+      }
+    } catch {
+      setApiTrips([]);
+    } finally {
+      setApiLoading(false);
+    }
+  }, []);
 
   const onSplashDone = useCallback(() => {
     markSplashSeen();
@@ -146,9 +236,9 @@ function AppHomePage() {
 
   const onPullRefresh = useCallback(async () => {
     reloadFromStorage();
-    // Brief pause so the spinner reads as intentional, not a flash.
+    await loadApiTrips();
     await new Promise((r) => setTimeout(r, 420));
-  }, [reloadFromStorage]);
+  }, [reloadFromStorage, loadApiTrips]);
 
   usePullToRefresh({
     onRefresh: onPullRefresh,
@@ -166,10 +256,12 @@ function AppHomePage() {
     }
   }, [ready, store.splashSeenAt]);
 
+  // No silent Madrid demo seed. Hub shows real Postgres trips only.
+
   useEffect(() => {
-    // Seed demo trip for signed-in and unsigned visitors so Join / try paths work.
-    if (ready) ensureSeedTrip();
-  }, [ready, ensureSeedTrip]);
+    if (!ready || !splashDone) return;
+    void loadApiTrips();
+  }, [ready, splashDone, loadApiTrips]);
 
   useEffect(() => {
     if (!ready || !splashDone) return;
@@ -183,10 +275,9 @@ function AppHomePage() {
     }
   }, [ready, splashDone, searchParams, router]);
 
-  // Taste-first: never hard-redirect /app to auth. Sign-in stays optional
-  // (header button) so visitors can create, join, and try trips immediately.
+  const trips = useMemo(() => apiTrips, [apiTrips]);
 
-  if (!ready) {
+  if (!ready || (splashDone && apiLoading && trips.length === 0)) {
     return (
       <div className="travis-shell flex min-h-dvh flex-col pb-8 pt-5 sm:pb-10 sm:pt-6">
         <div className="flex flex-1 flex-col px-4 sm:px-6 lg:px-8 xl:px-10">
@@ -215,8 +306,6 @@ function AppHomePage() {
     return <AppSplash onDone={onSplashDone} />;
   }
 
-  const trips = myTrips();
-
   return (
     <div className="travis-shell flex min-h-dvh flex-col pb-8 pt-5 sm:pb-10 sm:pt-6">
       <div className="flex flex-1 flex-col px-4 sm:px-6 lg:px-8 xl:px-10">
@@ -226,7 +315,7 @@ function AppHomePage() {
           <Link
             href="/app"
             className="flex min-w-0 items-center gap-2.5 rounded-full outline-offset-4 transition hover:opacity-90"
-            aria-label="Travis — My Trips"
+            aria-label="Travis My Trips"
           >
             <Travis size={40} expression="idle" className="shrink-0" />
             <span className="font-display text-lg font-bold leading-none tracking-tight text-[var(--travis-green)] sm:text-xl">
@@ -234,7 +323,6 @@ function AppHomePage() {
             </span>
           </Link>
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            {/* Empty state already has Join with code under New trip — avoid a duplicate. */}
             {trips.length > 0 ? (
               <JoinWithCode
                 label="Join"
@@ -263,17 +351,16 @@ function AppHomePage() {
           <section className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-10 text-center lg:py-16">
             <Travis size={96} expression="waiting" pose="hover" />
             <h1 className="mt-5 font-display text-2xl font-bold tracking-tight">No trips yet</h1>
-            {/*
-              Avoid flex-1 in a column: it sets flex-basis:0% and can collapse h-12
-              into a flat strip on iOS. Use w-full + min-h-12 + py for a solid 48px pill.
-            */}
+            <p className="mt-2 max-w-sm text-sm text-[var(--muted-foreground)]">
+              Chat with Travis to shape the vibe, dates, and crew, then search live flights and stays.
+            </p>
             <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
               <button
                 type="button"
                 className="inline-flex min-h-12 w-full shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-6 py-3.5 text-[15px] font-bold leading-none text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
                 onClick={() => router.push("/app/create")}
               >
-                New trip
+                Chat with Travis
               </button>
               <JoinWithCode className="w-full [&_button]:h-12 [&_button]:min-h-12 [&_button]:w-full [&_button]:rounded-full [&_button]:px-6 [&_button]:py-3.5 [&_button]:text-[15px] [&_button]:leading-none" />
             </div>
@@ -284,8 +371,8 @@ function AppHomePage() {
               Trips
             </h1>
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
-              {trips.map((t) => (
-                <TripCard key={t.id} trip={t} members={getMembers(t.id)} />
+              {trips.map((row) => (
+                <TripCard key={row.trip.id} trip={row.trip} members={row.members} />
               ))}
             </div>
           </section>

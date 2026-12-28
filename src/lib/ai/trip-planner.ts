@@ -1,0 +1,995 @@
+/**
+ * Deterministic trip planning: date matrix, room splits, plan patches,
+ * ranking buckets, date savings, per-person math, cancellation advocacy.
+ */
+
+import {
+  generateStructured,
+  sanitizeErrorMessage,
+  type IntelligenceTier,
+  type ModelAttemptFailure,
+  type TokenUsage,
+} from "@/lib/ai/gateway";
+import { buildPlanDraftSystemPrompt } from "@/lib/ai/prompts";
+import {
+  DatePairSchema,
+  IsoDate,
+  type DatePair,
+  type RoomOccupancy,
+  type TripQueryDraft,
+  type TripQueryPlan,
+  type TripQueryPlanPatch,
+  TripQueryDraftSchema,
+  TripQueryPlanPatchSchema,
+  TripQueryPlanSchema,
+} from "@/lib/ai/schemas";
+import type { NormalizedFlightOffer } from "@/lib/providers/duffel";
+import type { NormalizedStayOption } from "@/lib/providers/nuitee";
+
+/** Thrown when draft parsing cannot fill origin, destination, or dates. */
+export class TripDraftIncompleteError extends Error {
+  readonly code = "missing_fields" as const;
+  readonly missingFields: string[];
+
+  constructor(missingFields: string[]) {
+    const fields = missingFields.length ? missingFields.join(", ") : "details";
+    super(`Need more trip details before searching: ${fields}`);
+    this.name = "TripDraftIncompleteError";
+    this.missingFields = missingFields;
+  }
+}
+
+export type ParseFromChatMeta = {
+  draft?: TripQueryDraft;
+  patch?: TripQueryPlanPatch;
+  model: string;
+  usedLlm: boolean;
+  tier: IntelligenceTier | null;
+  latencyMs: number;
+  usage: TokenUsage;
+  attempts: ModelAttemptFailure[];
+  fallbackReason: string | null;
+};
+
+function emptyUsage(): TokenUsage {
+  return { inputTokens: undefined, outputTokens: undefined };
+}
+
+export {
+  TripQueryDraftSchema,
+  TripQueryPlanPatchSchema,
+  TripQueryPlanSchema,
+  type TripQueryDraft,
+  type TripQueryPlan,
+  type TripQueryPlanPatch,
+};
+
+function parseIso(date: string): Date {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d!));
+}
+
+function formatIso(date: Date): string {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(date.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function addDays(iso: string, days: number): string {
+  const date = parseIso(iso);
+  date.setUTCDate(date.getUTCDate() + days);
+  return formatIso(date);
+}
+
+function nightsBetween(depart: string, ret: string): number {
+  const ms = parseIso(ret).getTime() - parseIso(depart).getTime();
+  return Math.max(1, Math.round(ms / 86_400_000));
+}
+
+function todayUtcIso(): string {
+  return formatIso(new Date());
+}
+
+/**
+ * Expand anchor dates into a capped date matrix (max 5 pairs).
+ * flexibility 0: anchor only.
+ * flexibility 1: anchor, both -1, both +1 (+ optional shorter/longer).
+ */
+export function expandDateMatrix(input: {
+  anchorDepart: string;
+  anchorReturn: string;
+  flexibilityDays?: number;
+  allowShorterOrLongerStay?: boolean;
+  today?: string;
+}): DatePair[] {
+  const flex = input.flexibilityDays ?? 0;
+  const today = input.today ?? todayUtcIso();
+  const candidates: Array<Omit<DatePair, "nights"> & { nights?: number }> = [
+    {
+      id: "d0",
+      depart: input.anchorDepart,
+      return: input.anchorReturn,
+      offsetDays: 0,
+      isAnchor: true,
+    },
+  ];
+
+  if (flex >= 1) {
+    candidates.push(
+      {
+        id: "d-1",
+        depart: addDays(input.anchorDepart, -1),
+        return: addDays(input.anchorReturn, -1),
+        offsetDays: -1,
+        isAnchor: false,
+      },
+      {
+        id: "d+1",
+        depart: addDays(input.anchorDepart, 1),
+        return: addDays(input.anchorReturn, 1),
+        offsetDays: 1,
+        isAnchor: false,
+      },
+    );
+    if (input.allowShorterOrLongerStay) {
+      candidates.push(
+        {
+          id: "d-1r0",
+          depart: addDays(input.anchorDepart, -1),
+          return: input.anchorReturn,
+          offsetDays: -1,
+          isAnchor: false,
+        },
+        {
+          id: "d0r+1",
+          depart: input.anchorDepart,
+          return: addDays(input.anchorReturn, 1),
+          offsetDays: 1,
+          isAnchor: false,
+        },
+      );
+    }
+  }
+
+  if (flex >= 2) {
+    for (const offset of [-2, 2, -(flex), flex]) {
+      if (Math.abs(offset) < 2) continue;
+      candidates.push({
+        id: `d${offset > 0 ? "+" : ""}${offset}`,
+        depart: addDays(input.anchorDepart, offset),
+        return: addDays(input.anchorReturn, offset),
+        offsetDays: offset,
+        isAnchor: false,
+      });
+    }
+  }
+
+  const seen = new Set<string>();
+  const pairs: DatePair[] = [];
+  const ranked = [...candidates].sort(
+    (a, b) => Number(b.isAnchor) - Number(a.isAnchor) || Math.abs(a.offsetDays) - Math.abs(b.offsetDays),
+  );
+
+  for (const candidate of ranked) {
+    if (pairs.length >= 5) break;
+    if (candidate.depart < today) continue;
+    if (candidate.return <= candidate.depart) continue;
+    const key = `${candidate.depart}|${candidate.return}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const pair = DatePairSchema.parse({
+      ...candidate,
+      nights: nightsBetween(candidate.depart, candidate.return),
+    });
+    pairs.push(pair);
+  }
+
+  if (pairs.length === 0) {
+    return [
+      DatePairSchema.parse({
+        id: "d0",
+        depart: input.anchorDepart,
+        return: input.anchorReturn,
+        offsetDays: 0,
+        nights: nightsBetween(input.anchorDepart, input.anchorReturn),
+        isAnchor: true,
+      }),
+    ];
+  }
+
+  return pairs;
+}
+
+/**
+ * Group room occupancy splits: couples -> double rooms, solos -> singles
+ * (or shared doubles when solosShareRooms).
+ */
+export function buildRoomOccupancies(input: {
+  couples?: number;
+  solos?: number;
+  adults?: number;
+  childrenAges?: number[];
+  solosShareRooms?: boolean;
+}): RoomOccupancy[] {
+  const couples = input.couples ?? 0;
+  const solos = input.solos ?? 0;
+  const rooms: RoomOccupancy[] = [];
+
+  for (let i = 0; i < couples; i += 1) {
+    rooms.push({ adults: 2, children: [], label: "couple" });
+  }
+
+  if (input.solosShareRooms) {
+    let remaining = solos;
+    while (remaining >= 2) {
+      rooms.push({ adults: 2, children: [], label: "shared" });
+      remaining -= 2;
+    }
+    if (remaining === 1) {
+      rooms.push({ adults: 1, children: [], label: "solo" });
+    }
+  } else {
+    for (let i = 0; i < solos; i += 1) {
+      rooms.push({ adults: 1, children: [], label: "solo" });
+    }
+  }
+
+  if (rooms.length === 0) {
+    const adults = input.adults ?? 2;
+    rooms.push({
+      adults: Math.min(6, Math.max(1, adults)),
+      children: input.childrenAges ?? [],
+      label: adults === 2 ? "couple" : adults === 1 ? "solo" : "family",
+    });
+  } else if ((input.childrenAges ?? []).length > 0) {
+    const first = rooms[0]!;
+    rooms[0] = {
+      ...first,
+      children: [...(first.children ?? []), ...(input.childrenAges ?? [])],
+      label: "family",
+    };
+  }
+
+  return rooms;
+}
+
+export function cents(amount: number): number {
+  return Math.round(amount * 100);
+}
+
+export function fromCents(value: number): number {
+  return Math.round(value) / 100;
+}
+
+/** True per-person group math in integer cents. */
+export function perPersonAmount(total: number, travelers: number): number {
+  if (travelers <= 0) return total;
+  return fromCents(Math.round(cents(total) / travelers));
+}
+
+export type RankedFlightBuckets = {
+  best_overall: NormalizedFlightOffer[];
+  cheapest: NormalizedFlightOffer[];
+  fastest_nonstop: NormalizedFlightOffer[];
+  best_refundable_value: NormalizedFlightOffer[];
+};
+
+export type RankedStayBuckets = {
+  best_overall: NormalizedStayOption[];
+  cheapest: NormalizedStayOption[];
+  best_refundable_value: NormalizedStayOption[];
+};
+
+function flightTotal(offer: NormalizedFlightOffer): number {
+  const n = Number(offer.totalAmount);
+  return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
+}
+
+function parseDurationMinutes(iso: string | null): number {
+  if (!iso) return Number.POSITIVE_INFINITY;
+  const match = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?/i);
+  if (!match) return Number.POSITIVE_INFINITY;
+  return Number(match[1] ?? 0) * 60 + Number(match[2] ?? 0);
+}
+
+function flightDurationMinutes(offer: NormalizedFlightOffer): number {
+  return offer.slices.reduce(
+    (sum, slice) => sum + parseDurationMinutes(slice.duration),
+    0,
+  );
+}
+
+function flightFlexScore(offer: NormalizedFlightOffer): number {
+  const refund = offer.conditions.refundBeforeDeparture;
+  if (!refund) return 0.3;
+  if (!refund.allowed) return 0;
+  if (refund.penaltyAmount === null || Number(refund.penaltyAmount) === 0) return 1;
+  return 0.6;
+}
+
+function stayCheapestTotal(stay: NormalizedStayOption): number {
+  const amounts = stay.rates
+    .map((r) => r.totalAmount)
+    .filter((n): n is number => typeof n === "number");
+  return amounts.length ? Math.min(...amounts) : Number.POSITIVE_INFINITY;
+}
+
+function stayFlexScore(stay: NormalizedStayOption): number {
+  const hasRfn = stay.rates.some((r) => r.cancellationPolicies.refundableTag === "RFN");
+  const hasNrfn = stay.rates.some((r) => r.cancellationPolicies.refundableTag === "NRFN");
+  if (hasRfn && stay.refundableDelta !== null && stay.refundableDelta <= 0) return 1;
+  if (hasRfn) return 0.6;
+  if (hasNrfn) return 0;
+  return 0.3;
+}
+
+function stayQualityScore(stay: NormalizedStayOption): number {
+  const rating = typeof stay.rating === "number" ? stay.rating / 10 : 0.5;
+  const stars =
+    typeof stay.starRating === "number" && stay.starRating > 0
+      ? stay.starRating / 5
+      : 0.5;
+  return rating * 0.7 + stars * 0.3;
+}
+
+export function rankFlightOffers(
+  offers: NormalizedFlightOffer[],
+  options: { hideTestInventory?: boolean; maxConnections?: number | null } = {},
+): RankedFlightBuckets {
+  let pool = offers.filter((o) => o.id);
+  if (options.hideTestInventory) {
+    pool = pool.filter((o) => !o.isTestInventory);
+  }
+  if (typeof options.maxConnections === "number") {
+    pool = pool.filter((o) =>
+      o.slices.every((s) => s.stops <= options.maxConnections!),
+    );
+  }
+
+  if (pool.length === 0) {
+    return {
+      best_overall: [],
+      cheapest: [],
+      fastest_nonstop: [],
+      best_refundable_value: [],
+    };
+  }
+
+  const prices = pool.map(flightTotal);
+  const minPrice = Math.min(...prices);
+  const maxPrice = Math.max(...prices);
+  const priceRange = Math.max(1e-9, maxPrice - minPrice);
+
+  const scored = pool.map((offer) => {
+    const price = flightTotal(offer);
+    const priceScore = 1 - (price - minPrice) / priceRange;
+    const duration = flightDurationMinutes(offer);
+    const timeScore = 1 / (1 + duration / 600);
+    const flex = flightFlexScore(offer);
+    const bags =
+      options && offer.baggage.checkedBags && offer.baggage.checkedBags > 0
+        ? 1
+        : 0.5;
+    const overall = 0.45 * priceScore + 0.25 * timeScore + 0.2 * flex + 0.1 * bags;
+    return { offer, overall, price, duration };
+  });
+
+  const best_overall = [...scored]
+    .sort((a, b) => b.overall - a.overall)
+    .slice(0, 3)
+    .map((s) => s.offer);
+
+  const cheapest = [...scored]
+    .sort((a, b) => a.price - b.price)
+    .slice(0, 3)
+    .map((s) => s.offer);
+
+  const nonstop = scored.filter((s) =>
+    s.offer.slices.every((slice) => slice.stops === 0),
+  );
+  const fastest_nonstop = [...nonstop]
+    .sort((a, b) => a.duration - b.duration || a.price - b.price)
+    .slice(0, 3)
+    .map((s) => s.offer);
+
+  const refundable = scored.filter(
+    (s) => s.offer.conditions.refundBeforeDeparture?.allowed === true,
+  );
+  const best_refundable_value = [...refundable]
+    .sort((a, b) => {
+      const aPenalty = Number(a.offer.conditions.refundBeforeDeparture?.penaltyAmount ?? 0);
+      const bPenalty = Number(b.offer.conditions.refundBeforeDeparture?.penaltyAmount ?? 0);
+      return a.price + aPenalty - (b.price + bPenalty);
+    })
+    .slice(0, 3)
+    .map((s) => s.offer);
+
+  return { best_overall, cheapest, fastest_nonstop, best_refundable_value };
+}
+
+export function rankStayOptions(stays: NormalizedStayOption[]): RankedStayBuckets {
+  const pool = stays.filter((s) => s.hotelId && stayCheapestTotal(s) < Infinity);
+  if (pool.length === 0) {
+    return { best_overall: [], cheapest: [], best_refundable_value: [] };
+  }
+
+  const prices = pool.map(stayCheapestTotal);
+  const minPrice = Math.min(...prices);
+  const maxPrice = Math.max(...prices);
+  const priceRange = Math.max(1e-9, maxPrice - minPrice);
+
+  const scored = pool.map((stay) => {
+    const price = stayCheapestTotal(stay);
+    const priceScore = 1 - (price - minPrice) / priceRange;
+    const quality = stayQualityScore(stay);
+    const flex = stayFlexScore(stay);
+    const location = 0.7;
+    const overall =
+      0.4 * priceScore + 0.25 * quality + 0.2 * location + 0.15 * flex;
+    return { stay, overall, price };
+  });
+
+  const best_overall = [...scored]
+    .sort((a, b) => b.overall - a.overall)
+    .slice(0, 3)
+    .map((s) => s.stay);
+
+  const cheapest = [...scored]
+    .sort((a, b) => a.price - b.price)
+    .slice(0, 3)
+    .map((s) => s.stay);
+
+  const refundable = scored.filter((s) =>
+    s.stay.rates.some((r) => r.cancellationPolicies.refundableTag === "RFN"),
+  );
+  const best_refundable_value = [...refundable]
+    .sort((a, b) => a.price - b.price)
+    .slice(0, 3)
+    .map((s) => s.stay);
+
+  return { best_overall, cheapest, best_refundable_value };
+}
+
+export type DateMatrixRow = {
+  datePairId: string;
+  depart: string;
+  return: string;
+  isAnchor: boolean;
+  flightTotal: number | null;
+  stayTotal: number | null;
+  tripTotal: number | null;
+  savingsVsAnchor: number | null;
+  savingsPerPerson: number | null;
+  complete: boolean;
+};
+
+export function buildDateSavingsMatrix(input: {
+  matrix: DatePair[];
+  /** Best flight total per datePairId */
+  flightTotals: Record<string, number | null>;
+  /** Best stay total per datePairId */
+  stayTotals: Record<string, number | null>;
+  travelers: number;
+}): DateMatrixRow[] {
+  const rows: DateMatrixRow[] = input.matrix.map((pair) => {
+    const flightTotal = input.flightTotals[pair.id] ?? null;
+    const stayTotal = input.stayTotals[pair.id] ?? null;
+    const complete =
+      typeof flightTotal === "number" && typeof stayTotal === "number";
+    const tripTotal = complete ? flightTotal + stayTotal : null;
+    return {
+      datePairId: pair.id,
+      depart: pair.depart,
+      return: pair.return,
+      isAnchor: pair.isAnchor,
+      flightTotal,
+      stayTotal,
+      tripTotal,
+      savingsVsAnchor: null,
+      savingsPerPerson: null,
+      complete,
+    };
+  });
+
+  const anchor = rows.find((r) => r.isAnchor && r.complete);
+  if (anchor && typeof anchor.tripTotal === "number") {
+    for (const row of rows) {
+      if (!row.complete || typeof row.tripTotal !== "number") continue;
+      const savings = fromCents(cents(anchor.tripTotal) - cents(row.tripTotal));
+      row.savingsVsAnchor = savings;
+      row.savingsPerPerson = perPersonAmount(savings, input.travelers);
+    }
+  }
+
+  return rows;
+}
+
+export type AdvocacyHighlight = {
+  hotelId: string;
+  hotelName: string | null;
+  delta: number;
+  deltaPerPerson: number;
+  freeCancellationUntilGmt: string | null;
+  message: string;
+  recommendRefundable: boolean;
+};
+
+export function buildCancellationAdvocacy(
+  stays: NormalizedStayOption[],
+  travelers: number,
+): AdvocacyHighlight[] {
+  const highlights: AdvocacyHighlight[] = [];
+
+  for (const stay of stays) {
+    if (stay.refundableDelta === null) continue;
+    const rfn = stay.rates
+      .filter(
+        (r) =>
+          r.cancellationPolicies.refundableTag === "RFN" &&
+          typeof r.totalAmount === "number",
+      )
+      .sort((a, b) => (a.totalAmount ?? 0) - (b.totalAmount ?? 0))[0];
+
+    const delta = stay.refundableDelta;
+    const deltaPerPerson = perPersonAmount(delta, travelers);
+    const until = rfn?.cancellationPolicies.cancelTime ?? null;
+    const recommendRefundable = delta <= 0;
+    const message = recommendRefundable
+      ? `Refundable option is the same price or cheaper${until ? ` (free cancellation until ${until} GMT)` : ""}. Recommend RFN.`
+      : `Free cancellation${until ? ` until ${until} GMT` : ""} is +$${delta.toFixed(2)} for the stay (+$${deltaPerPerson.toFixed(2)} per person). Want that, or save it?`;
+
+    highlights.push({
+      hotelId: stay.hotelId,
+      hotelName: stay.name,
+      delta,
+      deltaPerPerson,
+      freeCancellationUntilGmt: until,
+      message,
+      recommendRefundable,
+    });
+  }
+
+  return highlights.sort((a, b) => a.delta - b.delta);
+}
+
+export function applyPlanPatch(
+  plan: TripQueryPlan,
+  patch: TripQueryPlanPatch,
+): TripQueryPlan {
+  if (patch.baseRevision !== plan.revision) {
+    throw new Error(
+      `Patch baseRevision ${patch.baseRevision} does not match plan revision ${plan.revision}`,
+    );
+  }
+
+  const changes = patch.changes;
+  const next: TripQueryPlan = structuredClone(plan);
+  next.revision = plan.revision + 1;
+
+  if (changes.currency) next.currency = changes.currency;
+  if (changes.vibe) next.vibe = changes.vibe;
+
+  if (changes.origin) {
+    next.origin = {
+      ...next.origin,
+      raw: changes.origin,
+      label: changes.origin,
+      duffel: null,
+      nuitee: null,
+      confidence: 0,
+      alternatives: [],
+    };
+  }
+  if (changes.destination) {
+    next.destination = {
+      ...next.destination,
+      raw: changes.destination,
+      label: changes.destination,
+      duffel: null,
+      nuitee: null,
+      confidence: 0,
+      alternatives: [],
+    };
+  }
+
+  if (changes.dates) {
+    next.dates.anchorDepart =
+      changes.dates.anchorDepart ?? next.dates.anchorDepart;
+    next.dates.anchorReturn =
+      changes.dates.anchorReturn ?? next.dates.anchorReturn;
+    if (typeof changes.dates.flexibilityDays === "number") {
+      next.dates.flexibilityDays = changes.dates.flexibilityDays;
+    }
+    if (typeof changes.dates.allowShorterOrLongerStay === "boolean") {
+      next.dates.allowShorterOrLongerStay =
+        changes.dates.allowShorterOrLongerStay;
+    }
+    next.dates.matrix = expandDateMatrix({
+      anchorDepart: next.dates.anchorDepart,
+      anchorReturn: next.dates.anchorReturn,
+      flexibilityDays: next.dates.flexibilityDays,
+      allowShorterOrLongerStay: next.dates.allowShorterOrLongerStay,
+    });
+  }
+
+  if (changes.party) {
+    if (typeof changes.party.travelers === "number") {
+      next.party.travelers = changes.party.travelers;
+    }
+    if (typeof changes.party.couples === "number") {
+      next.party.couples = changes.party.couples;
+    }
+    if (typeof changes.party.solos === "number") {
+      next.party.solos = changes.party.solos;
+    }
+    if (changes.party.childrenAges) {
+      next.party.childrenAges = changes.party.childrenAges;
+    }
+    const rooms = buildRoomOccupancies({
+      couples: next.party.couples,
+      solos: next.party.solos,
+      adults: next.party.adults,
+      childrenAges: next.party.childrenAges,
+      solosShareRooms: changes.party.solosShareRooms,
+    });
+    next.party.rooms = rooms;
+    next.party.adults = rooms.reduce((sum, r) => sum + r.adults, 0);
+    next.party.travelers =
+      next.party.adults + next.party.childrenAges.length;
+  }
+
+  if (changes.stays) next.stays = { ...next.stays, ...changes.stays };
+  if (changes.flights) next.flights = { ...next.flights, ...changes.flights };
+  if (changes.activities) {
+    next.activities = { ...next.activities, ...changes.activities };
+  }
+  if (changes.budget) next.budget = { ...next.budget, ...changes.budget };
+
+  return TripQueryPlanSchema.parse(next);
+}
+
+export function draftToPartialPlan(
+  draft: TripQueryDraft,
+  tripId: string,
+): Omit<TripQueryPlan, "origin" | "destination"> & {
+  originRaw: string;
+  destinationRaw: string;
+  originCountryHint?: string;
+  destinationCountryHint?: string;
+} {
+  const adults =
+    draft.adults ??
+    Math.max(1, draft.travelers - draft.childrenAges.length);
+  const rooms = buildRoomOccupancies({
+    couples: draft.couples,
+    solos: draft.solos || (draft.couples === 0 ? adults : 0),
+    adults,
+    childrenAges: draft.childrenAges,
+    solosShareRooms: draft.solosShareRooms,
+  });
+  const matrix = expandDateMatrix({
+    anchorDepart: draft.anchorDepart,
+    anchorReturn: draft.anchorReturn,
+    flexibilityDays: draft.flexibilityDays,
+    allowShorterOrLongerStay: draft.allowShorterOrLongerStay,
+  });
+
+  return {
+    version: 1,
+    tripId,
+    revision: 0,
+    locale: draft.locale,
+    currency: draft.currency,
+    originRaw: draft.originRaw,
+    destinationRaw: draft.destinationRaw,
+    originCountryHint: draft.originCountryHint,
+    destinationCountryHint: draft.destinationCountryHint,
+    dates: {
+      anchorDepart: draft.anchorDepart,
+      anchorReturn: draft.anchorReturn,
+      flexibilityDays: draft.flexibilityDays,
+      allowShorterOrLongerStay: draft.allowShorterOrLongerStay,
+      matrix,
+    },
+    party: {
+      travelers: draft.travelers,
+      adults: rooms.reduce((sum, r) => sum + r.adults, 0),
+      childrenAges: draft.childrenAges,
+      couples: draft.couples,
+      solos: draft.solos,
+      rooms,
+    },
+    stays: {
+      neighborhoods: draft.neighborhoods,
+      anchors: [],
+      boundingBox: null,
+      radiusMeters: 5000,
+      minStars: null,
+      minGuestRating: null,
+      refundablePreference: draft.refundablePreference,
+      boardPreference: null,
+    },
+    flights: {
+      cabinClass: draft.cabinClass,
+      maxConnections: null,
+      checkedBagRequired: false,
+      refundablePreference: "any",
+    },
+    activities: {
+      interests: draft.vibe,
+      enabled: true,
+    },
+    budget: {
+      ceiling: draft.budgetCeiling,
+      scope: draft.budgetScope,
+      includes: ["flights", "stays"],
+    },
+    vibe: draft.vibe,
+    providers: {
+      flights: ["duffel"],
+      stays: ["nuitee"],
+      activities: ["nuitee_experiences"],
+    },
+  };
+}
+
+export async function parseTripDraftFromChat(
+  message: string,
+  options: { tier?: IntelligenceTier } = {},
+): Promise<{
+  draft: TripQueryDraft;
+  model: string;
+  usedLlm: boolean;
+  tier: IntelligenceTier | null;
+  latencyMs: number;
+  usage: TokenUsage;
+  attempts: ModelAttemptFailure[];
+  fallbackReason: string | null;
+}> {
+  const tier = options.tier ?? "structured";
+  const started = Date.now();
+  try {
+    const result = await generateStructured({
+      schema: TripQueryDraftSchema,
+      system: buildPlanDraftSystemPrompt(),
+      prompt: message,
+      tier,
+    });
+    const missing = missingDraftFields(result.object);
+    if (missing.length) {
+      throw new TripDraftIncompleteError(missing);
+    }
+    return {
+      draft: result.object,
+      model: result.model,
+      usedLlm: true,
+      tier: result.tier,
+      latencyMs: result.latencyMs,
+      usage: result.usage,
+      attempts: result.attempts,
+      fallbackReason: null,
+    };
+  } catch (error) {
+    if (error instanceof TripDraftIncompleteError) throw error;
+    // Local / CI heuristic when gateway is unset or fails.
+    // Never invent Madrid / Tel Aviv / demo dates when fields are missing.
+    const draft = heuristicDraftFromMessage(message);
+    return {
+      draft,
+      model: "local-heuristic",
+      usedLlm: false,
+      tier: null,
+      latencyMs: Date.now() - started,
+      usage: emptyUsage(),
+      attempts: [],
+      fallbackReason: sanitizeErrorMessage(error),
+    };
+  }
+}
+
+const PATCH_SYSTEM = `You are Travis. Produce a TripQueryPlanPatch for a follow-up chat message.
+Only include fields that change. Set baseRevision exactly as provided.
+reason should be a short restatement for the chat reply. No long em dashes.
+Never invent IATA codes or prices.`;
+
+export async function parsePlanPatchFromChat(input: {
+  message: string;
+  plan: TripQueryPlan;
+  tier?: IntelligenceTier;
+}): Promise<{
+  patch: TripQueryPlanPatch;
+  model: string;
+  usedLlm: boolean;
+  tier: IntelligenceTier | null;
+  latencyMs: number;
+  usage: TokenUsage;
+  attempts: ModelAttemptFailure[];
+  fallbackReason: string | null;
+}> {
+  const tier = input.tier ?? "structured";
+  const started = Date.now();
+  try {
+    const result = await generateStructured({
+      schema: TripQueryPlanPatchSchema,
+      system: PATCH_SYSTEM,
+      prompt: JSON.stringify({
+        baseRevision: input.plan.revision,
+        message: input.message,
+        currentPlanSummary: {
+          origin: input.plan.origin.raw,
+          destination: input.plan.destination.raw,
+          dates: input.plan.dates,
+          party: input.plan.party,
+          stays: input.plan.stays,
+          flights: input.plan.flights,
+          budget: input.plan.budget,
+          currency: input.plan.currency,
+          vibe: input.plan.vibe,
+        },
+      }),
+      tier,
+    });
+    const patch = {
+      ...result.object,
+      baseRevision: input.plan.revision,
+    };
+    return {
+      patch: TripQueryPlanPatchSchema.parse(patch),
+      model: result.model,
+      usedLlm: true,
+      tier: result.tier,
+      latencyMs: result.latencyMs,
+      usage: result.usage,
+      attempts: result.attempts,
+      fallbackReason: null,
+    };
+  } catch (error) {
+    const patch = heuristicPatchFromMessage(input.message, input.plan);
+    return {
+      patch,
+      model: "local-heuristic",
+      usedLlm: false,
+      tier: null,
+      latencyMs: Date.now() - started,
+      usage: emptyUsage(),
+      attempts: [],
+      fallbackReason: sanitizeErrorMessage(error),
+    };
+  }
+}
+
+function missingDraftFields(draft: {
+  originRaw?: string;
+  destinationRaw?: string;
+  anchorDepart?: string;
+  anchorReturn?: string;
+}): string[] {
+  const missing: string[] = [];
+  if (!draft.originRaw?.trim()) missing.push("origin");
+  if (!draft.destinationRaw?.trim()) missing.push("destination");
+  if (!draft.anchorDepart || !IsoDate.safeParse(draft.anchorDepart).success) {
+    missing.push("dates");
+  } else if (
+    !draft.anchorReturn ||
+    !IsoDate.safeParse(draft.anchorReturn).success
+  ) {
+    if (!missing.includes("dates")) missing.push("dates");
+  }
+  return missing;
+}
+
+/**
+ * Lightweight local parser so CI / demos work without AI Gateway keys.
+ * Does NOT invent Madrid, Tel Aviv, or demo dates. Throws TripDraftIncompleteError
+ * when origin, destination, or dates are genuinely missing.
+ */
+export function heuristicDraftFromMessage(message: string): TripQueryDraft {
+  const lower = message.toLowerCase();
+  const dateMatches = message.match(/\d{4}-\d{2}-\d{2}/g) ?? [];
+  const toMatch = message.match(
+    /\b([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24})?)\s+to\s+([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24})?)\b/,
+  );
+  const skipPlace =
+    /^(We|I|You|They|Want|Need|Family|Trip|Bachelor|Friends|Wedding|Somewhere|Europe|Plan)$/i;
+  const originRaw =
+    toMatch && !skipPlace.test(toMatch[1]!.trim()) ? toMatch[1]!.trim() : "";
+  const destinationRaw =
+    toMatch && !skipPlace.test(toMatch[2]!.trim()) ? toMatch[2]!.trim() : "";
+
+  const couplesMatch = lower.match(/(\d+)\s+couples?/);
+  const friendsMatch = lower.match(/(\d+)\s+(?:friends?|solos?)/);
+  const couples = couplesMatch ? Number(couplesMatch[1]) : 0;
+  const solos = friendsMatch ? Number(friendsMatch[1]) : 0;
+  const travelers =
+    couples * 2 + solos ||
+    (lower.includes("solo") ? 1 : 2);
+
+  const flex = /give or take|flex|around|plus or minus|\+\/-|\+\/\-|day either/i.test(
+    message,
+  )
+    ? 1
+    : 0;
+
+  const depart = IsoDate.safeParse(dateMatches[0]).success
+    ? dateMatches[0]!
+    : "";
+  const ret = IsoDate.safeParse(dateMatches[1]).success
+    ? dateMatches[1]!
+    : "";
+
+  const missing = missingDraftFields({
+    originRaw,
+    destinationRaw,
+    anchorDepart: depart,
+    anchorReturn: ret,
+  });
+  if (missing.length) {
+    throw new TripDraftIncompleteError(missing);
+  }
+
+  return TripQueryDraftSchema.parse({
+    originRaw,
+    destinationRaw,
+    anchorDepart: depart,
+    anchorReturn: ret,
+    flexibilityDays: flex,
+    travelers,
+    couples,
+    solos,
+    currency: "USD",
+    refundablePreference: /free cancellation|refundable/i.test(message)
+      ? "prefer"
+      : "prefer",
+    vibe: /walkable/i.test(message) ? ["walkable"] : [],
+    clarifyingQuestion: null,
+  });
+}
+
+export function heuristicPatchFromMessage(
+  message: string,
+  plan: TripQueryPlan,
+): TripQueryPlanPatch {
+  const lower = message.toLowerCase();
+  const changes: TripQueryPlanPatch["changes"] = {};
+
+  const couplesMatch = lower.match(/(\d+)\s+couples?/);
+  if (couplesMatch) {
+    const couples = Number(couplesMatch[1]);
+    changes.party = {
+      couples,
+      travelers: couples * 2 + plan.party.solos + plan.party.childrenAges.length,
+    };
+  }
+
+  if (/day earlier|leave earlier|departing earlier/i.test(message)) {
+    changes.dates = {
+      anchorDepart: addDays(plan.dates.anchorDepart, -1),
+      anchorReturn: addDays(plan.dates.anchorReturn, -1),
+    };
+  }
+  if (/day later|leave later/i.test(message)) {
+    changes.dates = {
+      anchorDepart: addDays(plan.dates.anchorDepart, 1),
+      anchorReturn: addDays(plan.dates.anchorReturn, 1),
+    };
+  }
+  if (/only refundable|must be refundable|free cancellation required/i.test(message)) {
+    changes.stays = { refundablePreference: "required" };
+  }
+  if (/cheaper|near /i.test(message)) {
+    const near = message.match(/near\s+([A-Za-zÀ-ÿ\s]+)/i);
+    if (near?.[1]) {
+      changes.stays = {
+        ...(changes.stays ?? {}),
+        neighborhoods: [near[1].trim()],
+      };
+    }
+  }
+
+  return TripQueryPlanPatchSchema.parse({
+    baseRevision: plan.revision,
+    changes,
+    reason: "Updated the trip plan from your follow-up.",
+  });
+}

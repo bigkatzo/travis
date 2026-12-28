@@ -1,0 +1,299 @@
+/**
+ * 3-tier multi-provider intelligence router through Vercel AI Gateway.
+ * Auth: AI_GATEWAY_API_KEY locally, or Vercel OIDC in production/preview.
+ *
+ * Tiers (live-verified Gateway model IDs):
+ * - fast: execution / quick Q&A / chat replies
+ * - structured: TripQueryPlan extraction / tool orchestration
+ * - deep: multi-city / group trade-off planning
+ */
+
+import { generateText, Output, streamText, type ModelMessage } from "ai";
+import type { z } from "zod";
+
+export class AiGatewayAuthError extends Error {
+  constructor(
+    message = "AI Gateway is not configured. Set AI_GATEWAY_API_KEY for local use, or deploy on Vercel for OIDC auth.",
+  ) {
+    super(message);
+    this.name = "AiGatewayAuthError";
+  }
+}
+
+export type IntelligenceTier = "fast" | "structured" | "deep";
+
+export type TokenUsage = {
+  inputTokens: number | undefined;
+  outputTokens: number | undefined;
+};
+
+export type ModelAttemptFailure = {
+  model: string;
+  error: string;
+};
+
+export type TierRouteMeta = {
+  tier: IntelligenceTier;
+  model: string;
+  latencyMs: number;
+  usage: TokenUsage;
+  attempts: ModelAttemptFailure[];
+};
+
+export type StructuredGenerationResult<T> = {
+  object: T;
+  text: string | undefined;
+} & TierRouteMeta;
+
+export type StreamTravisChatResult = Awaited<ReturnType<typeof streamText>> & {
+  meta: TierRouteMeta;
+};
+
+type TierDefaults = {
+  primary: string;
+  fallbacks: readonly string[];
+  envKeys: readonly string[];
+};
+
+/**
+ * Live-verified Vercel AI Gateway model IDs (Dec 2026).
+ * Primary + cross-provider fallbacks per tier.
+ */
+export const TIER_DEFAULTS: Record<IntelligenceTier, TierDefaults> = {
+  fast: {
+    primary: "deepseek/deepseek-v4-flash",
+    fallbacks: ["zai/glm-5.3-flash", "openai/gpt-5-nano"],
+    envKeys: ["TRAVIS_MODEL_FAST", "TRAVIS_FAST_MODEL"],
+  },
+  structured: {
+    primary: "deepseek/deepseek-v4.1-flash",
+    fallbacks: ["moonshotai/kimi-k3.2-flash", "openai/gpt-5-mini"],
+    envKeys: ["TRAVIS_MODEL_STRUCTURED", "TRAVIS_PLANNER_MODEL"],
+  },
+  deep: {
+    primary: "zai/glm-5.4",
+    fallbacks: ["meta/muse-spark-1.3", "amazon/ergo-1.0"],
+    // deep uses TRAVIS_MODEL_PLANNER only (TRAVIS_PLANNER_MODEL is structured legacy)
+    envKeys: ["TRAVIS_MODEL_PLANNER"],
+  },
+};
+
+function readEnvModel(keys: readonly string[]): string | undefined {
+  for (const key of keys) {
+    const value = process.env[key]?.trim();
+    if (value) return value;
+  }
+  return undefined;
+}
+
+/** Ordered model list for a tier: [primary, ...fallbacks], with env primary override. */
+export function resolveTierModels(tier: IntelligenceTier): string[] {
+  const defaults = TIER_DEFAULTS[tier];
+  const override = readEnvModel(defaults.envKeys);
+  const primary = override || defaults.primary;
+  // Keep the default primary in the chain when an env override replaces it,
+  // then append cross-provider fallbacks. Deduplicate while preserving order.
+  const candidates = [
+    primary,
+    defaults.primary,
+    ...defaults.fallbacks,
+  ];
+  const seen = new Set<string>();
+  const models: string[] = [];
+  for (const id of candidates) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    models.push(id);
+  }
+  return models;
+}
+
+/** @deprecated Prefer resolveTierModels("structured")[0] or resolveTierModels("deep")[0]. */
+export function getPlannerModel(): string {
+  return resolveTierModels("structured")[0]!;
+}
+
+/** @deprecated Prefer resolveTierModels("fast")[0]. */
+export function getFastModel(): string {
+  return resolveTierModels("fast")[0]!;
+}
+
+/**
+ * True when local API key is set, or when running on Vercel (OIDC available),
+ * or when an explicit OIDC token is present.
+ */
+export function isAiGatewayConfigured(): boolean {
+  return Boolean(
+    process.env.AI_GATEWAY_API_KEY?.trim() ||
+      process.env.VERCEL_OIDC_TOKEN?.trim() ||
+      process.env.VERCEL === "1",
+  );
+}
+
+export function assertAiGatewayConfigured(): void {
+  if (!isAiGatewayConfigured()) {
+    throw new AiGatewayAuthError();
+  }
+}
+
+/** Strip secrets / long blobs from provider error messages for safe logging / meta. */
+export function sanitizeErrorMessage(error: unknown): string {
+  const raw =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : "unknown error";
+  return raw
+    .replace(/\bBearer\s+[A-Za-z0-9._\-+=/]+\b/gi, "Bearer [redacted]")
+    .replace(
+      /(?:api[_-]?key|authorization|token|secret|password)\s*[:=]\s*["']?[^\s"',}]+/gi,
+      "[redacted]",
+    )
+    .replace(/\b(?:sk|pk|whsec)[-_][A-Za-z0-9._-]{8,}\b/gi, "[redacted]")
+    .replace(/\bkey\s*[:=]\s*["']?[^\s"',}]+/gi, "key=[redacted]")
+    .slice(0, 280);
+}
+
+function extractUsage(usage: {
+  inputTokens?: number | undefined;
+  outputTokens?: number | undefined;
+} | undefined): TokenUsage {
+  return {
+    inputTokens: usage?.inputTokens,
+    outputTokens: usage?.outputTokens,
+  };
+}
+
+function gatewayProviderOptions(fallbacks: readonly string[]) {
+  if (fallbacks.length === 0) return undefined;
+  return {
+    gateway: {
+      models: [...fallbacks],
+    },
+  };
+}
+
+/**
+ * Structured object generation via AI Gateway with dual fallback:
+ * 1) native providerOptions.gateway.models for the remaining chain
+ * 2) sequential retry across the tier model list when a call throws
+ */
+export async function generateStructured<T>(options: {
+  schema: z.ZodType<T>;
+  system: string;
+  prompt: string;
+  tier?: IntelligenceTier;
+  model?: string;
+  models?: string[];
+}): Promise<StructuredGenerationResult<T>> {
+  assertAiGatewayConfigured();
+  const tier = options.tier ?? "structured";
+  const models =
+    options.models?.length
+      ? options.models
+      : options.model
+        ? [options.model, ...resolveTierModels(tier).filter((m) => m !== options.model)]
+        : resolveTierModels(tier);
+
+  const attempts: ModelAttemptFailure[] = [];
+  const started = Date.now();
+  let lastError: unknown;
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i]!;
+    const fallbacks = models.slice(i + 1);
+    try {
+      const result = await generateText({
+        model,
+        system: options.system,
+        prompt: options.prompt,
+        output: Output.object({ schema: options.schema }),
+        providerOptions: gatewayProviderOptions(fallbacks),
+      });
+
+      if (result.output === undefined || result.output === null) {
+        throw new Error("AI Gateway returned no structured object");
+      }
+
+      return {
+        object: result.output as T,
+        text: result.text,
+        tier,
+        model,
+        latencyMs: Date.now() - started,
+        usage: extractUsage(result.usage),
+        attempts,
+      };
+    } catch (error) {
+      lastError = error;
+      attempts.push({ model, error: sanitizeErrorMessage(error) });
+    }
+  }
+
+  const detail = sanitizeErrorMessage(lastError);
+  throw new Error(
+    `All ${tier} tier models failed after ${attempts.length} attempt(s): ${detail}`,
+  );
+}
+
+/**
+ * Streaming chat via AI Gateway with the same dual-fallback strategy.
+ * Tries each model until streamText resolves without throwing.
+ */
+export async function streamTravisChat(options: {
+  system: string;
+  messages: ModelMessage[];
+  tools?: Parameters<typeof streamText>[0]["tools"];
+  tier?: IntelligenceTier;
+  model?: string;
+  models?: string[];
+}): Promise<StreamTravisChatResult> {
+  assertAiGatewayConfigured();
+  const tier = options.tier ?? "fast";
+  const models =
+    options.models?.length
+      ? options.models
+      : options.model
+        ? [options.model, ...resolveTierModels(tier).filter((m) => m !== options.model)]
+        : resolveTierModels(tier);
+
+  const attempts: ModelAttemptFailure[] = [];
+  const started = Date.now();
+  let lastError: unknown;
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i]!;
+    const fallbacks = models.slice(i + 1);
+    try {
+      const result = streamText({
+        model,
+        system: options.system,
+        messages: options.messages,
+        tools: options.tools,
+        providerOptions: gatewayProviderOptions(fallbacks),
+      });
+
+      // Attach route meta for callers / headers. Stream consumption may still
+      // surface provider errors later; native gateway.models covers those.
+      const withMeta = Object.assign(result, {
+        meta: {
+          tier,
+          model,
+          latencyMs: Date.now() - started,
+          usage: { inputTokens: undefined, outputTokens: undefined },
+          attempts,
+        } satisfies TierRouteMeta,
+      });
+      return withMeta;
+    } catch (error) {
+      lastError = error;
+      attempts.push({ model, error: sanitizeErrorMessage(error) });
+    }
+  }
+
+  const detail = sanitizeErrorMessage(lastError);
+  throw new Error(
+    `All ${tier} tier models failed after ${attempts.length} attempt(s): ${detail}`,
+  );
+}

@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { normalizeDuffelOffer } from "./duffel";
+import { extractCabinClass, normalizeDuffelOffer } from "./duffel";
 
 describe("normalizeDuffelOffer", () => {
-  it("maps refund/change conditions, airline branding, stops, and baggage", () => {
+  it("reads cabin class and baggage from segment passengers (verified v2 shape)", () => {
     const offer = normalizeDuffelOffer({
-      id: "off_123",
+      id: "off_035MMOKtHoxYIHYMpdN9CS",
       total_amount: "412.50",
       total_currency: "USD",
       tax_amount: "40.00",
       base_amount: "372.50",
-      cabin_class: "economy",
+      // Verified: top-level cabin_class is absent on live offers
       expires_at: "2026-01-01T00:00:00Z",
       owner: {
         iata_code: "AA",
@@ -21,7 +21,8 @@ describe("normalizeDuffelOffer", () => {
         refund_before_departure: {
           allowed: true,
           penalty_amount: "100.00",
-          penalty_currency: "USD",
+          // Mixed currency: GBP penalty on a USD offer (verified pattern)
+          penalty_currency: "GBP",
         },
         change_before_departure: {
           allowed: false,
@@ -29,10 +30,16 @@ describe("normalizeDuffelOffer", () => {
           penalty_currency: null,
         },
       },
+      payment_requirements: {
+        requires_instant_payment: false,
+        payment_required_by: "2026-01-04T00:00:00Z",
+        price_guarantee_expires_at: "2026-01-03T00:00:00Z",
+      },
       slices: [
         {
           id: "sli_1",
           duration: "PT5H10M",
+          fare_brand_name: "Classic",
           origin: { iata_code: "JFK" },
           destination: { iata_code: "MAD" },
           segments: [
@@ -50,6 +57,7 @@ describe("normalizeDuffelOffer", () => {
               passengers: [
                 {
                   cabin_class: "economy",
+                  cabin_class_marketing_name: "Main Cabin",
                   baggages: [
                     { type: "checked", quantity: 1 },
                     { type: "carry_on", quantity: 1 },
@@ -67,6 +75,8 @@ describe("normalizeDuffelOffer", () => {
               marketing_carrier: { iata_code: "AA" },
               passengers: [
                 {
+                  cabin_class: "economy",
+                  cabin_class_marketing_name: "Main Cabin",
                   baggages: [
                     { type: "checked", quantity: 1 },
                     { type: "carry_on", quantity: 1 },
@@ -80,7 +90,11 @@ describe("normalizeDuffelOffer", () => {
       passengers: [{ id: "pas_1" }],
     });
 
-    expect(offer.id).toBe("off_123");
+    expect(offer.id).toBe("off_035MMOKtHoxYIHYMpdN9CS");
+    expect(offer.cabinClass).toBe("economy");
+    expect(offer.cabinClassMarketingName).toBe("Main Cabin");
+    expect(offer.slices[0]?.fareBrandName).toBe("Classic");
+    expect(offer.slices[0]?.segments[0]?.cabinClass).toBe("economy");
     expect(offer.airline).toEqual({
       iataCode: "AA",
       name: "American Airlines",
@@ -92,18 +106,55 @@ describe("normalizeDuffelOffer", () => {
     expect(offer.conditions.refundBeforeDeparture).toEqual({
       allowed: true,
       penaltyAmount: "100.00",
-      penaltyCurrency: "USD",
+      penaltyCurrency: "GBP",
     });
     expect(offer.conditions.changeBeforeDeparture).toEqual({
       allowed: false,
       penaltyAmount: null,
       penaltyCurrency: null,
     });
+    expect(offer.paymentRequirements).toEqual({
+      requiresInstantPayment: false,
+      paymentRequiredBy: "2026-01-04T00:00:00Z",
+      priceGuaranteeExpiresAt: "2026-01-03T00:00:00Z",
+    });
     expect(offer.baggage).toEqual({
       checkedBags: 1,
       carryOnBags: 1,
       summary: "1 checked, 1 carry-on",
     });
+    expect(offer.isTestInventory).toBe(false);
+  });
+
+  it("labels Duffel Airways ZZ as test inventory", () => {
+    const offer = normalizeDuffelOffer({
+      id: "off_zz",
+      total_amount: "50.00",
+      total_currency: "USD",
+      owner: { iata_code: "ZZ", name: "Duffel Airways" },
+      slices: [
+        {
+          id: "sli_zz",
+          origin: { iata_code: "TLV" },
+          destination: { iata_code: "MAD" },
+          segments: [
+            {
+              id: "seg_zz",
+              passengers: [
+                {
+                  cabin_class: "economy",
+                  baggages: [
+                    { type: "checked", quantity: 1 },
+                    { type: "carry_on", quantity: 1 },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(offer.isTestInventory).toBe(true);
   });
 
   it("returns null conditions when airline data is unknown", () => {
@@ -120,5 +171,24 @@ describe("normalizeDuffelOffer", () => {
 
     expect(offer.conditions.refundBeforeDeparture).toBeNull();
     expect(offer.conditions.changeBeforeDeparture).toBeNull();
+    expect(offer.cabinClass).toBeNull();
+  });
+
+  it("reports mixed cabin classes across segments", () => {
+    const cabin = extractCabinClass({
+      slices: [
+        {
+          segments: [
+            {
+              passengers: [{ cabin_class: "economy" }],
+            },
+            {
+              passengers: [{ cabin_class: "business" }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(cabin.cabinClass).toBe("mixed (business, economy)");
   });
 });

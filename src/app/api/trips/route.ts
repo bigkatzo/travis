@@ -1,0 +1,229 @@
+import { connection } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
+import { isDatabaseConfigured, requireDb } from "@/db";
+import { getAuth, isAuthConfigured } from "@/lib/auth";
+import {
+  GUEST_COOKIE_NAME,
+  GUEST_SESSION_TTL_SECONDS,
+  guestCookieOptions,
+  resolveGuestIdentity,
+  verifyGuestIdentity,
+} from "@/lib/guest-session";
+import type { TripPlanSnapshot } from "@/lib/trips/explore-persist";
+import {
+  createTripWithCaptain,
+  listTripsForActor,
+  normalizeExploreItemsBody,
+} from "@/lib/trips/persist";
+import { shareUrlForCode } from "@/lib/share-code";
+
+const HEADERS = { "Cache-Control": "no-store" };
+
+type PostBody = {
+  title?: string;
+  name?: string;
+  destination?: string;
+  startDate?: string;
+  endDate?: string;
+  currency?: string;
+  displayName?: string;
+  status?: "draft" | "planning" | "booking" | "active" | "archived";
+  metadata?: Record<string, unknown>;
+  exploreItems?: unknown;
+  explore_items?: unknown;
+  plan?: TripPlanSnapshot["plan"];
+  recommendations?: TripPlanSnapshot["recommendations"];
+  dateMatrix?: TripPlanSnapshot["dateMatrix"];
+  advocacyHighlights?: TripPlanSnapshot["advocacyHighlights"];
+};
+
+function fail(status: number, error: string, extra?: Record<string, unknown>) {
+  return NextResponse.json(
+    { ok: false, error, ...extra },
+    { status, headers: HEADERS },
+  );
+}
+
+async function resolveActor(request: NextRequest) {
+  let userId: string | null = null;
+  let userName: string | null = null;
+  if (isAuthConfigured()) {
+    try {
+      const session = await getAuth().api.getSession({
+        headers: request.headers,
+      });
+      if (session?.user?.id) {
+        userId = session.user.id;
+        userName = session.user.name || session.user.email || "Captain";
+      }
+    } catch {
+      /* auth optional for guests */
+    }
+  }
+
+  const rawGuest = request.cookies.get(GUEST_COOKIE_NAME)?.value;
+  return { userId, userName, rawGuest };
+}
+
+/**
+ * GET /api/trips
+ * Lists Postgres trips for the signed-in user or guest identity (newest first).
+ */
+export async function GET(request: NextRequest) {
+  await connection();
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json(
+      { ok: false, configured: false, trips: [], error: "Database is not configured" },
+      { status: 503, headers: HEADERS },
+    );
+  }
+
+  const { userId, rawGuest } = await resolveActor(request);
+  const guest = verifyGuestIdentity(rawGuest);
+
+  if (!userId && !guest) {
+    return NextResponse.json(
+      { ok: true, configured: true, trips: [] },
+      { status: 200, headers: HEADERS },
+    );
+  }
+
+  try {
+    const trips = await listTripsForActor(requireDb(), {
+      userId,
+      guestId: guest?.guestId ?? null,
+    });
+    return NextResponse.json(
+      { ok: true, configured: true, trips },
+      { status: 200, headers: HEADERS },
+    );
+  } catch (error) {
+    console.error("[travis/trips/list]", error);
+    return fail(500, "Failed to list trips");
+  }
+}
+
+/**
+ * POST /api/trips
+ * Creates a Postgres trip + captain membership (auth user or travis_guest).
+ */
+export async function POST(request: NextRequest) {
+  await connection();
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json(
+      {
+        ok: false,
+        configured: false,
+        error: "Database is not configured",
+      },
+      { status: 503, headers: HEADERS },
+    );
+  }
+
+  let body: PostBody;
+  try {
+    body = (await request.json()) as PostBody;
+  } catch {
+    return fail(400, "Invalid JSON body");
+  }
+
+  const { userId, userName, rawGuest } = await resolveActor(request);
+  const displayName =
+    body.displayName?.trim() ||
+    userName ||
+    undefined;
+
+  let setGuestCookie: string | null = null;
+  let actor:
+    | { kind: "user"; userId: string; displayName: string }
+    | { kind: "guest"; guestId: string; displayName: string };
+
+  if (userId) {
+    actor = {
+      kind: "user",
+      userId,
+      displayName: displayName || "Captain",
+    };
+  } else {
+    const resolved = resolveGuestIdentity(rawGuest, displayName);
+    // Refresh cookie on create so TTL extends and display name sticks.
+    setGuestCookie = resolved.cookieValue;
+    actor = {
+      kind: "guest",
+      guestId: resolved.identity.guestId,
+      displayName: displayName || resolved.identity.displayName || "Guest",
+    };
+  }
+
+  const exploreItems = normalizeExploreItemsBody(
+    body.exploreItems ?? body.explore_items,
+  );
+
+  let planSnapshot: TripPlanSnapshot | undefined;
+  if (body.plan && body.recommendations) {
+    planSnapshot = {
+      plan: body.plan,
+      recommendations: body.recommendations,
+      dateMatrix: body.dateMatrix || [],
+      advocacyHighlights: body.advocacyHighlights || [],
+    };
+  }
+
+  try {
+    const result = await createTripWithCaptain(requireDb(), actor, {
+      title: body.title || body.name,
+      destination: body.destination,
+      startDate: body.startDate,
+      endDate: body.endDate,
+      currency: body.currency,
+      displayName: actor.displayName,
+      status: body.status,
+      metadata: body.metadata,
+      exploreItems,
+      planSnapshot,
+    });
+
+    const response = NextResponse.json(
+      {
+        ok: true,
+        configured: true,
+        trip: {
+          id: result.trip.id,
+          slug: result.trip.slug,
+          shareCode: result.trip.slug,
+          title: result.trip.title,
+          name: result.trip.title,
+          destination: result.trip.destination,
+          startDate: result.trip.startDate,
+          endDate: result.trip.endDate,
+          currency: result.trip.currency,
+          status: result.trip.status,
+          createdAt: result.trip.createdAt.toISOString(),
+        },
+        member: {
+          id: result.member.id,
+          role: result.member.role,
+          displayName: result.member.displayName,
+        },
+        exploreItemCount: result.exploreItems.length,
+        joinUrl: shareUrlForCode(result.trip.slug),
+        href: `/t/${result.trip.slug}`,
+      },
+      { status: 201, headers: HEADERS },
+    );
+
+    if (setGuestCookie) {
+      response.cookies.set(
+        GUEST_COOKIE_NAME,
+        setGuestCookie,
+        guestCookieOptions(GUEST_SESSION_TTL_SECONDS),
+      );
+    }
+    return response;
+  } catch (error) {
+    console.error("[travis/trips/create]", error);
+    const message =
+      error instanceof Error ? error.message : "Failed to create trip";
+    return fail(500, message);
+  }
+}

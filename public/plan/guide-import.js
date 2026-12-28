@@ -4,6 +4,10 @@
  */
 
 export const GUIDE_IMPORT_KEY = "travis_guide_imports_v1";
+function guideImportKey() {
+  const live = typeof window !== "undefined" ? window.__TRAVIS_LIVE_TRIP : null;
+  return live ? `travis_trip_${live.slug}_guide_imports_v1` : GUIDE_IMPORT_KEY;
+}
 
 const DEMO_PHOTOS = {
   dining: "/plan/activities/1555396273-367ea4eb4db5.jpg",
@@ -68,7 +72,7 @@ export function emptyGuideImports() {
 
 export function loadGuideImports() {
   try {
-    const raw = JSON.parse(localStorage.getItem(GUIDE_IMPORT_KEY) || "null");
+    const raw = JSON.parse(localStorage.getItem(guideImportKey()) || "null");
     if (!raw || typeof raw !== "object") return emptyGuideImports();
     return {
       version: 1,
@@ -84,7 +88,7 @@ export function loadGuideImports() {
 export function saveGuideImports(store) {
   try {
     localStorage.setItem(
-      GUIDE_IMPORT_KEY,
+      guideImportKey(),
       JSON.stringify({
         version: 1,
         food: (store.food || []).filter(validSpot).slice(0, 80),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
@@ -10,30 +10,25 @@ import {
   TravisChatHero,
   TravisChatThread,
   type TravisChatThreadMessage,
-  type TravisChatWidgetAnswer,
 } from "@/components/travis-chat";
-import { TripBlueprintCard } from "@/components/create-trip/TripBlueprintCard";
+import { TripBriefApprovalCard } from "@/components/create-trip/TripBriefApprovalCard";
 import { useDemoStore } from "@/lib/demo-store";
+import type { IntakeChatResponse } from "@/lib/ai/intake-chat";
 import {
-  createEmptyIntakeContext,
-  formatWhenFlexibility,
-  mergeIntakeContext,
-  patchFromWidgetAnswer,
-} from "@/lib/trips/intake-engine";
-import type {
-  IntakeMemorySnapshot,
-  IntakeTurnResponse,
-  IntakeWidgetPayload,
-  TripIntakeContext,
-} from "@/lib/trips/intake-types";
-import type { TripAgentMemory } from "@/lib/types";
+  createEmptyTripProfile,
+  tripBriefToSearchMessage,
+  type TripBrief,
+  type TripProfile,
+} from "@/lib/ai/trip-profile";
 import {
-  coverForDestination,
-  pickGeneratedCover,
-} from "@/lib/trip-covers";
+  planSnapshotMetadata,
+  recommendationsToExploreItems,
+  type TripPlanSnapshot,
+} from "@/lib/trips/explore-persist";
+import { coverForDestination } from "@/lib/trip-covers";
 import { tripWorkspacePath } from "@/lib/trip-project";
 
-type Step = "compose" | "chat" | "blueprint" | "building";
+type Step = "compose" | "chat" | "brief" | "searching" | "error";
 
 const SAMPLE =
   "Family trip to Madrid for Rafa and Maia's wedding at Castillo de Viñuelas, late May 2027. 7 of us: Arik, Batya, Adina, Eitan & Gabi, Noy & Sebas. Need flights TLV-MAD, stays near Chamberí / Malasaña, a Toledo day trip, and group dinners. Mix of couples and shared rooms.";
@@ -50,205 +45,77 @@ const STARTERS = [
   },
 ] as const;
 
-const STAY_LABELS: Record<string, string> = {
-  boutique_hotel: "Boutique hotel",
-  airbnb_villa: "Airbnb / Villa",
-  resort: "Resort",
-  hostel: "Hostel",
-  mix: "Mix",
-};
+const SEARCH_BEATS = [
+  "Searching live flights, stays, and dates…",
+  "Ranking flights",
+  "Ranking stays",
+  "Building your trip",
+] as const;
 
-async function callIntakeApi(body: {
+async function callIntakeChat(body: {
   messages: TravisChatThreadMessage[];
-  context: TripIntakeContext;
-  tripId: string;
-  memories: IntakeMemorySnapshot[];
-  skipToPlan?: boolean;
-}): Promise<IntakeTurnResponse> {
-  const res = await fetch("/api/trips/intake", {
+  profile: TripProfile;
+  forceApproval?: boolean;
+}): Promise<IntakeChatResponse> {
+  const res = await fetch("/api/trips/intake-chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error("Intake request failed");
-  return (await res.json()) as IntakeTurnResponse;
-}
-
-function mergeMemorySnapshots(
-  prior: IntakeMemorySnapshot[],
-  writes: IntakeMemorySnapshot[] | undefined,
-): IntakeMemorySnapshot[] {
-  if (!writes?.length) return prior;
-  const byId = new Map(prior.map((m) => [m.id, m]));
-  for (const w of writes) {
-    // Supersede prior same-field actives locally.
-    const field = w.metadata?.intake_field;
-    if (typeof field === "string") {
-      for (const [id, row] of byId) {
-        if (
-          !row.superseded_by &&
-          row.metadata?.intake_field === field &&
-          id !== w.id
-        ) {
-          byId.set(id, { ...row, superseded_by: w.id });
-        }
-      }
-    }
-    byId.set(w.id, w);
+  const json = (await res.json().catch(() => ({}))) as IntakeChatResponse & {
+    ok?: boolean;
+    error?: string;
+  };
+  if (!res.ok || json.ok === false) {
+    throw new Error(json.error || "Intake request failed");
   }
-  return [...byId.values()];
-}
-
-function summarizeWidgetAnswer(
-  widget: IntakeWidgetPayload,
-  answer: TravisChatWidgetAnswer,
-): string {
-  if (widget.kind === "date_flexibility") {
-    const bits: string[] = [];
-    if (typeof answer.durationDays === "number") {
-      bits.push(`${answer.durationDays} days`);
-    }
-    if (answer.dateFlexibility === "strict") bits.push("exact dates");
-    else if (answer.dateFlexibility === "flexible_1_2") bits.push("+/- 1-2 days");
-    else if (answer.dateFlexibility === "open") bits.push("flexible");
-    if (typeof answer.dateLabel === "string" && answer.dateLabel.trim()) {
-      bits.push(answer.dateLabel.trim());
-    }
-    return bits.join(" · ") || "Dates set";
-  }
-  if (widget.kind === "group_size") {
-    const count =
-      typeof answer.travelerCount === "number" ? answer.travelerCount : "?";
-    const makeup =
-      typeof answer.groupMakeup === "string"
-        ? ` · ${String(answer.groupMakeup)}`
-        : "";
-    return `${count} people${makeup}`;
-  }
-  if (widget.kind === "stay_style") {
-    const bits: string[] = [];
-    if (typeof answer.stayStyle === "string") {
-      bits.push(STAY_LABELS[answer.stayStyle] || String(answer.stayStyle));
-    }
-    if (typeof answer.budgetFeel === "string") {
-      bits.push(
-        String(answer.budgetFeel).charAt(0).toUpperCase() +
-          String(answer.budgetFeel).slice(1),
-      );
-    }
-    return bits.join(" · ") || "Stay set";
-  }
-  if (
-    widget.kind === "multi_select_chips" ||
-    widget.kind === "single_select_chips"
-  ) {
-    const selected = Array.isArray(answer.selected)
-      ? (answer.selected as string[])
-      : [];
-    if (widget.field === "destinations") {
-      return selected.join(" · ") || "Destinations set";
-    }
-    return selected.join(", ") || "Got it";
-  }
-  return "Got it";
+  return json;
 }
 
 export default function CreateTripPage() {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
-  const {
-    ready,
-    currentUser,
-    createTripFromIntake,
-    setTravelers,
-    setTripCover,
-    updateTripDetails,
-    saveTripMemories,
-    finalizeTrip,
-    setInvitePin,
-  } = useDemoStore();
-
-  // Trip-first / taste-first: never redirect create behind auth.
-  // Unsigned visitors build the trip immediately; sign-in stays optional later.
+  const { ready, createTripFromIntake, finalizeTrip } = useDemoStore();
 
   const reactId = useId().replace(/:/g, "");
-  const [draftTripId] = useState(() => `draft_intake_${reactId || "x"}`);
   const [step, setStep] = useState<Step>("compose");
   const [raw, setRaw] = useState("");
   const [composer, setComposer] = useState("");
   const [messages, setMessages] = useState<TravisChatThreadMessage[]>([]);
-  const [context, setContext] = useState<TripIntakeContext>(
-    createEmptyIntakeContext,
-  );
-  const [memories, setMemories] = useState<IntakeMemorySnapshot[]>([]);
-  const [activeWidget, setActiveWidget] = useState<IntakeWidgetPayload | null>(
-    null,
-  );
+  const [profile, setProfile] = useState<TripProfile>(createEmptyTripProfile);
+  const [brief, setBrief] = useState<TripBrief | null>(null);
   const [drafting, setDrafting] = useState(false);
-  const [openingPrompt, setOpeningPrompt] = useState("");
-
-  const [tripName, setTripName] = useState("");
-  const [whenLabel, setWhenLabel] = useState("");
-  const [peopleCount, setPeopleCount] = useState(2);
-  const [pin, setPin] = useState("");
-  const [coverUrl, setCoverUrl] = useState("");
-  const [coverGenerating, setCoverGenerating] = useState(false);
-  const [coverUserPicked, setCoverUserPicked] = useState(false);
+  const [beat, setBeat] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [chipSuggestions, setChipSuggestions] = useState<string[]>([]);
 
   const fade = reduceMotion
     ? undefined
     : { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 } };
 
-  const showBlueprint = useCallback((ctx: TripIntakeContext) => {
-    setContext(ctx);
-    setTripName(ctx.name || ctx.destination?.split(",")[0] || "Trip");
-    setWhenLabel(formatWhenFlexibility(ctx));
-    setPeopleCount(ctx.travelerCount || 2);
-    setCoverUserPicked(false);
-    setActiveWidget(null);
-    setStep("blueprint");
-  }, []);
-
   useEffect(() => {
-    if (step !== "blueprint" || coverUserPicked) return;
-    let cancelled = false;
-    setCoverGenerating(true);
-    setCoverUrl("");
-    const seed = `${context.destination || ""}:${context.occasion || ""}:${peopleCount}`;
-    const timer = window.setTimeout(() => {
-      if (cancelled) return;
-      setCoverUrl(
-        pickGeneratedCover(seed) || coverForDestination(context.destination),
-      );
-      setCoverGenerating(false);
-    }, 520);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (step !== "searching") return;
+    const timer = window.setInterval(() => {
+      setBeat((b) => Math.min(b + 1, SEARCH_BEATS.length - 1));
+    }, 2200);
+    return () => window.clearInterval(timer);
   }, [step]);
 
   async function runTurn(
     nextMessages: TravisChatThreadMessage[],
-    nextContext: TripIntakeContext,
-    opts?: { skipToPlan?: boolean },
+    nextProfile: TripProfile,
+    opts?: { forceApproval?: boolean },
   ) {
     setDrafting(true);
-    setActiveWidget(null);
+    setError(null);
     try {
-      const turn = await callIntakeApi({
+      const turn = await callIntakeChat({
         messages: nextMessages,
-        context: nextContext,
-        tripId: draftTripId,
-        memories,
-        skipToPlan: opts?.skipToPlan,
+        profile: nextProfile,
+        forceApproval: opts?.forceApproval,
       });
-      const merged =
-        turn.context ||
-        mergeIntakeContext(nextContext, turn.extractedPatch);
-      setContext(merged);
-      setMemories((prev) => mergeMemorySnapshots(prev, turn.memoryWrites));
+      setProfile(turn.profile);
+      setChipSuggestions(turn.suggestions || []);
 
       const assistantMsg: TravisChatThreadMessage = {
         role: "assistant",
@@ -257,10 +124,11 @@ export default function CreateTripPage() {
       };
       setMessages([...nextMessages, assistantMsg]);
 
-      if (turn.readyForCard || opts?.skipToPlan) {
-        showBlueprint(merged);
+      if (turn.readyForApproval && turn.tripBrief) {
+        setBrief(turn.tripBrief);
+        setStep("brief");
       } else {
-        setActiveWidget(turn.widget);
+        setBrief(turn.tripBrief);
         setStep("chat");
       }
     } catch {
@@ -281,7 +149,6 @@ export default function CreateTripPage() {
   async function onComposeSend() {
     const text = raw.trim();
     if (text.length < 8) return;
-    setOpeningPrompt(text);
     const userMsg: TravisChatThreadMessage = {
       role: "user",
       content: text,
@@ -292,11 +159,11 @@ export default function CreateTripPage() {
     setRaw("");
     setComposer("");
     setStep("chat");
-    await runTurn(nextMessages, createEmptyIntakeContext());
+    await runTurn(nextMessages, createEmptyTripProfile());
   }
 
-  async function onChatSend() {
-    const text = composer.trim();
+  async function onChatSend(textOverride?: string) {
+    const text = (textOverride ?? composer).trim();
     if (!text || drafting) return;
     const userMsg: TravisChatThreadMessage = {
       role: "user",
@@ -306,92 +173,121 @@ export default function CreateTripPage() {
     const nextMessages = [...messages, userMsg];
     setMessages(nextMessages);
     setComposer("");
-    await runTurn(nextMessages, context);
+    setChipSuggestions([]);
+    await runTurn(nextMessages, profile);
   }
 
-  async function onWidgetSubmit(answer: TravisChatWidgetAnswer) {
-    if (!activeWidget || drafting) return;
-    const patch = patchFromWidgetAnswer(activeWidget, answer);
-    const summary = summarizeWidgetAnswer(activeWidget, answer);
-    const userMsg: TravisChatThreadMessage = {
-      role: "user",
-      content: summary,
-      id: `u_${Date.now()}`,
-    };
-    const nextMessages = [...messages, userMsg];
-    const nextContext = mergeIntakeContext(context, patch);
-    setMessages(nextMessages);
-    setContext(nextContext);
-    setActiveWidget(null);
-    await runTurn(nextMessages, nextContext);
-  }
+  async function onApproveAndSearch() {
+    if (!brief || drafting) return;
+    setStep("searching");
+    setBeat(0);
+    setError(null);
 
-  async function onSkipToPlan() {
-    if (!context.destination || drafting) return;
-    await runTurn(messages, context, { skipToPlan: true });
-  }
+    try {
+      const searchMessage = tripBriefToSearchMessage(brief);
+      const planRes = await fetch("/api/trips/plan-from-chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: searchMessage,
+          currency: brief.currency,
+        }),
+      });
+      const planJson = (await planRes.json().catch(() => ({}))) as Partial<TripPlanSnapshot> & {
+        ok?: boolean;
+        error?: string;
+        missingFields?: string[];
+        code?: string;
+      };
 
-  function onUploadCover(file: File | null) {
-    if (!file || !file.type.startsWith("image/")) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setCoverUserPicked(true);
-        setCoverGenerating(false);
-        setCoverUrl(reader.result);
+      if (!planRes.ok || !planJson.ok || !planJson.plan || !planJson.recommendations) {
+        const missing = Array.isArray(planJson.missingFields)
+          ? planJson.missingFields.join(", ")
+          : "";
+        throw new Error(
+          planJson.error ||
+            (missing
+              ? `Still need: ${missing}`
+              : "Travis could not search that trip yet."),
+        );
       }
-    };
-    reader.readAsDataURL(file);
-  }
 
-  function onCreateTrip() {
-    const prompt = openingPrompt || tripName;
-    const intakePayload = {
-      ...context,
-      name: tripName.trim() || context.name,
-      travelerCount: peopleCount,
-      dateRange: {
-        ...(context.dateRange || {}),
-        label: whenLabel || context.dateRange?.label,
-      },
-    };
+      const snapshot: TripPlanSnapshot = {
+        plan: planJson.plan,
+        recommendations: planJson.recommendations,
+        dateMatrix: planJson.dateMatrix || [],
+        advocacyHighlights: planJson.advocacyHighlights || [],
+      };
+      const { plan } = snapshot;
+      const destination =
+        plan.destination.label || plan.destination.raw || brief.destination;
+      const title = brief.title || destination.split(",")[0]!.trim() || "Trip";
 
-    // createTripFromIntake silently mints a local creator when unsigned.
-    const { trip } = createTripFromIntake(prompt, intakePayload);
-    updateTripDetails(trip.id, {
-      name: tripName.trim() || trip.name,
-      destination: context.destination || trip.destination,
-      groupSize: peopleCount,
-    });
+      const persistRes = await fetch("/api/trips", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title,
+          name: title,
+          destination,
+          startDate: plan.dates.anchorDepart,
+          endDate: plan.dates.anchorReturn,
+          currency: plan.currency || brief.currency,
+          displayName: "Captain",
+          status: "planning",
+          plan: snapshot.plan,
+          recommendations: snapshot.recommendations,
+          dateMatrix: snapshot.dateMatrix,
+          advocacyHighlights: snapshot.advocacyHighlights,
+          metadata: {
+            ...planSnapshotMetadata(snapshot),
+            intakeProfile: brief.profile,
+            source: "intake-chat",
+          },
+          exploreItems: recommendationsToExploreItems(snapshot),
+        }),
+      });
+      const persistJson = (await persistRes.json().catch(() => ({}))) as {
+        ok?: boolean;
+        trip?: { id?: string; slug?: string; shareCode?: string };
+        shareCode?: string;
+        error?: string;
+      };
 
-    // Remap draft intake memories onto the real trip for Travis chat.
-    const remapped: TripAgentMemory[] = memories.map((m) => ({
-      ...m,
-      trip_id: trip.id,
-      metadata: {
-        ...m.metadata,
-        draft_trip_id: draftTripId,
-        hydra_namespace: `trip_${trip.id}`,
-      },
-    }));
-    saveTripMemories(trip.id, remapped, intakePayload);
+      if (persistRes.ok && persistJson.ok && persistJson.trip) {
+        const code =
+          persistJson.shareCode ||
+          persistJson.trip.shareCode ||
+          persistJson.trip.slug;
+        if (code) {
+          window.location.assign(`/t/${encodeURIComponent(code)}`);
+          return;
+        }
+      }
 
-    const seats = Array.from({ length: peopleCount }, (_, i) => ({
-      displayName: i === 0 ? currentUser?.displayName || "You" : "",
-      role: i === 0 ? "Captain" : undefined,
-    }));
-    setTravelers(trip.id, seats);
-
-    const finalCover = coverUrl || coverForDestination(context.destination);
-    setTripCover(trip.id, finalCover);
-
-    setStep("building");
-    window.setTimeout(() => {
-      finalizeTrip(trip.id, pin ? { pin } : undefined);
-      if (pin) void setInvitePin(trip.id, pin);
-      // Hard navigation so middleware can rewrite `/t/<code>` → plan workspace.
+      // Local fallback when Postgres is unset: keep the demo workspace path working.
+      const { trip } = createTripFromIntake(searchMessage, {
+        name: title,
+        destination,
+        destinations: brief.profile.destinations,
+        destinationMode: "single",
+        travelerCount: brief.travelerCount,
+        dateRange: {
+          start: plan.dates.anchorDepart,
+          end: plan.dates.anchorReturn,
+          label: brief.datesLabel,
+        },
+        interests: brief.activities,
+        notes: [],
+      });
+      finalizeTrip(trip.id);
+      const cover = coverForDestination(destination);
+      void cover;
       window.location.assign(tripWorkspacePath(trip));
-    }, 900);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Search failed");
+      setStep("error");
+    }
   }
 
   if (!ready) {
@@ -409,16 +305,17 @@ export default function CreateTripPage() {
           type="button"
           className="mb-4 self-start text-[15px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
           onClick={() => {
-            if (step === "blueprint") {
+            if (step === "brief") {
               setStep("chat");
               return;
             }
-            if (step === "chat") {
+            if (step === "chat" || step === "error") {
               setStep("compose");
               setMessages([]);
-              setContext(createEmptyIntakeContext());
-              setMemories([]);
-              setActiveWidget(null);
+              setProfile(createEmptyTripProfile());
+              setBrief(null);
+              setChipSuggestions([]);
+              setError(null);
               return;
             }
             router.push("/app");
@@ -434,6 +331,8 @@ export default function CreateTripPage() {
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
           >
             <TravisChatHero
+              headline="Tell Travis the trip"
+              subtitle="Chat like you would with a sharp travel friend. We'll shape the brief together."
               value={raw}
               onChange={setRaw}
               onSend={() => void onComposeSend()}
@@ -450,23 +349,36 @@ export default function CreateTripPage() {
           >
             <TravisChatThread
               messages={messages}
-              activeWidget={activeWidget}
-              initialTravelerCount={context.travelerCount}
               drafting={drafting}
               composerValue={composer}
               onComposerChange={setComposer}
               onSendMessage={() => void onChatSend()}
-              onWidgetSubmit={(a) => void onWidgetSubmit(a)}
-              composerPlaceholder="Ask Travis anything"
+              onWidgetSubmit={() => undefined}
+              composerPlaceholder="Reply to Travis"
               footer={
-                context.destination ? (
+                chipSuggestions.length ? (
+                  <div className="flex flex-wrap gap-2">
+                    {chipSuggestions.map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        disabled={drafting}
+                        onClick={() => void onChatSend(chip)}
+                        className="rounded-full border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[13px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))] disabled:opacity-40"
+                      >
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
+                ) : brief && !drafting ? (
                   <button
                     type="button"
                     className="w-full text-center text-[13px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
-                    onClick={() => void onSkipToPlan()}
-                    disabled={drafting}
+                    onClick={() => {
+                      setStep("brief");
+                    }}
                   >
-                    Skip to plan
+                    Show trip brief
                   </button>
                 ) : null
               }
@@ -474,7 +386,7 @@ export default function CreateTripPage() {
           </motion.div>
         )}
 
-        {step === "blueprint" && (
+        {step === "brief" && brief && (
           <motion.div
             className="space-y-5"
             {...(fade || {})}
@@ -487,34 +399,55 @@ export default function CreateTripPage() {
                 expression="celebrating"
               />
             ) : null}
-            <TripBlueprintCard
-              context={context}
-              coverUrl={coverUrl}
-              coverGenerating={coverGenerating}
-              tripName={tripName}
-              whenLabel={whenLabel}
-              peopleCount={peopleCount}
-              pin={pin}
-              onTripNameChange={setTripName}
-              onWhenLabelChange={setWhenLabel}
-              onPeopleCountChange={setPeopleCount}
-              onPinChange={setPin}
-              onUploadCover={onUploadCover}
-              onCreate={onCreateTrip}
-              createDisabled={coverGenerating}
+            <TripBriefApprovalCard
+              brief={brief}
+              onApprove={() => void onApproveAndSearch()}
+              onKeepTweaking={() => setStep("chat")}
             />
           </motion.div>
         )}
 
-        {step === "building" && (
+        {step === "searching" && (
           <div className="flex min-h-[50vh] flex-col items-center justify-center text-center">
             <Travis size={96} expression="thinking" pose="cruise" />
             <p className="mt-5 font-display text-xl font-bold tracking-tight">
-              Putting it together
+              {SEARCH_BEATS[beat]}
+            </p>
+            <p className="mt-2 max-w-xs text-sm text-[var(--muted-foreground)]">
+              Live Duffel flights, Nuitee stays, and date savings.
             </p>
           </div>
         )}
+
+        {step === "error" && (
+          <div className="flex min-h-[40vh] flex-col items-center justify-center gap-4 text-center">
+            <Travis size={88} expression="thinking" pose="hover" />
+            <p className="font-display text-xl font-bold tracking-tight">
+              Search hit a snag
+            </p>
+            <p className="max-w-sm text-sm text-[var(--muted-foreground)]">
+              {error || "Try tweaking the brief and searching again."}
+            </p>
+            <div className="flex w-full max-w-sm flex-col gap-2">
+              <button
+                type="button"
+                className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12]"
+                onClick={() => void onApproveAndSearch()}
+              >
+                Try again
+              </button>
+              <button
+                type="button"
+                className="flex h-11 w-full items-center justify-center rounded-2xl border border-[var(--border)] text-[14px] font-semibold"
+                onClick={() => setStep("brief")}
+              >
+                Back to brief
+              </button>
+            </div>
+          </div>
+        )}
       </div>
+      <span className="sr-only">{reactId}</span>
     </div>
   );
 }

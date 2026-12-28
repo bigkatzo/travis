@@ -1,5 +1,5 @@
 var FLIGHT_MONTHS = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
-import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS as BASE_STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS, TRIP, PHOTOS } from "/plan/data.js";
+import { PROFILES, DATE_WINDOWS, FLIGHTS, STAYS as BASE_STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS, TRIP, PHOTOS, LIVE_TRIP } from "/plan/data.js";
 import {
   loadGuideImports,
   saveGuideImports,
@@ -233,6 +233,9 @@ function hasActiveDateFilter() {
  * Always returns a safe nights count (≥1) so stay math never yields NaN.
  */
 function exploreDateWindow() {
+  if (LIVE_TRIP && state.dates !== "custom") {
+    return { key: "all", all: true, custom: false, arrive: LIVE_TRIP.start, depart: LIVE_TRIP.end, nights: LIVE_TRIP.nights, label: "Trip dates" };
+  }
   if (state.dates === "custom") {
     const custom = customDateWindow();
     if (custom) {
@@ -268,7 +271,7 @@ function exploreDateWindow() {
 }
 
 function formatStayWindowShort(w = exploreDateWindow()) {
-  if (w.all || !w.arrive || !w.depart) {
+  if ((w.all && !LIVE_TRIP) || !w.arrive || !w.depart) {
     return `${w.nights} night${w.nights === 1 ? "" : "s"}`;
   }
   const aDay = Number(w.arrive.slice(8, 10));
@@ -469,6 +472,7 @@ const DEMO_DINNER_POLL_MARK = "sat-dinner-poll-v1";
 const DEMO_DINNER_SLOT = { date: "2027-05-29", start: "20:30", durationMin: 90 };
 
 function ensureDemoDinnerPollSeed() {
+  if (LIVE_TRIP) return;
   const marks = new Set(state.calSeedMarks || []);
   if (marks.has(DEMO_DINNER_POLL_MARK)) return;
 
@@ -578,7 +582,7 @@ function travelAnchorEntries() {
         end: outEnd,
         durationMin: outDuration,
         title: "Outbound · " + (f.airline || "Flight"),
-        place: "TLV → MAD",
+        place: LIVE_TRIP ? `${f.origin} → ${f.destination}` : "TLV → MAD",
         notes: [f.outDep && f.outArr ? f.outDep + "-" + f.outArr : "", tag].filter(Boolean).join(" · "),
         category: "travel",
         sourceId: "sys-flight-out-" + f.id,
@@ -596,7 +600,7 @@ function travelAnchorEntries() {
         end: retEnd,
         durationMin: retDuration,
         title: "Return · " + (f.airline || "Flight"),
-        place: "MAD → TLV",
+        place: LIVE_TRIP ? `${f.destination} → ${f.origin}` : "MAD → TLV",
         notes: [f.retDep && f.retArr ? f.retDep + "-" + f.retArr : "", f.retDateNote || "", tag].filter(Boolean).join(" · "),
         category: "travel",
         sourceId: "sys-flight-ret-" + f.id,
@@ -622,7 +626,7 @@ function travelAnchorEntries() {
         start: "15:00",
         durationMin: 60,
         title: "Check-in · " + (s.name || "Stay"),
-        place: s.area || "Madrid",
+        place: s.area || (LIVE_TRIP ? LIVE_TRIP.place : "Madrid"),
         notes: tag,
         category: "stay",
         sourceId: "sys-stay-in-" + s.id,
@@ -637,7 +641,7 @@ function travelAnchorEntries() {
         start: "11:00",
         durationMin: 60,
         title: "Check-out · " + (s.name || "Stay"),
-        place: s.area || "Madrid",
+        place: s.area || (LIVE_TRIP ? LIVE_TRIP.place : "Madrid"),
         notes: tag,
         category: "stay",
         sourceId: "sys-stay-out-" + s.id,
@@ -826,8 +830,8 @@ function openCalendarDateSheet(opts = {}) {
 
   const quickBefore = suggestedPreTripDate();
   const quickAfter = suggestedPostTripDate();
-  const minDate = "2027-04-01";
-  const maxDate = "2027-07-31";
+  const minDate = LIVE_TRIP ? shiftIso(LIVE_TRIP.start, -60) : "2027-04-01";
+  const maxDate = LIVE_TRIP ? shiftIso(LIVE_TRIP.end, 60) : "2027-07-31";
 
   const content = document.getElementById("sheetContent");
   if (!content) return;
@@ -2099,7 +2103,7 @@ function openScheduledBadgeMenu(sourceId) {
 function slotVisible(slot) {
   const { arrive, depart, all } = tripRange();
   if (all) return true;
-  if (slot.id === "arrival") return arrive < "2027-05-27";
+  if (slot.id === "arrival") return LIVE_TRIP ? true : arrive < "2027-05-27";
   if (slot.id === "departure") return true;
   if (!slot.date) return true;
   return slot.date >= arrive && slot.date <= depart;
@@ -2381,8 +2385,8 @@ let leafletLoading = null, tripMap = null, mapGroups = {}, mapSig = "";
 let stayMarkers = {}, groupMarkers = [], selectedStayId = null, programmaticMove = false, mapReady = false;
 let previewIds = [], suppressCardScroll = false, regroupTimer = null;
 const CITY_BOUNDS = [[40.404, -3.724], [40.453, -3.676]];
-const CITY_CENTER = [40.4245, -3.7005];
-const defaultZoom = () => 14;
+const CITY_CENTER = LIVE_TRIP ? (LIVE_TRIP.center || [0, 0]) : [40.4245, -3.7005];
+const defaultZoom = () => (LIVE_TRIP ? (LIVE_TRIP.center ? 13 : 2) : 14);
 function loadScript(src) {
   return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
 }
@@ -2810,7 +2814,7 @@ function renderMap() {
     L.control.zoom({ position: "topright" }).addTo(tripMap);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(tripMap);
     tripMap.setView(CITY_CENTER, defaultZoom());
-    L.marker([VENUE.lat, VENUE.lng], { icon: plainIcon(L, "venue", "★", 30), zIndexOffset: 900, title: VENUE.name })
+    if (!LIVE_TRIP) L.marker([VENUE.lat, VENUE.lng], { icon: plainIcon(L, "venue", "★", 30), zIndexOffset: 900, title: VENUE.name })
       .bindPopup('<div class="mp-title">' + esc(VENUE.name) + '</div><div class="mp-sub">Group meetup</div>', { maxWidth: 200 }).addTo(tripMap);
     tripMap.on("click", () => closePreview());
     tripMap.on("moveend zoomend", onMapMoved);
@@ -2823,6 +2827,7 @@ function renderMap() {
       setTimeout(() => { mapReady = true; }, 300);
     }, 60);
     const vb = document.getElementById("mapVenueBtn");
+    if (vb && LIVE_TRIP) vb.hidden = true;
     if (vb) vb.addEventListener("click", () => {
       const on = vb.classList.toggle("showing");
       vb.classList.toggle("active-view", on);
@@ -2931,7 +2936,7 @@ function migrateLegacyVotes(votes) {
 }
 
 
-const UI_KEY = "travis_ui_state";
+const UI_KEY = LIVE_TRIP ? `travis_trip_${LIVE_TRIP.slug}_ui_state` : "travis_ui_state";
 /** Persisted UI prefs. `nav` is omitted so load/refresh always opens Summary. */
 const UI_FIELDS = ["dates", "datesOpen", "customArrive", "customDepart", "tier", "pkgSort", "fltStops", "fltSort", "fltVotedOnly", "stayCat", "staySort", "stayVotedOnly", "actMostVoted", "actVotedOnly", "areas", "planTab", "recFilter", "staysView", "resTab", "resSort", "resVotedOnly", "resNoVeto", "feedFilter", "exploreTab", "actSection", "foodFilter", "calDay", "planArrive", "planDepart", "planDatesManual"];
 /** Last non-Summary tab for Travis icon toggle-back. */
@@ -3203,6 +3208,7 @@ redirectLegacyPlanQueryToSharePath();
 
 /** Active trip id from `/t/<code>` path (optional section) or legacy `?trip=`. */
 function activeTripIdFromPath() {
+  if (LIVE_TRIP) return LIVE_TRIP.slug;
   try {
     const m = workspacePathname().match(/^\/t\/([A-Za-z0-9_-]+)(?:\/(?:explore|plan|tab|votes))?\/?$/i);
     if (!m?.[1]) return null;
@@ -3248,6 +3254,7 @@ function activeTripId() {
 }
 
 function activeShareCode() {
+  if (LIVE_TRIP) return LIVE_TRIP.slug;
   try {
     const fromPath = workspacePathname().match(/^\/t\/([A-Za-z0-9_-]+)(?:\/(?:explore|plan|tab|votes))?\/?$/i);
     if (fromPath?.[1]) {
@@ -3346,6 +3353,7 @@ function readTripCache(name) {
   try {
     const scoped = localStorage.getItem(key);
     if (scoped != null) return scoped;
+    if (LIVE_TRIP) return null;
     const legacy = localStorage.getItem("travis_" + name);
     if (legacy != null) {
       try { localStorage.setItem(key, legacy); } catch {}
@@ -3355,10 +3363,16 @@ function readTripCache(name) {
   return null;
 }
 
+const PROFILE_KEY = LIVE_TRIP ? tripStorageKey("profile") : "travis_profile";
+function liveProfileId() {
+  const saved = localStorage.getItem(PROFILE_KEY);
+  if (saved && PROFILES.some(p => p.id === saved)) return saved;
+  return LIVE_TRIP.viewerMemberId || null;
+}
 const state = {
   tripId: activeTripId(),
   locks: {},
-  profileId: renameLegacyProfile(new URLSearchParams(location.search).get("profile") || localStorage.getItem("travis_profile") || null) || null,
+  profileId: LIVE_TRIP ? liveProfileId() : renameLegacyProfile(new URLSearchParams(location.search).get("profile") || localStorage.getItem("travis_profile") || null) || null,
   currency: "USD",
   currencyOptions: null,
   nav: (() => {
@@ -3457,6 +3471,9 @@ const TRAVIS_CHIPS = [
   "Add post-trip Barcelona day on June 2",
   "Add a constraint",
 ];
+if (LIVE_TRIP) {
+  TRAVIS_CHIPS.splice(0, TRAVIS_CHIPS.length, "Cheapest nonstop flight", "What's leading the vote?", "Add a constraint");
+}
 const planParam = new URLSearchParams(location.search).get("plan");
 const getProfile = id => PROFILES.find(p => p.id === id) || null;
 
@@ -3480,7 +3497,7 @@ function applyRoster() {
   for (const base of BASE_PROFILES) {
     const t = ROOM_TYPES[r.types[base.id]] ? r.types[base.id] : base.roomType;
     const ed = r.edits[base.id] || {};
-    PROFILES.push({ ...base, label: ed.label || base.label, avatar: ed.avatar || base.avatar, roomType: t, people: ROOM_TYPES[t].people, tag: ROOM_TYPES[t].tag });
+    PROFILES.push({ ...base, label: ed.label || base.label, avatar: ed.avatar || base.avatar, roomType: t, people: ROOM_TYPES[t].people, tag: LIVE_TRIP && base.role === "Captain" ? "Captain" : ROOM_TYPES[t].tag });
   }
   for (const a of r.added) {
     if (!a || !a.id || !a.label || PROFILES.some(p => p.id === a.id)) continue;
@@ -3497,9 +3514,12 @@ function isTravelerDeclined(id) {
 function activeProfiles() {
   return PROFILES.filter(p => !isTravelerDeclined(p.id));
 }
-const groupSize = () => activeProfiles().reduce((s, p) => s + (p.people || 1), 0) || 1;
+const groupSize = () => LIVE_TRIP
+  ? Math.max(LIVE_TRIP.travelers, activeProfiles().reduce((s, p) => s + (p.people || 1), 0))
+  : activeProfiles().reduce((s, p) => s + (p.people || 1), 0) || 1;
 const majorityNeed = () => Math.floor(groupSize() / 2) + 1;
 const roomCount = () => {
+  if (LIVE_TRIP) return LIVE_TRIP.rooms;
   const active = activeProfiles();
   return active.filter(p => p.roomType !== "shared").length + Math.ceil(active.filter(p => p.roomType === "shared").length / 2);
 };
@@ -3593,6 +3613,7 @@ function getStayCostForNights(stay, nights = 7) {
   if (!stay || stay.priceOnRequest || stay.nightlyTotalUsd == null) return null;
   const n = Math.max(1, Number(nights) || 7);
   if (!Number.isFinite(Number(stay.nightlyTotalUsd))) return null;
+  if (LIVE_TRIP && stay.priceUsd != null && n === stay.nights) return stay.priceUsd;
   if (stay.confirmed && n === 7 && stay.sevenNightUsd != null && Number.isFinite(Number(stay.sevenNightUsd))) {
     return stay.sevenNightUsd;
   }
@@ -3614,6 +3635,7 @@ const AREA_GROUPS = [
   { key: "other", label: "Other areas", hoods: null, center: [40.4230, -3.7000], zoom: 13 },
   { key: "centro", label: "Centro & Sol", hoods: ["Centro", "Sol", "Plaza Mayor", "Ópera", "Austrias"], center: [40.4165, -3.7060], zoom: 15 },
 ];
+if (LIVE_TRIP) AREA_GROUPS.splice(0, AREA_GROUPS.length, { key: "other", label: LIVE_TRIP.place, hoods: null, center: CITY_CENTER, zoom: 13 });
 function areaGroupOf(stay) {
   const h = String(stay.hood || "");
   for (const g of AREA_GROUPS) if (g.hoods && g.key !== "other" && g.hoods.some(n => h.includes(n))) return g.key;
@@ -3632,6 +3654,7 @@ function areaPillHtml(stays) {
     const on = key === "all" ? !state.areas.length : areaSelected(key);
     return '<button class="cat-pill area-pill ' + (on ? "active" : "") + '" data-hood="' + key + '" type="button" aria-pressed="' + on + '">' + esc(label) + ' <span class="pill-count">' + areaCount(key, stays) + "</span></button>";
   };
+  if (LIVE_TRIP) return "";
   return pill("all", "All areas") + AREA_GROUPS.map(g => pill(g.key, g.label)).join("");
 }
 function renderAreaPills() {
@@ -4418,7 +4441,7 @@ function homeLeadingPicks() {
       })();
 
   const topStay = lockedStay
-    ? { kind: "stay", id: lockedStay.id, title: lockedStay.name, sub: (lockedStay.area || "Madrid") + " · locked", go: "stays", empty: false }
+    ? { kind: "stay", id: lockedStay.id, title: lockedStay.name, sub: (lockedStay.area || (LIVE_TRIP ? LIVE_TRIP.place : "Madrid")) + " · locked", go: "stays", empty: false }
     : (() => {
         const top = STAYS.map(s => ({ s, tot: getStayCostForNights(s, nights), t: getTally(s.id) }))
           .sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || ((a.tot ?? Infinity) - (b.tot ?? Infinity)))[0];
@@ -4632,8 +4655,8 @@ function homePersonalTodos() {
   }
   if (isTravelerDeclined(id)) return out;
   const votes = state.votes?.[id] || {};
-  if (!FLIGHTS.some(f => votes[f.id]?.vote)) out.push({ title: "Vote on flights", go: "flights" });
-  if (!STAYS.some(s => votes[s.id]?.vote)) out.push({ title: "Pick a stay", go: "stays" });
+  if ((!LIVE_TRIP || FLIGHTS.length) && !FLIGHTS.some(f => votes[f.id]?.vote)) out.push({ title: "Vote on flights", go: "flights" });
+  if ((!LIVE_TRIP || STAYS.length) && !STAYS.some(s => votes[s.id]?.vote)) out.push({ title: "Pick a stay", go: "stays" });
   return out;
 }
 function shortActionTitle(a) {
@@ -4737,7 +4760,10 @@ function homeNextHtml(events, actions, personal) {
       '<span class="home-next-title">' + esc(e.title) + "</span>" + HOME_CHEV +
     "</button>");
   }
-  const todos = [...(personal || []), ...(actions || []).filter(a => !String(a.id || "").startsWith("event-"))].slice(0, 2);
+  const allTodos = [...(personal || []), ...(actions || []).filter(a => !String(a.id || "").startsWith("event-"))];
+  const todos = (LIVE_TRIP
+    ? allTodos.filter((a, i) => allTodos.findIndex(b => shortActionTitle(b) === shortActionTitle(a)) === i)
+    : allTodos).slice(0, 2);
   for (const a of todos) {
     rows.push('<button type="button" class="home-next-row" data-home-jump="' + esc(a.go || "explore") + '">' +
       '<span class="home-next-ico act">To do</span>' +
@@ -4819,7 +4845,7 @@ function buildHomeSummaryHtml() {
 
   return (
     '<article class="home-hero" aria-label="Trip hero">' +
-      '<img class="home-hero-img" src="' + esc(heroPhoto) + '" alt="Madrid" loading="eager" decoding="async" fetchpriority="high">' +
+      '<img class="home-hero-img" src="' + esc(heroPhoto) + '" alt="' + (LIVE_TRIP ? esc(LIVE_TRIP.place) : "Madrid") + '" loading="eager" decoding="async" fetchpriority="high">' +
       '<div class="home-hero-scrim" aria-hidden="true"></div>' +
       '<button type="button" class="home-share-pill" id="homeShareBtn" aria-label="Share trip">' +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v14"/></svg>' +
@@ -4888,8 +4914,13 @@ function renderHome() {
   }, 60000);
 }
 
+/** Live trips keep their ballots apart from the Madrid demo store. */
+function votesUrl(qs = "") {
+  if (!LIVE_TRIP) return "/api/votes" + qs;
+  return "/api/votes" + (qs ? qs + "&" : "?") + "trip=" + encodeURIComponent(LIVE_TRIP.slug);
+}
 async function postPresence(body) {
-  const r = await fetch("/api/votes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const r = await fetch(votesUrl(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => null);
   if (!r.ok || !j || !j.ok) throw new Error(j?.error || "Could not save");
   return j;
@@ -4929,7 +4960,7 @@ async function refreshVotesQuietly() {
   if (Date.now() - lastQuietFetch < 15000) return;
   lastQuietFetch = Date.now();
   try {
-    const r = await fetch("/api/votes", { cache: "no-store" });
+    const r = await fetch(votesUrl(), { cache: "no-store" });
     let j = r.ok ? await r.json().catch(() => null) : null;
     if (j?.storeMeta) applyStoreMeta(j.storeMeta);
     // Demo mode: stay on /api/votes (tmp store). Never fall through to a shared cloud ballot.
@@ -5224,8 +5255,8 @@ function selectProfile(id, tile) {
   state.profileId = id;
   leaveConfirmOpen = false;
   state.myContact = loadLocalMyContact(id);
-  if (id) localStorage.setItem("travis_profile", id);
-  else localStorage.removeItem("travis_profile");
+  if (id) localStorage.setItem(PROFILE_KEY, id);
+  else localStorage.removeItem(PROFILE_KEY);
   loadCurrency(id);
 
   // In-place selection only — never rebuild the grid (that flashes grey imgs).
@@ -5272,7 +5303,7 @@ function selectProfile(id, tile) {
 
 /* Apply the refresh job's prices and availability. Options without a fresh offer keep their last known price. */
 function applyLivePrices(j) {
-  if (!j || !j.ok) return;
+  if (!j || !j.ok || LIVE_TRIP) return;
   let updated = 0;
   for (const [id, v] of Object.entries(j.flights || {})) {
     const f = FLIGHTS.find(x => x.id === id);
@@ -5437,7 +5468,7 @@ async function fetchVotes() {
   }
   try {
     const qs = state.profileId ? "?profile=" + encodeURIComponent(state.profileId) : "";
-    const r = await fetch("/api/votes" + qs, { cache: "no-store" });
+    const r = await fetch(votesUrl(qs), { cache: "no-store" });
     let j = r.ok ? await r.json().catch(() => null) : null;
     if (j?.storeMeta) applyStoreMeta(j.storeMeta);
     // Demo mode: /api/votes is the only store — do not POST/GET a shared production ballot.
@@ -5717,7 +5748,7 @@ function choicesCardModel(itemId, entry) {
     const f = getFlight(itemId);
     if (f) {
       title = f.airline + " · " + f.dates;
-      meta = (f.stops === 0 ? "Nonstop" : "1 stop via " + f.hub) + " · TLV↔MAD";
+      meta = LIVE_TRIP ? liveStops(f) + " · " + f.origin + "↔" + f.destination : (f.stops === 0 ? "Nonstop" : "1 stop via " + f.hub) + " · TLV↔MAD";
       priceHtml = '<div class="ch-price">' + fmt(f.ppUsd) + ' <span style="font-weight:600;color:var(--muted);font-size:12px">pp</span></div>';
       open = () => openFlightSheet(f.id);
     } else {
@@ -6097,7 +6128,7 @@ async function postVotes(body, { attempts = 4 } = {}) {
   let lastErr = null;
   for (let i = 0; i < attempts; i++) {
     try {
-      const r = await fetch("/api/votes", {
+      const r = await fetch(votesUrl(), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body)
@@ -6131,6 +6162,7 @@ const DEMO_AUTH_KEY = "travis_demo_v2";
 
 function isTravisSignedIn() {
   try {
+    if (localStorage.getItem("travis_signed_in") === "1") return true;
     const demo = JSON.parse(localStorage.getItem(DEMO_AUTH_KEY) || "null");
     return !!(demo && demo.currentUserId);
   } catch {
@@ -6193,6 +6225,7 @@ function maybeShowSignInNudge() {
 }
 
 function wireSignInNudge() {
+  if (LIVE_TRIP) document.getElementById("signinNudgeCta")?.setAttribute("href", "/app/auth?next=" + encodeURIComponent(`/t/${LIVE_TRIP.slug}`));
   document.getElementById("signinNudgeDismiss")?.addEventListener("click", () => {
     dismissSignInNudge(true);
   });
@@ -6489,7 +6522,7 @@ function sheetFootCtaListing(stay) {
 function sheetFootCtaFlight(f) {
   const d = flightDatesIso(f);
   if (!d) return "";
-  const gq = `Flights from TLV to MAD on ${d.out} through ${d.ret}`;
+  const gq = LIVE_TRIP ? `Flights from ${f.origin} to ${f.destination} on ${d.out} through ${d.ret}` : `Flights from TLV to MAD on ${d.out} through ${d.ret}`;
   const google = `https://www.google.com/travel/flights?q=${encodeURIComponent(gq)}&hl=en&curr=USD`;
   return '<a class="sheet-foot-cta" href="' + esc(google) + '" target="_blank" rel="noopener noreferrer" data-engine-link>Google Flights <span aria-hidden="true">↗</span></a>';
 }
@@ -6955,8 +6988,8 @@ function renderDateStrip() {
   syncDatesToggleBtn();
 }
 
-const XCAL_MIN = "2027-04-01";
-const XCAL_MAX = "2027-07-31";
+const XCAL_MIN = LIVE_TRIP ? shiftIso(LIVE_TRIP.start, -60) : "2027-04-01";
+const XCAL_MAX = LIVE_TRIP ? shiftIso(LIVE_TRIP.end, 60) : "2027-07-31";
 const XCAL_DOW = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const XCAL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -6980,7 +7013,7 @@ function openExploreDateRangePicker() {
   openSheetStayId = null;
 
   const existing = customDateWindow();
-  let viewYm = (existing?.arrive || state.customArrive || "2027-05-01").slice(0, 7);
+  let viewYm = (existing?.arrive || state.customArrive || (LIVE_TRIP ? LIVE_TRIP.start : "2027-05-01")).slice(0, 7);
   let draftStart = existing?.arrive || null;
   let draftEnd = existing?.depart || null;
 
@@ -7274,6 +7307,10 @@ function airlineLogoCodes(name) {
 }
 function airlineLogos(name) {
   const codes = airlineLogoCodes(name);
+  if (LIVE_TRIP && !codes.length) {
+    const logo = FLIGHTS.find(f => f.airline === name && f.logoUrl)?.logoUrl;
+    if (logo) return `<span class="f-logos" aria-hidden="true"><img class="f-logo" src="${esc(logo)}" alt="" width="32" height="32" loading="lazy"></span>`;
+  }
   if (!codes.length) return '<span class="f-logo f-logo-fallback" aria-hidden="true">✈</span>';
   return `<span class="f-logos" aria-hidden="true">${codes.map(c => `<img class="f-logo" src="/plan/airlines/${c}.png" alt="" width="32" height="32" loading="lazy">`).join("")}</span>`;
 }
@@ -7296,6 +7333,7 @@ function syncFlightFilterButtons(votedCnt) {
 }
 
 function filterFlightsByDates(list) {
+  if (LIVE_TRIP) return { list, flexible: state.dates === "custom" };
   if (state.dates === "all") return { list, flexible: false };
   if (state.dates !== "custom") {
     return { list: list.filter(x => x.f.dateKey === state.dates), flexible: false };
@@ -7323,8 +7361,121 @@ function filterFlightsByDates(list) {
   return { list: [], flexible: false };
 }
 
+/* ---------------- Live ranked Explore ---------------- */
+const LIVE_BUCKETS = [
+  { key: "best_overall", label: "Best" },
+  { key: "cheapest", label: "Cheapest" },
+  { key: "fastest_nonstop", label: "Fastest" },
+  { key: "best_refundable_value", label: "Free Cancel" },
+];
+const liveBucket = { flights: "best_overall", stays: "best_overall" };
+
+function liveStops(f, stops = f.stops, hub = f.hub) {
+  if (!stops) return "Nonstop";
+  return hub ? `via ${hub}` : `${stops} stop${stops === 1 ? "" : "s"}`;
+}
+function liveBucketIds(kind, key) {
+  const ids = LIVE_TRIP.buckets[kind]?.[key];
+  return Array.isArray(ids) ? ids : [];
+}
+function liveBucketList(kind, rows, idOf) {
+  const key = liveBucket[kind];
+  if (key === "all") return rows;
+  const ids = liveBucketIds(kind, key);
+  if (!ids.length) return rows;
+  const rank = new Map(ids.map((id, i) => [id, i]));
+  return rows.filter(x => rank.has(idOf(x))).sort((a, b) => rank.get(idOf(a)) - rank.get(idOf(b)));
+}
+function liveBadgesHtml(item, { skipFreeCancel = false } = {}) {
+  const badges = LIVE_BUCKETS
+    .filter(b => b.key !== "best_refundable_value" &&
+      (liveBucketIds("flights", b.key)[0] === item.id || liveBucketIds("stays", b.key)[0] === item.id))
+    .map(b => `<span class="rank-badge">${b.label}</span>`);
+  if (item.freeCancel && !skipFreeCancel) badges.push('<span class="rank-badge free-cancel">Free Cancel</span>');
+  return badges.length ? `<div class="rank-badges">${badges.join("")}</div>` : "";
+}
+function liveShortDate(iso) {
+  return `${Number(iso.slice(8, 10))} ${monthLabel(iso)}`;
+}
+function liveDateSavingsHtml() {
+  const rows = LIVE_TRIP.dateMatrix.filter(r => r.tripTotal != null || r.flightTotal != null || r.stayTotal != null);
+  if (rows.length < 2) return "";
+  const people = groupSize();
+  const cells = rows.map(r => {
+    const total = r.tripTotal ?? r.flightTotal ?? r.stayTotal;
+    const save = r.savingsVsAnchor;
+    const note = r.isAnchor
+      ? '<span class="dsm-note">Your dates</span>'
+      : save > 0
+        ? `<span class="dsm-note dsm-save">Save ${fmt(save / people)}</span>`
+        : save < 0
+          ? `<span class="dsm-note">+${fmt(-save / people)}</span>`
+          : "";
+    return `<div class="dsm-cell${r.isAnchor ? " is-anchor" : ""}${save > 0 ? " is-save" : ""}">
+      <div class="dsm-dates">${esc(liveShortDate(r.depart))} – ${esc(liveShortDate(r.return))}</div>
+      <div class="dsm-total">${fmt(total / people)}</div>
+      ${note}
+    </div>`;
+  }).join("");
+  return `<section class="date-savings-matrix" aria-label="Date savings">
+    <div class="dsm-title">Date savings <span>per person</span></div>
+    <div class="dsm-row">${cells}</div>
+  </section>`;
+}
+function renderLiveExploreHead(kind) {
+  const panel = document.getElementById(kind === "flights" ? "explore-flights" : "explore-stays");
+  if (!panel) return;
+  let head = panel.querySelector(".live-explore-head");
+  if (!head) {
+    head = document.createElement("div");
+    head.className = "live-explore-head";
+    panel.prepend(head);
+    head.addEventListener("click", e => {
+      const btn = e.target.closest("[data-live-bucket]");
+      if (!btn) return;
+      liveBucket[kind] = btn.dataset.liveBucket;
+      if (kind === "flights") {
+        if (state.fltSort === "votes-desc") state.fltSort = "price-asc";
+        renderFlights();
+      } else {
+        if (state.staySort === "votes-desc") state.staySort = "recommended";
+        renderStays();
+      }
+    });
+  }
+  const catalog = kind === "flights" ? FLIGHTS : STAYS;
+  const present = new Set(catalog.map(x => x.id));
+  const buckets = LIVE_BUCKETS
+    .map(b => ({ ...b, count: liveBucketIds(kind, b.key).filter(id => present.has(id)).length }))
+    .filter(b => b.count > 0);
+  if (buckets.length && liveBucket[kind] !== "all" && !buckets.some(b => b.key === liveBucket[kind])) {
+    liveBucket[kind] = buckets[0].key;
+  }
+  const pill = (key, label, count) => {
+    const on = liveBucket[kind] === key;
+    return `<button type="button" class="cat-pill${on ? " active" : ""}" data-live-bucket="${key}" aria-pressed="${on}">${label} <span class="pill-count">${count}</span></button>`;
+  };
+  const pills = buckets.length
+    ? `<div class="pill-group live-buckets" role="group" aria-label="Ranked picks">${buckets.map(b => pill(b.key, b.label, b.count)).join("")}${pill("all", "All", catalog.length)}</div>`
+    : "";
+  head.innerHTML = liveDateSavingsHtml() + pills;
+}
+function liveFreeCancelHtml(stay) {
+  if (!stay.freeCancel) return "";
+  const delta = stay.refundableDeltaPerPerson;
+  const until = stay.freeCancelUntil ? new Date(String(stay.freeCancelUntil).replace(" ", "T")) : null;
+  const untilTxt = until && !Number.isNaN(until.getTime())
+    ? `Until ${until.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
+    : "";
+  const cost = delta == null ? "" : delta <= 0 ? "Same price" : `+${fmt(delta)} per person`;
+  const parts = [untilTxt, cost].filter(Boolean);
+  return parts.length ? `<div class="live-cancel-note">Free cancel ${parts.join(" · ").replace(/^Until/, "until")}</div>` : "";
+}
+
 function renderFlights() {
+  if (LIVE_TRIP) renderLiveExploreHead("flights");
   let list = FLIGHTS.map(f => ({ f, t: getTally(f.id) }));
+  if (LIVE_TRIP) list = liveBucketList("flights", list, x => x.f.id);
   const dateFilter = filterFlightsByDates(list);
   list = dateFilter.list;
   if (state.fltStops === "nonstop") list = list.filter(x => x.f.stops === 0);
@@ -7335,7 +7486,8 @@ function renderFlights() {
   syncFlightFilterButtons(votedInScope);
   if (state.fltVotedOnly) list = list.filter(x => x.t.details.length > 0);
 
-  if (state.fltSort === "price-asc") list.sort((a, b) => Number(a.f.weddingClash) - Number(b.f.weddingClash) || a.f.ppUsd - b.f.ppUsd);
+  if (LIVE_TRIP && liveBucket.flights !== "all" && state.fltSort !== "votes-desc") { /* keep bucket ranking */ }
+  else if (state.fltSort === "price-asc") list.sort((a, b) => Number(a.f.weddingClash) - Number(b.f.weddingClash) || a.f.ppUsd - b.f.ppUsd);
   else if (state.fltSort === "nonstop-first") list.sort((a, b) => a.f.stops - b.f.stops || a.f.ppUsd - b.f.ppUsd);
   else if (state.fltSort === "votes-desc") list.sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.t.noPpl - b.t.noPpl || b.t.details.length - a.t.details.length || a.f.ppUsd - b.f.ppUsd);
 
@@ -7343,6 +7495,10 @@ function renderFlights() {
   if (cnt) cnt.textContent = `${list.length} flight${list.length === 1 ? "" : "s"}`;
 
   const wrap = document.getElementById("flightsList");
+  if (LIVE_TRIP && !FLIGHTS.length) {
+    wrap.innerHTML = '<div class="empty">No live flights yet.</div>';
+    return;
+  }
   if (!list.length) {
     const dateMsg = hasActiveDateFilter()
       ? `No flights match these dates.<br><button type="button" class="empty-btn" id="resetFltDates">Show all dates</button>`
@@ -7373,7 +7529,7 @@ function renderFlights() {
         <div class="f-mid">
           <span class="f-dur">${esc(dur)}</span>
           <span class="f-line">${stops > 0 ? '<span class="dot"></span>' : ""}</span>
-          <span class="f-stop ${stops === 0 ? "direct" : "via"}">${stops === 0 ? "Nonstop" : "via " + esc(hub)}</span>
+          <span class="f-stop ${stops === 0 ? "direct" : "via"}">${LIVE_TRIP ? esc(liveStops(null, stops, hub)) : stops === 0 ? "Nonstop" : "via " + esc(hub)}</span>
         </div>
         <div class="f-end r"><span class="f-time ${/\d/.test(arr) ? "" : "txt"}">${esc(arr)}</span><span class="f-ap">${esc(to)}</span></div>
       </div>
@@ -7386,7 +7542,9 @@ function renderFlights() {
       : (f.statusLabel === "Est. May" ? '<span class="f-status">Estimate</span>' : "");
     const overnight = /^\d\d:\d\d$/.test(f.retDep) && Number(f.retDep.slice(0, 2)) < 5;
     const retDay = String(f.retDateNote || "").split(" ").slice(0, 3).join(" ");
-    const hub = f.stops > 0 ? (f.hub || "FCO") : null;
+    const hub = f.stops > 0 ? (f.hub || (LIVE_TRIP ? null : "FCO")) : null;
+    const from = LIVE_TRIP ? f.origin : ORIGIN;
+    const to = LIVE_TRIP ? f.destination : DEST;
     return `
       <article class="fcard ${f.weddingClash ? "clash" : ""}" data-open-flight="${esc(f.id)}" role="button" tabindex="0" aria-label="Open ${esc(f.airline)} ${esc(f.dates)} details">
         <div class="fcard-top">
@@ -7395,6 +7553,7 @@ function renderFlights() {
             <div>
               <div class="f-airline">${esc(f.airline)} ${status}</div>
               <div class="f-meta">${esc(f.dates)}</div>
+              ${LIVE_TRIP ? liveBadgesHtml(f) : ""}
             </div>
           </div>
           <div class="f-price-col">
@@ -7404,8 +7563,8 @@ function renderFlights() {
         </div>
 
         <div class="f-legs">
-          ${leg("Outbound", "out", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub)}
-          ${leg("Return", "back", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub)}
+          ${leg("Outbound", "out", from, f.outDep, to, f.outArr, f.outDur, f.stops, hub)}
+          ${leg("Return", "back", to, f.retDep, from, f.retArr, f.retDur, LIVE_TRIP ? f.retStops : f.stops, LIVE_TRIP ? (f.retHub || null) : hub)}
         </div>
 
         <div class="f-price-desk" aria-hidden="true">
@@ -7460,6 +7619,7 @@ function getSelectedNights() {
 }
 
 function renderStaysInner() {
+  if (LIVE_TRIP) renderLiveExploreHead("stays");
   const prof = getProfile(state.profileId);
   const dateWin = exploreDateWindow();
   const nights = dateWin.nights;
@@ -7470,6 +7630,7 @@ function renderStaysInner() {
     return { stay, totalUsd, roomUsd, nights, t: getTally(stay.id) };
   });
 
+  if (LIVE_TRIP) list = liveBucketList("stays", list, x => x.stay.id);
   if (state.stayCat === "confirmed") list = list.filter(x => x.stay.confirmed);
   else if (state.stayCat === "guides") list = list.filter(x => x.stay.fromGuide || x.stay.guideBadge);
   else if (state.stayCat !== "all") list = list.filter(x => x.stay.category === state.stayCat);
@@ -7494,7 +7655,8 @@ function renderStaysInner() {
 
   if (state.stayVotedOnly) list = list.filter(x => x.t.details.length > 0);
 
-  if (state.staySort === "recommended") list.sort((a, b) => zoneRank(a.stay) - zoneRank(b.stay) || byPriceNullLast(a.totalUsd, b.totalUsd));
+  if (LIVE_TRIP && liveBucket.stays !== "all" && state.staySort !== "votes-desc") { /* keep bucket ranking */ }
+  else if (state.staySort === "recommended") list.sort((a, b) => zoneRank(a.stay) - zoneRank(b.stay) || byPriceNullLast(a.totalUsd, b.totalUsd));
   else if (state.staySort === "price-asc") list.sort((a, b) => byPriceNullLast(a.totalUsd, b.totalUsd));
   else if (state.staySort === "price-desc") list.sort((a, b) => (a.totalUsd == null) - (b.totalUsd == null) || (b.totalUsd || 0) - (a.totalUsd || 0));
   else if (state.staySort === "votes-desc") list.sort((a, b) => b.t.score - a.t.score || b.t.yesPpl - a.t.yesPpl || a.t.noPpl - b.t.noPpl || b.t.details.length - a.t.details.length || byPriceNullLast(a.totalUsd, b.totalUsd));
@@ -7505,6 +7667,10 @@ function renderStaysInner() {
   if (sCnt) sCnt.textContent = `${list.length} stay${list.length === 1 ? "" : "s"}`;
 
   const grid = document.getElementById("staysGrid");
+  if (LIVE_TRIP && !STAYS.length) {
+    grid.innerHTML = '<div class="empty">No live stays yet.</div>';
+    return;
+  }
   if (!list.length) {
     grid.innerHTML = `<div class="empty">${state.stayVotedOnly ? "No voted stays match this filter yet." : "No stays match this filter."}<br><button type="button" class="empty-btn" id="resetStayFilters">Show all stays</button></div>`;
     document.getElementById("resetStayFilters")?.addEventListener("click", () => {
@@ -7530,14 +7696,14 @@ function renderStaysInner() {
     const isConf = stay.confirmed && nights === 7 && priced;
     const isWedding = !!stay.weddingHotel;
     // Wedding stays: one "Group pick" badge only (skip redundant statusLabel / price subline)
-    const statusBadge = isConf ? "Confirmed" : (isWedding ? null : stay.statusLabel);
+    const statusBadge = LIVE_TRIP ? (stay.freeCancel ? "Free Cancel" : null) : isConf ? "Confirmed" : (isWedding ? null : stay.statusLabel);
     const statusNote = !isWedding && stay.statusLabel && !isConf ? stay.statusLabel : "";
 
     return `
       <article class="card" data-open-stay="${esc(stay.id)}">
         <div class="card-photo-wrap">
           ${galleryHtml(stay, "card", { eager: idx < 2 })}
-          ${statusBadge ? `<span class="photo-badge ${isConf ? "confirmed" : ""}">${esc(statusBadge)}</span>` : ""}
+          ${statusBadge ? `<span class="photo-badge ${LIVE_TRIP ? "free-cancel" : isConf ? "confirmed" : ""}">${esc(statusBadge)}</span>` : ""}
           ${stay.fromGuide || stay.guideBadge ? `<span class="stay-guide-badge">${esc(stay.guideBadge || "From guide")}</span>` : ""}
           ${isWedding ? WEDDING_BADGE : ""}
           ${tallyPill(t)}
@@ -7546,9 +7712,9 @@ function renderStaysInner() {
         <div class="card-body">
           <div class="card-row-1">
             <div class="card-title">${esc(stay.name)}</div>
-            <div class="card-meta-r">${ICON.star}${esc(String(stay.rating).split("/")[0])}</div>
+            ${LIVE_TRIP && !stay.rating ? "" : `<div class="card-meta-r">${ICON.star}${esc(String(stay.rating).split("/")[0])}</div>`}
           </div>
-          <div class="card-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ${esc(stay.vinuelas)} to venue${statusNote ? ` · <span class="muted">${esc(statusNote)}</span>` : ""}</div>
+          ${LIVE_TRIP ? `<div class="card-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)}</div>${liveBadgesHtml(stay, { skipFreeCancel: true })}${liveFreeCancelHtml(stay)}` : `<div class="card-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ${esc(stay.vinuelas)} to venue${statusNote ? ` · <span class="muted">${esc(statusNote)}</span>` : ""}</div>`}
           ${!dateWin.all ? `<div class="card-dates" data-stay-dates>${esc(stayWindowLine)}</div>` : ""}
           <div class="card-price-line">
             ${priced ? `<div class="price-big">${mainPrice} <span>per person</span></div>
@@ -7562,7 +7728,7 @@ function renderStaysInner() {
     `;
   }).join("");
 
-  resetDeck("staysGrid", [state.dates, state.customArrive, state.customDepart, state.stayCat, state.staySort, state.stayVotedOnly, state.mapArea, state.areas.join(",")].join("|"));
+  resetDeck("staysGrid", [state.dates, state.customArrive, state.customDepart, state.stayCat, state.staySort, state.stayVotedOnly, state.mapArea, state.areas.join(","), ...(LIVE_TRIP ? [liveBucket.stays] : [])].join("|"));
   wireDatesFlexNote(grid);
   grid.querySelectorAll("[data-open-stay]").forEach(el => el.addEventListener("click", e => { if (e.target.closest("[data-listing-link]")) return; openStaySheet(el.dataset.openStay); }));
   wireGalleries(grid);
@@ -7929,6 +8095,7 @@ const KEY_PLACES = [
   { name: "Temple of Debod", lat: 40.42407, lng: -3.71761 },
   { name: "Plaza de Olavide", lat: 40.43277, lng: -3.70103 },
 ];
+if (LIVE_TRIP) KEY_PLACES.splice(0, KEY_PLACES.length, ...ATTRACTIONS.slice(0, 6).map(a => ({ name: a.name, lat: a.lat, lng: a.lng })));
 let stayModalMap = null;
 function destroyStayModalMap() {
   if (stayModalMap) { stayModalMap.remove(); stayModalMap = null; }
@@ -7966,7 +8133,7 @@ async function renderStayModalMap(stay) {
     if (showingVenue) fitAll(); else fitCity();
     toggle.textContent = showingVenue ? "Back to the city" : "Meetup spot";
   });
-  el.appendChild(toggle);
+  if (!LIVE_TRIP) el.appendChild(toggle);
   setTimeout(() => { if (stayModalMap === map) { map.invalidateSize(); if (showingVenue) fitAll(); else fitCity(); } }, 280);
 }
 
@@ -7990,7 +8157,7 @@ function openStaySheet(stayId) {
         <div>
           <div class="sheet-title">${esc(stay.name)}</div>
           ${stay.weddingHotel ? `<div style="margin:4px 0">${WEDDING_BADGE_INLINE}</div>` : ""}
-          <div class="sheet-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ★ ${esc(stay.rating)} (${esc(stay.reviews)})</div>
+          ${LIVE_TRIP ? `<div class="sheet-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)}${stay.rating ? ` · ★ ${esc(stay.rating)}` : ""}</div>${liveBadgesHtml(stay, { skipFreeCancel: Boolean(liveFreeCancelHtml(stay)) })}${liveFreeCancelHtml(stay)}` : `<div class="sheet-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ★ ${esc(stay.rating)} (${esc(stay.reviews)})</div>`}
           <div class="sheet-dates" data-stay-dates>${esc(stayWindowLine)}</div>
         </div>
       </div>
@@ -8004,13 +8171,13 @@ function openStaySheet(stayId) {
       <div class="sheet-sec">
         <h4>Setup &amp; location</h4>
         <div>${esc(stay.setup)}</div>
-        <div class="muted" style="margin-top:4px">${esc(stay.vinuelas)} to the meetup spot</div>
+        <div class="muted" style="margin-top:4px">${LIVE_TRIP ? esc(stay.address || stay.area) : `${esc(stay.vinuelas)} to the meetup spot`}</div>
         ${stay.lat != null && stay.lng != null ? `<div class="stay-modal-map" id="stayModalMap" aria-label="Map showing ${esc(stay.name)} and key areas"></div>` : ""}
       </div>
 
       <div class="sheet-sec">
         <h4>Pros &amp; trade-offs</h4>
-        <ul>${stay.pros.map(x => `<li>${esc(x)}</li>`).join("")}${stay.cons.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+        <ul>${(stay.pros || []).map(x => `<li>${esc(x)}</li>`).join("")}${(stay.cons || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul>
       </div>
 
       ${commentsBlock(stay.id, t)}
@@ -8309,7 +8476,7 @@ function renderFinalSchedule(r2Flight, r2Stay) {
           <div class="sched-card">
             <div class="sched-card-k">Locked flight · ${r2Flight.locked.ppl}/${groupSize()} agreed</div>
             <div class="sched-card-n">${esc(f.airline)} · ${esc(f.dates)}</div>
-            <div class="sched-card-s">${f.stops === 0 ? "Nonstop" : "via " + esc(f.hub)} · TLV ${esc(f.outDep)} → MAD ${esc(f.outArr)} / MAD ${esc(f.retDep)} → TLV ${esc(f.retArr)}</div>
+            <div class="sched-card-s">${LIVE_TRIP ? `${esc(liveStops(f))} · ${esc(f.origin)} ${esc(f.outDep)} → ${esc(f.destination)} ${esc(f.outArr)} / ${esc(f.destination)} ${esc(f.retDep)} → ${esc(f.origin)} ${esc(f.retArr)}` : `${f.stops === 0 ? "Nonstop" : "via " + esc(f.hub)} · TLV ${esc(f.outDep)} → MAD ${esc(f.outArr)} / MAD ${esc(f.retDep)} → TLV ${esc(f.retArr)}`}</div>
             <div class="sched-card-s"><strong>${fmt(f.ppUsd)} per person</strong></div>
           </div>
         ` : ""}
@@ -10050,7 +10217,8 @@ function openTravisAssistant() {
   bd.setAttribute("aria-hidden", "false");
   document.querySelectorAll("[data-open-travis]").forEach(b => b.setAttribute("aria-pressed", "true"));
   const sub = document.getElementById("travisAssistSub");
-  if (sub) sub.textContent = state.profileId ? `Helping ${travelerName()} · Madrid May 2027` : "Madrid wedding · May 2027";
+  if (sub && LIVE_TRIP) sub.textContent = `${LIVE_TRIP.place} · ${TRIP.dateLabel}`;
+  else if (sub) sub.textContent = state.profileId ? `Helping ${travelerName()} · Madrid May 2027` : "Madrid wedding · May 2027";
   wireTravisMsgsScrollTracking();
   renderTravisChips();
   if (!travisThread.length) {
@@ -10081,7 +10249,7 @@ function closeTravisAssistant(opts = {}) {
 function greetTravisHtml() {
   const nFlt = FLIGHTS.length;
   const nStay = STAYS.length;
-  return `Madrid wedding · <strong>${nFlt} flights</strong> · <strong>${nStay} stays</strong> · currency ${esc(state.currency)}.`;
+  return `${LIVE_TRIP ? esc(LIVE_TRIP.place) : "Madrid wedding"} · <strong>${nFlt} flights</strong> · <strong>${nStay} stays</strong> · currency ${esc(state.currency)}.`;
 }
 function renderTravisChips() {
   const el = document.getElementById("travisChips");
@@ -10169,7 +10337,7 @@ function flightPrevHtml(f) {
     jumpAttr: `data-jump-flight="${esc(f.id)}"`,
     kicker: f.airline,
     tag,
-    sub: `TLV ⇄ MAD · ${f.dates}`,
+    sub: LIVE_TRIP ? `${f.origin} ⇄ ${f.destination} · ${f.dates}` : `TLV ⇄ MAD · ${f.dates}`,
     priceHtml: fmtPrice(f.ppUsd),
   });
 }
@@ -10210,7 +10378,7 @@ function activityPrevHtml(a) {
 
 function replyCheapestNonstop() {
   const list = FLIGHTS.filter(f => f.stops === 0).slice().sort((a, b) => a.ppUsd - b.ppUsd).slice(0, 3);
-  if (!list.length) return "No nonstop options in the Madrid set.";
+  if (!list.length) return LIVE_TRIP ? "No nonstop options for this trip." : "No nonstop options in the Madrid set.";
   return `<p class="travis-intro">Cheapest nonstop flights</p><div class="travis-prevs">${list.map(flightPrevHtml).join("")}</div>`;
 }
 function replyChuecaStay() {
@@ -10892,6 +11060,12 @@ function applyTripChrome() {
       if (el.getAttribute("src") !== splashCfg.video) el.setAttribute("src", splashCfg.video);
     }
   };
+  if (LIVE_TRIP) {
+    for (const id of ["splashBgVideo", "splashStageVideo"]) {
+      const v = document.getElementById(id);
+      if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
+    }
+  }
   wireMedia(document.getElementById("splashBgVideo"));
   wireMedia(document.getElementById("splashStageVideo"));
 
@@ -11122,6 +11296,11 @@ onHistoryChange(({ travis }) => {
 });
 
 /* ---------------- boot ---------------- */
+if (LIVE_TRIP) {
+  document.documentElement.classList.add("is-live-trip");
+  document.documentElement.classList.remove("live-trip-pending");
+  if (!LIVE_TRIP.center) document.getElementById("staysViewFab")?.setAttribute("hidden", "");
+}
 applyTripChrome();
 preloadAllProfileAvatars();
 renderPicker(); // populate #profileGrid while overlay stays .hidden
@@ -11609,9 +11788,9 @@ function pickDetailMeta(item) {
     : null;
   const duration = food ? null
     : (/day trip/i.test(tag) ? "Full day" : /museum|palace/i.test(tag) ? "About 2 hours" : /park|walk|neighborhood/i.test(tag) ? "1 to 2 hours" : "About 90 min");
-  const addrBase = String(item.area || "Madrid").split("·")[0].trim();
+  const addrBase = String(item.area || (LIVE_TRIP ? LIVE_TRIP.place : "Madrid")).split("·")[0].trim();
   const streets = ["Calle de Hortaleza", "Calle de Ponzano", "Calle de Serrano", "Calle de Fuencarral", "Plaza de Olavide", "Calle de Prim", "Calle de Alcalá"];
-  const address = food
+  const address = LIVE_TRIP ? String(item.address || addrBase) : food
     ? `${streets[h % streets.length]} · ${addrBase}, Madrid`
     : `${addrBase}, Madrid`;
   const highlightPool = food
@@ -11634,10 +11813,10 @@ function pickDetailMeta(item) {
   if (order && (!desc || desc.length < 40)) desc = desc ? `${desc} ${order}` : order;
   if (!desc) desc = food
     ? `${item.name} in ${addrBase}. Solid pick for a group night out.`
-    : `${item.name} around ${addrBase}. Easy to slot into the Madrid days.`;
+    : `${item.name} around ${addrBase}. Easy to slot into the ${LIVE_TRIP ? LIVE_TRIP.place : "Madrid"} days.`;
   const sentences = desc.split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 2);
   desc = sentences.join(" ");
-  const mapsQuery = encodeURIComponent(`${item.name} ${addrBase} Madrid`);
+  const mapsQuery = encodeURIComponent(`${item.name} ${addrBase} ${LIVE_TRIP ? LIVE_TRIP.place : "Madrid"}`);
   const maps = item.maps || `https://www.google.com/maps/search/?api=1&query=${mapsQuery}`;
   const reviewsUrl = item.maps || `https://www.google.com/maps/search/?api=1&query=${mapsQuery}`;
   return {
@@ -12061,6 +12240,9 @@ function researchedFareSection(f, d) {
 }
 
 function flightFareSection(f) {
+  if (LIVE_TRIP) {
+    return f.fareNote ? `<div class="sheet-sec fare-sec"><h4>Fare</h4><div>${esc(f.fareNote)}</div></div>` : "";
+  }
   const researched = FLIGHT_FARE_DATA[f.id];
   if (researched && Object.keys(researched).some(k => k !== "src")) return researchedFareSection(f, researched);
   const note = f.fareNote || "";
@@ -12091,8 +12273,8 @@ function openFlightSheet(flightId) {
   if (!f) return;
   const t = getTally(f.id);
   const content = prepDetailSheet();
-  const ORIGIN = "TLV", DEST = "MAD";
-  const hub = f.stops > 0 ? (f.hub || "FCO") : null;
+  const ORIGIN = LIVE_TRIP ? f.origin : "TLV", DEST = LIVE_TRIP ? f.destination : "MAD";
+  const hub = f.stops > 0 ? (f.hub || (LIVE_TRIP ? "stop" : "FCO")) : null;
   const leg = (label, from, dep, to, arr, dur, stops, stopHub) => `
     <div class="sheet-sec" style="margin-top:10px">
       <h4>${label}</h4>
@@ -12111,6 +12293,7 @@ function openFlightSheet(flightId) {
           <div>
             <div class="sheet-title">${esc(f.airline)}</div>
             <div class="sheet-sub">${esc(f.dates)}${f.weddingClash ? ' · <span class="f-status clash">Timing conflict</span>' : ""}</div>
+            ${LIVE_TRIP ? liveBadgesHtml(f) : ""}
           </div>
         </div>
         ${CLOSE_BTN}
@@ -12118,10 +12301,10 @@ function openFlightSheet(flightId) {
       ${sheetAvsRow(f.id)}
       <div class="split-grid">
         <div class="split-box"><div class="lbl">Per person</div><div class="val">${fmt(f.ppUsd)}</div></div>
-        <div class="split-box"><div class="lbl">Stops</div><div class="val" style="font-size:15px">${f.stops === 0 ? "Nonstop" : "1 stop"}</div></div>
+        <div class="split-box"><div class="lbl">Stops</div><div class="val" style="font-size:15px">${f.stops === 0 ? "Nonstop" : LIVE_TRIP ? `${f.stops} stop${f.stops === 1 ? "" : "s"}` : "1 stop"}</div></div>
       </div>
       ${leg("Outbound", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub)}
-      ${leg("Return", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub)}
+      ${leg("Return", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, LIVE_TRIP ? f.retStops : f.stops, LIVE_TRIP ? (f.retHub || "stop") : hub)}
       ${f.clashNote || f.clashReason ? `<div class="sheet-sec"><div class="muted">${esc(f.clashNote || f.clashReason)}</div></div>` : ""}
       ${flightFareSection(f)}
       ${commentsBlock(f.id, t)}
@@ -12787,6 +12970,7 @@ function bindAppearanceSeg(root) {
 
 /* ---------- Flight search engine links (same route + dates) ---------- */
 function flightDatesIso(f) {
+  if (LIVE_TRIP && f.outDate && f.retDate) return { out: f.outDate, ret: f.retDate };
   const parts = String(f.dates || "").split(/\s+[–-]\s+/);
   if (parts.length !== 2) return null;
   const b = parts[1].match(/(\d+)\s+([A-Z][a-z]{2})/);
@@ -12798,11 +12982,11 @@ function flightDatesIso(f) {
 function flightEngineLinks(f) {
   const d = flightDatesIso(f);
   if (!d) return "";
-  const gq = `Flights from TLV to MAD on ${d.out} through ${d.ret}`;
+  const gq = LIVE_TRIP ? `Flights from ${f.origin} to ${f.destination} on ${d.out} through ${d.ret}` : `Flights from TLV to MAD on ${d.out} through ${d.ret}`;
   const google = `https://www.google.com/travel/flights?q=${encodeURIComponent(gq)}&hl=en&curr=USD`;
   const fmtD = s => new Date(s + "T12:00:00Z").toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" });
   return `<div class="f-engines" data-stop-prop>
-    <div class="f-engines-lbl">Cheapest fares · TLV ⇄ MAD · ${fmtD(d.out)} – ${fmtD(d.ret)}</div>
+    <div class="f-engines-lbl">Cheapest fares · ${LIVE_TRIP ? esc(f.origin) + " ⇄ " + esc(f.destination) : "TLV ⇄ MAD"} · ${fmtD(d.out)} – ${fmtD(d.ret)}</div>
     <div class="f-engines-row"><a class="f-engine" href="${esc(google)}" target="_blank" rel="noopener noreferrer" data-engine-link>Google Flights <span aria-hidden="true">↗</span></a></div>
   </div>`;
 }

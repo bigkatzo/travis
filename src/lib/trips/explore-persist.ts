@@ -1,0 +1,435 @@
+/**
+ * Map plan-from-chat ranked recommendations into Postgres explore_items rows
+ * and back into Explore UI shapes (FLIGHTS / STAYS compatible).
+ */
+import type { AdvocacyHighlight, DateMatrixRow, TripQueryPlan } from "@/lib/ai/trip-planner";
+import type { OrchestratorRecommendations } from "@/lib/ai/search-orchestrator";
+import type { NormalizedFlightOffer } from "@/lib/providers/duffel";
+import type { NormalizedStayOption } from "@/lib/providers/nuitee";
+
+export type FlightBucketKey =
+  | "best_overall"
+  | "cheapest"
+  | "fastest_nonstop"
+  | "best_refundable_value";
+
+export type StayBucketKey = "best_overall" | "cheapest" | "best_refundable_value";
+
+export type ExploreItemInsert = {
+  category: "flight" | "stay" | "activity" | "food";
+  provider?: string | null;
+  externalId?: string | null;
+  title: string;
+  priceMinor?: number | null;
+  currency?: string | null;
+  cancellationPolicy?: Record<string, unknown> | null;
+  location?: Record<string, unknown> | null;
+  metadata: Record<string, unknown>;
+};
+
+export type TripPlanSnapshot = {
+  plan: TripQueryPlan;
+  recommendations: OrchestratorRecommendations;
+  dateMatrix: DateMatrixRow[];
+  advocacyHighlights: AdvocacyHighlight[];
+};
+
+function toMinor(amount: number | string | null | undefined): number | null {
+  if (amount == null) return null;
+  const n = typeof amount === "number" ? amount : Number(amount);
+  if (!Number.isFinite(n)) return null;
+  return Math.round(n * 100);
+}
+
+function formatIsoDuration(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const match = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?/i);
+  if (!match) return iso;
+  const h = Number(match[1] ?? 0);
+  const m = Number(match[2] ?? 0);
+  if (h && m) return `${h}h ${m}m`;
+  if (h) return `${h}h`;
+  if (m) return `${m}m`;
+  return iso;
+}
+
+function clockFromIso(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const t = iso.includes("T") ? iso.split("T")[1] : iso;
+  return (t || "").slice(0, 5);
+}
+
+function formatDateLabel(depart: string, ret: string): string {
+  const fmt = (iso: string) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    if (!y || !m || !d) return iso;
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.toLocaleDateString("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
+  };
+  return `${fmt(depart)} – ${fmt(ret)}`;
+}
+
+function planNights(plan: TripQueryPlan): number {
+  const anchor = plan.dates.matrix.find((d) => d.isAnchor) || plan.dates.matrix[0];
+  return Math.max(1, anchor?.nights || 1);
+}
+
+function flightUiShape(
+  offer: NormalizedFlightOffer,
+  plan: TripQueryPlan,
+  buckets: FlightBucketKey[],
+): Record<string, unknown> {
+  const out = offer.slices[0];
+  const ret = offer.slices[1];
+  const outSeg = out?.segments?.[0];
+  const retSeg = ret?.segments?.[0];
+  const outLast = out?.segments?.[out.segments.length - 1];
+  const retLast = ret?.segments?.[ret.segments.length - 1];
+  const travelers = Math.max(1, plan.party.travelers || 1);
+  const total = Number(offer.totalAmount);
+  const pp = Number.isFinite(total) ? Math.round((total / travelers) * 100) / 100 : null;
+  const refund = offer.conditions.refundBeforeDeparture;
+  const hub =
+    out && out.stops > 0
+      ? out.segments?.[0]?.destination || out.segments?.[1]?.origin || null
+      : null;
+  const nights = planNights(plan);
+
+  return {
+    id: offer.id,
+    airline: offer.airline.name || offer.airline.iataCode || "Flight",
+    code: offer.airline.iataCode || "",
+    dateKey: plan.dates.matrix.find((d) => d.isAnchor)?.id || "anchor",
+    dates: formatDateLabel(plan.dates.anchorDepart, plan.dates.anchorReturn),
+    nights,
+    stops: offer.stops,
+    hub,
+    outDep: clockFromIso(outSeg?.departingAt),
+    outArr: clockFromIso(outLast?.arrivingAt),
+    outDur: formatIsoDuration(out?.duration || offer.duration),
+    retDep: clockFromIso(retSeg?.departingAt),
+    retArr: clockFromIso(retLast?.arrivingAt),
+    retDur: formatIsoDuration(ret?.duration),
+    weddingClash: false,
+    fareNote: buckets.includes("best_refundable_value")
+      ? "Free cancel friendly"
+      : buckets.includes("cheapest")
+        ? "Cheapest pick"
+        : buckets.includes("fastest_nonstop")
+          ? "Fastest nonstop"
+          : "Best overall",
+    ppUsd: pp,
+    groupUsd: Number.isFinite(total) ? Math.round(total) : null,
+    confirmed: true,
+    statusLabel: "Live fare",
+    freeCancel: Boolean(refund?.allowed),
+    buckets,
+    rankBadges: buckets.map((b) => {
+      if (b === "best_overall") return "Best";
+      if (b === "cheapest") return "Cheapest";
+      if (b === "fastest_nonstop") return "Fastest";
+      return "Free Cancel";
+    }),
+  };
+}
+
+function stayUiShape(
+  stay: NormalizedStayOption,
+  plan: TripQueryPlan,
+  buckets: StayBucketKey[],
+): Record<string, unknown> {
+  const amounts = stay.rates
+    .map((r) => r.totalAmount)
+    .filter((n): n is number => typeof n === "number");
+  const cheapest = amounts.length ? Math.min(...amounts) : null;
+  const nights = planNights(plan);
+  const travelers = Math.max(1, plan.party.travelers || 1);
+  const hasRfn = stay.rates.some((r) => r.cancellationPolicies.refundableTag === "RFN");
+  const perNight =
+    cheapest != null ? Math.round((cheapest / nights) * 100) / 100 : null;
+  const pp =
+    cheapest != null
+      ? Math.round((cheapest / travelers) * 100) / 100
+      : null;
+
+  const nightly =
+    cheapest != null ? Math.round((cheapest / nights) * 100) / 100 : null;
+
+  return {
+    id: `stay-${stay.hotelId}`,
+    hotelId: stay.hotelId,
+    name: stay.name || "Stay",
+    area: stay.city || plan.destination.label || "",
+    hood: stay.city || plan.destination.label || "",
+    category: "hotel",
+    nights,
+    priceUsd: cheapest,
+    nightUsd: perNight,
+    nightlyTotalUsd: nightly,
+    sevenNightUsd: cheapest,
+    ppUsd: pp,
+    lat: stay.latitude,
+    lng: stay.longitude,
+    photo: stay.mainPhoto || "",
+    img: stay.mainPhoto || "",
+    photos: stay.mainPhoto ? [stay.mainPhoto] : [],
+    rating: stay.rating,
+    stars: stay.starRating,
+    freeCancel: hasRfn,
+    refundableDelta: stay.refundableDelta,
+    confirmed: false,
+    buckets,
+    rankBadges: buckets.map((b) => {
+      if (b === "best_overall") return "Best";
+      if (b === "cheapest") return "Cheapest";
+      return "Free Cancel";
+    }),
+  };
+}
+
+/**
+ * Flatten ranked buckets into unique explore_items, preserving bucket tags.
+ */
+export function recommendationsToExploreItems(
+  snapshot: TripPlanSnapshot,
+): ExploreItemInsert[] {
+  const { plan, recommendations } = snapshot;
+  const flightBuckets: Record<string, FlightBucketKey[]> = {};
+  const flightOffers: Record<string, NormalizedFlightOffer> = {};
+
+  const addFlight = (bucket: FlightBucketKey, offers: NormalizedFlightOffer[]) => {
+    for (const offer of offers) {
+      if (!offer?.id) continue;
+      flightOffers[offer.id] = offer;
+      const prev = flightBuckets[offer.id] || [];
+      if (!prev.includes(bucket)) prev.push(bucket);
+      flightBuckets[offer.id] = prev;
+    }
+  };
+
+  addFlight("best_overall", recommendations.flights.best_overall);
+  addFlight("cheapest", recommendations.flights.cheapest);
+  addFlight("fastest_nonstop", recommendations.flights.fastest_nonstop);
+  addFlight("best_refundable_value", recommendations.flights.best_refundable_value);
+
+  const stayBuckets: Record<string, StayBucketKey[]> = {};
+  const stayOffers: Record<string, NormalizedStayOption> = {};
+
+  const addStay = (bucket: StayBucketKey, stays: NormalizedStayOption[]) => {
+    for (const stay of stays) {
+      if (!stay?.hotelId) continue;
+      stayOffers[stay.hotelId] = stay;
+      const prev = stayBuckets[stay.hotelId] || [];
+      if (!prev.includes(bucket)) prev.push(bucket);
+      stayBuckets[stay.hotelId] = prev;
+    }
+  };
+
+  addStay("best_overall", recommendations.stays.best_overall);
+  addStay("cheapest", recommendations.stays.cheapest);
+  addStay("best_refundable_value", recommendations.stays.best_refundable_value);
+
+  const items: ExploreItemInsert[] = [];
+
+  for (const [id, offer] of Object.entries(flightOffers)) {
+    const buckets = flightBuckets[id] || [];
+    const refund = offer.conditions.refundBeforeDeparture;
+    items.push({
+      category: "flight",
+      provider: "duffel",
+      externalId: id,
+      title:
+        offer.airline.name ||
+        offer.airline.iataCode ||
+        `${plan.origin.duffel?.iataCode || plan.origin.label} → ${plan.destination.duffel?.iataCode || plan.destination.label}`,
+      priceMinor: toMinor(offer.totalAmount),
+      currency: offer.totalCurrency || plan.currency || "USD",
+      cancellationPolicy: refund
+        ? {
+            allowed: refund.allowed,
+            penaltyAmount: refund.penaltyAmount,
+            penaltyCurrency: refund.penaltyCurrency,
+          }
+        : null,
+      location: {
+        origin: plan.origin,
+        destination: plan.destination,
+      },
+      metadata: {
+        buckets,
+        offer,
+        ui: flightUiShape(offer, plan, buckets),
+      },
+    });
+  }
+
+  for (const [hotelId, stay] of Object.entries(stayOffers)) {
+    const buckets = stayBuckets[hotelId] || [];
+    const amounts = stay.rates
+      .map((r) => r.totalAmount)
+      .filter((n): n is number => typeof n === "number");
+    const cheapest = amounts.length ? Math.min(...amounts) : null;
+    items.push({
+      category: "stay",
+      provider: "nuitee",
+      externalId: hotelId,
+      title: stay.name || "Stay",
+      priceMinor: toMinor(cheapest),
+      currency: stay.currency || plan.currency || "USD",
+      cancellationPolicy: {
+        refundableDelta: stay.refundableDelta,
+        hasFreeCancel: stay.rates.some(
+          (r) => r.cancellationPolicies.refundableTag === "RFN",
+        ),
+      },
+      location: {
+        lat: stay.latitude,
+        lng: stay.longitude,
+        city: stay.city,
+        country: stay.country,
+        address: stay.address,
+      },
+      metadata: {
+        buckets,
+        stay,
+        ui: stayUiShape(stay, plan, buckets),
+      },
+    });
+  }
+
+  return items;
+}
+
+/** Trip-level metadata saved next to the explore_items. */
+export function planSnapshotMetadata(snapshot: TripPlanSnapshot): Record<string, unknown> {
+  return {
+    plan: snapshot.plan,
+    dateMatrix: snapshot.dateMatrix || [],
+    advocacyHighlights: snapshot.advocacyHighlights || [],
+    perPerson: snapshot.recommendations.perPerson ?? null,
+  };
+}
+
+export type LiveExplorePayload = {
+  trip: {
+    id: string;
+    slug: string;
+    title: string;
+    destination: string | null;
+    startDate: string | null;
+    endDate: string | null;
+    currency: string;
+    status: string;
+    metadata: Record<string, unknown>;
+  };
+  members: Array<{
+    id: string;
+    displayName: string;
+    role: string;
+    avatarUrl: string | null;
+    userId: string | null;
+  }>;
+  exploreItems: Array<{
+    id: string;
+    category: string;
+    provider: string | null;
+    externalId: string | null;
+    title: string;
+    priceMinor: number | null;
+    currency: string | null;
+    cancellationPolicy: Record<string, unknown> | null;
+    location: Record<string, unknown> | null;
+    metadata: Record<string, unknown>;
+  }>;
+  flights: Record<string, unknown>[];
+  stays: Record<string, unknown>[];
+  dateMatrix: DateMatrixRow[];
+  advocacyHighlights: AdvocacyHighlight[];
+  buckets: {
+    flights: Record<FlightBucketKey, string[]>;
+    stays: Record<StayBucketKey, string[]>;
+  };
+};
+
+export function exploreItemsToLivePayload(input: {
+  trip: LiveExplorePayload["trip"];
+  members: LiveExplorePayload["members"];
+  exploreItems: LiveExplorePayload["exploreItems"];
+}): LiveExplorePayload {
+  const flights: Record<string, unknown>[] = [];
+  const stays: Record<string, unknown>[] = [];
+  const flightBuckets: Record<FlightBucketKey, string[]> = {
+    best_overall: [],
+    cheapest: [],
+    fastest_nonstop: [],
+    best_refundable_value: [],
+  };
+  const stayBuckets: Record<StayBucketKey, string[]> = {
+    best_overall: [],
+    cheapest: [],
+    best_refundable_value: [],
+  };
+
+  for (const item of input.exploreItems) {
+    const meta = item.metadata || {};
+    if (item.category === "flight") {
+      const ui = (meta.ui as Record<string, unknown> | undefined) || {
+        id: item.externalId || item.id,
+        airline: item.title,
+        ppUsd:
+          item.priceMinor != null
+            ? Math.round(item.priceMinor) / 100
+            : null,
+        freeCancel: Boolean(
+          (item.cancellationPolicy as { allowed?: boolean } | null)?.allowed,
+        ),
+        buckets: meta.buckets || [],
+      };
+      flights.push(ui);
+      const buckets = (meta.buckets as FlightBucketKey[] | undefined) || [];
+      for (const b of buckets) {
+        if (flightBuckets[b] && ui.id) flightBuckets[b].push(String(ui.id));
+      }
+    } else if (item.category === "stay") {
+      const ui = (meta.ui as Record<string, unknown> | undefined) || {
+        id: item.externalId ? `stay-${item.externalId}` : item.id,
+        name: item.title,
+        priceUsd:
+          item.priceMinor != null
+            ? Math.round(item.priceMinor) / 100
+            : null,
+        freeCancel: Boolean(
+          (item.cancellationPolicy as { hasFreeCancel?: boolean } | null)
+            ?.hasFreeCancel,
+        ),
+        buckets: meta.buckets || [],
+      };
+      stays.push(ui);
+      const buckets = (meta.buckets as StayBucketKey[] | undefined) || [];
+      for (const b of buckets) {
+        if (stayBuckets[b] && ui.id) stayBuckets[b].push(String(ui.id));
+      }
+    }
+  }
+
+  const metadata = input.trip.metadata || {};
+  return {
+    trip: input.trip,
+    members: input.members,
+    exploreItems: input.exploreItems,
+    flights,
+    stays,
+    dateMatrix: Array.isArray(metadata.dateMatrix)
+      ? (metadata.dateMatrix as DateMatrixRow[])
+      : [],
+    advocacyHighlights: Array.isArray(metadata.advocacyHighlights)
+      ? (metadata.advocacyHighlights as AdvocacyHighlight[])
+      : [],
+    buckets: { flights: flightBuckets, stays: stayBuckets },
+  };
+}
