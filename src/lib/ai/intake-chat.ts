@@ -13,15 +13,23 @@ import {
 } from "@/lib/ai/area-guide";
 import {
   buildCloserMessage,
+  buildCoreJuiceAskMessage,
   closerSuggestionChips,
+  coreJuiceSuggestionChips,
   countUserTurns,
   enforceFirstPersonVoice,
   extractPreferredAreaFromText,
   hasCloserEssentials,
+  hasEnoughCuratedJuice,
   isBadSuggestionChip,
+  missingCoreJuice,
+  prioritizeJuiceAsks,
   shouldForceClose,
   signalsNeighborhoodOrStayConfirm,
   signalsTakeTheLead,
+  unaskedMissingCoreJuice,
+  type CoreJuiceKey,
+  type IntakeChatMessageLike,
 } from "@/lib/ai/intake-closer";
 import {
   buildIntakeChatSystemPrompt,
@@ -82,6 +90,16 @@ import {
 import { z } from "zod";
 
 export { extractUserRecommendations };
+
+/** Prefer never-asked juice; fall back to still-missing juice (cap 3). */
+function prioritizeAskableJuice(
+  profile: TripProfile,
+  messages: IntakeChatMessageLike[],
+): CoreJuiceKey[] {
+  const unasked = unaskedMissingCoreJuice(profile, messages);
+  if (unasked.length) return prioritizeJuiceAsks(unasked, 3);
+  return prioritizeJuiceAsks(missingCoreJuice(profile), 3);
+}
 
 export type IntakeChatMessage = {
   role: "user" | "assistant";
@@ -1426,9 +1444,96 @@ export function extractProfilePatchFromText(
     patch.stayStyle = "boutique_hotel";
   }
 
+  // Stay dynamic (social model) — distinct from property stayStyle.
+  if (
+    /\bshared villa\b|\bunder one roof\b|\bone roof\b|\beveryone together\b|\bhouse with (?:a )?pool\b|\bbig house\b/i.test(
+      lower,
+    )
+  ) {
+    patch.stayDynamic = "shared_villa";
+    if (!patch.stayStyle) patch.stayStyle = "airbnb_villa";
+  } else if (
+    /\bseparate (?:boutique )?rooms?\b|\bboutique rooms?\b|\bown hotel rooms?\b|\bhotel rooms?\b/i.test(
+      lower,
+    ) &&
+    !/\bshared villa\b/i.test(lower)
+  ) {
+    patch.stayDynamic = "boutique_rooms";
+  } else if (/mix of both|mix of (?:villa|rooms)/i.test(lower)) {
+    patch.stayDynamic = "mix";
+  }
+
+  // Splurge focus.
+  if (
+    /\bsplurge on (?:the )?stay\b|\bsplurge stay\b|\blean stay\b.*\bgo big\b|\bgo big on (?:dinners?|dining|food)\b/i.test(
+      lower,
+    )
+  ) {
+    if (/stay/i.test(lower) && !/go big on (?:dinners?|dining|food|beach|boat)/i.test(lower)) {
+      patch.splurgeFocus = "stay";
+    } else if (/dinner|dining|food/i.test(lower)) {
+      patch.splurgeFocus = "dining";
+    }
+  } else if (/\bprivate boat\b|\bbeach clubs?\b|\bexperiences?\b/i.test(lower) && /\bsplurge|go big|spend\b/i.test(lower)) {
+    patch.splurgeFocus = /boat|beach club|experience/i.test(lower)
+      ? /boat|beach club/i.test(lower)
+        ? "experiences"
+        : "experiences"
+      : "experiences";
+  } else if (/\bsplurge on (?:the )?stay\b/i.test(lower)) {
+    patch.splurgeFocus = "stay";
+  } else if (/\bgo big on dinners?\b|\bkiller dinners?\b/i.test(lower)) {
+    patch.splurgeFocus = "dining";
+  } else if (/\bprivate boat day\b|\bprivate boat\b/i.test(lower)) {
+    patch.splurgeFocus = "experiences";
+  } else if (/\bbeach clubs?\b/i.test(lower) && /\bsplurge|go big|spend\b/i.test(lower)) {
+    patch.splurgeFocus = "nightlife";
+  }
+
+  // Daily rhythm.
+  if (/\bearly risers?\b|\bmorning (?:hikes?|beach|coffee)\b/i.test(lower)) {
+    patch.dailyRhythm = "early_riser";
+  } else if (
+    /\blate[- ]?night(?: crew)?\b|\bslow mornings?\b|\bpast midnight\b|\bgoing out late\b/i.test(
+      lower,
+    )
+  ) {
+    patch.dailyRhythm = "late_night";
+  } else if (/\bone strong anchor\b|\bone anchor(?:\/|\s+per\s+)day\b/i.test(lower)) {
+    patch.dailyRhythm = "one_anchor";
+  } else if (/\bpacked days?\b/i.test(lower)) {
+    patch.dailyRhythm = "packed";
+  }
+
+  // Discovery / taste.
+  if (/\bsceney\b|\bVIP\b|\brooftops?\b|\bhigh[- ]?energy\b/i.test(lower)) {
+    patch.discoveryStyle = "iconic";
+  } else if (
+    /\blocal gems?\b|\bhidden bars?\b|\bneighborhood gems?\b|\binsider\b/i.test(
+      lower,
+    )
+  ) {
+    patch.discoveryStyle = "insider";
+  }
+
+  // Flexible departure.
+  if (
+    /\bflights? flexible\b|\bflexible on flights?\b|\bdeparture (?:tbd|flexible)\b|\bfigure (?:out )?flights? later\b/i.test(
+      lower,
+    )
+  ) {
+    patch.originFlexible = true;
+  }
+  if (/\bdifferent cities\b|\bmultiple (?:cities|hubs|origins)\b|\bfrom different\b/i.test(lower)) {
+    // Signal multi-hub without inventing cities.
+    patch.originFlexible = patch.originFlexible ?? true;
+  }
+
   // Length chips
   if (/long weekend/i.test(lower) && !patch.dates?.nights) {
     patch.dates = { ...(patch.dates || prior.dates || {}), nights: 3, label: patch.dates?.label || prior.dates?.label || "long weekend" };
+  } else if (/about a week|full week|a week\b/i.test(lower) && !patch.dates?.nights) {
+    patch.dates = { ...(patch.dates || prior.dates || {}), nights: 7, label: patch.dates?.label || prior.dates?.label || "about a week" };
   } else if (/5-7 days|5 to 7/i.test(lower) && !patch.dates?.nights) {
     patch.dates = { ...(patch.dates || prior.dates || {}), nights: 6, label: patch.dates?.label || prior.dates?.label || "5-7 days" };
   } else if (/next month/i.test(lower) && !patch.dates?.label) {
@@ -1437,10 +1542,12 @@ export function extractProfilePatchFromText(
 
   if (/\bsplurge\b|\bluxury\b/i.test(lower)) {
     patch.budget = { ...(prior.budget || {}), tier: "splurge" };
+    if (!patch.splurgeFocus && /\bstay\b/i.test(lower)) patch.splurgeFocus = "stay";
   } else if (/\bbudget\b|\bcheap\b|\bsmart\b/i.test(lower)) {
     patch.budget = { ...(prior.budget || {}), tier: "smart" };
   } else if (/\bbalanced\b|\bmoderate\b/i.test(lower)) {
     patch.budget = { ...(prior.budget || {}), tier: "balanced" };
+    if (!patch.splurgeFocus) patch.splurgeFocus = "balanced";
   }
   const perPersonMatch =
     raw.match(
@@ -2162,6 +2269,7 @@ function applyHardClose(input: {
     forceApproval: input.request.forceApproval,
     // Take-the-lead / build always wins over refine phrasing.
     refiningAreas: refiningAreas && !takeLead,
+    messages: input.request.messages,
   });
   const readyToBuild =
     forceClose ||
@@ -2169,15 +2277,28 @@ function applyHardClose(input: {
       (takeLead || Boolean(input.request.forceApproval)));
 
   if (!readyToBuild) {
+    const juiceMissing = prioritizeAskableJuice(
+      input.profile,
+      input.request.messages,
+    );
+    const askJuice =
+      hasCloserEssentials(input.profile) &&
+      !hasEnoughCuratedJuice(input.profile) &&
+      juiceMissing.length > 0 &&
+      !takeLead;
     return {
       readyToBuild: false,
       readyForApproval: false,
       assistantMessage: stripEmDashes(
-        input.assistantMessage ||
-          "What else should I lock before I build this?",
+        askJuice
+          ? buildCoreJuiceAskMessage(input.profile, juiceMissing)
+          : input.assistantMessage ||
+              "What else should I lock before I build this?",
       ),
       suggestions: sanitizeSuggestionChips(
-        input.suggestions || closerSuggestionChips(false),
+        askJuice
+          ? coreJuiceSuggestionChips(juiceMissing)
+          : input.suggestions || closerSuggestionChips(false),
         input.profile,
       ),
       tripBrief: hasCloserEssentials(input.profile)
@@ -2261,6 +2382,40 @@ async function localTurn(
       missingFields: missing,
       readyForApproval: true,
       readyToBuild: true,
+      tripBrief: closed.tripBrief,
+      suggestions: closed.suggestions,
+      areaGuide: null,
+      meta: {
+        usedLlm: false,
+        model: "local-heuristic",
+        tier: null,
+        fallbackReason,
+        latencyMs: 0,
+        costMicrocents: 0,
+      },
+    };
+  }
+
+  // Savvy juice beat before more A/B or lock-in loops.
+  // Skip when the user is refining neighborhoods (Santa Teresa / nightlife redraw).
+  const juiceMissing = prioritizeAskableJuice(profile, request.messages);
+  if (
+    hasCloserEssentials(profile) &&
+    !hasEnoughCuratedJuice(profile) &&
+    juiceMissing.length > 0 &&
+    userTurnCount >= 2 &&
+    !signalsAreaGuideRefine(last) &&
+    !signalsExplicitAreaGuideRequest(last) &&
+    !signalsTakeTheLead(last) &&
+    !userSignalsApproval(last)
+  ) {
+    return {
+      assistantMessage: closed.assistantMessage,
+      profile,
+      profilePatch: closed.patch,
+      missingFields: missing,
+      readyForApproval: false,
+      readyToBuild: false,
       tripBrief: closed.tripBrief,
       suggestions: closed.suggestions,
       areaGuide: null,
@@ -2783,7 +2938,55 @@ function mergeExtractWithLocal(
     };
   }
 
+  // Neighborhood / boutique confirm must not flip shared → N solos / private rooms.
+  if (
+    !signalsExplicitRoomingChange(last) &&
+    ((prior.travelerMix?.shared || 0) > 0 || (prior.attendees?.shared || 0) > 0)
+  ) {
+    const priorShared =
+      prior.travelerMix?.shared || prior.attendees?.shared || 0;
+    const priorSolos = prior.travelerMix?.solos || prior.attendees?.solos || 0;
+    const priorCouples =
+      prior.travelerMix?.couples || prior.attendees?.couples || 0;
+    const nextShared =
+      combined.travelerMix?.shared ?? combined.attendees?.shared ?? 0;
+    const nextSolos =
+      combined.travelerMix?.solos ?? combined.attendees?.solos ?? 0;
+    if (priorShared > 0 && nextShared === 0 && nextSolos >= priorShared) {
+      const restored = computeTravelerMix({
+        couples: priorCouples,
+        solos: priorSolos,
+        shared: priorShared,
+        travelerCount:
+          prior.travelerMix?.travelerCount ||
+          prior.attendees.travelerCount ||
+          undefined,
+      });
+      combined.travelerMix = restored;
+      combined.attendees = {
+        ...(combined.attendees || prior.attendees),
+        couples: restored.couples,
+        solos: restored.solos,
+        shared: restored.shared,
+        travelerCount: restored.travelerCount,
+        childrenAges:
+          combined.attendees?.childrenAges ||
+          prior.attendees.childrenAges ||
+          [],
+      };
+    }
+  }
+
   return combined;
+}
+
+/** True when the user explicitly changed rooming (not just boutique / Ipanema). */
+export function signalsExplicitRoomingChange(text?: string | null): boolean {
+  const t = String(text || "").trim();
+  if (!t) return false;
+  return /\b(?:own rooms?|private rooms?|everyone wants? (?:their|his|her) own|no sharing|we(?:'re| are)? sharing|all sharing|the rest(?: of us)? (?:can )?shar(?:e|ing)|\d+\s+(?:solos?|singles?|shared|couples?)|some want own)\b/i.test(
+    t,
+  );
 }
 
 /** Parallel extract + voice (+ early shaping) intake turn. */

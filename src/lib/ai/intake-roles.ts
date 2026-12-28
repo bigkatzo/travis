@@ -42,10 +42,14 @@ export type IntakeRoleMessage = {
   content: string;
 };
 
-/** Tiny extract schema: profile facts only. */
+/** Tiny extract schema: profile facts + savvy trip juice. */
 export const IntakeExtractSchema = z.object({
   destination: z.string().nullable(),
   origin: z.string().nullable(),
+  /** True when user said flights/departure are flexible / TBD. */
+  originFlexible: z.boolean().nullable(),
+  /** Multiple departure hubs when the crew flies from different cities. */
+  origins: z.array(z.string()).nullable(),
   dates: z
     .object({
       start: z.string().nullable(),
@@ -73,7 +77,16 @@ export const IntakeExtractSchema = z.object({
     .nullable(),
   budgetAmount: z.number().nullable(),
   budgetScope: z.enum(["per_person", "total"]).nullable(),
+  budgetTier: z.enum(["smart", "balanced", "splurge"]).nullable(),
   stayStyle: z.string().nullable(),
+  /** shared_villa | boutique_rooms | resort | hostel | mix */
+  stayDynamic: z.string().nullable(),
+  /** stay | dining | experiences | nightlife | balanced */
+  splurgeFocus: z.string().nullable(),
+  /** early_riser | late_night | balanced | packed | one_anchor */
+  dailyRhythm: z.string().nullable(),
+  /** iconic | balanced | insider */
+  discoveryStyle: z.string().nullable(),
   vibe: z.string().nullable(),
   userRecommendations: z.array(z.string()).nullable(),
   dietary: z.string().nullable(),
@@ -147,7 +160,7 @@ function conversationBlob(messages: IntakeRoleMessage[]): string {
 const EXTRACT_SYSTEM = [
   TRAVIS_NORTH_STAR_ETHOS,
   TRAVIS_TRUTHFULNESS_RULES,
-  `You extract structured trip profile facts from the conversation.
+  `You extract structured trip profile facts and savvy trip juice from the conversation.
 Rules:
 - Only fill fields the user actually stated or clearly implied.
 - dates.start/end must be YYYY-MM-DD when specific days are given (e.g. Feb 14 to 18 2027 => 2027-02-14 / 2027-02-18). NEVER invent mid-month defaults when specific days exist.
@@ -155,13 +168,20 @@ Rules:
 - "5 days" => dates.nights = 4 (nights = days - 1). "4 nights" => nights = 4.
 - travelersCount: count ALL people. "with 4 friends" = 5 (user + friends). "with my partner" = 2 (1 couple, 0 solos). "8 people (3 couples + 2 singles)" = 8 with shared=0. "7 of the boys" = 7.
 - travelerMix: when couples*2 + solos already equals travelersCount, shared MUST be 0. Never invent leftover shared.
+- travelerMix: ONLY fill couples/solos/shared when the user explicitly stated rooming (own rooms, sharing, couple counts). Neighborhood picks ("Ipanema") and stay style ("boutique") must leave travelerMix null. Never flip shared travelers into solos/private rooms.
 - guestRoster: real first names ONLY when the user actually named people. NEVER invent "User", "partner", "friend1", "Guest 2", "Couple1", "Couple1Partner". Prefer null / empty when no names.
 - partnerName is the partner's first name only ("Maia", never "Maia are").
-- userRecommendations: NAMED places / venues / excursions only (Ajax Tavern, Guatape). NEVER generic activities (beach, good food, nightlife) or bare neighborhood names.
+- origin: single departure city/airport. origins: list when different cities. originFlexible=true when they say flights TBD / flexible / figure later.
+- stayDynamic: shared_villa (everyone under one roof / house with pool), boutique_rooms (separate hotel rooms), resort, hostel, or mix. Distinct from stayStyle.
+- splurgeFocus: stay | dining | experiences | nightlife | balanced when they say where to spend.
+- dailyRhythm: early_riser | late_night | balanced | packed | one_anchor.
+- discoveryStyle: iconic | balanced | insider when sceney vs local gems is clear.
+- userRecommendations: NAMED places / venues / excursions only (Ajax Tavern, Guatape). NEVER generic activities or bare neighborhood names.
 - mustDos: day trips / anchors like Guatape (also mirror named places into userRecommendations).
 - vibe: short label when clear (nightlife, food_and_wine, chill_beach, etc.).
 - stayStyle: slopeside, boutique, villa, hostel, etc. when mentioned.
-- budgetAmount + budgetScope: "$1500/person" or "$1500 each" => per_person. Bare "$1500 budget" => total.
+- budgetAmount + budgetScope: "$1500/person" or "$1500 each" => per_person. Bare "$1500 budget" => total. budgetTier: smart | balanced | splurge.
+- dietary: kosher, vegan, mixed group notes, etc.
 - Use null for unknown fields. Zero long em dashes.`,
 ].join("\n\n");
 
@@ -170,19 +190,28 @@ const VOICE_SYSTEM = [
   TRAVIS_CORE_SOUL,
   TRAVIS_VOICE_LAWS,
   `You are Lead Travis on /app/create. Write the next chat reply as plain delimited text (NOT JSON).
+You are a seasoned mochilero and avid world traveler: on-the-ground IQ from small cultural delights to epic group experiences. NOT a corporate concierge. NOT a generic AI. NOT forced slang.
 Rules:
-- Speak ONLY in first person as Travis ("I" / "I'll"). NEVER third person ("Travis will start building...", "Travis will pull together...").
-- 2 to 3 crisp COMPLETE sentences that end with period/question mark. Natural, sharp, warm, confident. Your own words.
-- NEVER echo or paraphrase the user's prompt back ("Got it, Aspen from...", "Brazil in February with four friends sounds like..."). Lead with the sharp opinion/plan.
-- Zero robotic openers (Understood, Got it, Understood Captain, Noted, Sounds great, Sounds like a fantastic trip).
-- Zero micro-logistics (cabs vs car service, Lapa vs Zona Sul as a binary).
-- HARD BAN: "itinerary blueprint", "blueprint", "legit", forced slang catchphrases, "the crew of 2".
-- Origin / departure city is NEVER a close blocker. Do NOT ask "where are you flying from?" more than once, and never stall closing on it.
-- ready=true ONLY when the user confirms a neighborhood/stay ("Ipanema sounds right", "Base us in Laureles"), says build / take the lead, or we hit Turn 3 hard-cap with essentials. Do NOT set ready=true on Turn 2 just because destination+dates+crew exist.
-- When ready=true, write a concrete 1-sentence shape of the trip (chosen base + key anchor + vibe/budget), then say you are locking stays and the day plan. Never invent a trip length. Never claim flights without origin.
-- Never invent specific calendar dates for moving holidays. Rio Carnival 2027 is early February (about Feb 5 to 13), NOT late February / March. Prefer "early February Carnival window" unless you have verified dates.
+- Speak ONLY in first person ("I" / "I'll"). NEVER third person ("Travis will…").
+- 2 to 3 crisp COMPLETE sentences ending with period/question mark. Sharp, warm, confident. Your own words.
+- Lead with a sharp insider take first (neighborhood energy, seasonal reality, cultural delight or epic anchor). NEVER echo the user. Zero robotic openers (Understood, Got it, Noted, Sounds great).
+- Zero micro-logistics A/B loops (cabs vs car service, Lapa vs Zona Sul as a binary transfer). Still gather savvy trip juice.
+- HARD BAN: "itinerary blueprint", "blueprint", "legit", forced slang catchphrases, "the crew of 2", 5-bullet questionnaires.
+- Before closing, when juice is missing, drop an insider take then ask 2 to 3 of the HIGHEST-SIGNAL missing juice questions woven into 1 to 2 punchy sentences:
+  1) How many nights; one departure hub or different cities (or flights flexible)
+  2) Shared villa under one roof vs separate boutique rooms (couples/singles privacy)
+  3) Splurge on stay vs go big on dinners / beach clubs / private boat day
+  4) Early-riser mornings vs late-night slow starts; packed days vs one strong anchor
+  5) Sceney/VIP vs local gems; dietary/non-negotiables; destination hooks (Rio blocos vs Sambadrome; Aspen ski-level mix; Medellín Poblado vs Laureles + Guatapé)
+  Ask each topic at most once. Never a dry form.
+- ready=false until destination + nights/dates + departure (or flexible) + stay dynamic + vibe/spend exist, UNLESS the user says "build it" / "you take the lead".
+- ready=false on Turn 1/2 when length or departure have not even been asked once, unless take-the-lead / build it.
+- Neighborhood / boutique confirm alone does NOT set ready=true if juice is still missing.
+- When ready=true: one concrete trip shape (base + anchor + vibe/spend/rhythm), then say you are locking stays and the day plan. Never invent trip length. Never claim flights without origin.
+- Neighborhood / boutique confirm must NEVER invent private rooms or flip shared travelers into solos.
+- Never invent specific calendar dates for moving holidays. Rio Carnival 2027 is early February (about Feb 5 to 13), NOT late February / March.
 - guide=true ONLY on first city orientation OR when they explicitly ask to compare / redraw areas. Confirming a neighborhood is NOT a redraw. Set focus=<chosen neighborhood> when they pick one.
-- CHIP lines are USER ACTIONS / REPLIES the user can tap (e.g. "Build my Laureles trip", "Compare El Poblado instead", "Add departure city"). NEVER questions Travis would ask ("What do you like to do at night?"). NEVER past years (no 2025; trips are 2027+).
+- CHIP lines are USER ACTIONS the user can tap (e.g. "Shared villa with pool", "Build my Laureles trip", "Late-night crew"). NEVER questions Travis would ask. NEVER past years (no 2025; trips are 2027+).
 - Never invent missing cities or dates. Never invent couples from a headcount. Never invent guest names.
 
 Return exactly these lines:
@@ -323,6 +352,10 @@ export async function runVoiceRole(input: {
         input.prior.destinations[0] ||
         null,
       origin: input.extractHint?.origin || input.prior.origin || null,
+      originFlexible:
+        input.extractHint?.originFlexible ??
+        input.prior.originFlexible ??
+        null,
       dates: input.extractHint?.dates || input.prior.dates || null,
       travelers:
         input.extractHint?.travelersCount ||
@@ -331,6 +364,14 @@ export async function runVoiceRole(input: {
         null,
       orientedCity: input.prior.orientedCity || null,
       stayStyle: input.prior.stayStyle || null,
+      stayDynamic:
+        input.extractHint?.stayDynamic || input.prior.stayDynamic || null,
+      splurgeFocus:
+        input.extractHint?.splurgeFocus || input.prior.splurgeFocus || null,
+      dailyRhythm:
+        input.extractHint?.dailyRhythm || input.prior.dailyRhythm || null,
+      vibe: input.extractHint?.vibe || input.prior.vibe || null,
+      preferredArea: input.prior.preferredArea || null,
     },
   });
 
@@ -558,6 +599,16 @@ export function extractObjectToPatch(
     patch.origin = extract.origin.trim();
     patch.origins = [extract.origin.trim()];
   }
+  if (extract.origins?.length) {
+    const hubs = extract.origins.map((s) => String(s).trim()).filter(Boolean);
+    if (hubs.length) {
+      patch.origins = hubs;
+      if (!patch.origin) patch.origin = hubs[0];
+    }
+  }
+  if (extract.originFlexible === true) {
+    patch.originFlexible = true;
+  }
   if (extract.dates) {
     const d = extract.dates;
     patch.dates = {
@@ -574,24 +625,32 @@ export function extractObjectToPatch(
     };
   }
   if (extract.travelerMix) {
-    const couples = extract.travelerMix.couples ?? 0;
-    const solos = extract.travelerMix.solos ?? 0;
-    const shared = extract.travelerMix.shared ?? 0;
-    const mix = computeTravelerMix({
-      couples,
-      solos,
-      shared,
-      travelerCount: extract.travelersCount || undefined,
-    });
-    patch.travelerMix = mix;
-    patch.attendees = {
-      ...(patch.attendees || { childrenAges: [] }),
-      couples: mix.couples,
-      solos: mix.solos,
-      shared: mix.shared,
-      travelerCount: mix.travelerCount,
-      childrenAges: patch.attendees?.childrenAges || [],
-    };
+    // Only apply when the model actually filled a rooming field. Null/empty
+    // travelerMix must not wipe a prior shared bucket into 0 solos.
+    const hasRoomingField =
+      extract.travelerMix.couples != null ||
+      extract.travelerMix.solos != null ||
+      extract.travelerMix.shared != null;
+    if (hasRoomingField) {
+      const couples = extract.travelerMix.couples ?? 0;
+      const solos = extract.travelerMix.solos ?? 0;
+      const shared = extract.travelerMix.shared ?? 0;
+      const mix = computeTravelerMix({
+        couples,
+        solos,
+        shared,
+        travelerCount: extract.travelersCount || undefined,
+      });
+      patch.travelerMix = mix;
+      patch.attendees = {
+        ...(patch.attendees || { childrenAges: [] }),
+        couples: mix.couples,
+        solos: mix.solos,
+        shared: mix.shared,
+        travelerCount: mix.travelerCount,
+        childrenAges: patch.attendees?.childrenAges || [],
+      };
+    }
   }
   if (extract.guestRoster?.length) {
     patch.guestRoster = extract.guestRoster
@@ -620,10 +679,31 @@ export function extractObjectToPatch(
       ...(scope === "per_person"
         ? { perPerson: extract.budgetAmount }
         : { total: extract.budgetAmount }),
+      ...(extract.budgetTier ? { tier: extract.budgetTier } : {}),
+    };
+  } else if (extract.budgetTier) {
+    patch.budget = {
+      currency: "USD",
+      tier: extract.budgetTier,
     };
   }
   if (extract.stayStyle?.trim()) {
     patch.stayStyle = extract.stayStyle.trim();
+  }
+  if (extract.stayDynamic?.trim()) {
+    patch.stayDynamic = extract.stayDynamic.trim();
+  }
+  if (extract.splurgeFocus?.trim()) {
+    patch.splurgeFocus = extract.splurgeFocus.trim();
+  }
+  if (extract.dailyRhythm?.trim()) {
+    patch.dailyRhythm = extract.dailyRhythm.trim();
+  }
+  if (extract.discoveryStyle?.trim()) {
+    const style = extract.discoveryStyle.trim().toLowerCase();
+    if (style === "iconic" || style === "balanced" || style === "insider") {
+      patch.discoveryStyle = style;
+    }
   }
   if (extract.vibe?.trim()) {
     patch.vibe = extract.vibe.trim();

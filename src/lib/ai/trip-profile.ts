@@ -43,6 +43,30 @@ export type StayStylePreference =
   | "hostel"
   | "mix";
 
+/** Shared villa/house under one roof vs separate boutique hotel rooms. */
+export type StayDynamic =
+  | "shared_villa"
+  | "boutique_rooms"
+  | "resort"
+  | "hostel"
+  | "mix";
+
+/** Where the crew actually wants to spend. */
+export type SplurgeFocus =
+  | "stay"
+  | "dining"
+  | "experiences"
+  | "nightlife"
+  | "balanced";
+
+/** Early-riser mornings vs late-night crew energy. */
+export type DailyRhythm =
+  | "early_riser"
+  | "late_night"
+  | "balanced"
+  | "packed"
+  | "one_anchor";
+
 export type DateFlexibility = "strict" | "plus_minus_1" | "plus_minus_2" | "plus_minus_3" | "open";
 
 export type TripDietary = {
@@ -102,6 +126,20 @@ export type TripProfile = {
     currency?: string;
   };
   stayStyle?: StayStylePreference | string;
+  /**
+   * Group stay dynamic: shared villa/house with pool vs separate boutique rooms.
+   * Distinct from stayStyle (property type) — this is the social/privacy model.
+   */
+  stayDynamic?: StayDynamic | string;
+  /** Where the group wants to splurge vs save (stay, dining, experiences, nightlife). */
+  splurgeFocus?: SplurgeFocus | string;
+  /** Daily energy arc: early risers, late nights, packed days, one strong anchor. */
+  dailyRhythm?: DailyRhythm | string;
+  /**
+   * User said departure is flexible / TBD / "figure flights later".
+   * Counts as acknowledged departure juice without a specific hub.
+   */
+  originFlexible?: boolean;
   nonNegotiables: string[];
   /**
    * Bring-your-own friend recommendations ("my friend told me to go to Compa Chava").
@@ -132,6 +170,12 @@ export type TripBrief = {
   stayStyle: string;
   /** Confirmed neighborhood when the user picked one. */
   preferredArea?: string;
+  /** Shared villa vs boutique rooms social model. */
+  stayDynamic?: string;
+  /** Splurge-vs-save angle for curation. */
+  splurgeFocus?: string;
+  /** Early riser vs late-night energy arc. */
+  dailyRhythm?: string;
   budgetCurrency: string;
   activities: string[];
   origin: string;
@@ -554,8 +598,21 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
           ? "1 room"
           : `${rooms} rooms (confirm sharing)`;
 
+  const stayDynamic = profile.stayDynamic
+    ? String(profile.stayDynamic).replace(/_/g, " ")
+    : undefined;
+  const splurgeFocus = profile.splurgeFocus
+    ? String(profile.splurgeFocus).replace(/_/g, " ")
+    : undefined;
+  const dailyRhythm = profile.dailyRhythm
+    ? String(profile.dailyRhythm).replace(/_/g, " ")
+    : undefined;
+  const originLabel = profile.originFlexible && origin === "Origin TBD"
+    ? "Flexible departure"
+    : origin;
+
   const summaryParts = [
-    `${title}: ${origin} to ${destination}`,
+    `${title}: ${originLabel} to ${destination}`,
     datesLabel,
     travelersLabel,
     vibePurpose !== "Vibe TBD" ? vibePurpose : null,
@@ -564,15 +621,21 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
       : stayStyle !== "Stay TBD"
         ? stayStyle
         : null,
+    stayDynamic ? `Stay dynamic: ${stayDynamic}` : null,
+    splurgeFocus ? `Splurge focus: ${splurgeFocus}` : null,
+    dailyRhythm ? `Rhythm: ${dailyRhythm}` : null,
     activities.length ? `Focus: ${activities.join(", ")}` : null,
     profile.nonNegotiables.length
       ? `Non-negotiables: ${profile.nonNegotiables.join(", ")}`
+      : null,
+    profile.dietary?.notes
+      ? `Dietary: ${profile.dietary.notes}`
       : null,
   ].filter(Boolean);
 
   return {
     title,
-    route: `${origin} → ${destination}`,
+    route: `${originLabel} → ${destination}`,
     datesLabel,
     flexibilityLabel,
     travelersLabel,
@@ -580,9 +643,12 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
     vibePurpose,
     stayStyle,
     preferredArea,
+    stayDynamic,
+    splurgeFocus,
+    dailyRhythm,
     budgetCurrency,
     activities,
-    origin,
+    origin: originLabel,
     destination,
     startDate: profile.dates.start,
     endDate: profile.dates.end,

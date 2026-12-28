@@ -1,16 +1,60 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildExploreIdMap,
+  buildLiveSplashConfig,
   createVisiblePoller,
   ledgerEntriesToTabExpenses,
   liveProfilesFromMembers,
   liveVotesToUi,
+  splashConfigLeaksMadridDemo,
   tabExpenseToLedgerBody,
   tabVoidLedgerBody,
 } from "../../../public/plan/live-trip.js";
 
 describe("live plan workspace helpers", () => {
   afterEach(() => vi.useRealTimers());
+
+  it("builds a Rio splash that never leaks Rafa & Maia / Madrid", () => {
+    const splash = buildLiveSplashConfig({
+      name: "Rio Carnival Crew",
+      location: "Rio de Janeiro",
+      dateLabel: "Feb 2027",
+      coverUrl: "/images/trips/destination-coast.jpg",
+    });
+    const blob = [
+      splash.ariaLabel,
+      splash.badge,
+      splash.kicker,
+      splash.titleHtml,
+      splash.tagline,
+      splash.video,
+      splash.poster,
+    ].join(" ");
+    expect(blob).toMatch(/Rio/i);
+    expect(blob).not.toMatch(/Rafa|Maia|Madrid|madrid-group/i);
+    expect(splashConfigLeaksMadridDemo(splash)).toBe(false);
+
+    const loading = buildLiveSplashConfig({ loading: true });
+    expect(splashConfigLeaksMadridDemo(loading)).toBe(false);
+    expect(
+      [loading.ariaLabel, loading.badge, loading.kicker, loading.titleHtml, loading.tagline].join(
+        " ",
+      ),
+    ).not.toMatch(/Rafa|Maia|Madrid/i);
+
+    // Even if a bad caller passes Madrid seed leftovers, scrub them.
+    const scrubbed = buildLiveSplashConfig({
+      name: "Rafa & Maia · Madrid",
+      location: "Madrid",
+      dateLabel: "May 2027",
+      coverUrl: "/plan/splash/madrid-group.jpg",
+    });
+    expect(splashConfigLeaksMadridDemo(scrubbed)).toBe(false);
+    expect(
+      [scrubbed.ariaLabel, scrubbed.badge, scrubbed.kicker, scrubbed.titleHtml].join(" "),
+    ).not.toMatch(/Rafa|Maia|Madrid/i);
+    expect(scrubbed.poster).not.toMatch(/madrid-group/i);
+  });
 
   it("maps members and votes into workspace ids", () => {
     const [captain] = liveProfilesFromMembers([{ id: "m1", displayName: "Ana Ruiz", role: "captain" }]);

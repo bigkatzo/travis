@@ -9,6 +9,79 @@ const MEMBER_COLORS = [
   "#FFDA55", "#073B30", "#E85D75", "#2BBBAD",
 ];
 
+const MADRID_LEAK =
+  /\b(?:rafa|maia|madrid|r\s*&\s*m|oktoberhouse)\b/i;
+
+/**
+ * Escape text for splash titleHtml (plan workspace has no DOM here).
+ */
+export function escapeSplashHtml(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/**
+ * Splash chrome for a live Postgres trip.
+ * Never falls back to Rafa & Maia / Madrid wedding branding.
+ */
+export function buildLiveSplashConfig(input = {}) {
+  const loading = Boolean(input.loading);
+  const rawName = String(input.name || "").trim();
+  const rawLocation = String(input.location || "").trim();
+  const location =
+    rawLocation && !MADRID_LEAK.test(rawLocation)
+      ? rawLocation.split(",")[0].trim()
+      : "";
+  const name =
+    rawName && !MADRID_LEAK.test(rawName)
+      ? rawName
+      : location || (loading ? "Your trip" : "Trip");
+  const dateLabel = String(input.dateLabel || "").trim();
+  const safeDate =
+    dateLabel && !MADRID_LEAK.test(dateLabel) ? dateLabel : loading ? "" : "Dates TBD";
+  const cover =
+    typeof input.coverUrl === "string" &&
+    input.coverUrl &&
+    !/madrid-group|og-image|travis-body|\.svg$/i.test(input.coverUrl)
+      ? input.coverUrl
+      : "/images/trips/destination-coast.jpg";
+  const badgeBits = [location || (loading ? "Travis" : "Trip"), safeDate].filter(
+    Boolean,
+  );
+  return {
+    ariaLabel: `${name}. Tap to continue`,
+    badge: badgeBits.join(" · ") || "Travis",
+    kicker: location || (loading ? "Travis" : "Trip"),
+    titleHtml: escapeSplashHtml(name.slice(0, 28)),
+    tagline: loading ? "Getting your trip ready" : "Live recommendations",
+    backdrop: "#073B30",
+    titleColor: "#F4FBF7",
+    video: "",
+    poster: cover,
+  };
+}
+
+/** True when splash/header copy still smells like the Madrid wedding demo. */
+export function splashConfigLeaksMadridDemo(splash) {
+  if (!splash || typeof splash !== "object") return false;
+  const blob = [
+    splash.ariaLabel,
+    splash.badge,
+    splash.kicker,
+    splash.titleHtml,
+    splash.title,
+    splash.tagline,
+    splash.video,
+    splash.poster,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return MADRID_LEAK.test(blob) || /madrid-group/i.test(blob);
+}
+
 export function liveProfilesFromMembers(members) {
   return (Array.isArray(members) ? members : [])
     .filter((m) => m && m.id)

@@ -64,7 +64,8 @@ describe("POST /api/trips/intake-chat anonymous credit limit", () => {
     __resetIpRateLimitForTests();
     runIntakeChatTurnMock.mockReset();
     process.env.BETTER_AUTH_SECRET = "test-secret-intake-route";
-    process.env.TRAVIS_ANON_CREDIT_LIMIT_CENTS = "75";
+    delete process.env.TRAVIS_ANON_CREDIT_LIMIT_CENTS;
+    delete process.env.TRAVIS_ANON_CREDIT_LIMIT;
     delete process.env.UPSTASH_REDIS_REST_URL;
     delete process.env.UPSTASH_REDIS_REST_TOKEN;
   });
@@ -74,7 +75,7 @@ describe("POST /api/trips/intake-chat anonymous credit limit", () => {
     const cookie = signGuestIdentity({ guestId });
     const reqForKey = makeRequest({}, cookie);
     const { identityKey } = resolveAnonCreditIdentity(reqForKey as never);
-    await __seedAnonCreditForTests(identityKey, 75 * MICROCENTS_PER_CENT);
+    await __seedAnonCreditForTests(identityKey, 40 * MICROCENTS_PER_CENT);
 
     const res = await POST(
       makeRequest(
@@ -134,7 +135,7 @@ describe("POST /api/trips/intake-chat anonymous credit limit", () => {
     expect(json.assistantMessage).toContain("Sharing rooms");
     expect(json.anonCredits).toBeTruthy();
     expect(json.anonCredits.usedCents).toBe(0.24);
-    expect(json.anonCredits.limitCents).toBe(75);
+    expect(json.anonCredits.limitCents).toBe(40);
     expect(json.anonCredits.costCents).toBe(0.24);
     expect(runIntakeChatTurnMock).toHaveBeenCalledOnce();
   });
