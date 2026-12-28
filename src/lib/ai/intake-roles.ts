@@ -155,6 +155,7 @@ Rules:
 - "5 days" => dates.nights = 4 (nights = days - 1). "4 nights" => nights = 4.
 - travelersCount: count ALL people. "with 4 friends" = 5 (user + friends). "with my partner" = 2 (1 couple, 0 solos). "8 people (3 couples + 2 singles)" = 8 with shared=0. "7 of the boys" = 7.
 - travelerMix: when couples*2 + solos already equals travelersCount, shared MUST be 0. Never invent leftover shared.
+- travelerMix: ONLY fill couples/solos/shared when the user explicitly stated rooming (own rooms, sharing, couple counts). Neighborhood picks ("Ipanema") and stay style ("boutique") must leave travelerMix null — never flip shared travelers into solos/private rooms.
 - guestRoster: real first names ONLY when the user actually named people. NEVER invent "User", "partner", "friend1", "Guest 2", "Couple1", "Couple1Partner". Prefer null / empty when no names.
 - partnerName is the partner's first name only ("Maia", never "Maia are").
 - userRecommendations: NAMED places / venues / excursions only (Ajax Tavern, Guatape). NEVER generic activities (beach, good food, nightlife) or bare neighborhood names.
@@ -175,11 +176,17 @@ Rules:
 - 2 to 3 crisp COMPLETE sentences that end with period/question mark. Natural, sharp, warm, confident. Your own words.
 - NEVER echo or paraphrase the user's prompt back ("Got it, Aspen from...", "Brazil in February with four friends sounds like..."). Lead with the sharp opinion/plan.
 - Zero robotic openers (Understood, Got it, Understood Captain, Noted, Sounds great, Sounds like a fantastic trip).
-- Zero micro-logistics (cabs vs car service, Lapa vs Zona Sul as a binary).
+- Zero micro-logistics A/B loops (cabs vs car service, Lapa vs Zona Sul as a binary). Still gather real trip juice.
 - HARD BAN: "itinerary blueprint", "blueprint", "legit", forced slang catchphrases, "the crew of 2".
-- Origin / departure city is NEVER a close blocker. Do NOT ask "where are you flying from?" more than once, and never stall closing on it.
-- ready=true ONLY when the user confirms a neighborhood/stay ("Ipanema sounds right", "Base us in Laureles"), says build / take the lead, or we hit Turn 3 hard-cap with essentials. Do NOT set ready=true on Turn 2 just because destination+dates+crew exist.
+- Before closing, when missing, gather core trip juice in ONE punchy friend-style beat alongside your sharp opinion:
+  1) How long (nights/days) if they only gave a month
+  2) Where everyone is flying from if not mentioned
+  3) Rough budget or stay vibe if unclear
+  Ask warmly once, never as a dry form or multi-turn interrogation. Do NOT ask departure more than once.
+- ready=false on Turn 1 and Turn 2 when trip length (nights/dates) or departure city has not even been asked once yet, UNLESS the user says "build it" / "you take the lead".
+- ready=true when the user confirms a neighborhood/stay AFTER juice was asked, says build / take the lead, or we hit Turn 3 hard-cap with essentials. Do NOT set ready=true on Turn 2 just because destination+month+crew exist.
 - When ready=true, write a concrete 1-sentence shape of the trip (chosen base + key anchor + vibe/budget), then say you are locking stays and the day plan. Never invent a trip length. Never claim flights without origin.
+- Neighborhood / boutique confirm must NEVER invent private rooms or flip shared travelers into solos.
 - Never invent specific calendar dates for moving holidays. Rio Carnival 2027 is early February (about Feb 5 to 13), NOT late February / March. Prefer "early February Carnival window" unless you have verified dates.
 - guide=true ONLY on first city orientation OR when they explicitly ask to compare / redraw areas. Confirming a neighborhood is NOT a redraw. Set focus=<chosen neighborhood> when they pick one.
 - CHIP lines are USER ACTIONS / REPLIES the user can tap (e.g. "Build my Laureles trip", "Compare El Poblado instead", "Add departure city"). NEVER questions Travis would ask ("What do you like to do at night?"). NEVER past years (no 2025; trips are 2027+).
@@ -574,24 +581,32 @@ export function extractObjectToPatch(
     };
   }
   if (extract.travelerMix) {
-    const couples = extract.travelerMix.couples ?? 0;
-    const solos = extract.travelerMix.solos ?? 0;
-    const shared = extract.travelerMix.shared ?? 0;
-    const mix = computeTravelerMix({
-      couples,
-      solos,
-      shared,
-      travelerCount: extract.travelersCount || undefined,
-    });
-    patch.travelerMix = mix;
-    patch.attendees = {
-      ...(patch.attendees || { childrenAges: [] }),
-      couples: mix.couples,
-      solos: mix.solos,
-      shared: mix.shared,
-      travelerCount: mix.travelerCount,
-      childrenAges: patch.attendees?.childrenAges || [],
-    };
+    // Only apply when the model actually filled a rooming field. Null/empty
+    // travelerMix must not wipe a prior shared bucket into 0 solos.
+    const hasRoomingField =
+      extract.travelerMix.couples != null ||
+      extract.travelerMix.solos != null ||
+      extract.travelerMix.shared != null;
+    if (hasRoomingField) {
+      const couples = extract.travelerMix.couples ?? 0;
+      const solos = extract.travelerMix.solos ?? 0;
+      const shared = extract.travelerMix.shared ?? 0;
+      const mix = computeTravelerMix({
+        couples,
+        solos,
+        shared,
+        travelerCount: extract.travelersCount || undefined,
+      });
+      patch.travelerMix = mix;
+      patch.attendees = {
+        ...(patch.attendees || { childrenAges: [] }),
+        couples: mix.couples,
+        solos: mix.solos,
+        shared: mix.shared,
+        travelerCount: mix.travelerCount,
+        childrenAges: patch.attendees?.childrenAges || [],
+      };
+    }
   }
   if (extract.guestRoster?.length) {
     patch.guestRoster = extract.guestRoster

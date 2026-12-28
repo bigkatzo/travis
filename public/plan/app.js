@@ -75,6 +75,8 @@ import {
   tabExpenseToLedgerBody,
   tabVoidLedgerBody,
   createVisiblePoller,
+  buildLiveSplashConfig,
+  splashConfigLeaksMadridDemo,
 } from "/plan/live-trip.js";
 import { createShareTripController } from "/plan/share.js";
 import { createTripSwitcherController } from "/plan/trip-switcher.js";
@@ -3491,7 +3493,12 @@ function watchLiveCover(trip, attempt = 0) {
       if (!next) return;
       if (next.metadata?.coverStatus === "ready" && next.metadata.coverImageUrl) {
         TRIP.coverUrl = liveCoverUrl(next.metadata.coverImageUrl, next.destination);
-        TRIP.splash = { ...(TRIP.splash || {}), poster: TRIP.coverUrl };
+        TRIP.splash = buildLiveSplashConfig({
+          name: TRIP.name,
+          location: TRIP.location,
+          dateLabel: TRIP.dateLabel,
+          coverUrl: TRIP.coverUrl,
+        });
         applyTripChrome();
         document.querySelectorAll("img.home-hero-img").forEach((img) => { img.src = TRIP.coverUrl; });
         return;
@@ -3583,16 +3590,13 @@ async function hydrateLiveExplore() {
         TRIP.dateLabel = `${fmt(t.startDate)}`;
       }
       TRIP.inviteEyebrow = [TRIP.location, TRIP.dateLabel].filter(Boolean).join(" · ");
-      TRIP.splash = {
-        ...(TRIP.splash || {}),
-        ariaLabel: `${TRIP.name}. Tap to continue`,
-        badge: TRIP.inviteEyebrow,
-        kicker: TRIP.location || "Trip",
-        titleHtml: esc(String(TRIP.name).slice(0, 24)),
-        tagline: "Live recommendations",
-        video: "",
-        poster: TRIP.coverUrl,
-      };
+      // Replace Madrid seed splash entirely — never merge Rafa & Maia leftovers.
+      TRIP.splash = buildLiveSplashConfig({
+        name: TRIP.name,
+        location: TRIP.location,
+        dateLabel: TRIP.dateLabel,
+        coverUrl: TRIP.coverUrl,
+      });
     }
 
     applyTripChrome();
@@ -3650,13 +3654,71 @@ function liveCoverUrl(cover, destination) {
   if (typeof cover === "string" && cover && !/og-image|travis-body|\.svg$/.test(cover)) return cover;
   const dest = String(destination || "");
   if (/madrid|toledo|viñuelas|vinuelas/i.test(dest)) return "/images/trips/madrid-wedding-cover.jpg";
-  if (/tulum|cancun|cancún|mexico|cabo|riviera maya|playa del carmen|cozumel|lisbon|lisboa|portugal|ibiza|mallorca/i.test(dest)) {
+  if (/tulum|cancun|cancún|mexico|cabo|riviera maya|playa del carmen|cozumel|lisbon|lisboa|portugal|ibiza|mallorca|rio|brazil|brasil/i.test(dest)) {
     return "/images/trips/destination-coast.jpg";
   }
   if (/tokyo|japan|kyoto|reykjav|iceland|bali|bangkok/i.test(dest)) return "/images/trips/destination-garden.jpg";
   if (/spain|barcelona|seville|granada/i.test(dest)) return "/images/trips/destination-madrid.jpg";
-  // Brand-styled coast fallback for non-Madrid trips (never Plaza Mayor).
+  // Brand-styled coast fallback for non-Madrid trips (never Plaza Mayor / madrid-group).
   return "/images/trips/destination-coast.jpg";
+}
+
+/** True when this boot is a real Postgres trip (not the Madrid wedding demo). */
+function isBootingLiveTrip() {
+  const embedded = embeddedLiveSlug();
+  if (embedded) return !isMadridDemoShareCode(embedded);
+  const code = activeShareCode();
+  return Boolean(code && !isMadridDemoShareCode(code));
+}
+
+/**
+ * Wipe Rafa & Maia / Madrid seed chrome before hydrate finishes so a Rio (etc.)
+ * trip never flashes the wedding splash while /api/trips loads.
+ */
+function primeLiveTripSplashFromBoot() {
+  if (!isBootingLiveTrip()) return;
+  const code = embeddedLiveSlug() || activeShareCode();
+  let name = "Your trip";
+  let location = "";
+  let dateLabel = "";
+  let coverUrl = "/images/trips/destination-coast.jpg";
+  try {
+    const trips = readDemoTrips();
+    const needle = shareCodeMatchKeyLocal(code);
+    const hit = trips.find(
+      (t) =>
+        t &&
+        ((t.shareCode && shareCodeMatchKeyLocal(t.shareCode) === needle) ||
+          t.id === code ||
+          t.slug === code),
+    );
+    if (hit) {
+      location = String(hit.destination || "")
+        .split(",")[0]
+        .trim();
+      name = hit.name || location || "Your trip";
+      if (hit.startDate && hit.endDate) {
+        dateLabel = `${hit.startDate} – ${hit.endDate}`;
+      }
+      coverUrl = liveCoverUrl(hit.coverImageUrl, hit.destination || location);
+    }
+  } catch { /* keep neutral travis splash */ }
+
+  // Drop Madrid seed identity until hydrate fills real trip fields.
+  TRIP.name = name;
+  TRIP.location = location || "Trip";
+  TRIP.city = TRIP.location;
+  TRIP.dateLabel = dateLabel || "Dates TBD";
+  TRIP.coverUrl = coverUrl;
+  TRIP.inviteEyebrow = [TRIP.location, TRIP.dateLabel].filter(Boolean).join(" · ");
+  TRIP.splash = buildLiveSplashConfig({
+    name,
+    location,
+    dateLabel: TRIP.dateLabel,
+    coverUrl,
+    loading: true,
+  });
+  applyTripChrome();
 }
 
 /** Rebuild Explore date chips from the live trip's real start/end (+/- 1 day). */
@@ -11602,10 +11664,21 @@ const shareTrip = createShareTripController({
         shareCode,
       };
     }
+    if (live.enabled) {
+      return {
+        title: (TRIP && TRIP.name) || "Trip",
+        meta:
+          ((TRIP && TRIP.dateLabel) || "Dates TBD") +
+          " · " +
+          ((TRIP && TRIP.location) || "Trip"),
+        coverUrl: TRIP.coverUrl || liveCoverUrl(null, TRIP.location || TRIP.city),
+        shareCode: shareCode || live.slug || "",
+      };
+    }
     return {
       title: (TRIP && TRIP.name) || "Rafa & Maia · Madrid",
       meta: ((TRIP && TRIP.dateLabel) || "May 2027") + " · " + ((TRIP && TRIP.location) || "Madrid"),
-      coverUrl: (live.enabled && TRIP.coverUrl) || liveCoverUrl(TRIP.coverUrl, TRIP.location || TRIP.city),
+      coverUrl: liveCoverUrl(TRIP.coverUrl, TRIP.location || TRIP.city),
       shareCode: shareCode || MADRID_SHARE_CODE,
     };
   },
@@ -11742,6 +11815,8 @@ onHistoryChange(({ travis }) => {
 });
 
 /* ---------------- boot ---------------- */
+/* Live Postgres trips: scrub Madrid seed chrome BEFORE first splash paint. */
+primeLiveTripSplashFromBoot();
 applyTripChrome();
 preloadAllProfileAvatars();
 renderPicker(); // populate #profileGrid while overlay stays .hidden
@@ -11753,7 +11828,7 @@ wireSignInNudge();
    showPicker() runs only after splash (no saved profile) or Switch profile,
    never as an empty/loading screen. */
 const liveHydration = hydrateLiveExplore();
-void liveHydration.then(() => {
+const afterLiveHydrate = () => {
   if (LIVE_EXPLORE) {
     try {
       loadCurrency(state.profileId);
@@ -11766,8 +11841,27 @@ void liveHydration.then(() => {
     } catch { /* early boot: renderers may still wire later */ }
     startLiveTrip();
   }
-});
-playSplash();
+  // Guard: live splash must never still say Rafa / Maia / Madrid.
+  if (live.enabled && splashConfigLeaksMadridDemo(TRIP.splash)) {
+    TRIP.splash = buildLiveSplashConfig({
+      name: TRIP.name,
+      location: TRIP.location,
+      dateLabel: TRIP.dateLabel,
+      coverUrl: TRIP.coverUrl,
+    });
+    applyTripChrome();
+  }
+};
+/* Live trips await hydrate so Rio never plays the Madrid wedding splash. */
+if (isBootingLiveTrip()) {
+  void liveHydration.then(() => {
+    afterLiveHydrate();
+    playSplash();
+  });
+} else {
+  void liveHydration.then(afterLiveHydrate);
+  playSplash();
+}
 
 document.getElementById("pickerSkip").addEventListener("click", () => {
   if (!state.profileId) selectProfile(null);

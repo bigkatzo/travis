@@ -66,9 +66,9 @@ describe("anon credit identity", () => {
     expect(a).toBe(b);
     expect(a).not.toBe(c);
     expect(a).toHaveLength(32);
-    expect(buildAnonCreditIdentityKey("guest-1", a)).toBe("anoncred:v2:guest-1");
+    expect(buildAnonCreditIdentityKey("guest-1", a)).toBe("anoncred:v3:guest-1");
     expect(buildAnonCreditIdentityKey("guest-1", a)).not.toContain(a);
-    expect(buildAnonCreditIdentityKey(null, a)).toBe(`anoncred:v2:ip:${a}`);
+    expect(buildAnonCreditIdentityKey(null, a)).toBe(`anoncred:v3:ip:${a}`);
   });
 
   it("mints or reuses guest identity from the request cookie", () => {
@@ -81,7 +81,7 @@ describe("anon credit identity", () => {
     });
     const resolved = resolveAnonCreditIdentity(req);
     expect(resolved.identityKey).toBe(
-      "anoncred:v2:11111111-1111-4111-8111-111111111111",
+      "anoncred:v3:11111111-1111-4111-8111-111111111111",
     );
     expect(resolved.isNew).toBe(false);
   });
@@ -104,7 +104,7 @@ describe("anon credit identity", () => {
     const a = resolveAnonCreditIdentity(wifi);
     const b = resolveAnonCreditIdentity(cellular);
     expect(a.identityKey).toBe(b.identityKey);
-    expect(a.identityKey).toBe(`anoncred:v2:${guestId}`);
+    expect(a.identityKey).toBe(`anoncred:v3:${guestId}`);
     expect(a.identityKey).not.toContain(hashClientIp("203.0.113.10"));
   });
 });

@@ -13,7 +13,10 @@ import {
 } from "@/lib/ai/area-guide";
 import {
   buildCloserMessage,
+  buildCoreJuiceAskMessage,
   closerSuggestionChips,
+  CLOSER_HARD_CAP_TURN,
+  coreJuiceSuggestionChips,
   countUserTurns,
   enforceFirstPersonVoice,
   extractPreferredAreaFromText,
@@ -22,6 +25,7 @@ import {
   shouldForceClose,
   signalsNeighborhoodOrStayConfirm,
   signalsTakeTheLead,
+  unaskedMissingCoreJuice,
 } from "@/lib/ai/intake-closer";
 import {
   buildIntakeChatSystemPrompt,
@@ -2162,6 +2166,7 @@ function applyHardClose(input: {
     forceApproval: input.request.forceApproval,
     // Take-the-lead / build always wins over refine phrasing.
     refiningAreas: refiningAreas && !takeLead,
+    messages: input.request.messages,
   });
   const readyToBuild =
     forceClose ||
@@ -2169,15 +2174,28 @@ function applyHardClose(input: {
       (takeLead || Boolean(input.request.forceApproval)));
 
   if (!readyToBuild) {
+    const juiceMissing = unaskedMissingCoreJuice(
+      input.profile,
+      input.request.messages,
+    );
+    const askJuice =
+      hasCloserEssentials(input.profile) &&
+      juiceMissing.length > 0 &&
+      userTurnCount < 3 &&
+      !takeLead;
     return {
       readyToBuild: false,
       readyForApproval: false,
       assistantMessage: stripEmDashes(
-        input.assistantMessage ||
-          "What else should I lock before I build this?",
+        askJuice
+          ? buildCoreJuiceAskMessage(input.profile, juiceMissing)
+          : input.assistantMessage ||
+              "What else should I lock before I build this?",
       ),
       suggestions: sanitizeSuggestionChips(
-        input.suggestions || closerSuggestionChips(false),
+        askJuice
+          ? coreJuiceSuggestionChips(juiceMissing)
+          : input.suggestions || closerSuggestionChips(false),
         input.profile,
       ),
       tripBrief: hasCloserEssentials(input.profile)
@@ -2261,6 +2279,40 @@ async function localTurn(
       missingFields: missing,
       readyForApproval: true,
       readyToBuild: true,
+      tripBrief: closed.tripBrief,
+      suggestions: closed.suggestions,
+      areaGuide: null,
+      meta: {
+        usedLlm: false,
+        model: "local-heuristic",
+        tier: null,
+        fallbackReason,
+        latencyMs: 0,
+        costMicrocents: 0,
+      },
+    };
+  }
+
+  // Core juice beat (length / departure / budget) before more A/B or lock-in loops.
+  // Skip when the user is refining neighborhoods (Santa Teresa / nightlife redraw).
+  const juiceMissing = unaskedMissingCoreJuice(profile, request.messages);
+  if (
+    hasCloserEssentials(profile) &&
+    juiceMissing.length > 0 &&
+    userTurnCount >= 2 &&
+    userTurnCount < CLOSER_HARD_CAP_TURN &&
+    !signalsAreaGuideRefine(last) &&
+    !signalsExplicitAreaGuideRequest(last) &&
+    !signalsTakeTheLead(last) &&
+    !userSignalsApproval(last)
+  ) {
+    return {
+      assistantMessage: closed.assistantMessage,
+      profile,
+      profilePatch: closed.patch,
+      missingFields: missing,
+      readyForApproval: false,
+      readyToBuild: false,
       tripBrief: closed.tripBrief,
       suggestions: closed.suggestions,
       areaGuide: null,
@@ -2783,7 +2835,55 @@ function mergeExtractWithLocal(
     };
   }
 
+  // Neighborhood / boutique confirm must not flip shared → N solos / private rooms.
+  if (
+    !signalsExplicitRoomingChange(last) &&
+    ((prior.travelerMix?.shared || 0) > 0 || (prior.attendees?.shared || 0) > 0)
+  ) {
+    const priorShared =
+      prior.travelerMix?.shared || prior.attendees?.shared || 0;
+    const priorSolos = prior.travelerMix?.solos || prior.attendees?.solos || 0;
+    const priorCouples =
+      prior.travelerMix?.couples || prior.attendees?.couples || 0;
+    const nextShared =
+      combined.travelerMix?.shared ?? combined.attendees?.shared ?? 0;
+    const nextSolos =
+      combined.travelerMix?.solos ?? combined.attendees?.solos ?? 0;
+    if (priorShared > 0 && nextShared === 0 && nextSolos >= priorShared) {
+      const restored = computeTravelerMix({
+        couples: priorCouples,
+        solos: priorSolos,
+        shared: priorShared,
+        travelerCount:
+          prior.travelerMix?.travelerCount ||
+          prior.attendees.travelerCount ||
+          undefined,
+      });
+      combined.travelerMix = restored;
+      combined.attendees = {
+        ...(combined.attendees || prior.attendees),
+        couples: restored.couples,
+        solos: restored.solos,
+        shared: restored.shared,
+        travelerCount: restored.travelerCount,
+        childrenAges:
+          combined.attendees?.childrenAges ||
+          prior.attendees.childrenAges ||
+          [],
+      };
+    }
+  }
+
   return combined;
+}
+
+/** True when the user explicitly changed rooming (not just boutique / Ipanema). */
+export function signalsExplicitRoomingChange(text?: string | null): boolean {
+  const t = String(text || "").trim();
+  if (!t) return false;
+  return /\b(?:own rooms?|private rooms?|everyone wants? (?:their|his|her) own|no sharing|we(?:'re| are)? sharing|all sharing|the rest(?: of us)? (?:can )?shar(?:e|ing)|\d+\s+(?:solos?|singles?|shared|couples?)|some want own)\b/i.test(
+    t,
+  );
 }
 
 /** Parallel extract + voice (+ early shaping) intake turn. */

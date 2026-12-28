@@ -1,7 +1,8 @@
 /**
  * Hard closing state machine for Travis intake.
  * Destination + rough dates + group vibe are enough to close by Turn 3.
- * Origin and budget help but never block a 6-turn interrogation.
+ * Before Turn 3, still gather core trip juice (length, departure, budget/vibe)
+ * in one warm friend-style beat — never a dry form or micro-logistics loop.
  * Zero long em dashes.
  */
 
@@ -13,6 +14,8 @@ export type IntakeChatMessageLike = {
   role: "user" | "assistant";
   content: string;
 };
+
+export type CoreJuiceKey = "length" | "departure" | "budget_vibe";
 
 /** Count user turns in the conversation. */
 export function countUserTurns(messages: IntakeChatMessageLike[]): number {
@@ -33,6 +36,30 @@ export function hasRoughDates(profile: TripProfile): boolean {
       profile.dates.label ||
       profile.dates.nights ||
       profile.dates.start,
+  );
+}
+
+/** Concrete trip length (nights or start/end) — a bare month label is not enough. */
+export function hasTripLength(profile: TripProfile): boolean {
+  return Boolean(
+    (profile.dates.start && profile.dates.end) || profile.dates.nights,
+  );
+}
+
+export function hasDeparture(profile: TripProfile): boolean {
+  return Boolean(profile.origin || profile.origins?.[0]);
+}
+
+export function hasBudgetOrVibe(profile: TripProfile): boolean {
+  return Boolean(
+    profile.budget?.tier ||
+      profile.budget?.perPerson ||
+      profile.budget?.total ||
+      profile.vibe ||
+      profile.stayStyle ||
+      profile.preferredArea ||
+      profile.purpose ||
+      profile.archetype,
   );
 }
 
@@ -61,6 +88,117 @@ export function hasCloserEssentials(profile: TripProfile): boolean {
     hasRoughDates(profile) &&
     hasGroupVibe(profile)
   );
+}
+
+/** Core juice still missing from the profile. */
+export function missingCoreJuice(profile: TripProfile): CoreJuiceKey[] {
+  const missing: CoreJuiceKey[] = [];
+  if (!hasTripLength(profile)) missing.push("length");
+  if (!hasDeparture(profile)) missing.push("departure");
+  if (!hasBudgetOrVibe(profile)) missing.push("budget_vibe");
+  return missing;
+}
+
+/** Whether Travis already asked about each juice field in prior assistant turns. */
+export function coreJuiceAskedInChat(
+  messages: IntakeChatMessageLike[] = [],
+): Record<CoreJuiceKey, boolean> {
+  const assistant = messages
+    .filter((m) => m.role === "assistant" && m.content.trim())
+    .map((m) => m.content)
+    .join("\n");
+  return {
+    length:
+      /\b(?:how long|how many (?:days|nights)|roughly how long|trip length|\d+\s*nights?)\b/i.test(
+        assistant,
+      ),
+    departure:
+      /\b(?:flying from|fly from|departure(?: city)?|where (?:is|are) (?:everyone|you|y'?all) flying|where (?:are )?you (?:all )?coming from)\b/i.test(
+        assistant,
+      ),
+    budget_vibe:
+      /\b(?:budget|spend comfort|smart spend|splurge|what pace|stay vibe|boutique|villa|hostel|livelier nights|food-forward)\b/i.test(
+        assistant,
+      ),
+  };
+}
+
+/**
+ * Juice keys that are still missing AND have never been asked once.
+ * Turn 1/2 must not close while these remain.
+ */
+export function unaskedMissingCoreJuice(
+  profile: TripProfile,
+  messages: IntakeChatMessageLike[] = [],
+): CoreJuiceKey[] {
+  const asked = coreJuiceAskedInChat(messages);
+  return missingCoreJuice(profile).filter((key) => !asked[key]);
+}
+
+/** One punchy friend-style beat for missing core juice (never a dry form). */
+export function buildCoreJuiceAskMessage(
+  profile: TripProfile,
+  missing: CoreJuiceKey[],
+): string {
+  const dest =
+    profile.destination ||
+    profile.destinations[0] ||
+    "this trip";
+  const place = String(dest).split(",")[0]!.trim();
+  const base =
+    profile.preferredArea ||
+    profile.stayStyle ||
+    null;
+  const opinion = base
+    ? `I'd lock ${place} around ${base}`
+    : `I'd shape ${place} around a walkable home base`;
+
+  const needsLength = missing.includes("length");
+  const needsDeparture = missing.includes("departure");
+  const needsBudget = missing.includes("budget_vibe");
+
+  if (needsLength && needsDeparture && needsBudget) {
+    return `${opinion}. How many nights, where is everyone flying from, and are we keeping the stay smart, balanced, or a little splurge?`;
+  }
+  if (needsLength && needsDeparture) {
+    return `${opinion}. How many nights are we talking, and where is everyone flying from?`;
+  }
+  if (needsLength && needsBudget) {
+    return `${opinion}. How many nights, and what stay vibe feels right: smart spend, balanced, or a little splurge?`;
+  }
+  if (needsDeparture && needsBudget) {
+    return `${opinion}. Where is everyone flying from, and what budget comfort feels right?`;
+  }
+  if (needsLength) {
+    return `${opinion}. How long are we staying: long weekend, 4 nights, or a full week?`;
+  }
+  if (needsDeparture) {
+    return `${opinion}. Where is everyone flying from so I can line up the right arrivals?`;
+  }
+  return `${opinion}. What budget or stay vibe feels right: smart spend, balanced, or a little splurge?`;
+}
+
+export function coreJuiceSuggestionChips(
+  missing: CoreJuiceKey[],
+): string[] {
+  const chips: string[] = [];
+  if (missing.includes("length")) {
+    chips.push("4 nights", "Long weekend", "About a week");
+  }
+  if (missing.includes("departure")) {
+    chips.push("Flying from NYC", "Flying from London", "Add departure city");
+  }
+  if (missing.includes("budget_vibe")) {
+    chips.push("Balanced spend", "Keep it boutique", "Smart budget");
+  }
+  chips.push("You take the lead", "Build it");
+  const seen = new Set<string>();
+  return chips.filter((c) => {
+    const key = c.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 3);
 }
 
 /**
@@ -130,10 +268,12 @@ function cleanAreaLabel(label: string): string {
 /**
  * Hard close rules:
  * - Lead-take / build chips always close when essentials exist.
- * - Neighborhood confirm / stay confirm closes on Turn 2+.
+ * - Neighborhood confirm / stay confirm closes on Turn 2+ only after core juice
+ *   (length / departure) has been asked at least once — unless user says build it.
  * - HARD CAP at Turn 3: if essentials exist, must close.
- * - Do NOT auto-close Turn 2 just because essentials exist (wait for confirm/build).
+ * - Do NOT auto-close Turn 1/2 just because essentials exist (wait for confirm/build).
  * - Neighborhood refine turns do not close; they re-show a refined area guide first.
+ * - Micro-logistics A/B loops stay banned; this is only real trip juice.
  */
 export function shouldForceClose(input: {
   profile: TripProfile;
@@ -141,6 +281,7 @@ export function shouldForceClose(input: {
   userText?: string;
   forceApproval?: boolean;
   refiningAreas?: boolean;
+  messages?: IntakeChatMessageLike[];
 }): boolean {
   if (input.forceApproval) return true;
   if (!hasCloserEssentials(input.profile)) return false;
@@ -148,6 +289,22 @@ export function shouldForceClose(input: {
   // Let the user refine the map before we slam the close.
   if (input.refiningAreas) return false;
   if (input.userTurnCount >= CLOSER_HARD_CAP_TURN) return true;
+
+  const unasked = unaskedMissingCoreJuice(
+    input.profile,
+    input.messages || [],
+  );
+  // Turn 1/2: never close if length or departure have not even been asked once.
+  const blockingJuice = unasked.filter(
+    (k) => k === "length" || k === "departure",
+  );
+  if (
+    input.userTurnCount < CLOSER_HARD_CAP_TURN &&
+    blockingJuice.length > 0
+  ) {
+    return false;
+  }
+
   if (
     input.userTurnCount >= 2 &&
     signalsNeighborhoodOrStayConfirm(input.userText)
