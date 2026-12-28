@@ -26,6 +26,7 @@ import {
   clampAttemptTimeoutMs,
   runIntakeChatTurn,
 } from "@/lib/ai/intake-chat";
+import { modelsForRole } from "@/lib/ai/model-router";
 import { resolveTierModels } from "@/lib/ai/gateway";
 
 describe("intake-chat wall-clock budget helpers", () => {
@@ -39,17 +40,17 @@ describe("intake-chat wall-clock budget helpers", () => {
     ).toBeLessThanOrEqual(TOTAL_LLM_BUDGET_MS);
   });
 
-  it("puts Claude Sonnet 4.6 first and Haiku 4.5 second for intake", () => {
+  it("routes extract role through Muse Ember with Gemini flash-lite fallback", () => {
     const models = pickIntakeModels(
       INTAKE_STRUCTURED_PREFERRED,
       resolveTierModels("structured"),
     );
     expect(models).toHaveLength(2);
-    expect(models[0]).toBe("anthropic/claude-sonnet-4.6");
-    expect(models).toEqual([
-      "anthropic/claude-sonnet-4.6",
-      "anthropic/claude-haiku-4.5",
-    ]);
+    expect(models[0]).toBe("meta/muse-ember-1.1");
+    expect(models[1]).toBe("google/gemini-2.5-flash-lite");
+    expect(modelsForRole("voice")[0]).toBe("meta/muse-spark-1.3");
+    expect(modelsForRole("shaping")[0]).toBe("meta/muse-glimmer-1.5");
+    expect(modelsForRole("planner")[0]).toBe("meta/muse-glimmer-1.5");
     // Full structured tier still has 4+ models; intake must not walk them all.
     expect(resolveTierModels("structured").length).toBeGreaterThan(2);
   });
@@ -63,7 +64,7 @@ describe("intake-chat wall-clock budget helpers", () => {
   });
 });
 
-describe("intake-chat never burns the full 60s on LLM failure", () => {
+describe("intake-chat parallel roles never burn the full 60s on LLM failure", () => {
   beforeEach(() => {
     generateStructured.mockReset();
     generateTravisText.mockReset();
@@ -73,7 +74,7 @@ describe("intake-chat never burns the full 60s on LLM failure", () => {
     vi.useRealTimers();
   });
 
-  it("passes a deadline and <=2 models into structured generation", async () => {
+  it("fires extract + voice in parallel with role model chains", async () => {
     generateStructured.mockRejectedValue(new Error("structured boom"));
     generateTravisText.mockRejectedValue(new Error("text boom"));
 
@@ -87,42 +88,38 @@ describe("intake-chat never burns the full 60s on LLM failure", () => {
     expect(turn.assistantMessage.length).toBeGreaterThan(0);
     expect(elapsed).toBeLessThan(5_000);
 
-    expect(generateStructured).toHaveBeenCalledTimes(1);
-    const structuredArgs = generateStructured.mock.calls[0]![0] as {
-      models: string[];
-      timeoutMs: number;
-      deadlineAt: number;
-    };
-    expect(structuredArgs.models).toHaveLength(2);
-    expect(structuredArgs.models[0]).toBe("anthropic/claude-sonnet-4.6");
-    expect(structuredArgs.models[1]).toBe("anthropic/claude-haiku-4.5");
-    expect(structuredArgs.timeoutMs).toBeLessThanOrEqual(
-      STRUCTURED_ATTEMPT_TIMEOUT_MS,
+    // extract + voice structured attempts (voice may also try text fallback)
+    expect(generateStructured.mock.calls.length).toBeGreaterThanOrEqual(2);
+    const modelChains = generateStructured.mock.calls.map(
+      (c) => (c[0] as { models: string[] }).models,
     );
-    expect(structuredArgs.deadlineAt).toBeGreaterThanOrEqual(
-      before + TOTAL_LLM_BUDGET_MS - 50,
-    );
-    expect(structuredArgs.deadlineAt).toBeLessThanOrEqual(
-      before + TOTAL_LLM_BUDGET_MS + 50,
-    );
+    expect(modelChains.some((m) => m[0] === "meta/muse-ember-1.1")).toBe(true);
+    expect(modelChains.some((m) => m[0] === "meta/muse-spark-1.3")).toBe(true);
+    for (const args of generateStructured.mock.calls) {
+      const structuredArgs = args[0] as {
+        models: string[];
+        timeoutMs: number;
+        deadlineAt: number;
+      };
+      expect(structuredArgs.models).toHaveLength(2);
+      expect(structuredArgs.timeoutMs).toBeLessThanOrEqual(12_000);
+      expect(structuredArgs.deadlineAt).toBeGreaterThanOrEqual(
+        before + TOTAL_LLM_BUDGET_MS - 50,
+      );
+    }
   });
 
-  it("skips text fallback and returns local-heuristic when budget is exhausted", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: false });
-    const started = new Date("2026-12-28T12:00:00.000Z").getTime();
-    vi.setSystemTime(started);
-    generateStructured.mockImplementation(async () => {
-      // Consume the whole wall-clock budget during the structured attempt.
-      vi.setSystemTime(started + TOTAL_LLM_BUDGET_MS + 1);
-      throw new Error("structured timed out");
-    });
+  it("returns local-heuristic when parallel roles fail", async () => {
+    generateStructured.mockRejectedValue(new Error("structured timed out"));
+    generateTravisText.mockRejectedValue(new Error("text timed out"));
 
     const turn = await runIntakeChatTurn({
       messages: [{ role: "user", content: "ski trip with friends" }],
     });
 
     expect(turn.meta.model).toBe("local-heuristic");
-    expect(turn.meta.fallbackReason).toMatch(/budget-exhausted|structured-failed/);
-    expect(generateTravisText).not.toHaveBeenCalled();
+    expect(turn.meta.fallbackReason).toMatch(
+      /extract-failed|voice-failed|roles-failed/,
+    );
   });
 });

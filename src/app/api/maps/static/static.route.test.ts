@@ -46,4 +46,20 @@ describe("GET /api/maps/static", () => {
     const body = await res.arrayBuffer();
     expect(body.byteLength).toBe(3);
   });
+
+  it("keeps literal commas in Mapbox path segments (never %2C)", async () => {
+    const fetchMock = vi.mocked(fetch);
+    const { GET } = await import("./route");
+    const req = new NextRequest(
+      "http://localhost/api/maps/static?center=-43.20,-22.98&zoom=11&w=720&h=360&pin=-43.21,-22.99,1",
+    );
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalled();
+    const url = String(fetchMock.mock.calls[0]![0]);
+    expect(url).toContain("/static/");
+    expect(url).toMatch(/-43\.20,-22\.98,11,0\//);
+    expect(url).not.toMatch(/%2C/);
+    expect(url).toMatch(/pin-l-1\+073B30\(-43\.21,-22\.99\)/);
+  });
 });

@@ -240,6 +240,27 @@ function meterSuccessfulCall(model: string, result: {
   };
 }
 
+/** Pull usage/providerMetadata off AI SDK / Gateway errors when present. */
+function extractUsageFromUnknown(
+  error: unknown,
+): { usage: unknown; providerMetadata: unknown } | null {
+  if (!error || typeof error !== "object") return null;
+  const e = error as Record<string, unknown>;
+  const usage =
+    e.usage ??
+    (e.response && typeof e.response === "object"
+      ? (e.response as Record<string, unknown>).usage
+      : undefined);
+  if (usage == null) return null;
+  const providerMetadata =
+    e.providerMetadata ??
+    e.experimental_providerMetadata ??
+    (e.response && typeof e.response === "object"
+      ? (e.response as Record<string, unknown>).providerMetadata
+      : undefined);
+  return { usage, providerMetadata };
+}
+
 function gatewayProviderOptions(fallbacks: readonly string[]) {
   if (fallbacks.length === 0) return undefined;
   return {
@@ -291,6 +312,8 @@ export async function generateStructured<T>(options: {
   const attempts: ModelAttemptFailure[] = [];
   const started = Date.now();
   let lastError: unknown;
+  /** Honest metering: sum cost from every attempt that returned usage, including failures. */
+  let accruedCostMicrocents = 0;
 
   for (let i = 0; i < models.length; i++) {
     const model = models[i]!;
@@ -322,6 +345,9 @@ export async function generateStructured<T>(options: {
       });
 
       if (result.output === undefined || result.output === null) {
+        // Still meter usage if the provider billed tokens before schema failure.
+        const failedMeter = meterSuccessfulCall(model, result);
+        accruedCostMicrocents += failedMeter.costMicrocents;
         throw new Error("AI Gateway returned no structured object");
       }
 
@@ -334,19 +360,31 @@ export async function generateStructured<T>(options: {
         latencyMs: Date.now() - started,
         usage: metered.usage,
         providerMetadata: metered.providerMetadata,
-        costMicrocents: metered.costMicrocents,
+        costMicrocents: accruedCostMicrocents + metered.costMicrocents,
         attempts,
       };
     } catch (error) {
       lastError = error;
+      // Meter any attempt that returned usage before failing/falling back.
+      const usageFromError = extractUsageFromUnknown(error);
+      if (usageFromError) {
+        accruedCostMicrocents += meterAiCallCostMicrocents({
+          usedLlm: true,
+          model,
+          usage: usageFromError.usage,
+          providerMetadata: usageFromError.providerMetadata,
+        });
+      }
       attempts.push({ model, error: sanitizeErrorMessage(error) });
     }
   }
 
   const detail = sanitizeErrorMessage(lastError);
-  throw new Error(
+  const failure = new Error(
     `All ${tier} tier models failed after ${attempts.length} attempt(s): ${detail}`,
-  );
+  ) as Error & { costMicrocents?: number };
+  failure.costMicrocents = accruedCostMicrocents;
+  throw failure;
 }
 
 export type TextGenerationResult = {

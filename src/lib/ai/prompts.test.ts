@@ -27,7 +27,8 @@ describe("Travis prompt modules", () => {
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/You take the lead/);
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/areaGuide/);
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/whatsappPollOptions/);
-    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/Pulling your stays/);
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/origin city/);
+    expect(TRAVIS_INTAKE_CONVERSATION).not.toMatch(/Say less, I've got the blueprint/);
     expect(TRAVIS_TRUTHFULNESS_RULES).toMatch(/Never invent live prices/);
   });
 

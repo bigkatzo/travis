@@ -6,7 +6,6 @@
  */
 
 import type { TripProfile } from "@/lib/ai/trip-profile";
-import { buildTripBrief } from "@/lib/ai/trip-profile";
 
 export const CLOSER_HARD_CAP_TURN = 3;
 
@@ -103,7 +102,10 @@ export function looksLikeMicroLogisticsQuestion(text: string): boolean {
   return MICRO_LOGISTICS_BAN.test(text);
 }
 
-/** Expert closer copy when Travis takes the wheel. */
+/**
+ * Local-heuristic closer only (when no LLM voice reply exists).
+ * Natural and honest: never force slang, never claim flights without origin.
+ */
 export function buildCloserMessage(profile: TripProfile): string {
   const dest =
     profile.destination ||
@@ -118,28 +120,17 @@ export function buildCloserMessage(profile: TripProfile): string {
     0;
   const crew =
     count > 0
-      ? `${count} ${/friend|boys|girls|guys|crew/i.test(String(profile.audience || profile.purpose || "")) ? "of you" : "travelers"}`
+      ? `the crew of ${count}`
       : "the crew";
-  const destLower = dest.toLowerCase();
-
-  if (/rio|carnival|brazil|brasil/.test(destLower)) {
-    return `Say less, I've got the blueprint. I'll anchor the crew in Ipanema so you're walking to beach blocos and 10 minutes from Zona Sul clubs, plus I'll slot a Santa Teresa and Lapa day so you hit it all without fighting traffic. Pulling your stays and flights now.`;
-  }
-  if (/lisbon|lisboa/.test(destLower)) {
-    return `Say less, I've got the blueprint. I'll base ${crew} in Príncipe Real for walkable nights, keep Chiado in the mix, and sequence the hills so nobody wastes a day on bad logistics. Pulling your stays and flights now.`;
-  }
-  if (/madrid/.test(destLower)) {
-    return `Say less, I've got the blueprint. I'll keep ${crew} walkable in Chamberí/Malasaña, skip Sol as a home base, and sequence dinners and day trips cleanly. Pulling your stays and flights now.`;
-  }
-  if (/tokyo/.test(destLower)) {
-    return `Say less, I've got the blueprint. I'll park ${crew} in Shinjuku or Shibuya as the hub and day-trip from there so the nights stay easy. Pulling your stays and flights now.`;
-  }
-  if (/aspen|snowmass/.test(destLower)) {
-    return `Say less, I've got the blueprint. For ${crew} in Aspen I'll prioritize lift-close lodging if powder is the point and keep apres walkable. Pulling your stays and flights now.`;
-  }
-
-  const brief = buildTripBrief(profile);
-  return `Say less, I've got the blueprint. For ${brief.travelersLabel} in ${dest}, I'll lock the home base, sequence the days, and handle the logistics so you get the full run. Pulling your stays and flights now.`;
+  const home =
+    profile.stayStyle ||
+    profile.orientedCity ||
+    "a solid home base";
+  const hasOrigin = Boolean(profile.origin || profile.origins?.[0]);
+  const logistics = hasOrigin
+    ? "Locking stays, flights, and the day-by-day blueprint now."
+    : "Locking stays and the itinerary blueprint now. Drop your departure city whenever and I'll add flights.";
+  return `Got the shape for ${crew} in ${dest}. I'll lock ${home} and sequence the days so nobody wastes half a day on bad logistics. ${logistics}`;
 }
 
 export function closerSuggestionChips(readyToBuild: boolean): string[] {

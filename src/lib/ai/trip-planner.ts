@@ -10,6 +10,7 @@ import {
   type ModelAttemptFailure,
   type TokenUsage,
 } from "@/lib/ai/gateway";
+import { modelsForRole, timeoutForRole } from "@/lib/ai/model-router";
 import { buildPlanDraftSystemPrompt } from "@/lib/ai/prompts";
 import {
   DatePairSchema,
@@ -1008,6 +1009,8 @@ export async function parseTripDraftFromChat(
       }),
       prompt: message,
       tier,
+      models: [...modelsForRole("planner")],
+      timeoutMs: timeoutForRole("planner"),
     });
     const missing = missingDraftFields(result.object);
     if (missing.length) {

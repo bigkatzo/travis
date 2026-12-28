@@ -44,10 +44,13 @@ export async function GET(req: NextRequest) {
     overlays.push(`pin-l-${encodeURIComponent(label)}+073B30(${lng},${lat})`);
   });
 
-  const overlayPath = overlays.length ? overlays.join(",") + "/" : "";
+  // Mapbox Static Images path segments require literal commas in lon,lat
+  // and overlay lists. Never encode "," to %2C in the path.
+  const centerSafe = center.replace(/\s+/g, "");
+  const overlayPath = overlays.length ? `${overlays.join(",")}/` : "";
   const url =
     `https://api.mapbox.com/styles/v1/mapbox/light-v11/static/` +
-    `${overlayPath}${encodeURIComponent(center)},${zoom},0/` +
+    `${overlayPath}${centerSafe},${zoom},0/` +
     `${width}x${height}@2x?access_token=${encodeURIComponent(token)}`;
 
   try {

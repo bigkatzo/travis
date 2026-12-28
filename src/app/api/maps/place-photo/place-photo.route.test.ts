@@ -51,4 +51,19 @@ describe("GET /api/maps/place-photo", () => {
     const res = await GET(req);
     expect(res.status).toBe(400);
   });
+
+  it("accepts real Google Places v1 photo resource names over 400 chars", async () => {
+    const { GET } = await import("./route");
+    const longName =
+      "places/ChIJJ1rW0mV_4YgR1u1c1c1c1c1/photos/" +
+      "AUacShh" +
+      "x".repeat(420);
+    expect(longName.length).toBeGreaterThan(400);
+    expect(longName.length).toBeLessThanOrEqual(1500);
+    const req = new NextRequest(
+      `http://localhost/api/maps/place-photo?name=${encodeURIComponent(longName)}&w=800`,
+    );
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+  });
 });

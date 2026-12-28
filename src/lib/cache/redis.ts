@@ -128,15 +128,27 @@ function memorySet(key: string, value: string, ttlSeconds: number): void {
   }
 }
 
+function parseCachedValue<T>(raw: unknown): T | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === "string") {
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      // Upstash sometimes returns an already-deserialized plain string
+      // (e.g. a Places photo resource name). Treat it as the value.
+      return raw as T;
+    }
+  }
+  // Upstash may auto-deserialize JSON objects/arrays/numbers.
+  return raw as T;
+}
+
 export async function cacheGet<T>(key: string): Promise<T | null> {
   const redis = getUpstash();
   if (redis) {
     try {
       const raw = await redis.get<string>(key);
-      if (raw === null || raw === undefined) return null;
-      if (typeof raw === "string") return JSON.parse(raw) as T;
-      // Upstash may auto-deserialize JSON objects.
-      return raw as T;
+      return parseCachedValue<T>(raw);
     } catch (error) {
       console.warn("[travis/cache] Upstash get failed, using memory", error);
     }
@@ -144,11 +156,7 @@ export async function cacheGet<T>(key: string): Promise<T | null> {
 
   const raw = memoryGet(key);
   if (!raw) return null;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
-  }
+  return parseCachedValue<T>(raw);
 }
 
 export async function cacheSet<T>(key: string, value: T, ttlSeconds: number): Promise<void> {

@@ -21,7 +21,8 @@ export async function GET(req: NextRequest) {
   }
 
   const name = req.nextUrl.searchParams.get("name")?.trim();
-  if (!name || name.length > 400) {
+  // Google Places v1 photo resource names are commonly 450-500+ chars.
+  if (!name || name.length > 1500) {
     return NextResponse.json(
       { ok: false, error: "name query param required" },
       { status: 400 },

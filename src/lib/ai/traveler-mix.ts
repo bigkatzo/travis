@@ -233,17 +233,24 @@ export function extractGuestRosterFromText(
       "g",
     ),
   ];
+  const cleanName = (name: string) =>
+    name
+      .trim()
+      .replace(/\s+(?:are|is|and|with|wants?|needs?)$/i, "")
+      .replace(/[.,!;:]+$/g, "")
+      .trim();
+
   for (const re of couplePatterns) {
     let m: RegExpExecArray | null;
     while ((m = re.exec(raw)) !== null) {
-      const a = m[1]!.trim();
-      const b = m[2]!.trim();
-      if (/^(the|rest|us|we|they|everyone)$/i.test(a)) continue;
+      const a = cleanName(m[1]!);
+      const b = cleanName(m[2]!);
+      if (!a || /^(the|rest|us|we|they|everyone)$/i.test(a)) continue;
       push({
         id: slugId(a),
         name: a,
         travelerType: "couple",
-        partnerName: b,
+        partnerName: b || undefined,
       });
     }
   }
@@ -254,7 +261,7 @@ export function extractGuestRosterFromText(
   );
   let soloMatch: RegExpExecArray | null;
   while ((soloMatch = soloRe.exec(raw)) !== null) {
-    const name = (soloMatch[1] || soloMatch[2] || "").trim();
+    const name = cleanName(soloMatch[1] || soloMatch[2] || "");
     if (!name || /^(the|rest|us|we)$/i.test(name)) continue;
     push({ id: slugId(name), name, travelerType: "solo" });
   }
@@ -265,8 +272,9 @@ export function extractGuestRosterFromText(
   );
   let sharedMatch: RegExpExecArray | null;
   while ((sharedMatch = sharedNamed.exec(raw)) !== null) {
-    const name = sharedMatch[1]!.trim();
+    const name = cleanName(sharedMatch[1]!);
     if (
+      !name ||
       /^(the|rest|us|we|everyone|of us|the rest|rest of us)$/i.test(name) ||
       /\bof\b/i.test(name)
     ) {
