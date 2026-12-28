@@ -33,18 +33,38 @@ export function renderOtpSignInEmail(input: {
   code: string;
   expiresMinutes: number;
   recipientName?: string;
+  /** Absolute 1-click confirm URL (same OTP, signed). */
+  confirmUrl?: string;
 }): TravisEmailContent {
   const greeting = greetingFor(input.recipientName);
   const displayCode = formatOtpDisplay(input.code);
   const safeCode = escapeHtml(displayCode);
   const expires = Math.max(1, Math.round(input.expiresMinutes));
+  const confirmUrl = input.confirmUrl?.trim() || undefined;
 
   const subject = "Your Travis sign-in code";
-  const preheader = `Your code is ${displayCode}. It expires in ${expires} minutes.`;
+  const preheader = confirmUrl
+    ? `Confirm & sign in, or use code ${displayCode}. Expires in ${expires} minutes.`
+    : `Your code is ${displayCode}. It expires in ${expires} minutes.`;
+
+  const confirmBlock = confirmUrl
+    ? [
+        paragraph(
+          `${escapeHtml(greeting)}, tap once to sign in, or enter the code below.`,
+        ),
+        renderCtaButton("Confirm & sign in", confirmUrl),
+        fallbackLink(confirmUrl, "Or open this confirm link:"),
+        paragraph(
+          `Prefer typing? Use this 6-digit code on the device where you started:`,
+        ),
+      ].join("")
+    : [
+        paragraph(`${escapeHtml(greeting)}, here is your Travis login code.`),
+      ].join("");
 
   const bodyHtml = [
-    heading("Your sign-in code"),
-    paragraph(`${escapeHtml(greeting)}, here is your Travis login code.`),
+    heading(confirmUrl ? "Sign in to Travis" : "Your sign-in code"),
+    confirmBlock,
     renderMintPanel(
       `<p style="margin:0 0 8px 0;font-family:${FONT_STACK};font-size:13px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${EMAIL_BRAND.muted};">Code</p>
        <p style="margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,'Liberation Mono','Courier New',monospace;font-size:36px;font-weight:800;letter-spacing:0.28em;font-variant-numeric:tabular-nums;color:${EMAIL_BRAND.ink};line-height:1.2;">${safeCode}</p>`,
@@ -55,21 +75,28 @@ export function renderOtpSignInEmail(input: {
     ),
   ].join("");
 
-  const text = [
+  const textLines = [
     subject,
     "",
-    `${greeting}, here is your Travis login code: ${displayCode}`,
+    confirmUrl
+      ? `${greeting}, tap once to sign in, or enter the code below.`
+      : `${greeting}, here is your Travis login code: ${displayCode}`,
+  ];
+  if (confirmUrl) {
+    textLines.push("", `Confirm & sign in: ${confirmUrl}`, "", `Code: ${displayCode}`);
+  }
+  textLines.push(
     "",
     `It expires in ${expires} minutes.`,
     "If you did not ask for this, you can ignore this email.",
     "",
     "travis.run · hello@travis.run",
-  ].join("\n");
+  );
 
   return {
     subject,
     html: renderEmailShell({ preheader, bodyHtml }),
-    text,
+    text: textLines.join("\n"),
   };
 }
 

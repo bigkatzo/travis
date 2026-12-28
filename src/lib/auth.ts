@@ -14,6 +14,12 @@ import {
   renderPasswordResetEmail,
 } from "@/lib/email";
 import { sendAuthEmail } from "@/lib/mail";
+import { AUTH_NEXT_COOKIE } from "@/lib/auth/auth-next-cookie";
+import {
+  buildOtpClickUrl,
+  resolveAuthOrigin,
+} from "@/lib/auth/otp-click";
+import { safeNextPath } from "@/lib/auth/safe-next";
 
 export function isAuthConfigured(): boolean {
   return (
@@ -73,10 +79,29 @@ function createAuth(db: TravisDb, secret: string) {
         expiresIn: OTP_EXPIRES_SECONDS,
         allowedAttempts: 3,
         storeOTP: "hashed",
-        sendVerificationOTP: async ({ email, otp }) => {
+        sendVerificationOTP: async ({ email, otp, type }, ctx) => {
+          const next =
+            type === "sign-in"
+              ? safeNextPath(ctx?.getCookie?.(AUTH_NEXT_COOKIE) ?? null)
+              : undefined;
+          const confirmUrl =
+            type === "sign-in"
+              ? buildOtpClickUrl({
+                  email,
+                  otp,
+                  next,
+                  expiresInSeconds: OTP_EXPIRES_SECONDS,
+                  origin: resolveAuthOrigin(
+                    typeof ctx?.context?.baseURL === "string"
+                      ? ctx.context.baseURL
+                      : null,
+                  ),
+                })
+              : undefined;
           const content = renderOtpSignInEmail({
             code: otp,
             expiresMinutes: OTP_EXPIRES_MINUTES,
+            confirmUrl,
           });
           await sendAuthEmail({
             to: email,

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import { Travis } from "@/components/travis/Travis";
 import { authClient } from "@/lib/auth-client";
+import { rememberAuthNext } from "@/lib/auth/auth-next-cookie";
 import {
   createAuthHref,
   type PendingCreateResumeAction,
@@ -49,6 +50,7 @@ export function CreateLoginGate({
     setBusy(true);
     setNote(null);
     try {
+      rememberAuthNext("/app/create");
       const result = await authClient.emailOtp.sendVerificationOtp({
         email: trimmed,
         type: "sign-in",
@@ -59,7 +61,7 @@ export function CreateLoginGate({
       }
       setEmail(trimmed);
       setStep("otp");
-      setNote("Check your email for a 6-digit code.");
+      setNote("Check your email for a confirm link or 6-digit code.");
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Could not send code.");
     } finally {
