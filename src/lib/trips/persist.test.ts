@@ -66,6 +66,7 @@ function samplePlan(overrides: Partial<TripQueryPlan> = {}): TripQueryPlan {
       childrenAges: [],
       couples: 1,
       solos: 0,
+      shared: 0,
       rooms: [{ adults: 2, children: [], label: "couple" }],
     },
     stays: {

@@ -56,23 +56,34 @@ type TierDefaults = {
 };
 
 /**
- * Live-verified Vercel AI Gateway model IDs (Dec 2026).
- * Primary + cross-provider fallbacks per tier.
+ * Live-verified Vercel AI Gateway model IDs.
+ * Prefer free-tier / free-credit eligible models first; keep stronger paid
+ * models later in the chain (and via TRAVIS_MODEL_* env overrides).
+ * Live QA: deepseek-v4-flash / kimi-k3.2-flash / several image models return
+ * "Free tier users do not have access to this model"; zai/glm-5.4 succeeded.
  */
 export const TIER_DEFAULTS: Record<IntelligenceTier, TierDefaults> = {
   fast: {
-    primary: "deepseek/deepseek-v4-flash",
-    fallbacks: ["zai/glm-5.3-flash", "openai/gpt-5-nano"],
+    primary: "zai/glm-5.3-flash",
+    fallbacks: [
+      "zai/glm-5.4",
+      "openai/gpt-5-nano",
+      "nvidia/nemotron-3.5-lightning-free",
+    ],
     envKeys: ["TRAVIS_MODEL_FAST", "TRAVIS_FAST_MODEL"],
   },
   structured: {
-    primary: "deepseek/deepseek-v4.1-flash",
-    fallbacks: ["moonshotai/kimi-k3.2-flash", "openai/gpt-5-mini"],
+    primary: "zai/glm-5.4",
+    fallbacks: [
+      "zai/glm-5.3-flash",
+      "openai/gpt-5-mini",
+      "recursive/flint-v1.1",
+    ],
     envKeys: ["TRAVIS_MODEL_STRUCTURED", "TRAVIS_PLANNER_MODEL"],
   },
   deep: {
     primary: "zai/glm-5.4",
-    fallbacks: ["meta/muse-spark-1.3", "amazon/ergo-1.0"],
+    fallbacks: ["zai/glm-5.3-flash", "meta/muse-spark-1.3", "amazon/ergo-1.0"],
     // deep uses TRAVIS_MODEL_PLANNER only (TRAVIS_PLANNER_MODEL is structured legacy)
     envKeys: ["TRAVIS_MODEL_PLANNER"],
   },
@@ -153,6 +164,22 @@ export function sanitizeErrorMessage(error: unknown): string {
     .replace(/\b(?:sk|pk|whsec)[-_][A-Za-z0-9._-]{8,}\b/gi, "[redacted]")
     .replace(/\bkey\s*[:=]\s*["']?[^\s"',}]+/gi, "key=[redacted]")
     .slice(0, 280);
+}
+
+/** True when Gateway rejected the model for free-tier / billing / access reasons. */
+export function isModelAccessError(error: unknown): boolean {
+  const message = sanitizeErrorMessage(error).toLowerCase();
+  return (
+    /free tier users do not have access/.test(message) ||
+    /restrictedmodelserror/.test(message) ||
+    /do not have access to this model/.test(message) ||
+    /model[_ ]?(?:denied|forbidden|not (?:allowed|available|enabled))/.test(
+      message,
+    ) ||
+    /\b(?:402|403)\b/.test(message) ||
+    /insufficient[_ ]credits/.test(message) ||
+    /payment required/.test(message)
+  );
 }
 
 function extractUsage(usage: {

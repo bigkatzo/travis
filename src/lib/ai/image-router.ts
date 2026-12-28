@@ -76,14 +76,23 @@ type TierDefaults = {
 
 /**
  * Live-verified Vercel AI Gateway image model IDs.
- * Primary + cross-provider fallbacks per tier (overridable by env).
+ * Prefer free-tier / open-weights models first; keep stronger paid models later
+ * (overridable by TRAVIS_IMAGE_MODEL_* env). Live QA: flux-3.1-image often
+ * returns "Free tier users do not have access to this model".
  */
 export const IMAGE_TIER_DEFAULTS: Record<ImageTier, TierDefaults> = {
   cover: {
-    primary: "bfl/flux-3.1-image",
-    fallbacks: ["bfl/flux-3-image-klein", "meta/muse-image-2.0"],
+    primary: "bfl/flux-2-klein-4b",
+    fallbacks: [
+      "bfl/flux-3-image-klein",
+      "meta/muse-image-2.0",
+      "bfl/flux-3.1-image",
+    ],
     envKeys: ["TRAVIS_IMAGE_MODEL_COVER", "TRAVIS_COVER_IMAGE_MODEL"],
     modelOptions: {
+      "bfl/flux-2-klein-4b": {
+        blackForestLabs: { outputFormat: "png" },
+      },
       // FLUX 3.1 exposes its quality setting as `mode` and only emits png/jpeg.
       "bfl/flux-3.1-image": {
         blackForestLabs: { mode: "fast", outputFormat: "png" },
@@ -94,13 +103,21 @@ export const IMAGE_TIER_DEFAULTS: Record<ImageTier, TierDefaults> = {
     },
   },
   illustration: {
-    primary: "recraft/recraft-v4.1-flash-v2",
-    fallbacks: ["bfl/flux-3-image-klein"],
+    primary: "bfl/flux-2-klein-4b",
+    fallbacks: ["bfl/flux-3-image-klein", "recraft/recraft-v4.1-flash-v2"],
     envKeys: ["TRAVIS_IMAGE_MODEL_ILLUSTRATION", "TRAVIS_ILLUSTRATION_IMAGE_MODEL"],
+    modelOptions: {
+      "bfl/flux-2-klein-4b": {
+        blackForestLabs: { outputFormat: "png" },
+      },
+      "bfl/flux-3-image-klein": {
+        blackForestLabs: { outputFormat: "png" },
+      },
+    },
   },
   style_locked: {
     primary: "minimax/minimax-h3-image",
-    fallbacks: ["bytedance/seedream-5.5"],
+    fallbacks: ["bytedance/seedream-5.5", "meta/muse-image-2.0"],
     envKeys: ["TRAVIS_IMAGE_MODEL_STYLE_LOCKED", "TRAVIS_STYLE_LOCKED_IMAGE_MODEL"],
   },
 };

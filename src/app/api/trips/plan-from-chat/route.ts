@@ -92,6 +92,7 @@ export async function POST(req: Request) {
         dateMatrix: result.dateMatrix,
         advocacyHighlights: result.advocacyHighlights,
         providerStatus: result.providerStatus,
+        flightHubNote: result.recommendations.flightHubNote,
         meta: {
           usedLlm: meta.usedLlm,
           tier: meta.tier,

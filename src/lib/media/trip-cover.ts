@@ -272,7 +272,37 @@ export async function generateAndCacheTripCover(
 
     return { ok: true, cached: false, coverImageUrl, model: image.model, prompt };
   } catch (error) {
-    return fail("generation_failed", sanitizeErrorMessage(error));
+    // Graceful fallback: keep the trip usable with a curated destination cover
+    // instead of leaving the client on a hard generation_failed 502.
+    try {
+      const { coverForDestination } = await import("@/lib/trip-covers");
+      const curated = coverForDestination(destination);
+      await updateCoverMetadata(db, trip.id, (current) => ({
+        patch: {
+          coverImageUrl: curated,
+          coverSource: "curated_fallback",
+          coverStatus: "ready",
+          coverPrompt: prompt,
+          coverModel: "curated-fallback",
+          coverGeneratedAt: new Date().toISOString(),
+        },
+        value: null,
+      }));
+      console.warn("[travis/trip-cover] AI generation failed; using curated cover", {
+        slug: trip.slug,
+        detail: sanitizeErrorMessage(error),
+        curated,
+      });
+      return {
+        ok: true,
+        cached: false,
+        coverImageUrl: curated,
+        model: "curated-fallback",
+        prompt,
+      };
+    } catch {
+      return fail("generation_failed", sanitizeErrorMessage(error));
+    }
   }
 }
 
