@@ -26,6 +26,8 @@ describe("Travis prompt modules", () => {
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/HARD CAP/);
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/You take the lead/);
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/areaGuide/);
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/whatsappPollOptions/);
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/Pulling your stays/);
     expect(TRAVIS_TRUTHFULNESS_RULES).toMatch(/Never invent live prices/);
   });
 
@@ -34,22 +36,23 @@ describe("Travis prompt modules", () => {
       /ALWAYS acknowledge what they just said/,
     );
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/HARD BAN/);
-    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/Understood/);
-    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/Got it/);
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/Never echo|never echo/i);
-    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/proactive|inferential/i);
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/Carnival/);
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/micro-logistics/);
-    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/decisive expert closer/);
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/friend who makes trips happen/);
     expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/2 to 3 crisp sentences/);
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/REFINED areaGuide/);
     expect(TRAVIS_INTAKE_CONVERSATION).not.toContain("\u2014");
     expect(TRAVIS_VOICE_LAWS).toMatch(/Understood/);
     expect(TRAVIS_VOICE_LAWS).toMatch(/Got it/);
+    expect(TRAVIS_VOICE_LAWS).toMatch(/immediately brings X to mind/);
+    expect(TRAVIS_VOICE_LAWS).toMatch(/is an incredible experience/);
 
     const composed = buildIntakeChatSystemPrompt();
     expect(composed).toMatch(/HARD BAN/);
     expect(composed).toMatch(/Carnival/);
     expect(composed).toMatch(/HARD CAP/);
+    expect(composed).toMatch(/whatsappPollOptions/);
     expect(composed).not.toMatch(/ALWAYS acknowledge what (they|the user) just said/);
   });
 

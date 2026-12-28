@@ -30,33 +30,36 @@ import { resolveTierModels } from "@/lib/ai/gateway";
 
 describe("intake-chat wall-clock budget helpers", () => {
   it("keeps total budget well under Vercel's 60s maxDuration", () => {
-    expect(TOTAL_LLM_BUDGET_MS).toBe(32_000);
+    expect(TOTAL_LLM_BUDGET_MS).toBe(36_000);
     expect(TOTAL_LLM_BUDGET_MS).toBeLessThan(60_000);
-    expect(STRUCTURED_ATTEMPT_TIMEOUT_MS).toBe(8_000);
-    expect(TEXT_FALLBACK_TIMEOUT_MS).toBe(8_000);
+    expect(STRUCTURED_ATTEMPT_TIMEOUT_MS).toBe(16_000);
+    expect(TEXT_FALLBACK_TIMEOUT_MS).toBe(10_000);
     expect(
       INTAKE_MODEL_LIMIT * STRUCTURED_ATTEMPT_TIMEOUT_MS,
     ).toBeLessThanOrEqual(TOTAL_LLM_BUDGET_MS);
   });
 
-  it("puts gemini-2.5-flash first and glm-5.4 second for intake", () => {
+  it("puts Claude Sonnet 4.6 first and Haiku 4.5 second for intake", () => {
     const models = pickIntakeModels(
       INTAKE_STRUCTURED_PREFERRED,
       resolveTierModels("structured"),
     );
     expect(models).toHaveLength(2);
-    expect(models[0]).toBe("google/gemini-2.5-flash");
-    expect(models).toEqual(["google/gemini-2.5-flash", "zai/glm-5.4"]);
+    expect(models[0]).toBe("anthropic/claude-sonnet-4.6");
+    expect(models).toEqual([
+      "anthropic/claude-sonnet-4.6",
+      "anthropic/claude-haiku-4.5",
+    ]);
     // Full structured tier still has 4+ models; intake must not walk them all.
     expect(resolveTierModels("structured").length).toBeGreaterThan(2);
   });
 
   it("clamps attempt timeouts to remaining budget", () => {
-    expect(clampAttemptTimeoutMs(8_000, 5_000)).toBe(5_000);
-    expect(clampAttemptTimeoutMs(8_000, 20_000)).toBe(8_000);
-    expect(clampAttemptTimeoutMs(8_000, 0)).toBe(0);
-    const started = Date.now() - 30_000;
-    expect(remainingLlmBudgetMs(started, 32_000)).toBeLessThanOrEqual(2_000);
+    expect(clampAttemptTimeoutMs(16_000, 5_000)).toBe(5_000);
+    expect(clampAttemptTimeoutMs(16_000, 20_000)).toBe(16_000);
+    expect(clampAttemptTimeoutMs(16_000, 0)).toBe(0);
+    const started = Date.now() - 34_000;
+    expect(remainingLlmBudgetMs(started, 36_000)).toBeLessThanOrEqual(2_000);
   });
 });
 
@@ -91,8 +94,8 @@ describe("intake-chat never burns the full 60s on LLM failure", () => {
       deadlineAt: number;
     };
     expect(structuredArgs.models).toHaveLength(2);
-    expect(structuredArgs.models[0]).toBe("google/gemini-2.5-flash");
-    expect(structuredArgs.models[1]).toBe("zai/glm-5.4");
+    expect(structuredArgs.models[0]).toBe("anthropic/claude-sonnet-4.6");
+    expect(structuredArgs.models[1]).toBe("anthropic/claude-haiku-4.5");
     expect(structuredArgs.timeoutMs).toBeLessThanOrEqual(
       STRUCTURED_ATTEMPT_TIMEOUT_MS,
     );

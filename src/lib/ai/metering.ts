@@ -26,6 +26,18 @@ export const MODEL_TOKEN_RATES: Record<string, ModelTokenRates> = {
     inputPerMillionUsd: 0.1,
     outputPerMillionUsd: 0.4,
   },
+  "anthropic/claude-sonnet-4.6": {
+    inputPerMillionUsd: 3.0,
+    outputPerMillionUsd: 15.0,
+  },
+  "anthropic/claude-sonnet-4.5": {
+    inputPerMillionUsd: 3.0,
+    outputPerMillionUsd: 15.0,
+  },
+  "anthropic/claude-sonnet-5.6": {
+    inputPerMillionUsd: 2.0,
+    outputPerMillionUsd: 10.0,
+  },
   "anthropic/claude-haiku-4.5": {
     inputPerMillionUsd: 1.0,
     outputPerMillionUsd: 5.0,
@@ -34,6 +46,8 @@ export const MODEL_TOKEN_RATES: Record<string, ModelTokenRates> = {
     inputPerMillionUsd: 1.0,
     outputPerMillionUsd: 5.0,
   },
+  "openai/gpt-4.1": { inputPerMillionUsd: 2.0, outputPerMillionUsd: 8.0 },
+  "openai/gpt-5.4": { inputPerMillionUsd: 2.5, outputPerMillionUsd: 15.0 },
   "openai/gpt-4o-mini": { inputPerMillionUsd: 0.15, outputPerMillionUsd: 0.6 },
   "xai/grok-4-fast": { inputPerMillionUsd: 0.2, outputPerMillionUsd: 0.5 },
   "zai/glm-5.3-flash": { inputPerMillionUsd: 0.1, outputPerMillionUsd: 0.4 },

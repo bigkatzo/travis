@@ -147,10 +147,17 @@ describe("intake local voice", () => {
       /large country with diverse experiences|offers something for everyone/i,
     );
     expect(turn.profile.dates?.start).toMatch(/^2027-02-/);
+    expect(turn.profile.dates?.label).toMatch(/2027/);
+    expect(turn.profile.dates?.label).not.toBe("February");
     expect(turn.profile.destination?.toLowerCase()).toMatch(/rio/);
     expect(turn.assistantMessage).not.toContain("\u2014");
+    expect(turn.assistantMessage).not.toMatch(
+      /immediately brings|incredible experience|Understood|Got it|Noted/i,
+    );
+    expect(turn.assistantMessage.toLowerCase()).toMatch(/carnival|rio/);
     expect(turn.readyToBuild).toBe(false);
     expect(turn.areaGuide?.city.toLowerCase()).toMatch(/rio/);
+    expect(turn.areaGuide?.whatsappPollOptions?.length).toBeGreaterThanOrEqual(3);
   });
 });
 

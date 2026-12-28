@@ -7,6 +7,7 @@
 import {
   parseAreaGuide,
   resolveAreaGuideForTurn,
+  signalsAreaGuideRefine,
   type AreaGuideWithPhotos,
 } from "@/lib/ai/area-guide";
 import {
@@ -46,6 +47,7 @@ import {
 } from "@/lib/ai/traveler-mix";
 import {
   ensureFutureDateRange,
+  ensureYearOnMonthLabel,
   resolveFuzzyMonthRange,
   syncDateLabelToRange,
 } from "@/lib/ai/trip-planner";
@@ -116,30 +118,30 @@ export function logIntakeSuccess(meta: {
 
 /**
  * Wall-clock budget so intake-chat always returns HTTP 200 before Vercel's
- * 60s maxDuration. Live smoke: 4 models × 15s filled the whole budget → 504.
- * Cap attempts at 2 fast models and keep total LLM time well under 60s.
+ * 60s maxDuration. Cap attempts at 2 models so Claude Sonnet + Haiku never
+ * walks a long tier chain into a 504.
  */
-export const TOTAL_LLM_BUDGET_MS = 32_000;
+export const TOTAL_LLM_BUDGET_MS = 36_000;
 /** Per structured attempt (clamped to remaining wall-clock budget). */
-export const STRUCTURED_ATTEMPT_TIMEOUT_MS = 8_000;
+export const STRUCTURED_ATTEMPT_TIMEOUT_MS = 16_000;
 /** Per text-fallback attempt (clamped to remaining wall-clock budget). */
-export const TEXT_FALLBACK_TIMEOUT_MS = 8_000;
+export const TEXT_FALLBACK_TIMEOUT_MS = 10_000;
 /** At most two Gateway models for intake structured / text chains. */
 export const INTAKE_MODEL_LIMIT = 2;
 
 /**
- * Fastest reliable Gateway models for intake.
- * Live: google/gemini-2.5-flash ~3.8s; zai/glm-5.4 ~16.4s (use as fallback only).
- * Putting glm first burned ~14s waiting to time out before Gemini rescued the turn.
+ * Top-tier intake models: Claude Sonnet 4.6 first, Haiku 4.5 fast fallback.
+ * Gemini flash stays available only as a 3rd safety net via pickIntakeModels
+ * fill-from-tier when a preferred id is missing from the Gateway catalog.
  */
 export const INTAKE_STRUCTURED_PREFERRED = [
-  "google/gemini-2.5-flash",
-  "zai/glm-5.4",
+  "anthropic/claude-sonnet-4.6",
+  "anthropic/claude-haiku-4.5",
 ] as const;
 
 export const INTAKE_TEXT_PREFERRED = [
-  "google/gemini-2.5-flash",
-  "zai/glm-5.4",
+  "anthropic/claude-sonnet-4.6",
+  "anthropic/claude-haiku-4.5",
 ] as const;
 
 /** Pick at most `limit` models: preferred first, then fill from the tier chain. */
@@ -300,10 +302,12 @@ const AreaGuideLlmSchema = z
           lng: z.number(),
           vibe: z.string(),
           bestFor: z.string(),
+          stayStyle: z.string().nullable(),
           photoQuery: z.string(),
         }),
       )
       .nullable(),
+    whatsappPollOptions: z.array(z.string()).nullable(),
   })
   .nullable();
 
@@ -759,6 +763,10 @@ export function parseIntakeLlmObject(raw: unknown): IntakeLlmObject {
                     lng: typeof a.lng === "number" ? a.lng : 0,
                     vibe: String(a.vibe || "").trim(),
                     bestFor: String(a.bestFor || "").trim(),
+                    stayStyle:
+                      typeof a.stayStyle === "string" && a.stayStyle.trim()
+                        ? a.stayStyle.trim()
+                        : null,
                     photoQuery: String(a.photoQuery || a.name || "").trim(),
                   }))
                   .filter((a) => a.name)
@@ -767,6 +775,12 @@ export function parseIntakeLlmObject(raw: unknown): IntakeLlmObject {
               city: String(g.city || "").trim() || "City",
               overview: String(g.overview || "").trim() || "Key areas",
               areas,
+              whatsappPollOptions: Array.isArray(g.whatsappPollOptions)
+                ? g.whatsappPollOptions
+                    .filter((o): o is string => typeof o === "string")
+                    .map((o) => o.trim())
+                    .filter(Boolean)
+                : null,
             };
           })()
         : null,
@@ -1063,14 +1077,20 @@ export function extractProfilePatchFromText(
       year ||
       patch.dates?.start?.slice(0, 4) ||
       resolveFuzzyMonthRange(raw, { today })?.start.slice(0, 4);
-    const label = [month[0]!.toUpperCase() + month.slice(1), resolvedYear]
-      .filter(Boolean)
-      .join(" ");
+    const label = ensureYearOnMonthLabel(
+      [month[0]!.toUpperCase() + month.slice(1), resolvedYear]
+        .filter(Boolean)
+        .join(" "),
+      { today, start: patch.dates?.start },
+    );
     patch.dates = { ...(patch.dates || prior.dates || {}), label };
-  } else if (patch.dates?.start && patch.dates.label) {
+  } else if (patch.dates?.label) {
     patch.dates = {
       ...patch.dates,
-      label: syncDateLabelToRange(patch.dates.label, patch.dates.start),
+      label: ensureYearOnMonthLabel(patch.dates.label, {
+        today,
+        start: patch.dates.start,
+      }),
     };
   }
   if (nights) {
@@ -1836,6 +1856,7 @@ async function attachAreaGuide(
   profile: TripProfile,
   llmGuide: unknown,
   readyToBuild: boolean,
+  userText?: string,
 ): Promise<{
   areaGuide: AreaGuideWithPhotos | null;
   profile: TripProfile;
@@ -1846,6 +1867,7 @@ async function attachAreaGuide(
     orientedCity: profile.orientedCity,
     llmGuide,
     readyToBuild,
+    userText,
   });
   if (!areaGuide) {
     return { areaGuide: null, profile, profilePatch: {} };
@@ -1877,13 +1899,16 @@ function applyHardClose(input: {
   patch: Partial<TripProfile>;
 } {
   const userTurnCount = countUserTurns(input.request.messages);
+  const refiningAreas = signalsAreaGuideRefine(input.last);
+  const takeLead = signalsTakeTheLead(input.last) || userSignalsApproval(input.last);
   const forceClose = shouldForceClose({
     profile: input.profile,
     userTurnCount,
     userText: input.last,
     forceApproval: input.request.forceApproval,
+    // Take-the-lead / build always wins over refine phrasing.
+    refiningAreas: refiningAreas && !takeLead,
   });
-  const takeLead = signalsTakeTheLead(input.last) || userSignalsApproval(input.last);
   const readyToBuild =
     forceClose ||
     (hasCloserEssentials(input.profile) &&
@@ -1927,7 +1952,8 @@ function applyHardClose(input: {
     readyToBuild: true,
     readyForApproval: true,
     assistantMessage: stripEmDashes(
-      input.assistantMessage && /building your trip now/i.test(input.assistantMessage)
+      input.assistantMessage &&
+        /pulling your stays|building your trip now/i.test(input.assistantMessage)
         ? input.assistantMessage
         : buildCloserMessage(profile),
     ),
@@ -1979,20 +2005,61 @@ async function localTurn(
     };
   }
 
-  // Orient with area guide once before asking another gap question.
-  const guided = await attachAreaGuide(profile, null, false);
+  // Orient / refine area guide (re-show when user asks to adjust neighborhoods).
+  const guided = await attachAreaGuide(profile, null, false, last);
   profile = guided.profile;
   const mergedPatch = { ...closed.patch, ...guided.profilePatch };
 
-  // If essentials already exist on turn 1, show guide + lead CTA instead of logistics.
-  if (hasCloserEssentials(profile) && userTurnCount <= 1) {
-    const dest = profile.destination || profile.destinations[0] || "town";
-    const message = guided.areaGuide
+  const dest = profile.destination || profile.destinations[0] || "";
+  const destLower = dest.toLowerCase();
+  const count =
+    profile.attendees.travelerCount ||
+    profile.travelerMix?.travelerCount ||
+    0;
+  const refining = signalsAreaGuideRefine(last);
+
+  // Natural local voice for Rio Carnival orientation / refine.
+  if (/rio|carnival|brazil|brasil/.test(destLower) && guided.areaGuide) {
+    const message = refining
       ? stripEmDashes(
-          `${guided.areaGuide.overview} Pick a home-base vibe or let me take the lead.`,
+          /santa teresa/i.test(last)
+            ? "Santa Teresa is the move if you want a hillside villa with a pool right in the middle of the best daytime blocos, just expect a 20 min Uber down to Ipanema clubs at night. I shifted the map toward the nightlife hubs so you can compare, or hit 'You take the lead' and I'll lock the whole blueprint."
+            : `${guided.areaGuide.overview} Tap a base or hit You take the lead and I'll lock the whole blueprint.`,
         )
       : stripEmDashes(
-          `I have enough to build ${dest}. Want me to take the lead, or tweak one piece first?`,
+          `Feb with the boys means Carnival (Feb 5 to 10 in 2027). Rio is the full chaos, beach blocos all afternoon and clubs till sunrise; Salvador is raw Afro-Brazilian street energy. Assuming Rio, here is how the city splits up for a crew of ${count || 4}. Tap where you want your base, or tell me to take the wheel.`,
+        );
+    return {
+      assistantMessage: message,
+      profile,
+      profilePatch: mergedPatch,
+      missingFields: missing,
+      readyForApproval: false,
+      readyToBuild: false,
+      tripBrief: hasCloserEssentials(profile) ? buildTripBrief(profile) : null,
+      suggestions: closerSuggestionChips(false),
+      areaGuide: guided.areaGuide,
+      meta: {
+        usedLlm: false,
+        model: "local-heuristic",
+        tier: null,
+        fallbackReason,
+        latencyMs: 0,
+        costMicrocents: 0,
+      },
+    };
+  }
+
+  // If essentials already exist on turn 1, show guide + lead CTA instead of logistics.
+  if (hasCloserEssentials(profile) && (userTurnCount <= 1 || refining)) {
+    const message = guided.areaGuide
+      ? stripEmDashes(
+          refining
+            ? `${guided.areaGuide.overview} Tap a base or tell me to take the wheel.`
+            : `${guided.areaGuide.overview} Tap where you want your base, or tell me to take the wheel.`,
+        )
+      : stripEmDashes(
+          `I have enough to build ${dest || "this trip"}. Want me to take the lead, or tweak one piece first?`,
         );
     return {
       assistantMessage: message,
@@ -2025,7 +2092,7 @@ async function localTurn(
     beat === "lockin" && hasCloserEssentials(profile)
       ? stripEmDashes(
           guided.areaGuide
-            ? `${guided.areaGuide.overview} Pick a base or say you take the lead and I'll build it.`
+            ? `${guided.areaGuide.overview} Tap a base or say you take the lead and I'll build it.`
             : `I have the shape. Say you take the lead and I'll build it, or refine one piece.`,
         )
       : stripEmDashes(next.message);
@@ -2102,14 +2169,15 @@ function buildIntakePrompt(request: IntakeChatRequest, prior: TripProfile): stri
     forceApproval: Boolean(request.forceApproval),
     userTurnCount,
     notes: [
-      "Speak like a decisive expert closer: warm, calm, confident, inferential.",
-      "HARD BAN: never open with Understood / Got it / Noted / Sounds great. Never echo or repeat the user's message. Never use brochure filler (large country with diverse experiences, offers something for everyone).",
-      "Be proactive: connect seasonal, cultural, and group-type dots immediately (Carnival in February Brazil with the boys => Rio, ski season, wedding logistics) without being asked.",
-      "HARD BAN micro-logistics A-or-B: never ask cabs vs car service, same-night transitions vs dedicated nights, or tiny neighborhood hop logistics.",
+      "Sound like the sharpest friend who makes trips happen: punchy, confident, natural. Zero ChatGPT polish.",
+      "HARD BAN: Understood / Got it / Noted / Sounds great / immediately brings X to mind / is an incredible experience / classic Carnival night / vibrant / diverse experiences / offers something for everyone / whether you're looking for. Never echo the user.",
+      "Carnival in February with the boys => Rio. Ski season, wedding logistics: lock facts into concrete dates and places without stiff filler.",
+      "HARD BAN micro-logistics A-or-B: never ask cabs vs car service, same-night transitions vs dedicated nights, or Lapa vs Zona Sul as a binary.",
       "Required to close: destination + rough dates + group vibe. Origin and budget are optional helpers, never blockers.",
       `By Turn 2 close when essentials exist. HARD CAP Turn 3 (current userTurnCount=${userTurnCount}).`,
-      "When closing, set readyForApproval true and talk like you already have the blueprint.",
-      "Populate areaGuide once when orienting a city (3-4 areas with real lat/lng, vibe, bestFor, photoQuery). Never repeat if orientedCity is set.",
+      "When closing, set readyForApproval true. Example: Say less, I've got the blueprint... Pulling your stays and flights now.",
+      "areaGuide for ANY city: 3-4 areas with real lat/lng, vibe, bestFor, stayStyle, photoQuery, plus whatsappPollOptions. Re-show a refined areaGuide when they ask to adjust neighborhoods.",
+      "Yearless months must become dates.label with year (February 2027), never bare February.",
       "NEVER re-ask for destination/group/vibe they already gave.",
       "Never repeat a question the user skipped or moved past; advance or close.",
       "Keep replies to 2 to 3 crisp sentences. Zero long em dashes.",
@@ -2141,20 +2209,41 @@ async function finalizeLlmTurn(input: {
     { ...localPatch, ...rawPatch },
     last,
   );
+  // Prefer a year-qualified local month label over a bare LLM "February".
+  if (
+    localPatch.dates?.label &&
+    /\b20\d{2}\b/.test(localPatch.dates.label) &&
+    patch.dates?.label &&
+    !/\b20\d{2}\b/.test(patch.dates.label)
+  ) {
+    patch = {
+      ...patch,
+      dates: { ...patch.dates, label: localPatch.dates.label },
+    };
+  }
   if (patch.dates?.start && patch.dates?.end) {
     const guarded = ensureFutureDateRange(patch.dates.start, patch.dates.end);
     patch.dates = {
       ...patch.dates,
       start: guarded.start,
       end: guarded.end,
-      label: syncDateLabelToRange(patch.dates.label, guarded.start),
+      label: ensureYearOnMonthLabel(patch.dates.label, {
+        start: guarded.start,
+      }),
     };
   } else if (patch.dates?.start) {
     const guarded = ensureFutureDateRange(patch.dates.start, patch.dates.start);
     patch.dates = {
       ...patch.dates,
       start: guarded.start,
-      label: syncDateLabelToRange(patch.dates.label, guarded.start),
+      label: ensureYearOnMonthLabel(patch.dates.label, {
+        start: guarded.start,
+      }),
+    };
+  } else if (patch.dates?.label) {
+    patch.dates = {
+      ...patch.dates,
+      label: ensureYearOnMonthLabel(patch.dates.label),
     };
   }
   const mergedPatch = mergeTripProfile(createEmptyTripProfile(), patch);
@@ -2185,6 +2274,7 @@ async function finalizeLlmTurn(input: {
         profile,
         "areaGuide" in llmObject ? (llmObject as { areaGuide?: unknown }).areaGuide : null,
         false,
+        last,
       );
   profile = guided.profile;
   patch = { ...patch, ...guided.profilePatch };
@@ -2311,7 +2401,7 @@ async function tryTextJsonFallback(
     profile = closed.profile;
     const guided = closed.readyToBuild
       ? { areaGuide: null as AreaGuideWithPhotos | null, profilePatch: {} }
-      : await attachAreaGuide(profile, null, false);
+      : await attachAreaGuide(profile, null, false, last);
     profile = mergeTripProfile(profile, guided.profilePatch);
     logIntakeSuccess({
       model: result.model,

@@ -69,16 +69,21 @@ export function hasCloserEssentials(profile: TripProfile): boolean {
  * - Once essentials exist, close by Turn 2 when possible.
  * - HARD CAP at Turn 3: if essentials exist, must close.
  * - Lead-take / build chips always close when essentials exist.
+ * - Neighborhood refine turns ("closer to nightlife", "what about X?") do not close;
+ *   they re-show a refined area guide first.
  */
 export function shouldForceClose(input: {
   profile: TripProfile;
   userTurnCount: number;
   userText?: string;
   forceApproval?: boolean;
+  refiningAreas?: boolean;
 }): boolean {
   if (input.forceApproval) return true;
   if (!hasCloserEssentials(input.profile)) return false;
   if (signalsTakeTheLead(input.userText || "")) return true;
+  // Let the user refine the map before we slam the close.
+  if (input.refiningAreas) return false;
   if (input.userTurnCount >= CLOSER_HARD_CAP_TURN) return true;
   if (input.userTurnCount >= 2) return true;
   return false;
@@ -118,23 +123,23 @@ export function buildCloserMessage(profile: TripProfile): string {
   const destLower = dest.toLowerCase();
 
   if (/rio|carnival|brazil|brasil/.test(destLower)) {
-    return `Say less, I've got the blueprint. For ${crew} at Rio Carnival, I'll anchor you in Ipanema/Leblon so you're walking to beach blocos by day and minutes from Zona Sul clubs at night, and I'll map a Lapa/Santa Teresa night so you hit it all without fighting traffic. Building your trip now.`;
+    return `Say less, I've got the blueprint. I'll anchor the crew in Ipanema so you're walking to beach blocos and 10 minutes from Zona Sul clubs, plus I'll slot a Santa Teresa and Lapa day so you hit it all without fighting traffic. Pulling your stays and flights now.`;
   }
   if (/lisbon|lisboa/.test(destLower)) {
-    return `Say less, I've got the blueprint. For ${crew} in Lisbon I'll base you in Príncipe Real for walkable nights, keep Chiado in the mix, and sequence the hills so nobody wastes a day on bad logistics. Building your trip now.`;
+    return `Say less, I've got the blueprint. I'll base ${crew} in Príncipe Real for walkable nights, keep Chiado in the mix, and sequence the hills so nobody wastes a day on bad logistics. Pulling your stays and flights now.`;
   }
   if (/madrid/.test(destLower)) {
-    return `Say less, I've got the blueprint. For ${crew} in Madrid I'll keep you walkable in Chamberí/Malasaña, skip Sol as a home base, and sequence dinners and day trips cleanly. Building your trip now.`;
+    return `Say less, I've got the blueprint. I'll keep ${crew} walkable in Chamberí/Malasaña, skip Sol as a home base, and sequence dinners and day trips cleanly. Pulling your stays and flights now.`;
   }
   if (/tokyo/.test(destLower)) {
-    return `Say less, I've got the blueprint. For ${crew} in Tokyo I'll park you in Shinjuku or Shibuya as the hub and day-trip from there so the nights stay easy. Building your trip now.`;
+    return `Say less, I've got the blueprint. I'll park ${crew} in Shinjuku or Shibuya as the hub and day-trip from there so the nights stay easy. Pulling your stays and flights now.`;
   }
   if (/aspen|snowmass/.test(destLower)) {
-    return `Say less, I've got the blueprint. For ${crew} in Aspen I'll prioritize lift-close lodging if powder is the point and keep apres walkable. Building your trip now.`;
+    return `Say less, I've got the blueprint. For ${crew} in Aspen I'll prioritize lift-close lodging if powder is the point and keep apres walkable. Pulling your stays and flights now.`;
   }
 
   const brief = buildTripBrief(profile);
-  return `Say less, I've got the blueprint. For ${brief.travelersLabel} in ${dest}, I'll lock the home base, sequence the days, and handle the logistics so you get the full experience. Building your trip now.`;
+  return `Say less, I've got the blueprint. For ${brief.travelersLabel} in ${dest}, I'll lock the home base, sequence the days, and handle the logistics so you get the full run. Pulling your stays and flights now.`;
 }
 
 export function closerSuggestionChips(readyToBuild: boolean): string[] {

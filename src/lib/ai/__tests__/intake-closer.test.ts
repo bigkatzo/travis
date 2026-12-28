@@ -91,10 +91,44 @@ describe("intake closer state machine", () => {
     expect(second.readyForApproval).toBe(true);
     expect(second.tripBrief).not.toBeNull();
     expect(second.assistantMessage.toLowerCase()).toMatch(
-      /blueprint|building your trip|ipanema|leblon|lapa/,
+      /blueprint|pulling your stays|ipanema|leblon|lapa/,
     );
     expect(second.assistantMessage).not.toMatch(
-      /lapa vs|zona sul\?|cab or|ride-share/i,
+      /lapa vs|zona sul\?|cab or|ride-share|immediately brings|incredible experience/i,
+    );
+  });
+
+  it("re-shows a refined area guide when user asks for nightlife or Santa Teresa", async () => {
+    const first = await runIntakeChatTurn({
+      messages: [
+        {
+          role: "user",
+          content: "Going to brazil in february, 4 of the boys",
+        },
+      ],
+    });
+    expect(first.areaGuide).not.toBeNull();
+    expect(first.profile.orientedCity?.toLowerCase()).toMatch(/rio/);
+
+    const second = await runIntakeChatTurn({
+      messages: [
+        {
+          role: "user",
+          content: "Going to brazil in february, 4 of the boys",
+        },
+        { role: "assistant", content: first.assistantMessage },
+        { role: "user", content: "what about Santa Teresa?" },
+      ],
+      profile: first.profile,
+    });
+    expect(second.readyToBuild).toBe(false);
+    expect(second.areaGuide).not.toBeNull();
+    expect(second.areaGuide!.areas[0]?.name.toLowerCase()).toMatch(
+      /santa teresa/,
+    );
+    expect(second.assistantMessage.toLowerCase()).toMatch(/santa teresa/);
+    expect(second.assistantMessage).not.toMatch(
+      /immediately brings|incredible experience/i,
     );
   });
 

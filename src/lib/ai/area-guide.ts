@@ -1,6 +1,6 @@
 /**
  * Destination neighborhood orientation for intake chat.
- * Curated city guides + schema validation + photo enrichment.
+ * Curated city guides + LLM-generated guides for any city + photo enrichment.
  * Zero long em dashes.
  */
 
@@ -16,6 +16,7 @@ export const AreaGuideAreaSchema = z.object({
   lng: z.number().finite().gte(-180).lte(180),
   vibe: z.string().min(1).max(60),
   bestFor: z.string().min(1).max(60),
+  stayStyle: z.string().min(1).max(60).optional(),
   photoQuery: z.string().min(1).max(160),
 });
 
@@ -23,6 +24,7 @@ export const AreaGuideSchema = z.object({
   city: z.string().min(1).max(80),
   overview: z.string().min(1).max(220),
   areas: z.array(AreaGuideAreaSchema).min(3).max(4),
+  whatsappPollOptions: z.array(z.string().min(1).max(40)).min(3).max(4).optional(),
 });
 
 export type AreaGuideArea = z.infer<typeof AreaGuideAreaSchema>;
@@ -39,6 +41,8 @@ export type AreaGuideWithPhotos = {
   areas: AreaGuideAreaWithPhoto[];
   /** Mapbox static proxy URL (server token never exposed). */
   mapImageUrl: string | null;
+  /** Portable short labels for WhatsApp polls / future share. */
+  whatsappPollOptions: string[];
 };
 
 /** Tight word budget so vibe lines stay visual-card friendly. */
@@ -51,11 +55,47 @@ export function clipVibeLine(text: string, maxWords = 5): string {
   return words.slice(0, maxWords).join(" ");
 }
 
+function withWhatsappOptions(guide: AreaGuide): AreaGuide {
+  const options =
+    guide.whatsappPollOptions && guide.whatsappPollOptions.length >= 3
+      ? guide.whatsappPollOptions.slice(0, 4).map((o) => o.trim()).filter(Boolean)
+      : guide.areas.map((a) => a.name.trim()).slice(0, 4);
+  return { ...guide, whatsappPollOptions: options };
+}
+
 export function parseAreaGuide(raw: unknown): AreaGuide | null {
   if (!raw || typeof raw !== "object") return null;
-  const parsed = AreaGuideSchema.safeParse(raw);
+  const src = raw as Record<string, unknown>;
+  // Tolerate missing stayStyle / whatsappPollOptions from older payloads.
+  const areasRaw = Array.isArray(src.areas) ? src.areas : null;
+  if (!areasRaw) return null;
+  const normalized = {
+    city: src.city,
+    overview: src.overview,
+    areas: areasRaw.map((a) => {
+      if (!a || typeof a !== "object") return a;
+      const area = a as Record<string, unknown>;
+      return {
+        ...area,
+        stayStyle:
+          typeof area.stayStyle === "string" && area.stayStyle.trim()
+            ? area.stayStyle
+            : "Mixed stays",
+        photoQuery:
+          typeof area.photoQuery === "string" && area.photoQuery.trim()
+            ? area.photoQuery
+            : typeof area.name === "string"
+              ? `${area.name} travel`
+              : "city neighborhood",
+      };
+    }),
+    whatsappPollOptions: Array.isArray(src.whatsappPollOptions)
+      ? src.whatsappPollOptions
+      : undefined,
+  };
+  const parsed = AreaGuideSchema.safeParse(normalized);
   if (!parsed.success) return null;
-  return {
+  const guide = withWhatsappOptions({
     city: parsed.data.city.trim(),
     overview: parsed.data.overview.replace(/\u2014/g, "-").trim(),
     areas: parsed.data.areas.map((a) => ({
@@ -64,9 +104,12 @@ export function parseAreaGuide(raw: unknown): AreaGuide | null {
       lng: a.lng,
       vibe: clipVibeLine(a.vibe),
       bestFor: clipVibeLine(a.bestFor),
+      stayStyle: clipVibeLine(a.stayStyle || "Mixed stays"),
       photoQuery: a.photoQuery.trim(),
     })),
-  };
+    whatsappPollOptions: parsed.data.whatsappPollOptions,
+  });
+  return guide;
 }
 
 type CuratedGuide = AreaGuide;
@@ -83,6 +126,7 @@ const CURATED: Record<string, CuratedGuide> = {
         lng: -43.2096,
         vibe: "Beach blocos & upscale clubs",
         bestFor: "Home base for the crew",
+        stayStyle: "Beachside hotels & flats",
         photoQuery: "Ipanema beach Rio de Janeiro hotels",
       },
       {
@@ -91,6 +135,7 @@ const CURATED: Record<string, CuratedGuide> = {
         lng: -43.1823,
         vibe: "Classic beachfront & easy access",
         bestFor: "Central beach strip energy",
+        stayStyle: "Beachfront hotels",
         photoQuery: "Copacabana beachfront Rio de Janeiro",
       },
       {
@@ -99,6 +144,7 @@ const CURATED: Record<string, CuratedGuide> = {
         lng: -43.1799,
         vibe: "Hillside villas & bohemian Carnival",
         bestFor: "Character stay with views",
+        stayStyle: "Hillside villas",
         photoQuery: "Santa Teresa Rio de Janeiro hillside villas",
       },
       {
@@ -107,6 +153,7 @@ const CURATED: Record<string, CuratedGuide> = {
         lng: -43.1801,
         vibe: "Samba nights & street parties",
         bestFor: "One dedicated late night",
+        stayStyle: "Central nightlife base",
         photoQuery: "Lapa Rio de Janeiro nightlife arches",
       },
     ],
@@ -122,6 +169,7 @@ const CURATED: Record<string, CuratedGuide> = {
         lng: -9.1486,
         vibe: "Quiet leafy & walkable base",
         bestFor: "Calm crew home base",
+        stayStyle: "Boutique apartments",
         photoQuery: "Principe Real Lisbon gardens boutiques",
       },
       {
@@ -130,6 +178,7 @@ const CURATED: Record<string, CuratedGuide> = {
         lng: -9.1427,
         vibe: "Evenings shops & cafes",
         bestFor: "Central lively nights",
+        stayStyle: "Boutique hotels",
         photoQuery: "Chiado Lisbon streets evening",
       },
       {
@@ -138,6 +187,7 @@ const CURATED: Record<string, CuratedGuide> = {
         lng: -9.1365,
         vibe: "Flat grid & transit easy",
         bestFor: "First-timer convenience",
+        stayStyle: "Central hotels",
         photoQuery: "Baixa Lisbon plaza architecture",
       },
     ],
@@ -153,6 +203,7 @@ const CURATED: Record<string, CuratedGuide> = {
         lng: -3.6985,
         vibe: "Residential calm & dinners",
         bestFor: "Group home base",
+        stayStyle: "Apartment stays",
         photoQuery: "Chamberi Madrid neighborhood streets",
       },
       {
@@ -161,6 +212,7 @@ const CURATED: Record<string, CuratedGuide> = {
         lng: -3.7038,
         vibe: "Bars boutiques & late nights",
         bestFor: "Social evenings nearby",
+        stayStyle: "Boutique hotels",
         photoQuery: "Malasana Madrid nightlife streets",
       },
       {
@@ -169,6 +221,7 @@ const CURATED: Record<string, CuratedGuide> = {
         lng: -3.6844,
         vibe: "Park mornings & museums",
         bestFor: "Quieter polished stay",
+        stayStyle: "Polished hotels",
         photoQuery: "Retiro Park Madrid hotels",
       },
     ],
@@ -184,6 +237,7 @@ const CURATED: Record<string, CuratedGuide> = {
         lng: 139.7034,
         vibe: "Transit hub & neon nights",
         bestFor: "First-timer home base",
+        stayStyle: "Business hotels",
         photoQuery: "Shinjuku Tokyo night skyline hotels",
       },
       {
@@ -192,6 +246,7 @@ const CURATED: Record<string, CuratedGuide> = {
         lng: 139.7004,
         vibe: "Crossing energy & youth nights",
         bestFor: "Social crew energy",
+        stayStyle: "Design hotels",
         photoQuery: "Shibuya crossing Tokyo evening",
       },
       {
@@ -200,6 +255,7 @@ const CURATED: Record<string, CuratedGuide> = {
         lng: 139.7967,
         vibe: "Temple mornings & old Tokyo",
         bestFor: "Quieter character stay",
+        stayStyle: "Ryokan-style hotels",
         photoQuery: "Asakusa Tokyo Sensoji temple",
       },
     ],
@@ -215,6 +271,7 @@ const CURATED: Record<string, CuratedGuide> = {
         lng: -106.8182,
         vibe: "Ski-in base & village",
         bestFor: "Powder-first crews",
+        stayStyle: "Ski-in lodges",
         photoQuery: "Aspen Mountain ski village Colorado",
       },
       {
@@ -223,6 +280,7 @@ const CURATED: Record<string, CuratedGuide> = {
         lng: -106.8175,
         vibe: "Dining shops & apres",
         bestFor: "Walkable evenings",
+        stayStyle: "Downtown hotels",
         photoQuery: "Downtown Aspen Colorado streets winter",
       },
       {
@@ -231,13 +289,14 @@ const CURATED: Record<string, CuratedGuide> = {
         lng: -106.9378,
         vibe: "Bigger terrain & quieter nights",
         bestFor: "Space for a bigger crew",
+        stayStyle: "Condo resorts",
         photoQuery: "Snowmass Village Colorado ski resort",
       },
     ],
   },
 };
 
-/** Normalize a destination string to a curated guide key. */
+/** Normalize a destination string to a curated guide key when available. */
 export function areaGuideKeyForDestination(destination?: string | null): string | null {
   const d = (destination || "").toLowerCase().normalize("NFC");
   if (!d) return null;
@@ -253,22 +312,60 @@ export function curatedAreaGuide(destination?: string | null): AreaGuide | null 
   const key = areaGuideKeyForDestination(destination);
   if (!key) return null;
   const guide = CURATED[key];
-  return guide ? structuredClone(guide) : null;
+  return guide ? withWhatsappOptions(structuredClone(guide)) : null;
 }
 
-/** Whether this turn should surface an area guide (once per city). */
+/** User is asking to adjust neighborhoods / base, so re-show a refined guide. */
+export function signalsAreaGuideRefine(text?: string | null): boolean {
+  const t = String(text || "").trim();
+  if (!t) return false;
+  return (
+    /\b(?:closer to|near(?:er)?|quieter|louder|nightlife|center|centre|other areas|show me|what about|instead of|not that|somewhere (?:else|quieter|livelier)|more (?:central|chill|party)|less touristy)\b/i.test(
+      t,
+    ) ||
+    /\b(?:santa teresa|ipanema|leblon|copacabana|lapa|malasaña|malasana|chamber[ií]|shinjuku|shibuya|principe real|príncipe real|chiado|baixa)\b/i.test(
+      t,
+    )
+  );
+}
+
+function sameCityKey(a?: string | null, b?: string | null): boolean {
+  const ka = areaGuideKeyForDestination(a) || String(a || "").toLowerCase().trim();
+  const kb = areaGuideKeyForDestination(b) || String(b || "").toLowerCase().trim();
+  if (!ka || !kb) return false;
+  return ka === kb;
+}
+
+/**
+ * Show an area guide when:
+ * - first orientation for a destination, OR
+ * - user asked to refine neighborhoods, OR
+ * - LLM returned a fresh guide (even for non-curated cities)
+ * Never show when readyToBuild.
+ */
 export function shouldShowAreaGuide(input: {
   destination?: string | null;
   orientedCity?: string | null;
   readyToBuild?: boolean;
+  userText?: string | null;
+  hasLlmGuide?: boolean;
 }): boolean {
   if (input.readyToBuild) return false;
-  const key = areaGuideKeyForDestination(input.destination);
-  if (!key) return false;
-  const already =
-    input.orientedCity &&
-    areaGuideKeyForDestination(input.orientedCity) === key;
-  return !already;
+  const dest = input.destination?.trim();
+  if (!dest && !input.hasLlmGuide) return false;
+
+  if (signalsAreaGuideRefine(input.userText)) return true;
+  if (input.hasLlmGuide && !sameCityKey(input.orientedCity, dest || input.orientedCity)) {
+    return true;
+  }
+  if (input.hasLlmGuide && signalsAreaGuideRefine(input.userText)) return true;
+
+  // First show for this city (curated or LLM).
+  if (!input.orientedCity) return Boolean(dest || input.hasLlmGuide);
+  if (dest && !sameCityKey(input.orientedCity, dest)) return true;
+
+  // LLM refinement payload for the same city: allow when refine signaled only.
+  return false;
 }
 
 export function buildStaticMapProxyUrl(guide: AreaGuide): string | null {
@@ -278,7 +375,6 @@ export function buildStaticMapProxyUrl(guide: AreaGuide): string | null {
   guide.areas.forEach((a, i) => {
     params.append("pin", `${a.lng},${a.lat},${i + 1}`);
   });
-  // Center on mean of pins.
   const lat =
     guide.areas.reduce((sum, a) => sum + a.lat, 0) / guide.areas.length;
   const lng =
@@ -299,8 +395,9 @@ export async function enrichAreaGuide(
   options: { timeoutMs?: number } = {},
 ): Promise<AreaGuideWithPhotos> {
   const timeoutMs = options.timeoutMs ?? 2500;
+  const base = withWhatsappOptions(guide);
   const photos = await resolveAreaPhotos(
-    guide.areas.map((a) => ({
+    base.areas.map((a) => ({
       name: a.name,
       photoQuery: a.photoQuery,
       lat: a.lat,
@@ -311,10 +408,11 @@ export async function enrichAreaGuide(
 
   const byName = new Map(photos.map((p) => [p.name, p]));
   return {
-    city: guide.city,
-    overview: guide.overview,
-    mapImageUrl: buildStaticMapProxyUrl(guide),
-    areas: guide.areas.map((a) => {
+    city: base.city,
+    overview: base.overview,
+    mapImageUrl: buildStaticMapProxyUrl(base),
+    whatsappPollOptions: base.whatsappPollOptions || base.areas.map((a) => a.name),
+    areas: base.areas.map((a) => {
       const hit = byName.get(a.name);
       return {
         ...a,
@@ -325,18 +423,86 @@ export async function enrichAreaGuide(
   };
 }
 
-/** Resolve LLM or curated guide, then enrich photos. Never repeats oriented city. */
+/** Local heuristic refine of a curated Rio guide when nightlife/center cues appear. */
+export function refineCuratedGuide(
+  guide: AreaGuide,
+  userText?: string | null,
+): AreaGuide {
+  const t = String(userText || "").toLowerCase();
+  if (!t) return withWhatsappOptions(guide);
+
+  if (/santa teresa/.test(t) && /rio|carnival|brazil|brasil/i.test(guide.city)) {
+    const santa = guide.areas.find((a) => /santa teresa/i.test(a.name));
+    const others = guide.areas.filter((a) => !/santa teresa/i.test(a.name));
+    if (santa) {
+      return withWhatsappOptions({
+        ...guide,
+        overview:
+          "Shifted toward Santa Teresa for hillside Carnival energy, with Zona Sul still in reach for beach clubs.",
+        areas: [santa, ...others].slice(0, 4),
+      });
+    }
+  }
+
+  if (/nightlife|clubs|party|zona sul|ipanema|leblon/.test(t) && /rio/i.test(guide.city)) {
+    const ranked = [...guide.areas].sort((a, b) => {
+      const score = (x: AreaGuideArea) =>
+        /ipanema|leblon|lapa|copa/i.test(x.name) ? 0 : 1;
+      return score(a) - score(b);
+    });
+    return withWhatsappOptions({
+      ...guide,
+      overview:
+        "Shifted toward the nightlife hubs so you can compare beach-base clubs vs inland late nights.",
+      areas: ranked.slice(0, 4),
+    });
+  }
+
+  if (/quiet|quieter|calm|chill/.test(t)) {
+    return withWhatsappOptions({
+      ...guide,
+      overview: `Pulled the quieter bases in ${guide.city} forward so the crew can compare calmer home bases.`,
+    });
+  }
+
+  if (/center|centre|central/.test(t)) {
+    return withWhatsappOptions({
+      ...guide,
+      overview: `Pulled the more central bases in ${guide.city} forward for easier nights out.`,
+    });
+  }
+
+  return withWhatsappOptions(guide);
+}
+
+/** Resolve LLM or curated guide, then enrich photos. Supports refine re-shows. */
 export async function resolveAreaGuideForTurn(input: {
   destination?: string | null;
   orientedCity?: string | null;
   llmGuide?: unknown;
   readyToBuild?: boolean;
+  userText?: string | null;
 }): Promise<AreaGuideWithPhotos | null> {
-  if (!shouldShowAreaGuide(input)) return null;
-
   const fromLlm = parseAreaGuide(input.llmGuide);
-  const guide = fromLlm || curatedAreaGuide(input.destination);
+  const show = shouldShowAreaGuide({
+    destination: input.destination,
+    orientedCity: input.orientedCity,
+    readyToBuild: input.readyToBuild,
+    userText: input.userText,
+    hasLlmGuide: Boolean(fromLlm),
+  });
+  if (!show) return null;
+
+  let guide =
+    fromLlm ||
+    curatedAreaGuide(input.destination) ||
+    (input.orientedCity ? curatedAreaGuide(input.orientedCity) : null);
+
   if (!guide) return null;
+
+  if (signalsAreaGuideRefine(input.userText) && !fromLlm) {
+    guide = refineCuratedGuide(guide, input.userText);
+  }
 
   return enrichAreaGuide(guide);
 }

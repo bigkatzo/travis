@@ -490,6 +490,19 @@ describe("future date guard and couples sanitization", () => {
     }
   });
 
+  it("ensureYearOnMonthLabel upgrades bare February even without start ISO", async () => {
+    const { ensureYearOnMonthLabel } = await import("@/lib/ai/trip-planner");
+    expect(ensureYearOnMonthLabel("February", { today: "2026-12-28" })).toBe(
+      "February 2027",
+    );
+    expect(
+      ensureYearOnMonthLabel("February", {
+        today: "2026-12-28",
+        start: "2027-02-10",
+      }),
+    ).toBe("February 2027");
+  });
+
   it("does not invent couples from 6 of us in heuristic drafts", () => {
     const draft = heuristicDraftFromMessage(
       "Tel Aviv to Tulum, 2027-02-14 to 2027-02-18, 6 of us",

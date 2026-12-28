@@ -138,6 +138,11 @@ export function AreaGuideCard({
                 <p className="mt-0.5 text-[12px] font-semibold leading-snug text-white/90">
                   {area.vibe}
                 </p>
+                {area.stayStyle ? (
+                  <p className="mt-0.5 text-[11px] font-medium leading-snug text-white/75">
+                    {area.stayStyle}
+                  </p>
+                ) : null}
               </div>
             </button>
           ))}

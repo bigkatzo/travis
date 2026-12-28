@@ -4,7 +4,9 @@ import {
   buildStaticMapProxyUrl,
   curatedAreaGuide,
   parseAreaGuide,
+  refineCuratedGuide,
   shouldShowAreaGuide,
+  signalsAreaGuideRefine,
 } from "@/lib/ai/area-guide";
 import { placePhotoProxyUrl } from "@/lib/providers/place-photos";
 
@@ -22,8 +24,54 @@ describe("areaGuide schema", () => {
       expect(area.lng).toBeLessThanOrEqual(180);
       expect(area.photoQuery.length).toBeGreaterThan(5);
       expect(area.vibe.split(/\s+/).length).toBeLessThanOrEqual(6);
+      expect(area.stayStyle).toBeTruthy();
     }
     expect(parsed.overview).not.toContain("\u2014");
+    expect(guide!.whatsappPollOptions?.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("accepts LLM-shaped guides for non-curated cities", () => {
+    const parsed = parseAreaGuide({
+      city: "Medellín",
+      overview: "Laureles for calm nights, Provenza for the buzz.",
+      areas: [
+        {
+          name: "Laureles",
+          lat: 6.245,
+          lng: -75.594,
+          vibe: "Local calm & cafes",
+          bestFor: "Quiet crew base",
+          stayStyle: "Apartment stays",
+          photoQuery: "Laureles Medellin cafes",
+        },
+        {
+          name: "Provenza",
+          lat: 6.209,
+          lng: -75.567,
+          vibe: "Nightlife & restaurants",
+          bestFor: "Social evenings",
+          stayStyle: "Boutique hotels",
+          photoQuery: "Provenza Medellin nightlife",
+        },
+        {
+          name: "El Poblado",
+          lat: 6.208,
+          lng: -75.566,
+          vibe: "Hotels parks & easy access",
+          bestFor: "First-timer convenience",
+          stayStyle: "Upscale hotels",
+          photoQuery: "El Poblado Medellin park",
+        },
+      ],
+      whatsappPollOptions: ["Laureles", "Provenza", "El Poblado"],
+    });
+    expect(parsed?.city).toBe("Medellín");
+    expect(parsed?.areas).toHaveLength(3);
+    expect(parsed?.whatsappPollOptions).toEqual([
+      "Laureles",
+      "Provenza",
+      "El Poblado",
+    ]);
   });
 
   it("rejects invalid lat/lng", () => {
@@ -61,13 +109,20 @@ describe("areaGuide schema", () => {
     ).toBeNull();
   });
 
-  it("does not repeat after orientedCity is set", () => {
+  it("does not repeat after orientedCity unless refining", () => {
     expect(
       shouldShowAreaGuide({
         destination: "Rio de Janeiro",
         orientedCity: "Rio de Janeiro",
       }),
     ).toBe(false);
+    expect(
+      shouldShowAreaGuide({
+        destination: "Rio de Janeiro",
+        orientedCity: "Rio de Janeiro",
+        userText: "closer to nightlife",
+      }),
+    ).toBe(true);
     expect(
       shouldShowAreaGuide({
         destination: "Rio de Janeiro",
@@ -81,6 +136,19 @@ describe("areaGuide schema", () => {
         readyToBuild: true,
       }),
     ).toBe(false);
+    expect(signalsAreaGuideRefine("what about Santa Teresa?")).toBe(true);
+    expect(signalsAreaGuideRefine("4 friends")).toBe(false);
+  });
+
+  it("refines curated Rio guide toward nightlife or Santa Teresa", () => {
+    const base = curatedAreaGuide("Rio")!;
+    const nightlife = refineCuratedGuide(base, "closer to the nightlife");
+    expect(nightlife.overview.toLowerCase()).toMatch(/nightlife/);
+    expect(nightlife.areas[0]?.name.toLowerCase()).toMatch(
+      /ipanema|leblon|lapa|copa/,
+    );
+    const santa = refineCuratedGuide(base, "what about Santa Teresa?");
+    expect(santa.areas[0]?.name.toLowerCase()).toMatch(/santa teresa/);
   });
 
   it("builds a server-side static map proxy URL without tokens", () => {
