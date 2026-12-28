@@ -10,6 +10,7 @@ import {
   type ModelAttemptFailure,
   type TokenUsage,
 } from "@/lib/ai/gateway";
+import { modelsForRole, timeoutForRole } from "@/lib/ai/model-router";
 import { buildPlanDraftSystemPrompt } from "@/lib/ai/prompts";
 import {
   DatePairSchema,
@@ -175,6 +176,34 @@ export function syncDateLabelToRange(
   ) {
     return `${trimmed} ${year}`;
   }
+  return trimmed;
+}
+
+const MONTH_NAME_RE =
+  /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b/i;
+
+/**
+ * Ensure a bare month label includes the next upcoming year even when start
+ * ISO dates are not set yet. "February" on Dec 28 2026 -> "February 2027".
+ */
+export function ensureYearOnMonthLabel(
+  label: string | undefined,
+  options: { today?: string; start?: string } = {},
+): string | undefined {
+  if (!label?.trim()) return label;
+  const trimmed = label.trim().replace(/\u2014/g, "-");
+  if (!MONTH_NAME_RE.test(trimmed)) return trimmed;
+  if (options.start && IsoDate.safeParse(options.start).success) {
+    return syncDateLabelToRange(trimmed, options.start);
+  }
+  if (/\b20\d{2}\b/.test(trimmed)) {
+    // Past year on a yearless-intent label still gets bumped via fuzzy resolve.
+    const fuzzy = resolveFuzzyMonthRange(trimmed, { today: options.today });
+    if (fuzzy?.label) return fuzzy.label;
+    return trimmed;
+  }
+  const fuzzy = resolveFuzzyMonthRange(trimmed, { today: options.today });
+  if (fuzzy?.label) return fuzzy.label;
   return trimmed;
 }
 
@@ -980,6 +1009,8 @@ export async function parseTripDraftFromChat(
       }),
       prompt: message,
       tier,
+      models: [...modelsForRole("planner")],
+      timeoutMs: timeoutForRole("planner"),
     });
     const missing = missingDraftFields(result.object);
     if (missing.length) {

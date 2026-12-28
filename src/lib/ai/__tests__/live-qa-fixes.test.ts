@@ -116,6 +116,13 @@ describe("live QA: friend recommendation extraction", () => {
       extractUserRecommendations("my friend told me to go to Compa Chava"),
     ).toEqual(["Compa Chava"]);
   });
+
+  it("extracts named venues / excursions without friend framing", () => {
+    expect(
+      extractUserRecommendations("want to hit Ajax Tavern and do Guatape"),
+    ).toEqual(expect.arrayContaining(["Ajax Tavern", "Guatape"]));
+    expect(extractUserRecommendations("beach and nightlife")).toEqual([]);
+  });
 });
 
 describe("live QA: plan-from-chat stay room math from travelerMix", () => {

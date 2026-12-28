@@ -4,6 +4,7 @@ import {
   computeTravelerMix,
   extractGuestRosterFromText,
   inferTravelerMixFromText,
+  isPlaceholderGuestName,
   roomOccupanciesFromMix,
   roomingProbeChips,
   roomingProbeMessage,
@@ -12,7 +13,16 @@ import {
   contextChipsForBeat,
   extractProfilePatchFromText,
 } from "@/lib/ai/intake-chat";
-import { createEmptyTripProfile } from "@/lib/ai/trip-profile";
+import {
+  closerSuggestionChips,
+  extractPreferredAreaFromText,
+} from "@/lib/ai/intake-closer";
+import {
+  buildTripBrief,
+  createEmptyTripProfile,
+  mergeTripProfile,
+} from "@/lib/ai/trip-profile";
+import { broadenPlacePhotoQueries } from "@/lib/providers/place-photos";
 import { buildIntakeChatSystemPrompt } from "@/lib/ai/prompts";
 import { buildRoomOccupancies } from "@/lib/ai/trip-planner";
 
@@ -53,6 +63,131 @@ describe("traveler mix room math", () => {
       solosShareRooms: true,
     });
     expect(legacy.filter((r) => r.label === "shared")).toHaveLength(2);
+  });
+});
+
+describe("placeholder roster leak", () => {
+  it("filters User2 Partner1 Guest 3 Couple1Partner adult4", () => {
+    expect(isPlaceholderGuestName("User2")).toBe(true);
+    expect(isPlaceholderGuestName("Partner1")).toBe(true);
+    expect(isPlaceholderGuestName("Guest 3")).toBe(true);
+    expect(isPlaceholderGuestName("Couple1Partner")).toBe(true);
+    expect(isPlaceholderGuestName("adult4")).toBe(true);
+    expect(isPlaceholderGuestName("member1")).toBe(true);
+    expect(isPlaceholderGuestName("Eitan")).toBe(false);
+    expect(isPlaceholderGuestName("Maia")).toBe(false);
+  });
+});
+
+describe("Aspen 8 people (3 couples + 2 singles)", () => {
+  it("keeps travelerCount 8 with 0 shared and empty roster", () => {
+    const text = "Aspen ski trip, 8 people (3 couples + 2 singles)";
+    const prior = createEmptyTripProfile();
+    const patch = extractProfilePatchFromText(text, prior);
+    expect(patch.attendees?.travelerCount).toBe(8);
+    expect(patch.attendees?.couples).toBe(3);
+    expect(patch.attendees?.solos).toBe(2);
+    expect(patch.attendees?.shared || 0).toBe(0);
+    expect(patch.travelerMix?.travelerCount).toBe(8);
+    expect(patch.travelerMix?.couples).toBe(3);
+    expect(patch.travelerMix?.solos).toBe(2);
+    expect(patch.travelerMix?.shared).toBe(0);
+    expect(patch.guestRoster?.length || 0).toBe(0);
+
+    const mix = computeTravelerMix({
+      couples: 3,
+      solos: 2,
+      shared: 3,
+      travelerCount: 8,
+    });
+    expect(mix.shared).toBe(0);
+    expect(mix.travelerCount).toBe(8);
+  });
+
+  it("puts Ajax Tavern in userRecommendations", () => {
+    const prior = createEmptyTripProfile();
+    const patch = extractProfilePatchFromText(
+      "Aspen with friends, want to hit Ajax Tavern",
+      prior,
+    );
+    expect(patch.userRecommendations || []).toContain("Ajax Tavern");
+  });
+
+  it("syncs partner trip to 2 travelers / 1 couple on both attendees and mix", () => {
+    const patch = extractProfilePatchFromText(
+      "Medellin in October with my partner for 5 days",
+      createEmptyTripProfile(),
+    );
+    expect(patch.attendees?.couples).toBe(1);
+    expect(patch.attendees?.solos || 0).toBe(0);
+    expect(patch.attendees?.travelerCount).toBe(2);
+    expect(patch.travelerMix?.couples).toBe(1);
+    expect(patch.travelerMix?.solos).toBe(0);
+    expect(patch.travelerMix?.travelerCount).toBe(2);
+  });
+
+  it("counts with 4 friends as 5 travelers on both attendees and mix", () => {
+    const patch = extractProfilePatchFromText(
+      "Brazil in February with 4 friends for Carnival",
+      createEmptyTripProfile(),
+    );
+    expect(patch.attendees?.travelerCount).toBe(5);
+    expect(patch.travelerMix?.travelerCount).toBe(5);
+    expect(patch.guestRoster?.length || 0).toBe(0);
+  });
+});
+
+describe("preferredArea persistence and closing chips", () => {
+  it("saves Laureles / Downtown Aspen / Ipanema and uses them for Build my X chips", () => {
+    expect(extractPreferredAreaFromText("Base us in Laureles")).toBe("Laureles");
+    expect(extractPreferredAreaFromText("Base us in Downtown Aspen")).toBe(
+      "Downtown Aspen",
+    );
+    expect(
+      extractPreferredAreaFromText("Ipanema sounds right, keep it boutique"),
+    ).toBe("Ipanema");
+
+    const laureles = mergeTripProfile(createEmptyTripProfile(), {
+      destination: "Medellín",
+      destinations: ["Medellín"],
+      preferredArea: "Laureles",
+      dates: { label: "October 2027", nights: 4 },
+      attendees: { travelerCount: 2, couples: 1, childrenAges: [] },
+    });
+    const chips = closerSuggestionChips(true, laureles);
+    expect(chips[0]).toBe("Build my Laureles trip");
+    expect(chips.join(" ")).not.toMatch(/El Poblado trip/i);
+    expect(buildTripBrief(laureles).preferredArea).toBe("Laureles");
+    expect(buildTripBrief(laureles).summary).toMatch(/Laureles/);
+
+    const aspen = mergeTripProfile(createEmptyTripProfile(), {
+      destination: "Aspen",
+      destinations: ["Aspen"],
+      preferredArea: "Downtown Aspen",
+      dates: { label: "February 2027" },
+      attendees: { travelerCount: 8, childrenAges: [] },
+    });
+    expect(closerSuggestionChips(true, aspen)[0]).toBe(
+      "Build my Downtown Aspen trip",
+    );
+    expect(closerSuggestionChips(true, aspen).join(" ")).not.toMatch(
+      /Build my Ajax trip/i,
+    );
+  });
+
+  it("broadens place photo queries for neighborhood misses", () => {
+    expect(
+      broadenPlacePhotoQueries({
+        name: "Santa Teresa",
+        photoQuery: "Santa Teresa Rio de Janeiro hillside villas",
+        city: "Rio de Janeiro",
+      }),
+    ).toEqual(
+      expect.arrayContaining([
+        "Santa Teresa neighborhood Rio de Janeiro",
+        "Rio de Janeiro Santa Teresa",
+      ]),
+    );
   });
 });
 

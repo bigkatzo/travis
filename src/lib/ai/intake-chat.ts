@@ -5,6 +5,25 @@
  */
 
 import {
+  parseAreaGuide,
+  resolveAreaGuideForTurn,
+  signalsAreaGuideRefine,
+  signalsExplicitAreaGuideRequest,
+  type AreaGuideWithPhotos,
+} from "@/lib/ai/area-guide";
+import {
+  buildCloserMessage,
+  closerSuggestionChips,
+  countUserTurns,
+  enforceFirstPersonVoice,
+  extractPreferredAreaFromText,
+  hasCloserEssentials,
+  isBadSuggestionChip,
+  shouldForceClose,
+  signalsNeighborhoodOrStayConfirm,
+  signalsTakeTheLead,
+} from "@/lib/ai/intake-closer";
+import {
   buildIntakeChatSystemPrompt,
 } from "@/lib/ai/prompts";
 import {
@@ -16,6 +35,17 @@ import {
   type IntelligenceTier,
 } from "@/lib/ai/gateway";
 import {
+  modelsForRole,
+  type RoleTelemetry,
+} from "@/lib/ai/model-router";
+import {
+  extractObjectToPatch,
+  runExtractRole,
+  runShapingRole,
+  runVoiceRole,
+} from "@/lib/ai/intake-roles";
+import { stripEmDashes } from "@/lib/ai/text-sanitize";
+import {
   buildTasteSlice,
   type DietaryProfile,
   type DiscoveryStyle,
@@ -25,6 +55,7 @@ import {
   computeTravelerMix,
   extractGuestRosterFromText,
   inferTravelerMixFromText,
+  isPlaceholderGuestName,
   roomingProbeChips,
   roomingProbeMessage,
   type GuestRosterEntry,
@@ -33,6 +64,7 @@ import {
 } from "@/lib/ai/traveler-mix";
 import {
   ensureFutureDateRange,
+  ensureYearOnMonthLabel,
   resolveFuzzyMonthRange,
   syncDateLabelToRange,
 } from "@/lib/ai/trip-planner";
@@ -69,8 +101,12 @@ export type IntakeChatResponse = {
   profilePatch: Partial<TripProfile>;
   missingFields: string[];
   readyForApproval: boolean;
+  /** Alias / hard-close flag that triggers trip-building handoff. */
+  readyToBuild: boolean;
   tripBrief: TripBrief | null;
   suggestions: string[];
+  /** Inline neighborhood orientation card (once per city). */
+  areaGuide: AreaGuideWithPhotos | null;
   meta: {
     usedLlm: boolean;
     model: string;
@@ -81,6 +117,8 @@ export type IntakeChatResponse = {
     latencyMs: number;
     /** Real AI spend for this turn in microcents (0 for local-heuristic). */
     costMicrocents: number;
+    /** Per-role benchmark: model, latency, cost. */
+    modelsUsed?: RoleTelemetry[];
   };
 };
 
@@ -99,31 +137,24 @@ export function logIntakeSuccess(meta: {
 
 /**
  * Wall-clock budget so intake-chat always returns HTTP 200 before Vercel's
- * 60s maxDuration. Live smoke: 4 models × 15s filled the whole budget → 504.
- * Cap attempts at 2 fast models and keep total LLM time well under 60s.
+ * 60s maxDuration. Cap attempts at 2 models so Claude Sonnet + Haiku never
+ * walks a long tier chain into a 504.
  */
-export const TOTAL_LLM_BUDGET_MS = 32_000;
+export const TOTAL_LLM_BUDGET_MS = 36_000;
 /** Per structured attempt (clamped to remaining wall-clock budget). */
-export const STRUCTURED_ATTEMPT_TIMEOUT_MS = 8_000;
+export const STRUCTURED_ATTEMPT_TIMEOUT_MS = 16_000;
 /** Per text-fallback attempt (clamped to remaining wall-clock budget). */
-export const TEXT_FALLBACK_TIMEOUT_MS = 8_000;
+export const TEXT_FALLBACK_TIMEOUT_MS = 10_000;
 /** At most two Gateway models for intake structured / text chains. */
 export const INTAKE_MODEL_LIMIT = 2;
 
 /**
- * Fastest reliable Gateway models for intake.
- * Live: google/gemini-2.5-flash ~3.8s; zai/glm-5.4 ~16.4s (use as fallback only).
- * Putting glm first burned ~14s waiting to time out before Gemini rescued the turn.
+ * Preferred models for legacy helpers / tests. Live intake uses model-router
+ * roles (extract / voice / shaping) via runParallelIntakeRoles.
  */
-export const INTAKE_STRUCTURED_PREFERRED = [
-  "google/gemini-2.5-flash",
-  "zai/glm-5.4",
-] as const;
+export const INTAKE_STRUCTURED_PREFERRED = modelsForRole("extract");
 
-export const INTAKE_TEXT_PREFERRED = [
-  "google/gemini-2.5-flash",
-  "zai/glm-5.4",
-] as const;
+export const INTAKE_TEXT_PREFERRED = modelsForRole("voice");
 
 /** Pick at most `limit` models: preferred first, then fill from the tier chain. */
 export function pickIntakeModels(
@@ -271,11 +302,33 @@ const IntakeProfilePatchLlmSchema = z.object({
   title: z.string().nullable(),
 });
 
+const AreaGuideLlmSchema = z
+  .object({
+    city: z.string(),
+    overview: z.string(),
+    areas: z
+      .array(
+        z.object({
+          name: z.string(),
+          lat: z.number(),
+          lng: z.number(),
+          vibe: z.string(),
+          bestFor: z.string(),
+          stayStyle: z.string().nullable(),
+          photoQuery: z.string(),
+        }),
+      )
+      .nullable(),
+    whatsappPollOptions: z.array(z.string()).nullable(),
+  })
+  .nullable();
+
 export const IntakeLlmSchema = z.object({
   assistantMessage: z.string().min(1),
   profilePatch: IntakeProfilePatchLlmSchema,
   suggestions: z.array(z.string()),
   readyForApproval: z.boolean(),
+  areaGuide: AreaGuideLlmSchema,
 });
 
 export type IntakeLlmObject = z.infer<typeof IntakeLlmSchema>;
@@ -300,6 +353,8 @@ const KNOWN_DESTINATIONS = [
   "Barcelona",
   "Paris",
   "Tokyo",
+  "Rio de Janeiro",
+  "Rio",
   "Mexico City",
   "New York",
   "London",
@@ -339,6 +394,121 @@ function lastUserMessage(messages: IntakeChatMessage[]): string {
   return "";
 }
 
+const MONTH_TO_INDEX: Record<string, number> = {
+  january: 0,
+  jan: 0,
+  february: 1,
+  feb: 1,
+  march: 2,
+  mar: 2,
+  april: 3,
+  apr: 3,
+  may: 4,
+  june: 5,
+  jun: 5,
+  july: 6,
+  jul: 6,
+  august: 7,
+  aug: 7,
+  september: 8,
+  sep: 8,
+  sept: 8,
+  october: 9,
+  oct: 9,
+  november: 10,
+  nov: 10,
+  december: 11,
+  dec: 11,
+};
+
+/**
+ * Parse explicit day ranges like "Feb 14 to 18 2027" / "February 14-18, 2027".
+ * Returns null for bare months so fuzzy mid-month can still apply.
+ */
+export function parseNaturalMonthDayRange(
+  text: string,
+  today: string,
+): { start: string; end: string; label: string } | null {
+  const re =
+    /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\s+(\d{1,2})(?:st|nd|rd|th)?\s*(?:to|-|–|through)\s*(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(20\d{2}))?\b/i;
+  const match = text.match(re);
+  if (!match) return null;
+  const monthKey = match[1]!.toLowerCase();
+  const monthIndex = MONTH_TO_INDEX[monthKey];
+  if (monthIndex == null) return null;
+  const dayStart = Number(match[2]);
+  const dayEnd = Number(match[3]);
+  if (
+    !Number.isFinite(dayStart) ||
+    !Number.isFinite(dayEnd) ||
+    dayStart < 1 ||
+    dayStart > 31 ||
+    dayEnd < 1 ||
+    dayEnd > 31
+  ) {
+    return null;
+  }
+  const year =
+    match[4] ||
+    resolveFuzzyMonthRange(match[1]!, { today })?.start.slice(0, 4) ||
+    today.slice(0, 4);
+  const y = Number(year);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const start = `${y}-${pad(monthIndex + 1)}-${pad(dayStart)}`;
+  let end = `${y}-${pad(monthIndex + 1)}-${pad(dayEnd)}`;
+  if (dayEnd < dayStart) {
+    // Cross-month rare case: bump end month.
+    const endMonth = monthIndex === 11 ? 0 : monthIndex + 1;
+    const endYear = monthIndex === 11 ? y + 1 : y;
+    end = `${endYear}-${pad(endMonth + 1)}-${pad(dayEnd)}`;
+  }
+  const guarded = ensureFutureDateRange(start, end, today);
+  const monthLabel = monthKey[0]!.toUpperCase() + monthKey.slice(1);
+  return {
+    start: guarded.start,
+    end: guarded.end,
+    label: `${monthLabel} ${guarded.start.slice(0, 4)}`,
+  };
+}
+
+/** Coerce recommendation values to clean strings (never "[object Object]"). */
+export function normalizeRecommendationList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) {
+    if (typeof raw === "string" && raw.trim() && raw !== "[object Object]") {
+      return [raw.trim()];
+    }
+    return [];
+  }
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item === "string") {
+      const t = item.trim();
+      if (t && t !== "[object Object]") out.push(t);
+      continue;
+    }
+    if (item && typeof item === "object") {
+      const rec = item as Record<string, unknown>;
+      const name =
+        (typeof rec.name === "string" && rec.name.trim()) ||
+        (typeof rec.place === "string" && rec.place.trim()) ||
+        (typeof rec.title === "string" && rec.title.trim()) ||
+        (typeof rec.label === "string" && rec.label.trim()) ||
+        "";
+      if (name && name !== "[object Object]") out.push(name);
+    }
+  }
+  return out;
+}
+
+/** Strip trailing grammar junk from guest names ("Maia are" -> "Maia"). */
+export function cleanGuestName(name: string): string {
+  return name
+    .trim()
+    .replace(/\s+(?:are|is|and|with|wants?|needs?)$/i, "")
+    .replace(/[.,!;:]+$/g, "")
+    .trim();
+}
+
 /** Drop null / empty nested objects so LLM nulls never overwrite prior profile fields. */
 export function normalizeNullableProfilePatch(
   raw: unknown,
@@ -376,6 +546,8 @@ export function normalizeNullableProfilePatch(
   takeString("destination");
   takeString("stayStyle");
   takeString("title");
+  takeString("orientedCity");
+  takeString("preferredArea");
   takeStringArray("activities");
   takeStringArray("origins");
   takeStringArray("destinations");
@@ -554,12 +726,11 @@ export function parseIntakeLlmObject(raw: unknown): IntakeLlmObject {
 
   const nullableString = (v: unknown) =>
     typeof v === "string" ? v : v === null || v === undefined ? null : String(v);
-  const nullableStringArray = (v: unknown) =>
-    Array.isArray(v)
-      ? v.map((x) => String(x))
-      : v === null || v === undefined
-        ? null
-        : [];
+  const nullableStringArray = (v: unknown) => {
+    if (v === null || v === undefined) return null;
+    const normalized = normalizeRecommendationList(v);
+    return normalized.length ? normalized : Array.isArray(v) ? [] : null;
+  };
   const nullableNumber = (v: unknown) =>
     typeof v === "number" && Number.isFinite(v)
       ? v
@@ -703,6 +874,43 @@ export function parseIntakeLlmObject(raw: unknown): IntakeLlmObject {
       ? base.suggestions.filter((s): s is string => typeof s === "string")
       : [],
     readyForApproval: Boolean(base.readyForApproval),
+    areaGuide:
+      base.areaGuide && typeof base.areaGuide === "object"
+        ? (() => {
+            const g = base.areaGuide as Record<string, unknown>;
+            const areas = Array.isArray(g.areas)
+              ? g.areas
+                  .filter(
+                    (a): a is Record<string, unknown> =>
+                      Boolean(a) && typeof a === "object",
+                  )
+                  .map((a) => ({
+                    name: String(a.name || "").trim(),
+                    lat: typeof a.lat === "number" ? a.lat : 0,
+                    lng: typeof a.lng === "number" ? a.lng : 0,
+                    vibe: String(a.vibe || "").trim(),
+                    bestFor: String(a.bestFor || "").trim(),
+                    stayStyle:
+                      typeof a.stayStyle === "string" && a.stayStyle.trim()
+                        ? a.stayStyle.trim()
+                        : null,
+                    photoQuery: String(a.photoQuery || a.name || "").trim(),
+                  }))
+                  .filter((a) => a.name)
+              : null;
+            return {
+              city: String(g.city || "").trim() || "City",
+              overview: String(g.overview || "").trim() || "Key areas",
+              areas,
+              whatsappPollOptions: Array.isArray(g.whatsappPollOptions)
+                ? g.whatsappPollOptions
+                    .filter((o): o is string => typeof o === "string")
+                    .map((o) => o.trim())
+                    .filter(Boolean)
+                : null,
+            };
+          })()
+        : null,
   };
 
   return IntakeLlmSchema.parse(normalized);
@@ -837,7 +1045,10 @@ export function sanitizeCouplesFromPatch(
   const explicit =
     /\b\d+\s+couples?\b/.test(lower) ||
     (/\bcouple\b/.test(lower) && !/\bof us\b/.test(lower)) ||
-    /\bhoneymoon\b|\banniversary\b/.test(lower);
+    /\bhoneymoon\b|\banniversary\b/.test(lower) ||
+    /\b(?:with my partner|me and my partner|my partner and i|just (?:the )?two of us|as a couple)\b/.test(
+      lower,
+    );
   if (explicit || !patch.attendees) return patch;
   if ((patch.attendees.couples || 0) <= 0) return patch;
   const count =
@@ -903,6 +1114,17 @@ export function extractProfilePatchFromText(
       const candidate = destOnly[1]!.trim();
       if (!SKIP_PLACE.test(candidate)) dest = candidate;
     }
+    // Carnival / Brazil in Feb (or explicit carnival) => Rio, not a vague country stall.
+    if (
+      !dest &&
+      /\b(?:brazil|brasil|carnival|carnaval)\b/i.test(lower) &&
+      (/\bcarnival|carnaval\b/i.test(lower) ||
+        /\bfebruary|feb\b/i.test(lower) ||
+        /\bboys?\b|\bguys\b|\bcrew\b|\bfriends?\b/i.test(lower))
+    ) {
+      dest = "Rio de Janeiro";
+    }
+    if (dest && /^rio$/i.test(dest)) dest = "Rio de Janeiro";
 
     if (dest) {
       patch.destination = dest;
@@ -936,6 +1158,7 @@ export function extractProfilePatchFromText(
   if (audience) patch.audience = audience;
 
   const dates = raw.match(/\d{4}-\d{2}-\d{2}/g) || [];
+  let explicitCalendarDates = false;
   if (dates.length >= 2) {
     const guarded = ensureFutureDateRange(dates[0]!, dates[1]!, today);
     patch.dates = {
@@ -943,21 +1166,48 @@ export function extractProfilePatchFromText(
       start: guarded.start,
       end: guarded.end,
     };
+    explicitCalendarDates = true;
   } else if (dates.length === 1) {
     const guarded = ensureFutureDateRange(dates[0]!, dates[0]!, today);
     patch.dates = { ...(prior.dates || {}), start: guarded.start };
+    explicitCalendarDates = true;
+  } else {
+    // Natural "Feb 14 to 18 2027" / "February 14-18, 2027" (never overwrite with mid-month).
+    const natural = parseNaturalMonthDayRange(raw, today);
+    if (natural) {
+      patch.dates = {
+        ...(prior.dates || {}),
+        start: natural.start,
+        end: natural.end,
+        label: natural.label,
+      };
+      explicitCalendarDates = true;
+    }
   }
 
-  const nights =
-    raw.match(/\b(\d{1,2})\s*nights?\b/i) ||
-    raw.match(/\b(\d{1,2})\s*days?\b/i);
-  const nightCountForFuzzy = nights
-    ? Number(nights[1])
-    : /\blong weekend\b/i.test(lower)
-      ? 3
-      : undefined;
+  const nightsMatch = raw.match(/\b(\d{1,2})\s*nights?\b/i);
+  const daysMatch = raw.match(/\b(\d{1,2})\s*days?\b/i);
+  const nightCountForFuzzy = nightsMatch
+    ? Number(nightsMatch[1])
+    : daysMatch
+      ? Math.max(1, Number(daysMatch[1]) - 1)
+      : /\blong weekend\b/i.test(lower)
+        ? 3
+        : undefined;
+  if (nightCountForFuzzy) {
+    patch.dates = {
+      ...(patch.dates || prior.dates || {}),
+      nights: nightCountForFuzzy,
+    };
+  }
 
-  if ((!patch.dates?.start || !patch.dates?.end) && !dates.length) {
+  // Only use default mid-month fuzzy dates when the user gave a bare month
+  // without specific days. Never overwrite explicit day ranges.
+  if (
+    !explicitCalendarDates &&
+    (!patch.dates?.start || !patch.dates?.end) &&
+    !dates.length
+  ) {
     const fuzzy = resolveFuzzyMonthRange(raw, {
       today,
       nights: nightCountForFuzzy || prior.dates.nights,
@@ -985,22 +1235,28 @@ export function extractProfilePatchFromText(
       year ||
       patch.dates?.start?.slice(0, 4) ||
       resolveFuzzyMonthRange(raw, { today })?.start.slice(0, 4);
-    const label = [month[0]!.toUpperCase() + month.slice(1), resolvedYear]
-      .filter(Boolean)
-      .join(" ");
+    const label = ensureYearOnMonthLabel(
+      [month[0]!.toUpperCase() + month.slice(1), resolvedYear]
+        .filter(Boolean)
+        .join(" "),
+      { today, start: patch.dates?.start },
+    );
     patch.dates = { ...(patch.dates || prior.dates || {}), label };
-  } else if (patch.dates?.start && patch.dates.label) {
+  } else if (patch.dates?.label) {
     patch.dates = {
       ...patch.dates,
-      label: syncDateLabelToRange(patch.dates.label, patch.dates.start),
+      label: ensureYearOnMonthLabel(patch.dates.label, {
+        today,
+        start: patch.dates.start,
+      }),
     };
   }
-  if (nights) {
+  if (nightCountForFuzzy && !patch.dates?.nights) {
     patch.dates = {
       ...(patch.dates || prior.dates || {}),
-      nights: Number(nights[1]),
+      nights: nightCountForFuzzy,
     };
-  } else if (/\blong weekend\b/i.test(lower)) {
+  } else if (/\blong weekend\b/i.test(lower) && !patch.dates?.nights) {
     patch.dates = { ...(patch.dates || prior.dates || {}), nights: 3 };
   }
 
@@ -1030,11 +1286,23 @@ export function extractProfilePatchFromText(
   }
 
   const couplesMatch = lower.match(/(\d+)\s+couples?/);
-  const friendsMatch = lower.match(/(\d+)\s+(?:friends?|solos?|singles?)/);
+  const solosMatch = lower.match(/(\d+)\s+(?:solos?|singles?)\b/);
+  const friendsOnlyMatch = lower.match(/(\d+)\s+friends?\b/);
+  const withFriendsMatch = lower.match(/\bwith\s+(\d{1,2})\s+friends?\b/);
   const peopleMatch =
-    lower.match(/\b(\d{1,2})\s*(?:people|of us|travelers|pax|friends|boys|girls|guys)\b/) ||
+    lower.match(
+      /\b(\d{1,2})\s*(?:people|of us|travelers|pax|boys|girls|guys)\b/,
+    ) ||
+    lower.match(
+      /\b(\d{1,2})\s+of\s+(?:the\s+)?(?:boys|girls|guys|friends|crew)\b/,
+    ) ||
     lower.match(/\b(?:we are|we're|group of|party of|crew of)\s*(\d{1,2})\b/) ||
-    lower.match(/\bfor\s+(\d{1,2})\b/);
+    // "for 8" headcount, but never "for 5 days/nights".
+    lower.match(/\bfor\s+(\d{1,2})\b(?!\s*(?:days?|nights?|weeks?|months?))/);
+  const withPartner =
+    /\b(?:with my partner|me and my partner|my partner and i|just (?:the )?two of us|as a couple)\b/i.test(
+      lower,
+    );
 
   const attendees: TripProfile["attendees"] = {
     childrenAges: prior.attendees.childrenAges || [],
@@ -1044,15 +1312,30 @@ export function extractProfilePatchFromText(
     attendees.couples = Number(couplesMatch[1]);
     touchedAttendees = true;
   }
-  if (friendsMatch) {
-    attendees.solos = Number(friendsMatch[1]);
+  if (solosMatch) {
+    attendees.solos = Number(solosMatch[1]);
     touchedAttendees = true;
   }
-  if (peopleMatch) {
+  const sharedHeadcountMatch = lower.match(/(\d+)\s+shared\b/);
+  if (sharedHeadcountMatch) {
+    attendees.shared = Number(sharedHeadcountMatch[1]);
+    touchedAttendees = true;
+  }
+  if (withFriendsMatch) {
+    // "with 4 friends" => user + 4 friends = 5 (do not invent solos=4).
+    attendees.travelerCount = Number(withFriendsMatch[1]) + 1;
+    touchedAttendees = true;
+  } else if (peopleMatch) {
     attendees.travelerCount = Number(peopleMatch[1]);
+    touchedAttendees = true;
+  } else if (friendsOnlyMatch && !couplesMatch) {
+    attendees.travelerCount = Number(friendsOnlyMatch[1]);
     touchedAttendees = true;
   } else if (
     /\bsolo\b/i.test(lower) &&
+    !solosMatch &&
+    !couplesMatch &&
+    !sharedHeadcountMatch &&
     // Named guest "Eitan is solo" must NOT collapse the whole trip to 1 traveler.
     !/\b[A-ZÀ-Ü][A-Za-zÀ-ÿ'’-]*\s+(?:is|wants?|needs?)\s+(?:a\s+)?solo\b/i.test(
       raw,
@@ -1063,18 +1346,32 @@ export function extractProfilePatchFromText(
     attendees.travelerCount = 1;
     attendees.solos = 1;
     touchedAttendees = true;
-  } else if (/\bcouple\b/i.test(lower) && !couplesMatch) {
+  } else if ((/\bcouple\b/i.test(lower) || withPartner) && !couplesMatch) {
     attendees.travelerCount = 2;
     attendees.couples = 1;
+    attendees.solos = 0;
+    attendees.shared = 0;
     touchedAttendees = true;
   }
   if (touchedAttendees) {
     if (
       attendees.travelerCount == null &&
-      (attendees.couples != null || attendees.solos != null)
+      (attendees.couples != null ||
+        attendees.solos != null ||
+        attendees.shared != null)
     ) {
       attendees.travelerCount =
-        (attendees.couples || 0) * 2 + (attendees.solos || 0);
+        (attendees.couples || 0) * 2 +
+        (attendees.solos || 0) +
+        (attendees.shared || 0);
+    }
+    // When couples*2 + solos already equals travelerCount, shared must stay 0.
+    if (
+      attendees.travelerCount != null &&
+      (attendees.couples || 0) * 2 + (attendees.solos || 0) ===
+        attendees.travelerCount
+    ) {
+      attendees.shared = 0;
     }
     patch.attendees = attendees;
   }
@@ -1115,6 +1412,8 @@ export function extractProfilePatchFromText(
 
   if (/aldea zama|la veleta|shared villa|private villa|private apartment/i.test(lower)) {
     patch.stayStyle = "airbnb_villa";
+  } else if (/\bslopeside\b|\bski[- ]?in\b|\blift[- ]?close\b/i.test(lower)) {
+    patch.stayStyle = "slopeside";
   } else if (/beachfront boutique|beach boutique|gion boutique|chiado boutique/i.test(lower)) {
     patch.stayStyle = "boutique_hotel";
   } else if (/split the stay|mix\b/i.test(lower) && /stay|boutique|villa|hotel|airbnb/i.test(lower)) {
@@ -1143,6 +1442,39 @@ export function extractProfilePatchFromText(
   } else if (/\bbalanced\b|\bmoderate\b/i.test(lower)) {
     patch.budget = { ...(prior.budget || {}), tier: "balanced" };
   }
+  const perPersonMatch =
+    raw.match(
+      /\$\s*([\d,]+(?:\.\d+)?)\s*(?:\/|\bper\b)\s*(?:person|pax)|\$\s*([\d,]+(?:\.\d+)?)\s*(?:each|pp)\b/i,
+    ) ||
+    raw.match(
+      /\b([\d,]+(?:\.\d+)?)\s*(?:usd|dollars?)\s*(?:\/|\bper\b)\s*person/i,
+    );
+  if (perPersonMatch) {
+    const perPerson = Number(
+      (perPersonMatch[1] || perPersonMatch[2] || "").replace(/,/g, ""),
+    );
+    if (Number.isFinite(perPerson) && perPerson > 0) {
+      patch.budget = {
+        ...(patch.budget || prior.budget || {}),
+        perPerson,
+        scope: "per_person",
+        currency: (prior.budget?.currency || "USD").toUpperCase(),
+      };
+    }
+  } else {
+    const totalMatch = raw.match(/\$\s*([\d,]+(?:\.\d+)?)\s*(?:budget|total)?\b/i);
+    if (totalMatch && !/\bper\s*person\b|\beach\b|\bpp\b/i.test(lower)) {
+      const total = Number(totalMatch[1]!.replace(/,/g, ""));
+      if (Number.isFinite(total) && total > 0) {
+        patch.budget = {
+          ...(patch.budget || prior.budget || {}),
+          total,
+          scope: "total",
+          currency: (prior.budget?.currency || "USD").toUpperCase(),
+        };
+      }
+    }
+  }
   const currency = raw.match(/\b(USD|EUR|GBP|ILS|AED|CAD|AUD)\b/i)?.[1];
   if (currency) {
     patch.budget = {
@@ -1168,9 +1500,16 @@ export function extractProfilePatchFromText(
   if (/museum/i.test(lower)) activities.push("museums");
   if (/beach/i.test(lower)) activities.push("beach time");
   if (/ski/i.test(lower)) activities.push("skiing");
+  if (/great coffee|coffee|espresso|cafe\b|café\b/i.test(lower)) {
+    activities.push("great coffee");
+    if (!patch.vibe) patch.vibe = "food_and_wine";
+  }
   if (activities.length) patch.activities = activities;
 
-  const friendRecs = extractUserRecommendations(raw);
+  const friendRecs = [
+    ...extractUserRecommendations(raw),
+    ...(/great coffee/i.test(lower) ? ["great coffee"] : []),
+  ];
   if (friendRecs.length) {
     patch.userRecommendations = friendRecs;
     const withFriends = [
@@ -1218,8 +1557,13 @@ export function extractProfilePatchFromText(
     patch.audience = patch.audience || "friends";
   }
 
-  // Never invent couples from headcount alone.
-  if (patch.attendees && !couplesMatch && !/\bcouple\b/i.test(lower)) {
+  // Never invent couples from headcount alone (partner phrasing is real).
+  if (
+    patch.attendees &&
+    !couplesMatch &&
+    !/\bcouple\b/i.test(lower) &&
+    !withPartner
+  ) {
     if (patch.attendees.couples && patch.attendees.couples > 0) {
       const count =
         patch.attendees.travelerCount ||
@@ -1296,6 +1640,11 @@ export function extractProfilePatchFromText(
         patch.needsRoomingProbe = false;
       }
     }
+  }
+
+  const preferredArea = extractPreferredAreaFromText(raw);
+  if (preferredArea) {
+    patch.preferredArea = preferredArea;
   }
 
   return patch;
@@ -1721,6 +2070,7 @@ function sanitizeSuggestionChips(
   let chips = suggestions
     .map((s) => s.trim())
     .filter(Boolean)
+    .filter((s) => !isBadSuggestionChip(s))
     .filter((s) => {
       // Once a destination is known, drop generic destination-picker chips,
       // except on the origin beat where hubs like Mexico City are valid.
@@ -1743,37 +2093,259 @@ function sanitizeSuggestionChips(
               : stageReadyToPitch(profile)
                 ? "lockin"
                 : "dates");
-    chips = [...chips, ...contextChipsForBeat(fallbackBeat, profile)];
+    const fallback =
+      beat === "lockin" || stageReadyToPitch(profile)
+        ? closerSuggestionChips(Boolean(profile.preferredArea), profile)
+        : contextChipsForBeat(fallbackBeat, profile);
+    chips = [
+      ...chips,
+      ...fallback.filter((s) => !isBadSuggestionChip(s)),
+    ];
   }
 
   return takeThree(chips);
 }
 
-function localTurn(
+async function attachAreaGuide(
+  profile: TripProfile,
+  llmGuide: unknown,
+  readyToBuild: boolean,
+  userText?: string,
+): Promise<{
+  areaGuide: AreaGuideWithPhotos | null;
+  profile: TripProfile;
+  profilePatch: Partial<TripProfile>;
+}> {
+  const areaGuide = await resolveAreaGuideForTurn({
+    destination: profile.destination || profile.destinations[0],
+    orientedCity: profile.orientedCity,
+    llmGuide,
+    readyToBuild,
+    userText,
+  });
+  if (!areaGuide) {
+    return { areaGuide: null, profile, profilePatch: {} };
+  }
+  const orientedPatch: Partial<TripProfile> = {
+    orientedCity: areaGuide.city,
+  };
+  return {
+    areaGuide,
+    profile: mergeTripProfile(profile, orientedPatch),
+    profilePatch: orientedPatch,
+  };
+}
+
+function applyHardClose(input: {
+  request: IntakeChatRequest;
+  profile: TripProfile;
+  patch: Partial<TripProfile>;
+  last: string;
+  assistantMessage?: string;
+  suggestions?: string[];
+}): {
+  readyToBuild: boolean;
+  readyForApproval: boolean;
+  assistantMessage: string;
+  suggestions: string[];
+  tripBrief: TripBrief | null;
+  profile: TripProfile;
+  patch: Partial<TripProfile>;
+} {
+  const userTurnCount = countUserTurns(input.request.messages);
+  const refiningAreas = signalsAreaGuideRefine(input.last);
+  const takeLead = signalsTakeTheLead(input.last) || userSignalsApproval(input.last);
+  const forceClose = shouldForceClose({
+    profile: input.profile,
+    userTurnCount,
+    userText: input.last,
+    forceApproval: input.request.forceApproval,
+    // Take-the-lead / build always wins over refine phrasing.
+    refiningAreas: refiningAreas && !takeLead,
+  });
+  const readyToBuild =
+    forceClose ||
+    (hasCloserEssentials(input.profile) &&
+      (takeLead || Boolean(input.request.forceApproval)));
+
+  if (!readyToBuild) {
+    return {
+      readyToBuild: false,
+      readyForApproval: false,
+      assistantMessage: stripEmDashes(
+        input.assistantMessage ||
+          "What else should I lock before I build this?",
+      ),
+      suggestions: sanitizeSuggestionChips(
+        input.suggestions || closerSuggestionChips(false),
+        input.profile,
+      ),
+      tripBrief: hasCloserEssentials(input.profile)
+        ? buildTripBrief(input.profile)
+        : null,
+      profile: input.profile,
+      patch: input.patch,
+    };
+  }
+
+  // Expert takes the wheel: fill soft stay defaults when missing.
+  let profile = input.profile;
+  let patch = { ...input.patch };
+  if (!profile.stayStyle && /rio|carnival/i.test(String(profile.destination || ""))) {
+    patch = { ...patch, stayStyle: "boutique_hotel" };
+    profile = mergeTripProfile(profile, { stayStyle: "boutique_hotel" });
+  }
+  if (!profile.vibe && /rio|carnival|party|boys|nightlife/i.test(
+    `${profile.destination || ""} ${profile.purpose || ""} ${input.last}`,
+  )) {
+    patch = { ...patch, vibe: "nightlife" };
+    profile = mergeTripProfile(profile, { vibe: "nightlife" });
+  }
+
+  // Keep the LLM's own closing reply when present. Never force slang overwrite.
+  const llmReply = input.assistantMessage?.trim();
+  let honestCloser =
+    llmReply && llmReply.length > 12
+      ? llmReply
+      : buildCloserMessage(profile);
+  // Closing means areaGuide is null: never claim we're dropping a neighborhood guide.
+  honestCloser = enforceFirstPersonVoice(honestCloser)
+    .replace(
+      /\b(?:dropping|showing|here(?:'?s| is)(?: a)?)\s+(?:a\s+)?(?:neighborhood|area)\s+guide\b[^.?!]*[.?!]?\s*/gi,
+      "",
+    )
+    .replace(/\b\d+-day\b/gi, (m) => {
+      // Don't invent trip lengths the user never stated.
+      const nights = profile.dates.nights;
+      if (nights && m === `${nights + 1}-day`) return m;
+      if (profile.dates.start && profile.dates.end) return m;
+      return "this trip";
+    })
+    .replace(/^(Got it,?\s*|Understood,?\s*|Noted,?\s*)/i, "");
+
+  return {
+    readyToBuild: true,
+    readyForApproval: true,
+    assistantMessage: stripEmDashes(honestCloser),
+    suggestions: closerSuggestionChips(true, profile),
+    tripBrief: buildTripBrief(profile),
+    profile,
+    patch,
+  };
+}
+
+async function localTurn(
   request: IntakeChatRequest,
   prior: TripProfile,
   fallbackReason: string | null = "local-heuristic",
-): IntakeChatResponse {
+): Promise<IntakeChatResponse> {
   const last = lastUserMessage(request.messages);
   const patch = extractProfilePatchFromText(last, prior);
-  const profile = mergeTripProfile(prior, patch);
+  let profile = mergeTripProfile(prior, patch);
   const missing = missingSearchFields(profile);
-  const searchReady = isSearchReady(profile);
-  const approved =
-    Boolean(request.forceApproval) ||
-    (searchReady && userSignalsApproval(last));
+  const userTurnCount = countUserTurns(request.messages);
 
-  if (approved && searchReady) {
-    const brief = buildTripBrief(profile);
+  const closed = applyHardClose({
+    request,
+    profile,
+    patch,
+    last,
+  });
+  profile = closed.profile;
+
+  if (closed.readyToBuild) {
     return {
-      assistantMessage:
-        "Brief is ready. Approve and I will search live flights, stays, and dates.",
+      assistantMessage: closed.assistantMessage,
       profile,
-      profilePatch: patch,
+      profilePatch: closed.patch,
       missingFields: missing,
       readyForApproval: true,
-      tripBrief: brief,
-      suggestions: contextChipsForBeat("lockin", profile),
+      readyToBuild: true,
+      tripBrief: closed.tripBrief,
+      suggestions: closed.suggestions,
+      areaGuide: null,
+      meta: {
+        usedLlm: false,
+        model: "local-heuristic",
+        tier: null,
+        fallbackReason,
+        latencyMs: 0,
+        costMicrocents: 0,
+      },
+    };
+  }
+
+  // Orient / refine area guide (re-show when user asks to adjust neighborhoods).
+  const guided = await attachAreaGuide(profile, null, false, last);
+  profile = guided.profile;
+  const mergedPatch = { ...closed.patch, ...guided.profilePatch };
+
+  const dest = profile.destination || profile.destinations[0] || "";
+  const count =
+    profile.attendees.travelerCount ||
+    profile.travelerMix?.travelerCount ||
+    0;
+  const refining = signalsAreaGuideRefine(last);
+
+  // Generic local orientation (no destination-hardcoded canned slang).
+  if (guided.areaGuide && (hasCloserEssentials(profile) || refining)) {
+    const crewLabel =
+      count >= 3
+        ? `a crew of ${count}`
+        : count === 2
+          ? "the two of you"
+          : count === 1
+            ? "you"
+            : "your crew";
+    const city = guided.areaGuide.city || dest || "town";
+    const message = stripEmDashes(
+      refining
+        ? `${guided.areaGuide.overview} Tap a ${city} base or tell me to take the wheel.`
+        : `${city}: ${guided.areaGuide.overview} Tap where you want your base for ${crewLabel}, or tell me to take the wheel.`,
+    );
+    return {
+      assistantMessage: message,
+      profile,
+      profilePatch: mergedPatch,
+      missingFields: missing,
+      readyForApproval: false,
+      readyToBuild: false,
+      tripBrief: hasCloserEssentials(profile) ? buildTripBrief(profile) : null,
+      suggestions: closerSuggestionChips(false),
+      areaGuide: guided.areaGuide,
+      meta: {
+        usedLlm: false,
+        model: "local-heuristic",
+        tier: null,
+        fallbackReason,
+        latencyMs: 0,
+        costMicrocents: 0,
+        modelsUsed: [],
+      },
+    };
+  }
+
+  // If essentials already exist on turn 1, show guide + lead CTA instead of logistics.
+  if (hasCloserEssentials(profile) && (userTurnCount <= 1 || refining)) {
+    const message = guided.areaGuide
+      ? stripEmDashes(
+          refining
+            ? `${guided.areaGuide.overview} Tap a base or tell me to take the wheel.`
+            : `${guided.areaGuide.overview} Tap where you want your base, or tell me to take the wheel.`,
+        )
+      : stripEmDashes(
+          `I have enough to build ${dest || "this trip"}. Want me to take the lead, or tweak one piece first?`,
+        );
+    return {
+      assistantMessage: message,
+      profile,
+      profilePatch: mergedPatch,
+      missingFields: missing,
+      readyForApproval: false,
+      readyToBuild: false,
+      tripBrief: buildTripBrief(profile),
+      suggestions: closerSuggestionChips(false),
+      areaGuide: guided.areaGuide,
       meta: {
         usedLlm: false,
         model: "local-heuristic",
@@ -1786,17 +2358,34 @@ function localTurn(
   }
 
   const next = nextQuestion(profile);
-  // Lead with the concierge beat. Do not echo the user or open with Got it / Noted.
-  const assistantMessage = stripEmDashes(next.message);
+  // Never stall on origin/budget/rooming micro-beats once closer essentials exist.
+  const beat =
+    hasCloserEssentials(profile) && (next.beat === "origin" || next.beat === "budget" || next.beat === "rooming")
+      ? ("lockin" as const)
+      : next.beat;
+  const assistantMessage =
+    beat === "lockin" && hasCloserEssentials(profile)
+      ? stripEmDashes(
+          guided.areaGuide
+            ? `${guided.areaGuide.overview} Tap a base or say you take the lead and I'll build it.`
+            : `I have the shape. Say you take the lead and I'll build it, or refine one piece.`,
+        )
+      : stripEmDashes(next.message);
 
   return {
     assistantMessage,
     profile,
-    profilePatch: patch,
+    profilePatch: mergedPatch,
     missingFields: missing,
     readyForApproval: false,
-    tripBrief: searchReady ? buildTripBrief(profile) : null,
-    suggestions: sanitizeSuggestionChips(next.suggestions, profile, next.beat),
+    readyToBuild: false,
+    tripBrief: hasCloserEssentials(profile) ? buildTripBrief(profile) : null,
+    suggestions: sanitizeSuggestionChips(
+      beat === "lockin" ? closerSuggestionChips(false) : next.suggestions,
+      profile,
+      beat,
+    ),
+    areaGuide: guided.areaGuide,
     meta: {
       usedLlm: false,
       model: "local-heuristic",
@@ -1808,9 +2397,7 @@ function localTurn(
   };
 }
 
-function stripEmDashes(text: string): string {
-  return text.replace(/\u2014/g, "-").replace(/\s{2,}/g, " ").trim();
-}
+export { stripEmDashes as sanitizeEmDashes };
 
 function tasteContextFromProfile(profile: TripProfile, text?: string) {
   const taste = buildTasteSlice({
@@ -1848,23 +2435,27 @@ function extractJsonObject(text: string): unknown | null {
 }
 
 function buildIntakePrompt(request: IntakeChatRequest, prior: TripProfile): string {
+  const userTurnCount = countUserTurns(request.messages);
   return JSON.stringify({
     messages: request.messages,
     profile: prior,
     forceApproval: Boolean(request.forceApproval),
+    userTurnCount,
     notes: [
-      "Speak like a sharp, well-traveled insider friend: warm, calm, confident, inferential.",
-      "HARD BAN: never open with Understood / Got it / Noted / Sounds great. Never echo or repeat the user's message. Never use brochure filler (large country with diverse experiences, offers something for everyone).",
-      "Be proactive: connect seasonal, cultural, and group-type dots immediately (Carnival in February Brazil with the boys, ski season, wedding logistics) without being asked.",
-      "Offer 2 concrete angles with an honest trade-off, then ask ONE sharp question that shapes the itinerary.",
+      "Sound like the sharpest friend who makes trips happen: punchy, confident, natural. Zero ChatGPT polish.",
+      "HARD BAN: Understood / Got it / Noted / Sounds great / immediately brings X to mind / is an incredible experience / classic Carnival night / vibrant / diverse experiences / offers something for everyone / whether you're looking for. Never echo the user.",
+      "Carnival in February with the boys => Rio. Ski season, wedding logistics: lock facts into concrete dates and places without stiff filler.",
+      "HARD BAN micro-logistics A-or-B: never ask cabs vs car service, same-night transitions vs dedicated nights, or Lapa vs Zona Sul as a binary.",
+      "Required to close: destination + rough dates + group vibe. Origin and budget are optional helpers, never blockers.",
+      `By Turn 2 close when essentials exist. HARD CAP Turn 3 (current userTurnCount=${userTurnCount}).`,
+      "When closing, set readyForApproval true. Write a natural close; if origin is TBD do not claim flights yet.",
+      "areaGuide for ANY city: 3-4 areas with real lat/lng, vibe, bestFor, stayStyle, photoQuery, plus whatsappPollOptions. Re-show a refined areaGuide when they ask to adjust neighborhoods.",
+      "Yearless months must become dates.label with year (February 2027), never bare February.",
       "NEVER re-ask for destination/group/vibe they already gave.",
-      "Never repeat a question the user skipped or moved past; advance to the next useful gap.",
-      "Lead with real destination trade-offs (neighborhoods, stay style, airports, pace).",
-      "Ask at most one focused concierge follow-up (or two tightly paired facts).",
+      "Never repeat a question the user skipped or moved past; advance or close.",
       "Keep replies to 2 to 3 crisp sentences. Zero long em dashes.",
-      "Return exactly 3 short chips that answer the question you just asked.",
+      "Return exactly 3 short chips. Prefer You take the lead / Build my trip once essentials exist.",
       "Once a destination is known, never return Lisbon / Mexico City / somewhere warm chips.",
-      "readyForApproval only when origin, destination, dates/length, travelers are known AND user signaled alignment (unless forceApproval).",
       "Never invent couples from a headcount. Never resolve yearless months into past dates.",
       "Lock friend-named places into userRecommendations; never drop them.",
       "Zero salesy language, zero artificial urgency, zero commission-driven bias.",
@@ -1873,7 +2464,7 @@ function buildIntakePrompt(request: IntakeChatRequest, prior: TripProfile): stri
   });
 }
 
-function finalizeLlmTurn(input: {
+async function finalizeLlmTurn(input: {
   request: IntakeChatRequest;
   prior: TripProfile;
   llmObject: IntakeLlmObject;
@@ -1882,33 +2473,54 @@ function finalizeLlmTurn(input: {
   fallbackReason?: string | null;
   latencyMs?: number;
   costMicrocents?: number;
-}): IntakeChatResponse {
+}): Promise<IntakeChatResponse> {
   const { request, prior, llmObject, model, tier } = input;
   const rawPatch = normalizeNullableProfilePatch(llmObject.profilePatch);
   const last = lastUserMessage(request.messages);
   const localPatch = extractProfilePatchFromText(last, prior);
-  const patch = sanitizeCouplesFromPatch(
+  let patch = sanitizeCouplesFromPatch(
     { ...localPatch, ...rawPatch },
     last,
   );
+  // Prefer a year-qualified local month label over a bare LLM "February".
+  if (
+    localPatch.dates?.label &&
+    /\b20\d{2}\b/.test(localPatch.dates.label) &&
+    patch.dates?.label &&
+    !/\b20\d{2}\b/.test(patch.dates.label)
+  ) {
+    patch = {
+      ...patch,
+      dates: { ...patch.dates, label: localPatch.dates.label },
+    };
+  }
   if (patch.dates?.start && patch.dates?.end) {
     const guarded = ensureFutureDateRange(patch.dates.start, patch.dates.end);
     patch.dates = {
       ...patch.dates,
       start: guarded.start,
       end: guarded.end,
-      label: syncDateLabelToRange(patch.dates.label, guarded.start),
+      label: ensureYearOnMonthLabel(patch.dates.label, {
+        start: guarded.start,
+      }),
     };
   } else if (patch.dates?.start) {
     const guarded = ensureFutureDateRange(patch.dates.start, patch.dates.start);
     patch.dates = {
       ...patch.dates,
       start: guarded.start,
-      label: syncDateLabelToRange(patch.dates.label, guarded.start),
+      label: ensureYearOnMonthLabel(patch.dates.label, {
+        start: guarded.start,
+      }),
+    };
+  } else if (patch.dates?.label) {
+    patch.dates = {
+      ...patch.dates,
+      label: ensureYearOnMonthLabel(patch.dates.label),
     };
   }
   const mergedPatch = mergeTripProfile(createEmptyTripProfile(), patch);
-  const profile = mergeTripProfile(prior, {
+  let profile = mergeTripProfile(prior, {
     ...patch,
     activities: mergedPatch.activities,
     origins: mergedPatch.origins,
@@ -1918,30 +2530,49 @@ function finalizeLlmTurn(input: {
   });
 
   const missing = missingSearchFields(profile);
-  const searchReady = isSearchReady(profile);
-  const readyForApproval =
-    searchReady &&
-    (Boolean(request.forceApproval) ||
-      llmObject.readyForApproval ||
-      userSignalsApproval(last));
-
-  const suggestions = sanitizeSuggestionChips(
-    llmObject.suggestions || [],
+  const closed = applyHardClose({
+    request,
     profile,
-  );
+    patch,
+    last,
+    assistantMessage: llmObject.assistantMessage,
+    suggestions: llmObject.suggestions,
+  });
+  profile = closed.profile;
+  patch = closed.patch;
+
+  const guided = closed.readyToBuild
+    ? { areaGuide: null as AreaGuideWithPhotos | null, profile, profilePatch: {} }
+    : await attachAreaGuide(
+        profile,
+        "areaGuide" in llmObject ? (llmObject as { areaGuide?: unknown }).areaGuide : null,
+        false,
+        last,
+      );
+  profile = guided.profile;
+  patch = { ...patch, ...guided.profilePatch };
 
   const fallbackReason = input.fallbackReason ?? null;
   const latencyMs = input.latencyMs ?? 0;
   logIntakeSuccess({ model, latencyMs, fallbackReason });
 
   return {
-    assistantMessage: stripEmDashes(llmObject.assistantMessage),
+    assistantMessage: closed.assistantMessage,
     profile,
     profilePatch: patch,
     missingFields: missing,
-    readyForApproval,
-    tripBrief: readyForApproval || searchReady ? buildTripBrief(profile) : null,
-    suggestions,
+    readyForApproval: closed.readyForApproval,
+    readyToBuild: closed.readyToBuild,
+    tripBrief: closed.tripBrief,
+    suggestions: closed.readyToBuild
+      ? closed.suggestions
+      : sanitizeSuggestionChips(
+          hasCloserEssentials(profile)
+            ? closerSuggestionChips(false)
+            : llmObject.suggestions || [],
+          profile,
+        ),
+    areaGuide: guided.areaGuide,
     meta: {
       usedLlm: true,
       model,
@@ -1983,7 +2614,7 @@ async function tryStructuredIntake(
     deadlineAt: startedAt + TOTAL_LLM_BUDGET_MS,
   });
   const llmObject = parseIntakeLlmObject(result.object);
-  return finalizeLlmTurn({
+  return await finalizeLlmTurn({
     request,
     prior,
     llmObject,
@@ -2015,7 +2646,7 @@ async function tryTextJsonFallback(
     system: [
       buildIntakeChatSystemPrompt(promptCtx),
       "Return a single JSON object only (no markdown) with keys:",
-      'assistantMessage (string), profilePatch (object with nullable fields), suggestions (string[]), readyForApproval (boolean).',
+      "assistantMessage (string), profilePatch (object with nullable fields), suggestions (string[]), readyForApproval (boolean), areaGuide (object|null).",
       "If you cannot fill a field, use null. Never use long em dashes.",
     ].join("\n"),
     prompt: buildIntakePrompt(request, prior),
@@ -2031,24 +2662,35 @@ async function tryTextJsonFallback(
     // Conversational text without JSON: keep the reply, merge local extraction.
     const last = lastUserMessage(request.messages);
     const localPatch = extractProfilePatchFromText(last, prior);
-    const profile = mergeTripProfile(prior, localPatch);
+    let profile = mergeTripProfile(prior, localPatch);
     const missing = missingSearchFields(profile);
-    const searchReady = isSearchReady(profile);
+    const closed = applyHardClose({
+      request,
+      profile,
+      patch: localPatch,
+      last,
+      assistantMessage: result.text,
+    });
+    profile = closed.profile;
+    const guided = closed.readyToBuild
+      ? { areaGuide: null as AreaGuideWithPhotos | null, profilePatch: {} }
+      : await attachAreaGuide(profile, null, false, last);
+    profile = mergeTripProfile(profile, guided.profilePatch);
     logIntakeSuccess({
       model: result.model,
       latencyMs: result.latencyMs,
       fallbackReason,
     });
     return {
-      assistantMessage: stripEmDashes(result.text),
+      assistantMessage: closed.assistantMessage,
       profile,
-      profilePatch: localPatch,
+      profilePatch: { ...closed.patch, ...guided.profilePatch },
       missingFields: missing,
-      readyForApproval:
-        searchReady &&
-        (Boolean(request.forceApproval) || userSignalsApproval(last)),
-      tripBrief: searchReady ? buildTripBrief(profile) : null,
-      suggestions: sanitizeSuggestionChips([], profile),
+      readyForApproval: closed.readyForApproval,
+      readyToBuild: closed.readyToBuild,
+      tripBrief: closed.tripBrief,
+      suggestions: closed.suggestions,
+      areaGuide: guided.areaGuide,
       meta: {
         usedLlm: true,
         model: result.model,
@@ -2061,7 +2703,7 @@ async function tryTextJsonFallback(
   }
 
   const llmObject = parseIntakeLlmObject(parsed);
-  return finalizeLlmTurn({
+  return await finalizeLlmTurn({
     request,
     prior,
     llmObject,
@@ -2071,6 +2713,405 @@ async function tryTextJsonFallback(
     latencyMs: result.latencyMs,
     costMicrocents: result.costMicrocents,
   });
+}
+
+/**
+ * Prefer local explicit calendar dates over an LLM mid-month overwrite.
+ * Prefer local recommendations / roster when LLM returns junk.
+ */
+function mergeExtractWithLocal(
+  localPatch: Partial<TripProfile>,
+  extractPatch: Partial<TripProfile>,
+  last: string,
+  prior: TripProfile = createEmptyTripProfile(),
+): Partial<TripProfile> {
+  const combined = sanitizeCouplesFromPatch(
+    { ...localPatch, ...extractPatch },
+    last,
+  );
+
+  // Explicit local dates always win over fuzzy LLM mid-month.
+  const localExplicit =
+    Boolean(localPatch.dates?.start && localPatch.dates?.end) &&
+    Boolean(parseNaturalMonthDayRange(last, new Date().toISOString().slice(0, 10)) ||
+      /\d{4}-\d{2}-\d{2}/.test(last));
+  if (localExplicit && localPatch.dates) {
+    combined.dates = {
+      ...(combined.dates || {}),
+      ...localPatch.dates,
+    };
+  }
+
+  // Never keep "[object Object]" recommendations.
+  const recs = normalizeRecommendationList(
+    combined.userRecommendations ??
+      extractPatch.userRecommendations ??
+      localPatch.userRecommendations,
+  );
+  if (recs.length) combined.userRecommendations = recs;
+  else delete combined.userRecommendations;
+
+  // Clean guest names ("Maia are" -> "Maia"); drop ALL synthetic placeholders.
+  if (combined.guestRoster?.length) {
+    combined.guestRoster = combined.guestRoster
+      .map((g) => ({
+        ...g,
+        name: cleanGuestName(g.name),
+        partnerName: g.partnerName
+          ? cleanGuestName(g.partnerName)
+          : g.partnerName,
+      }))
+      .filter(
+        (g) =>
+          g.name &&
+          !isPlaceholderGuestName(g.name) &&
+          !(g.partnerName && isPlaceholderGuestName(g.partnerName)),
+      );
+    if (!combined.guestRoster.length) delete combined.guestRoster;
+  }
+
+  // Preserve prior couples when a later extract zeros them.
+  if (
+    (prior.attendees?.couples || 0) > 0 &&
+    combined.attendees &&
+    (combined.attendees.couples == null || combined.attendees.couples === 0) &&
+    !/\b0\s+couples?\b|\bno couples?\b/i.test(last)
+  ) {
+    combined.attendees = {
+      ...combined.attendees,
+      couples: prior.attendees.couples,
+    };
+  }
+
+  return combined;
+}
+
+/** Parallel extract + voice (+ early shaping) intake turn. */
+async function runParallelIntakeRoles(
+  request: IntakeChatRequest,
+  prior: TripProfile,
+  startedAt: number,
+): Promise<IntakeChatResponse> {
+  const deadlineAt = startedAt + TOTAL_LLM_BUDGET_MS;
+  const last = lastUserMessage(request.messages);
+  const modelsUsed: RoleTelemetry[] = [];
+
+  // Kick shaping as early as possible once a destination is known, in
+  // parallel with extract + voice, so Area Guide turns finish in ~3-6s.
+  const localEarly = extractProfilePatchFromText(last, prior);
+  const earlyDest =
+    prior.destination ||
+    prior.destinations[0] ||
+    localEarly.destination ||
+    localEarly.destinations?.[0] ||
+    "";
+  const alreadyOriented = Boolean(prior.orientedCity);
+  const earlyRefine =
+    signalsExplicitAreaGuideRequest(last) || signalsAreaGuideRefine(last);
+  const wantEarlyShape =
+    Boolean(earlyDest) &&
+    remainingLlmBudgetMs(startedAt) > 500 &&
+    (!alreadyOriented || earlyRefine) &&
+    !signalsTakeTheLead(last) &&
+    !userSignalsApproval(last);
+
+  const shapingPromise = wantEarlyShape
+    ? runShapingRole({
+        destination: earlyDest,
+        userText: last,
+        areaFocus: null,
+        deadlineAt,
+      })
+    : null;
+
+  // 1) extract + voice (+ optional early shaping) in parallel
+  const [extractResult, voiceResult, earlyShaping] = await Promise.all([
+    runExtractRole({
+      messages: request.messages,
+      prior,
+      deadlineAt,
+    }),
+    runVoiceRole({
+      messages: request.messages,
+      prior,
+      deadlineAt,
+    }),
+    shapingPromise,
+  ]);
+  modelsUsed.push(extractResult.telemetry, voiceResult.telemetry);
+  if (earlyShaping) modelsUsed.push(earlyShaping.telemetry);
+
+  const localPatch = localEarly;
+  const extractPatch = extractResult.object
+    ? extractObjectToPatch(extractResult.object)
+    : {};
+  let patch = mergeExtractWithLocal(localPatch, extractPatch, last, prior);
+
+  // Guard dates.
+  if (patch.dates?.start && patch.dates?.end) {
+    const guarded = ensureFutureDateRange(patch.dates.start, patch.dates.end);
+    patch.dates = {
+      ...patch.dates,
+      start: guarded.start,
+      end: guarded.end,
+      label: ensureYearOnMonthLabel(patch.dates.label, {
+        start: guarded.start,
+      }),
+    };
+  } else if (patch.dates?.label) {
+    patch.dates = {
+      ...patch.dates,
+      label: ensureYearOnMonthLabel(patch.dates.label),
+    };
+  }
+
+  // Persist chosen neighborhood from "Base us in X" / confirm / voice focus.
+  {
+    const fromText = extractPreferredAreaFromText(last);
+    const fromFocus =
+      voiceResult.object?.areaFocus &&
+      (signalsNeighborhoodOrStayConfirm(last) ||
+        voiceResult.object.readyToBuild ||
+        /\bbase us in\b/i.test(last))
+        ? voiceResult.object.areaFocus
+        : null;
+    const preferred = fromText || fromFocus || null;
+    if (preferred) {
+      patch = { ...patch, preferredArea: preferred };
+    }
+  }
+
+  let profile = mergeTripProfile(prior, patch);
+  // Never clobber previously extracted couples on later turns.
+  if (
+    (prior.attendees?.couples || 0) > 0 &&
+    (profile.attendees?.couples || 0) === 0 &&
+    !/\b0\s+couples?\b|\bno couples?\b/i.test(last)
+  ) {
+    profile = mergeTripProfile(profile, {
+      attendees: {
+        ...profile.attendees,
+        couples: prior.attendees.couples,
+        travelerCount:
+          profile.travelerMix?.travelerCount ||
+          profile.attendees.travelerCount ||
+          prior.attendees.travelerCount,
+        childrenAges: profile.attendees.childrenAges || [],
+      },
+    });
+    if (profile.travelerMix && prior.travelerMix) {
+      profile = mergeTripProfile(profile, {
+        travelerMix: {
+          ...profile.travelerMix,
+          couples: Math.max(
+            profile.travelerMix.couples,
+            prior.travelerMix.couples,
+          ),
+        },
+      });
+    }
+  }
+
+  // Sync attendees <-> travelerMix on every turn (counts + couple/solo/shared).
+  {
+    const mix = profile.travelerMix;
+    const att = profile.attendees;
+    const couples = mix?.couples ?? att.couples ?? 0;
+    const solos = mix?.solos ?? att.solos ?? 0;
+    const shared = mix?.shared ?? att.shared ?? 0;
+    const synced = computeTravelerMix({
+      couples,
+      solos,
+      shared,
+      travelerCount:
+        mix?.travelerCount ||
+        att.travelerCount ||
+        couples * 2 + solos + shared ||
+        undefined,
+    });
+    if (synced.travelerCount > 0) {
+      profile = mergeTripProfile(profile, {
+        travelerMix: synced,
+        attendees: {
+          ...att,
+          couples: synced.couples,
+          solos: synced.solos,
+          shared: synced.shared,
+          travelerCount: synced.travelerCount,
+          childrenAges: att.childrenAges || [],
+        },
+      });
+      patch = {
+        ...patch,
+        travelerMix: synced,
+        attendees: {
+          ...(patch.attendees || att),
+          couples: synced.couples,
+          solos: synced.solos,
+          shared: synced.shared,
+          travelerCount: synced.travelerCount,
+          childrenAges: att.childrenAges || [],
+        },
+      };
+    }
+  }
+
+  // Drop leftover placeholder roster entries.
+  if (profile.guestRoster?.length) {
+    const cleaned = profile.guestRoster.filter(
+      (g) => g.name && !isPlaceholderGuestName(g.name),
+    );
+    if (cleaned.length !== profile.guestRoster.length) {
+      profile = { ...profile, guestRoster: cleaned };
+      patch = { ...patch, guestRoster: cleaned };
+    }
+  }
+
+  const voice = voiceResult.object;
+  const voiceReady = Boolean(voice?.readyToBuild);
+  const takeLead =
+    signalsTakeTheLead(last) || userSignalsApproval(last);
+  const explicitGuideAsk = earlyRefine;
+  // Never shape when closing / take-the-lead; don't re-shape unless first
+  // orientation or an explicit redraw/compare request.
+  const showGuide =
+    !voiceReady &&
+    !takeLead &&
+    (explicitGuideAsk ||
+      (!alreadyOriented &&
+        (Boolean(voice?.showAreaGuide) ||
+          Boolean(profile.destination || profile.destinations[0]))));
+
+  // 2) use early shaping result, or start shaping now if destination just landed.
+  let llmGuide: unknown = null;
+  if (showGuide) {
+    if (earlyShaping?.ok && earlyShaping.object) {
+      llmGuide = earlyShaping.object;
+    } else if (
+      !earlyShaping &&
+      remainingLlmBudgetMs(startedAt) > 500
+    ) {
+      const dest =
+        profile.destination || profile.destinations[0] || "";
+      if (dest) {
+        const shaping = await runShapingRole({
+          destination: dest,
+          userText: last,
+          areaFocus: voice?.areaFocus,
+          deadlineAt,
+        });
+        modelsUsed.push(shaping.telemetry);
+        if (shaping.ok && shaping.object) {
+          llmGuide = shaping.object;
+        }
+      }
+    }
+  }
+
+  const closed = applyHardClose({
+    request,
+    profile,
+    patch,
+    last,
+    assistantMessage: voice?.reply,
+    suggestions: voice?.suggestions,
+  });
+  profile = closed.profile;
+  patch = closed.patch;
+
+  const guided = closed.readyToBuild
+    ? {
+        areaGuide: null as AreaGuideWithPhotos | null,
+        profile,
+        profilePatch: {} as Partial<TripProfile>,
+      }
+    : await attachAreaGuide(profile, llmGuide, false, last);
+  profile = guided.profile;
+  patch = { ...patch, ...guided.profilePatch };
+
+  const usedLlm = extractResult.ok || voiceResult.ok;
+  const costMicrocents = modelsUsed.reduce(
+    (sum, t) => sum + Math.round(t.costCents * 10_000),
+    0,
+  );
+  const latencyMs = Date.now() - startedAt;
+  const primaryModel =
+    voiceResult.ok
+      ? voiceResult.model
+      : extractResult.ok
+        ? extractResult.model
+        : "local-heuristic";
+
+  if (!usedLlm) {
+    // Both roles failed: fall back to local heuristic with any extract we got.
+    const local = await localTurn(
+      request,
+      prior,
+      [
+        extractResult.error ? `extract-failed: ${extractResult.error}` : null,
+        voiceResult.error ? `voice-failed: ${voiceResult.error}` : null,
+      ]
+        .filter(Boolean)
+        .join("; ") || "roles-failed",
+    );
+    return {
+      ...local,
+      meta: {
+        ...local.meta,
+        modelsUsed,
+        costMicrocents: (local.meta.costMicrocents || 0) + costMicrocents,
+        latencyMs,
+      },
+    };
+  }
+
+  // If voice failed but extract worked, synthesize a short local reply.
+  let assistantMessage = closed.assistantMessage;
+  if (!voice?.reply) {
+    if (closed.readyToBuild) {
+      assistantMessage = buildCloserMessage(profile);
+    } else if (guided.areaGuide) {
+      assistantMessage = stripEmDashes(
+        `${guided.areaGuide.overview} Tap a base or tell me to take the wheel.`,
+      );
+    }
+  }
+
+  logIntakeSuccess({
+    model: primaryModel,
+    latencyMs,
+    fallbackReason: usedLlm
+      ? null
+      : "partial-roles",
+  });
+
+  return {
+    assistantMessage: stripEmDashes(enforceFirstPersonVoice(assistantMessage)),
+    profile,
+    profilePatch: patch,
+    missingFields: missingSearchFields(profile),
+    readyForApproval: closed.readyForApproval,
+    readyToBuild: closed.readyToBuild,
+    tripBrief: closed.tripBrief,
+    suggestions: closed.readyToBuild
+      ? closed.suggestions.filter((s) => !isBadSuggestionChip(s))
+      : sanitizeSuggestionChips(
+          voice?.suggestions?.length
+            ? voice.suggestions
+            : closerSuggestionChips(false, profile),
+          profile,
+        ),
+    areaGuide: guided.areaGuide,
+    meta: {
+      usedLlm: true,
+      model: primaryModel,
+      tier: "structured",
+      fallbackReason: null,
+      latencyMs,
+      costMicrocents,
+      modelsUsed,
+    },
+  };
 }
 
 /** Run one intake-chat turn. */
@@ -2086,54 +3127,21 @@ export async function runIntakeChatTurn(
   }
 
   const startedAt = Date.now();
-  let structuredFailureReason: string | null = null;
   try {
-    return await tryStructuredIntake(request, prior, startedAt);
+    return await runParallelIntakeRoles(request, prior, startedAt);
   } catch (err) {
-    structuredFailureReason = sanitizeErrorMessage(err);
+    const reason = sanitizeErrorMessage(err);
     console.error(
-      "[intake-chat] structured LLM failed:",
-      structuredFailureReason,
-      err instanceof Error ? err.message : err,
-    );
-  }
-
-  // Leave headroom for local-heuristic rather than burning into Vercel's 60s.
-  if (remainingLlmBudgetMs(startedAt) < 250) {
-    return localTurn(
-      request,
-      prior,
-      structuredFailureReason
-        ? `structured-failed: ${structuredFailureReason}; budget-exhausted`
-        : "budget-exhausted",
-    );
-  }
-
-  try {
-    return await tryTextJsonFallback(
-      request,
-      prior,
-      structuredFailureReason || "structured-failed",
-      startedAt,
-    );
-  } catch (err) {
-    const textFailureReason = sanitizeErrorMessage(err);
-    console.error(
-      "[intake-chat] fast text JSON fallback failed:",
-      textFailureReason,
+      "[intake-chat] parallel roles failed:",
+      reason,
       err instanceof Error ? err.message : err,
     );
     return localTurn(
       request,
       prior,
-      [
-        structuredFailureReason
-          ? `structured-failed: ${structuredFailureReason}`
-          : null,
-        `text-fallback-failed: ${textFailureReason}`,
-      ]
-        .filter(Boolean)
-        .join("; ") || "local-heuristic",
+      remainingLlmBudgetMs(startedAt) < 250
+        ? `roles-failed: ${reason}; budget-exhausted`
+        : `roles-failed: ${reason}`,
     );
   }
 }

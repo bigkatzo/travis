@@ -6,6 +6,7 @@ import {
   microcentsToDisplayCents,
   MICROCENTS_PER_CENT,
   MICROCENTS_PER_USD,
+  MODEL_TOKEN_RATES,
   normalizeTokenUsage,
   usdToMicrocents,
 } from "./metering";
@@ -50,6 +51,33 @@ describe("extractGatewayCostUsd", () => {
 });
 
 describe("token estimate + microcents", () => {
+  it("publishes exact Claude / GPT intake pricing rows", () => {
+    expect(MODEL_TOKEN_RATES["anthropic/claude-sonnet-4.6"]).toEqual({
+      inputPerMillionUsd: 3,
+      outputPerMillionUsd: 15,
+    });
+    expect(MODEL_TOKEN_RATES["anthropic/claude-sonnet-4.5"]).toEqual({
+      inputPerMillionUsd: 3,
+      outputPerMillionUsd: 15,
+    });
+    expect(MODEL_TOKEN_RATES["anthropic/claude-sonnet-5.6"]).toEqual({
+      inputPerMillionUsd: 2,
+      outputPerMillionUsd: 10,
+    });
+    expect(MODEL_TOKEN_RATES["anthropic/claude-haiku-4.5"]).toEqual({
+      inputPerMillionUsd: 1,
+      outputPerMillionUsd: 5,
+    });
+    expect(MODEL_TOKEN_RATES["openai/gpt-4.1"]).toEqual({
+      inputPerMillionUsd: 2,
+      outputPerMillionUsd: 8,
+    });
+    expect(MODEL_TOKEN_RATES["openai/gpt-5.4"]).toEqual({
+      inputPerMillionUsd: 2.5,
+      outputPerMillionUsd: 15,
+    });
+  });
+
   it("estimates gpt-4o-mini from tokens", () => {
     // 1M in @ $0.15 + 1M out @ $0.60 = $0.75 for 1M/1M → scale down
     const usd = estimateTokenCostUsd("openai/gpt-4o-mini", {

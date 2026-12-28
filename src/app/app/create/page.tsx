@@ -11,9 +11,11 @@ import {
   TravisChatThread,
   type TravisChatThreadMessage,
 } from "@/components/travis-chat";
+import { AreaGuideCard } from "@/components/create-trip/AreaGuideCard";
 import { AnonCreditGateCard } from "@/components/create-trip/AnonCreditGateCard";
 import { CreateLoginGate } from "@/components/create-trip/CreateLoginGate";
 import { TripBriefApprovalCard } from "@/components/create-trip/TripBriefApprovalCard";
+import type { AreaGuideWithPhotos } from "@/lib/ai/area-guide";
 import { useDemoStore } from "@/lib/demo-store";
 import {
   createEmptyTripProfile,
@@ -92,6 +94,10 @@ export default function CreateTripPage() {
   const [beat, setBeat] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [chipSuggestions, setChipSuggestions] = useState<string[]>([]);
+  const [areaGuide, setAreaGuide] = useState<AreaGuideWithPhotos | null>(null);
+  const [areaGuideMessageId, setAreaGuideMessageId] = useState<string | null>(
+    null,
+  );
   const [creditGated, setCreditGated] = useState(false);
   const [turnError, setTurnError] = useState(false);
   const resumeHandled = useRef(false);
@@ -156,19 +162,46 @@ export default function CreateTripPage() {
       setProfile(turn.profile);
       setCreditGated(false);
 
+      const nextGuide =
+        (turn.areaGuide as AreaGuideWithPhotos | null | undefined) || null;
+      const assistantId = `a_${Date.now()}`;
       const assistantMsg: TravisChatThreadMessage = {
         role: "assistant",
         content: turn.assistantMessage,
-        id: `a_${Date.now()}`,
+        id: assistantId,
       };
       setMessages([...nextMessages, assistantMsg]);
+      if (nextGuide) {
+        setAreaGuide(nextGuide);
+        setAreaGuideMessageId(assistantId);
+      }
       // Replace chips only after the new assistant reply lands.
       setChipSuggestions(
         Array.isArray(turn.suggestions) ? turn.suggestions.slice(0, 3) : [],
       );
 
-      if (turn.readyForApproval && turn.tripBrief) {
+      const readyToBuild = Boolean(
+        turn.readyToBuild || (turn.readyForApproval && turn.tripBrief),
+      );
+      if (readyToBuild && turn.tripBrief) {
         setBrief(turn.tripBrief);
+        setAreaGuide(null);
+        setAreaGuideMessageId(null);
+        // Decisive closer: skip endless brief looping and build immediately.
+        if (turn.readyToBuild) {
+          if (!isAuthenticated) {
+            persistDraft("create_trip", {
+              messages: [...nextMessages, assistantMsg],
+              profile: turn.profile,
+              brief: turn.tripBrief,
+            });
+            setBeat(0);
+            setStep("login_gate");
+            return;
+          }
+          await finishCreateTrip(turn.tripBrief);
+          return;
+        }
         setStep("brief");
       } else {
         setBrief(turn.tripBrief);
@@ -228,6 +261,8 @@ export default function CreateTripPage() {
     setRaw("");
     setComposer("");
     setChipSuggestions([]);
+    setAreaGuide(null);
+    setAreaGuideMessageId(null);
     setCreditGated(false);
     setTurnError(false);
     failedTurn.current = null;
@@ -450,8 +485,8 @@ export default function CreateTripPage() {
     .find((m) => m.role === "assistant");
 
   return (
-    <div className="app-signin-shell flex min-h-dvh flex-col px-4 pb-6 pt-5 sm:px-6">
-      <div className="mx-auto flex w-full max-w-[440px] flex-1 flex-col lg:max-w-[480px] lg:pt-8">
+    <div className="app-signin-shell flex h-[100dvh] min-h-[100dvh] flex-col overflow-hidden px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-5 sm:px-6">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-[440px] flex-1 flex-col lg:max-w-[480px] lg:pt-8">
         <button
           type="button"
           className="mb-4 self-start text-[15px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
@@ -470,6 +505,8 @@ export default function CreateTripPage() {
               setProfile(createEmptyTripProfile());
               setBrief(null);
               setChipSuggestions([]);
+              setAreaGuide(null);
+              setAreaGuideMessageId(null);
               setCreditGated(false);
               setError(null);
               return;
@@ -504,7 +541,28 @@ export default function CreateTripPage() {
             transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
           >
             <TravisChatThread
-              messages={messages}
+              messages={messages.map((m) =>
+                m.id &&
+                m.id === areaGuideMessageId &&
+                areaGuide &&
+                m.role === "assistant"
+                  ? {
+                      ...m,
+                      inlineCard: (
+                        <AreaGuideCard
+                          guide={areaGuide}
+                          disabled={drafting || creditGated}
+                          onSelectArea={(areaName) => {
+                            void onChatSend(`Base us in ${areaName}`);
+                          }}
+                          onTakeTheLead={() => {
+                            void onChatSend("You take the lead");
+                          }}
+                        />
+                      ),
+                    }
+                  : m,
+              )}
               drafting={drafting}
               composerValue={composer}
               onComposerChange={setComposer}

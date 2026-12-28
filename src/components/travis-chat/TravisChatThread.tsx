@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { Travis } from "@/components/travis/Travis";
 import type {
   IntakeChatMessage,
@@ -15,6 +15,8 @@ import { TravisChatComposer } from "./TravisChatComposer";
 
 export type TravisChatThreadMessage = IntakeChatMessage & {
   id?: string;
+  /** Optional inline render slot under an assistant bubble. */
+  inlineCard?: ReactNode;
 };
 
 type Props = {
@@ -32,10 +34,10 @@ type Props = {
   /** Hide the sticky composer (e.g. blueprint preview above a card). */
   hideComposer?: boolean;
   /** Optional footer slot (e.g. Skip to plan). */
-  footer?: React.ReactNode;
+  footer?: ReactNode;
   className?: string;
   /** Optional external composer input ref for gesture-time focus. */
-  composerInputRef?: React.RefObject<HTMLTextAreaElement | null>;
+  composerInputRef?: RefObject<HTMLTextAreaElement | null>;
 };
 
 const NEAR_BOTTOM_PX = 96;
@@ -110,7 +112,9 @@ export function TravisChatThread({
             role={m.role}
             content={m.content}
             expression={m.role === "assistant" ? "celebrating" : undefined}
-          />
+          >
+            {m.role === "assistant" ? m.inlineCard : null}
+          </TravisChatBubble>
         ))}
 
         {drafting ? (
@@ -146,7 +150,7 @@ export function TravisChatThread({
       </div>
 
       {!hideComposer || footer ? (
-        <div className="shrink-0 space-y-2 pt-1">
+        <div className="shrink-0 space-y-2 pb-[max(1rem,env(safe-area-inset-bottom))] pt-1">
           {!drafting ? footer : null}
           {!hideComposer ? (
             <TravisChatComposer

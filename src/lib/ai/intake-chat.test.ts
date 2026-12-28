@@ -42,7 +42,8 @@ describe("TripProfile extraction", () => {
     expect(patch.destination).toBeUndefined();
     expect(patch.destinations || []).toHaveLength(0);
     expect(patch.vibe).toBe("chill_beach");
-    expect(patch.attendees?.travelerCount).toBe(4);
+    // "with 4 friends" includes the speaker => 5 travelers.
+    expect(patch.attendees?.travelerCount).toBe(5);
     expect(patch.audience).toBe("friends");
   });
 
@@ -147,6 +148,17 @@ describe("intake local voice", () => {
       /large country with diverse experiences|offers something for everyone/i,
     );
     expect(turn.profile.dates?.start).toMatch(/^2027-02-/);
+    expect(turn.profile.dates?.label).toMatch(/2027/);
+    expect(turn.profile.dates?.label).not.toBe("February");
+    expect(turn.profile.destination?.toLowerCase()).toMatch(/rio/);
+    expect(turn.assistantMessage).not.toContain("\u2014");
+    expect(turn.assistantMessage).not.toMatch(
+      /immediately brings|incredible experience|Understood|Got it|Noted/i,
+    );
+    expect(turn.assistantMessage.toLowerCase()).toMatch(/carnival|rio/);
+    expect(turn.readyToBuild).toBe(false);
+    expect(turn.areaGuide?.city.toLowerCase()).toMatch(/rio/);
+    expect(turn.areaGuide?.whatsappPollOptions?.length).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -351,7 +363,8 @@ describe("readyForApproval gating", () => {
     const first = await runIntakeChatTurn({
       messages: [{ role: "user", content: "We want to ski with 6 friends" }],
     });
-    expect(first.profile.attendees.travelerCount).toBe(6);
+    // "with 6 friends" includes the speaker => 7 travelers.
+    expect(first.profile.attendees.travelerCount).toBe(7);
     expect(first.readyForApproval).toBe(false);
 
     const second = await runIntakeChatTurn({

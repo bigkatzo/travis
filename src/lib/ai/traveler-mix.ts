@@ -54,6 +54,32 @@ function slugId(name: string): string {
   return `guest:${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "traveler"}`;
 }
 
+function allShareSoon(lower: string): boolean {
+  return /\b(?:we(?:'re| are)? (?:all )?shar(?:e|ing)|everyone (?:can )?shar(?:e|ing)|the rest(?: of us)? (?:can )?shar(?:e|ing)|all sharing|don't mind sharing|hostels?|chalet|bunks?)\b/i.test(
+    lower,
+  );
+}
+
+/**
+ * Synthetic names the model must never invent into the roster.
+ * Covers User2, Partner1, Guest 3, Couple1Partner, adult4, member1, etc.
+ */
+const PLACEHOLDER_GUEST_RE =
+  /^(user|partner|guest|friend|couple|solo|shared|traveler|traveller|person|adult|member|captain|someone|you|me)(?:\s*\d+)?$/i;
+
+export function isPlaceholderGuestName(name: string): boolean {
+  const trimmed = name.trim();
+  if (!trimmed) return true;
+  if (PLACEHOLDER_GUEST_RE.test(trimmed)) return true;
+  const compact = trimmed.replace(/\s+/g, "");
+  if (/^(user|partner|guest|friend|couple|solo|shared|traveler|traveller|person|adult|member)\d+$/i.test(compact)) {
+    return true;
+  }
+  if (/partner\d/i.test(compact) || /couple\d/i.test(compact)) return true;
+  if (/^couple\d*partner\d*$/i.test(compact)) return true;
+  return false;
+}
+
 export function emptyTravelerMix(): TravelerMix {
   return {
     couples: 0,
@@ -68,16 +94,63 @@ export function emptyTravelerMix(): TravelerMix {
   };
 }
 
+/**
+ * Normalize mix so couples*2 + solos + shared never invents extra people.
+ * When couples*2 + solos already equals travelerCount, shared MUST be 0.
+ */
+export function normalizeTravelerCounts(input: {
+  couples?: number;
+  solos?: number;
+  shared?: number;
+  travelerCount?: number;
+}): { couples: number; solos: number; shared: number; travelerCount: number } {
+  let couples = Math.max(0, Math.floor(input.couples || 0));
+  let solos = Math.max(0, Math.floor(input.solos || 0));
+  let shared = Math.max(0, Math.floor(input.shared || 0));
+  const accounted = couples * 2 + solos;
+  const hinted =
+    typeof input.travelerCount === "number" && input.travelerCount > 0
+      ? Math.floor(input.travelerCount)
+      : 0;
+
+  if (hinted > 0 && accounted === hinted) {
+    // Complete couple/solo breakdown (e.g. 3*2+2=8) — never invent shared.
+    shared = 0;
+  } else if (hinted > 0 && accounted > hinted) {
+    // Prefer the explicit couple/solo breakdown; drop shared overflow.
+    shared = 0;
+  } else if (
+    hinted > 0 &&
+    accounted < hinted &&
+    (couples > 0 || solos > 0)
+  ) {
+    // Partial couple/solo breakdown: remaining people are shared.
+    shared = hinted - accounted;
+  } else if (
+    hinted > 0 &&
+    accounted === 0 &&
+    shared === 0
+  ) {
+    // Headcount-only (e.g. "6 of us") — do NOT invent a shared bucket yet.
+    return { couples: 0, solos: 0, shared: 0, travelerCount: hinted };
+  }
+
+  const travelerCount = couples * 2 + solos + shared || hinted;
+  return { couples, solos, shared, travelerCount };
+}
+
 /** Compute mix + room labels from counts. */
 export function computeTravelerMix(input: {
   couples?: number;
   solos?: number;
   shared?: number;
+  travelerCount?: number;
 }): TravelerMix {
-  const couples = Math.max(0, Math.floor(input.couples || 0));
-  const solos = Math.max(0, Math.floor(input.solos || 0));
-  const shared = Math.max(0, Math.floor(input.shared || 0));
-  const travelerCount = couples * 2 + solos + shared;
+  const normalized = normalizeTravelerCounts(input);
+  const couples = normalized.couples;
+  const solos = normalized.solos;
+  const shared = normalized.shared;
+  const travelerCount = normalized.travelerCount;
   const expenseUnits = couples + solos + shared;
   const privateRooms = couples + solos;
   const sharedSpots = shared;
@@ -183,10 +256,12 @@ export function mergeGuestRoster(
   patch: GuestRosterEntry[] = [],
 ): GuestRosterEntry[] {
   const byName = new Map<string, GuestRosterEntry>();
-  for (const g of base) {
-    byName.set(g.name.toLowerCase(), { ...g });
-  }
-  for (const g of patch) {
+  for (const raw of [...base, ...patch]) {
+    if (!raw.name || isPlaceholderGuestName(raw.name)) continue;
+    const g: GuestRosterEntry =
+      raw.partnerName && isPlaceholderGuestName(raw.partnerName)
+        ? { ...raw, partnerName: undefined }
+        : raw;
     const key = g.name.toLowerCase();
     const prior = byName.get(key);
     byName.set(key, prior ? { ...prior, ...g, id: prior.id || g.id } : { ...g });
@@ -213,6 +288,10 @@ export function extractGuestRosterFromText(
   const found: GuestRosterEntry[] = [];
   const push = (entry: GuestRosterEntry) => {
     if (!entry.name || entry.name.length < 2) return;
+    if (isPlaceholderGuestName(entry.name)) return;
+    if (entry.partnerName && isPlaceholderGuestName(entry.partnerName)) {
+      entry = { ...entry, partnerName: undefined };
+    }
     if (found.some((f) => f.name.toLowerCase() === entry.name.toLowerCase())) {
       return;
     }
@@ -233,17 +312,24 @@ export function extractGuestRosterFromText(
       "g",
     ),
   ];
+  const cleanName = (name: string) =>
+    name
+      .trim()
+      .replace(/\s+(?:are|is|and|with|wants?|needs?)$/i, "")
+      .replace(/[.,!;:]+$/g, "")
+      .trim();
+
   for (const re of couplePatterns) {
     let m: RegExpExecArray | null;
     while ((m = re.exec(raw)) !== null) {
-      const a = m[1]!.trim();
-      const b = m[2]!.trim();
-      if (/^(the|rest|us|we|they|everyone)$/i.test(a)) continue;
+      const a = cleanName(m[1]!);
+      const b = cleanName(m[2]!);
+      if (!a || /^(the|rest|us|we|they|everyone)$/i.test(a)) continue;
       push({
         id: slugId(a),
         name: a,
         travelerType: "couple",
-        partnerName: b,
+        partnerName: b || undefined,
       });
     }
   }
@@ -254,7 +340,7 @@ export function extractGuestRosterFromText(
   );
   let soloMatch: RegExpExecArray | null;
   while ((soloMatch = soloRe.exec(raw)) !== null) {
-    const name = (soloMatch[1] || soloMatch[2] || "").trim();
+    const name = cleanName(soloMatch[1] || soloMatch[2] || "");
     if (!name || /^(the|rest|us|we)$/i.test(name)) continue;
     push({ id: slugId(name), name, travelerType: "solo" });
   }
@@ -265,8 +351,9 @@ export function extractGuestRosterFromText(
   );
   let sharedMatch: RegExpExecArray | null;
   while ((sharedMatch = sharedNamed.exec(raw)) !== null) {
-    const name = sharedMatch[1]!.trim();
+    const name = cleanName(sharedMatch[1]!);
     if (
+      !name ||
       /^(the|rest|us|we|everyone|of us|the rest|rest of us)$/i.test(name) ||
       /\bof\b/i.test(name)
     ) {
@@ -298,13 +385,27 @@ export function inferTravelerMixFromText(
   const couplesMatch = lower.match(/(\d+)\s+couples?/);
   if (couplesMatch) couples = Number(couplesMatch[1]);
 
-  const soloCountMatch = lower.match(/(\d+)\s+solos?\b/);
+  const soloCountMatch =
+    lower.match(/(\d+)\s+solos?\b/) ||
+    lower.match(/(\d+)\s+singles?\b/);
   if (soloCountMatch) solos = Number(soloCountMatch[1]);
 
   const sharedCountMatch = lower.match(/(\d+)\s+shared\b/);
   if (sharedCountMatch) shared = Number(sharedCountMatch[1]);
 
-  // Named roster overrides counts when present.
+  // "with my partner" / "me and my partner" => 1 couple, 2 travelers.
+  if (
+    /\b(?:with my partner|me and my partner|my partner and i|just (?:the )?two of us|as a couple)\b/i.test(
+      lower,
+    ) &&
+    !couplesMatch
+  ) {
+    couples = Math.max(couples, 1);
+    if (!soloCountMatch) solos = 0;
+    shared = 0;
+  }
+
+  // Named roster overrides counts when present (real names only).
   if (roster.length) {
     couples = roster.filter((g) => g.travelerType === "couple").length;
     solos = roster.filter((g) => g.travelerType === "solo").length;
@@ -317,13 +418,32 @@ export function inferTravelerMixFromText(
   const headcount =
     options.travelerCountHint ||
     (peopleMatch ? Number(peopleMatch[1]) : 0) ||
+    (couples > 0 || solos > 0
+      ? normalizeTravelerCounts({ couples, solos, shared: 0 }).travelerCount
+      : 0) ||
     prior.travelerCount ||
     0;
 
-  const allShare =
-    /\b(?:we(?:'re| are)? (?:all )?shar(?:e|ing)|everyone (?:can )?shar(?:e|ing)|the rest(?: of us)? (?:can )?shar(?:e|ing)|all sharing|don't mind sharing|hostels?|chalet|bunks?)\b/i.test(
-      lower,
-    );
+  // When couples*2 + solos already equals headcount, never invent shared.
+  if (headcount > 0 && couples * 2 + solos === headcount) {
+    shared = 0;
+  } else if (
+    headcount > 0 &&
+    couples * 2 + solos < headcount &&
+    !sharedCountMatch &&
+    roster.length === 0 &&
+    !allShareSoon(lower)
+  ) {
+    // Only fill shared from leftovers when the user didn't already specify
+    // a complete couple/solo breakdown.
+    if (!(couplesMatch && soloCountMatch)) {
+      // leave shared for later allShare / rest-share logic
+    } else {
+      shared = 0;
+    }
+  }
+
+  const allShare = allShareSoon(lower);
   const allPrivate =
     /\b(?:own rooms?|private rooms?|everyone wants? (?:their|his|her) own|no sharing)\b/i.test(
       lower,
@@ -390,7 +510,12 @@ export function inferTravelerMixFromText(
     }
   }
 
-  const mix = computeTravelerMix({ couples, solos, shared });
+  const mix = computeTravelerMix({
+    couples,
+    solos,
+    shared,
+    travelerCount: headcount || undefined,
+  });
   // If we only have a headcount probe, keep travelerCount for UI.
   if (needsRoomingProbe && mix.travelerCount === 0 && headcount > 0) {
     return {
