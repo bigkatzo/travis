@@ -273,6 +273,11 @@ export async function generateStructured<T>(options: {
   models?: string[];
   /** Per-model attempt timeout. Keeps multi-model fallback from dragging. */
   timeoutMs?: number;
+  /**
+   * Absolute epoch ms deadline. When set, each attempt's timeout is clamped to
+   * remaining time and further models are skipped once the budget is gone.
+   */
+  deadlineAt?: number;
 }): Promise<StructuredGenerationResult<T>> {
   assertAiGatewayConfigured();
   const tier = options.tier ?? "structured";
@@ -290,6 +295,22 @@ export async function generateStructured<T>(options: {
   for (let i = 0; i < models.length; i++) {
     const model = models[i]!;
     const fallbacks = models.slice(i + 1);
+    const remainingMs =
+      typeof options.deadlineAt === "number"
+        ? Math.max(0, options.deadlineAt - Date.now())
+        : undefined;
+    if (remainingMs !== undefined && remainingMs < 250) {
+      attempts.push({
+        model,
+        error: `wall-clock budget exhausted (${remainingMs}ms left)`,
+      });
+      lastError = new Error("wall-clock budget exhausted");
+      break;
+    }
+    const attemptTimeoutMs =
+      remainingMs !== undefined
+        ? Math.min(options.timeoutMs ?? remainingMs, remainingMs)
+        : options.timeoutMs;
     try {
       const result = await generateText({
         model,
@@ -297,7 +318,7 @@ export async function generateStructured<T>(options: {
         prompt: options.prompt,
         output: Output.object({ schema: options.schema }),
         providerOptions: gatewayProviderOptions(fallbacks),
-        abortSignal: abortSignalForTimeout(options.timeoutMs),
+        abortSignal: abortSignalForTimeout(attemptTimeoutMs),
       });
 
       if (result.output === undefined || result.output === null) {
@@ -343,6 +364,8 @@ export async function generateTravisText(options: {
   model?: string;
   models?: string[];
   timeoutMs?: number;
+  /** Absolute epoch ms deadline; clamps attempts and skips when exhausted. */
+  deadlineAt?: number;
 }): Promise<TextGenerationResult> {
   assertAiGatewayConfigured();
   const tier = options.tier ?? "fast";
@@ -360,13 +383,29 @@ export async function generateTravisText(options: {
   for (let i = 0; i < models.length; i++) {
     const model = models[i]!;
     const fallbacks = models.slice(i + 1);
+    const remainingMs =
+      typeof options.deadlineAt === "number"
+        ? Math.max(0, options.deadlineAt - Date.now())
+        : undefined;
+    if (remainingMs !== undefined && remainingMs < 250) {
+      attempts.push({
+        model,
+        error: `wall-clock budget exhausted (${remainingMs}ms left)`,
+      });
+      lastError = new Error("wall-clock budget exhausted");
+      break;
+    }
+    const attemptTimeoutMs =
+      remainingMs !== undefined
+        ? Math.min(options.timeoutMs ?? remainingMs, remainingMs)
+        : options.timeoutMs;
     try {
       const result = await generateText({
         model,
         system: options.system,
         prompt: options.prompt,
         providerOptions: gatewayProviderOptions(fallbacks),
-        abortSignal: abortSignalForTimeout(options.timeoutMs),
+        abortSignal: abortSignalForTimeout(attemptTimeoutMs),
       });
       const text = (result.text || "").trim();
       if (!text) {

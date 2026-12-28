@@ -1,6 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { stayLocationParams } from "@/lib/providers/nuitee";
 import { flightSearchDestinations } from "@/lib/providers/flight-hubs";
+
+vi.mock("@/lib/providers/duffel", () => ({
+  isDuffelConfigured: () => false,
+  searchDuffelPlaces: vi.fn(async () => []),
+  searchFlights: vi.fn(async () => []),
+}));
+
+vi.mock("@/lib/providers/nuitee", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/providers/nuitee")>(
+    "@/lib/providers/nuitee",
+  );
+  return {
+    ...actual,
+    isNuiteeConfigured: () => false,
+    searchNuiteePlaces: vi.fn(async () => []),
+  };
+});
 
 describe("Nuitee placeId without conflicting lat/lng", () => {
   it("sends placeId alone when provided", () => {
@@ -40,5 +57,18 @@ describe("Tulum flight hub fallback", () => {
 describe("Aspen ski hub fallback", () => {
   it("searches ASE then DEN/EGE for MEX -> Aspen style queries", () => {
     expect(flightSearchDestinations("ASE")).toEqual(["ASE", "DEN", "EGE"]);
+  });
+});
+
+describe("local IATA alias place resolution", () => {
+  it("resolves Aspen and Mexico City without Duffel configured", async () => {
+    const { resolveLocation } = await import("@/lib/ai/search-orchestrator");
+    const aspen = await resolveLocation("Aspen, Colorado", "flight_destination");
+    expect(aspen.duffel?.iataCode).toBe("ASE");
+    expect(aspen.duffel?.airportCodes).toEqual(["ASE"]);
+
+    const mex = await resolveLocation("Mexico City", "flight_origin");
+    expect(mex.duffel?.iataCode).toBe("MEX");
+    expect(mex.duffel?.type).toBe("city");
   });
 });

@@ -59,15 +59,16 @@ describe("anon credit identity", () => {
     process.env.BETTER_AUTH_SECRET = "test-secret-for-anon-credits";
   });
 
-  it("hashes IP stably and builds guest+ip keys", () => {
+  it("hashes IP stably and builds guest-only keys (IP only as fallback)", () => {
     const a = hashClientIp("1.2.3.4");
     const b = hashClientIp("1.2.3.4");
     const c = hashClientIp("9.9.9.9");
     expect(a).toBe(b);
     expect(a).not.toBe(c);
     expect(a).toHaveLength(32);
-    expect(buildAnonCreditIdentityKey("guest-1", a)).toContain("guest-1");
-    expect(buildAnonCreditIdentityKey("guest-1", a)).toContain(a);
+    expect(buildAnonCreditIdentityKey("guest-1", a)).toBe("anoncred:v2:guest-1");
+    expect(buildAnonCreditIdentityKey("guest-1", a)).not.toContain(a);
+    expect(buildAnonCreditIdentityKey(null, a)).toBe(`anoncred:v2:ip:${a}`);
   });
 
   it("mints or reuses guest identity from the request cookie", () => {
@@ -79,8 +80,32 @@ describe("anon credit identity", () => {
       },
     });
     const resolved = resolveAnonCreditIdentity(req);
-    expect(resolved.identityKey).toContain("11111111-1111-4111-8111-111111111111");
+    expect(resolved.identityKey).toBe(
+      "anoncred:v2:11111111-1111-4111-8111-111111111111",
+    );
     expect(resolved.isNew).toBe(false);
+  });
+
+  it("keeps the same spend key when the client IP changes", () => {
+    const guestId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const cookie = signGuestIdentity({ guestId });
+    const wifi = new Request("http://localhost/api/trips/intake-chat", {
+      headers: {
+        cookie: `travis_guest=${cookie}`,
+        "x-forwarded-for": "203.0.113.10",
+      },
+    });
+    const cellular = new Request("http://localhost/api/trips/intake-chat", {
+      headers: {
+        cookie: `travis_guest=${cookie}`,
+        "x-forwarded-for": "198.51.100.44",
+      },
+    });
+    const a = resolveAnonCreditIdentity(wifi);
+    const b = resolveAnonCreditIdentity(cellular);
+    expect(a.identityKey).toBe(b.identityKey);
+    expect(a.identityKey).toBe(`anoncred:v2:${guestId}`);
+    expect(a.identityKey).not.toContain(hashClientIp("203.0.113.10"));
   });
 });
 
@@ -101,7 +126,7 @@ describe("anon credit real-spend tracking + enforcement", () => {
   });
 
   it("accumulates sub-cent microcents without rounding to zero", async () => {
-    const key = buildAnonCreditIdentityKey("g1", hashClientIp("10.0.0.1"));
+    const key = buildAnonCreditIdentityKey("g1");
     const slice = usdToMicrocents(0.002); // $0.002 = 0.2¢
     expect(slice).toBe(2_000);
 
@@ -115,7 +140,7 @@ describe("anon credit real-spend tracking + enforcement", () => {
   });
 
   it("records 0 for local-heuristic turns and stays under the cap", async () => {
-    const key = buildAnonCreditIdentityKey("g-h", hashClientIp("10.0.0.8"));
+    const key = buildAnonCreditIdentityKey("g-h");
     const snap = await recordAnonCreditSpend(key, 0);
     expect(snap.usedMicrocents).toBe(0);
     expect(snap.usedCents).toBe(0);
@@ -125,7 +150,7 @@ describe("anon credit real-spend tracking + enforcement", () => {
   });
 
   it("blocks once real spend hits the 75¢ cap", async () => {
-    const key = buildAnonCreditIdentityKey("g2", hashClientIp("10.0.0.2"));
+    const key = buildAnonCreditIdentityKey("g2");
     const first = await peekAnonCredit(key);
     expect(first.allowed).toBe(true);
 
@@ -138,7 +163,7 @@ describe("anon credit real-spend tracking + enforcement", () => {
   });
 
   it("returns ANON_CREDIT_LIMIT_REACHED with the product copy", async () => {
-    const key = buildAnonCreditIdentityKey("g3", hashClientIp("10.0.0.3"));
+    const key = buildAnonCreditIdentityKey("g3");
     await __seedAnonCreditForTests(key, 75 * MICROCENTS_PER_CENT);
     const response = anonCreditLimitResponse({
       limitCents: 75,
@@ -159,7 +184,7 @@ describe("anon credit real-spend tracking + enforcement", () => {
   });
 
   it("exposes 4-decimal usedCents for fractional spend", async () => {
-    const key = buildAnonCreditIdentityKey("g4", hashClientIp("10.0.0.4"));
+    const key = buildAnonCreditIdentityKey("g4");
     await recordAnonCreditSpend(key, 2_400); // 0.24¢
     const peek = await peekAnonCredit(key);
     expect(peek.snapshot.usedCents).toBe(0.24);
