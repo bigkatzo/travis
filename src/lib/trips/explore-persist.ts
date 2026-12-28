@@ -305,6 +305,16 @@ export function recommendationsToExploreItems(
   return items;
 }
 
+/** Trip-level metadata saved next to the explore_items. */
+export function planSnapshotMetadata(snapshot: TripPlanSnapshot): Record<string, unknown> {
+  return {
+    plan: snapshot.plan,
+    dateMatrix: snapshot.dateMatrix || [],
+    advocacyHighlights: snapshot.advocacyHighlights || [],
+    perPerson: snapshot.recommendations.perPerson ?? null,
+  };
+}
+
 export type LiveExplorePayload = {
   trip: {
     id: string;

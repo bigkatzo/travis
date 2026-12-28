@@ -1,18 +1,14 @@
-/**
- * POST /api/trips/intake-chat
- * Rate-limited alias for conversational intake (`/api/trips/intake`).
- * Prefer this path for new clients so AI-gateway quota is guarded per IP.
- */
 import { connection, type NextRequest, NextResponse } from "next/server";
+import { runIntakeChatTurn } from "@/lib/ai/intake-chat";
+import {
+  createEmptyTripProfile,
+  mergeTripProfile,
+  type TripProfile,
+} from "@/lib/ai/trip-profile";
 import {
   enforceIpRateLimit,
   RATE_LIMITS,
 } from "@/lib/security/rate-limit";
-import { runIntakeTurn } from "@/lib/trips/intake-engine";
-import type {
-  IntakeTurnRequest,
-  TripIntakeContext,
-} from "@/lib/trips/intake-types";
 
 function corsHeaders(): HeadersInit {
   return {
@@ -26,6 +22,12 @@ export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: corsHeaders() });
 }
 
+/**
+ * POST /api/trips/intake-chat
+ * Multi-turn brain-picking chat that builds a TripProfile and gates
+ * readyForApproval + tripBrief for the Approval Card.
+ * Per-IP rate limited so AI-gateway quota cannot be drained.
+ */
 export async function POST(req: NextRequest) {
   await connection();
 
@@ -42,27 +44,38 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = (await req.json()) as Partial<IntakeTurnRequest>;
-    const messages = Array.isArray(body.messages) ? body.messages : [];
-    const context = (body.context || {
-      interests: [],
-      notes: [],
-    }) as TripIntakeContext;
+    const body = (await req.json()) as {
+      messages?: unknown;
+      profile?: Partial<TripProfile>;
+      forceApproval?: boolean;
+    };
 
-    if (!Array.isArray(context.interests)) context.interests = [];
-    if (!Array.isArray(context.notes)) context.notes = [];
+    const messages = Array.isArray(body.messages)
+      ? body.messages.filter(
+          (m): m is { role: "user" | "assistant"; content: string } =>
+            !!m &&
+            typeof m === "object" &&
+            (m.role === "user" || m.role === "assistant") &&
+            typeof m.content === "string",
+        )
+      : [];
 
-    const response = await runIntakeTurn({
-      messages: messages.filter(
-        (m) =>
-          m &&
-          (m.role === "user" || m.role === "assistant") &&
-          typeof m.content === "string",
-      ),
-      context,
-      tripId: typeof body.tripId === "string" ? body.tripId : undefined,
-      memories: Array.isArray(body.memories) ? body.memories : [],
-      skipToPlan: Boolean(body.skipToPlan),
+    if (!messages.some((m) => m.role === "user" && m.content.trim())) {
+      return NextResponse.json(
+        { ok: false, error: "At least one user message is required" },
+        { status: 400, headers: corsHeaders() },
+      );
+    }
+
+    const profile = mergeTripProfile(
+      createEmptyTripProfile(),
+      (body.profile || {}) as Partial<TripProfile>,
+    );
+
+    const response = await runIntakeChatTurn({
+      messages,
+      profile,
+      forceApproval: Boolean(body.forceApproval),
     });
 
     return NextResponse.json(
@@ -73,7 +86,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        error: err instanceof Error ? err.message : "Intake failed",
+        error: err instanceof Error ? err.message : "Intake chat failed",
       },
       { status: 500, headers: corsHeaders() },
     );

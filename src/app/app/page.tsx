@@ -8,9 +8,8 @@ import { JoinWithCode } from "@/components/app/JoinWithCode";
 import { Travis } from "@/components/travis/Travis";
 import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
 import { useDemoStore } from "@/lib/demo-store";
-import { MADRID_SHARE_CODE } from "@/lib/share-code";
 import { resolveTripCover } from "@/lib/trip-covers";
-import { MADRID_DEMO, tripWorkspacePath } from "@/lib/trip-project";
+import { tripWorkspacePath } from "@/lib/trip-project";
 import type { Trip } from "@/lib/types";
 import { useSession } from "@/lib/auth-client";
 
@@ -24,7 +23,7 @@ type HubMember = {
 type HubTrip = {
   trip: Trip;
   members: HubMember[];
-  source: "demo" | "postgres" | "local";
+  source: "postgres" | "local";
 };
 
 type ApiTrip = {
@@ -198,10 +197,8 @@ function AppHomePage() {
     myTrips,
     markSplashSeen,
     store,
-    ensureSeedTrip,
     getMembers,
     reloadFromStorage,
-    getTrip,
   } = useDemoStore();
   const [splashDone, setSplashDone] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
@@ -259,9 +256,8 @@ function AppHomePage() {
     }
   }, [ready, store.splashSeenAt]);
 
-  useEffect(() => {
-    if (ready) ensureSeedTrip();
-  }, [ready, ensureSeedTrip]);
+  // No silent Madrid demo seed. Hub shows Postgres trips (and local
+  // fallbacks only when the API is unavailable).
 
   useEffect(() => {
     if (!ready || !splashDone) return;
@@ -284,34 +280,6 @@ function AppHomePage() {
     const out: HubTrip[] = [];
     const seenCodes = new Set<string>();
 
-    // Canonical Madrid demo always appears in the hub.
-    const madridLocal = getTrip(MADRID_DEMO.id);
-    const madridTrip: Trip = madridLocal || {
-      id: MADRID_DEMO.id,
-      shareCode: MADRID_SHARE_CODE,
-      ownerId: "user_demo_seed",
-      name: MADRID_DEMO.name,
-      destination: MADRID_DEMO.destination,
-      startDate: MADRID_DEMO.startDate,
-      endDate: MADRID_DEMO.endDate,
-      groupSize: 7,
-      currency: "EUR",
-      status: "planning",
-      invitePinEnabled: false,
-      createdAt: new Date().toISOString(),
-    };
-    out.push({
-      trip: madridTrip,
-      members: getMembers(MADRID_DEMO.id).map((m) => ({
-        id: m.id,
-        displayName: m.displayName,
-        color: m.color,
-        photoUrl: m.photoUrl,
-      })),
-      source: "demo",
-    });
-    seenCodes.add(MADRID_SHARE_CODE);
-
     for (const row of apiTrips) {
       const code = row.trip.shareCode;
       if (!code || seenCodes.has(code)) continue;
@@ -319,10 +287,9 @@ function AppHomePage() {
       out.push(row);
     }
 
-    // Local demo-store trips (non-Madrid) for unsigned preview fallbacks.
+    // Local demo-store trips for unsigned preview fallbacks only.
     // With Postgres, /t/<code> only resolves stored trips.
     for (const t of postgresTrips ? [] : myTrips()) {
-      if (t.id === MADRID_DEMO.id) continue;
       if (t.shareCode && seenCodes.has(t.shareCode)) continue;
       if (t.shareCode) seenCodes.add(t.shareCode);
       out.push({
@@ -338,7 +305,7 @@ function AppHomePage() {
     }
 
     return out;
-  }, [apiTrips, postgresTrips, getMembers, getTrip, myTrips]);
+  }, [apiTrips, postgresTrips, getMembers, myTrips]);
 
   if (!ready) {
     return (
@@ -426,13 +393,16 @@ function AppHomePage() {
           <section className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-10 text-center lg:py-16">
             <Travis size={96} expression="waiting" pose="hover" />
             <h1 className="mt-5 font-display text-2xl font-bold tracking-tight">No trips yet</h1>
+            <p className="mt-2 max-w-sm text-sm text-[var(--muted-foreground)]">
+              Chat with Travis to shape the vibe, dates, and crew, then search live flights and stays.
+            </p>
             <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
               <button
                 type="button"
                 className="inline-flex min-h-12 w-full shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-6 py-3.5 text-[15px] font-bold leading-none text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
                 onClick={() => router.push("/app/create")}
               >
-                New trip
+                Chat with Travis
               </button>
               <JoinWithCode className="w-full [&_button]:h-12 [&_button]:min-h-12 [&_button]:w-full [&_button]:rounded-full [&_button]:px-6 [&_button]:py-3.5 [&_button]:text-[15px] [&_button]:leading-none" />
             </div>
