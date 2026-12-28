@@ -178,6 +178,12 @@ function unique(values: string[]): string[] {
 }
 
 /** Extract bring-your-own friend place recommendations from free text. */
+const GENERIC_USER_REC =
+  /^(beach|good food|nightlife|food|party|skiing|museums?|dinner|lunch|breakfast|hotels?|flights?|vibes?|fun|chill|relax|adventure|nature|great food)$/i;
+
+const NEIGHBORHOOD_ONLY_USER_REC =
+  /^(ipanema|leblon|copacabana|lapa|santa teresa|downtown|ajax|snowmass|el poblado|laureles|chiado|baixa|pr[ií]ncipe real)$/i;
+
 export function extractUserRecommendations(text: string): string[] {
   const raw = text.trim();
   if (!raw) return [];
@@ -210,19 +216,36 @@ export function extractUserRecommendations(text: string): string[] {
       `\\bfriend(?:'s)? (?:rec|recommendation|tip)(?:\\s+for)?\\s+${placeToken}`,
       "gi",
     ),
+    new RegExp(
+      `\\b(?:want to |wanna )?(?:hit|try|visit|check out)\\s+${placeToken}`,
+      "gi",
+    ),
+    new RegExp(
+      `\\b(?:day trip to|excursion to|must[- ]?do)\\s+${placeToken}`,
+      "gi",
+    ),
   ];
   const skip =
     /^(The|A|An|Our|My|This|That|Somewhere|Anywhere|Everywhere|Dinner|Lunch|Breakfast|Hotel|Flight|To|Try|Check|Visit|See)$/i;
+  const push = (place: string) => {
+    const cleaned = place.trim().replace(/[.,!;:]+$/, "");
+    if (!cleaned || cleaned.length < 2) return;
+    if (skip.test(cleaned)) return;
+    if (GENERIC_USER_REC.test(cleaned)) return;
+    if (NEIGHBORHOOD_ONLY_USER_REC.test(cleaned)) return;
+    if (!found.some((f) => f.toLowerCase() === cleaned.toLowerCase())) {
+      found.push(cleaned);
+    }
+  };
   for (const re of patterns) {
     let match: RegExpExecArray | null;
     while ((match = re.exec(raw)) !== null) {
-      const place = match[1]!.trim().replace(/[.,!;:]+$/, "");
-      if (!place || skip.test(place) || place.length < 2) continue;
-      if (!found.some((f) => f.toLowerCase() === place.toLowerCase())) {
-        found.push(place);
-      }
+      push(match[1]!);
     }
   }
+  // Bare well-known venues / excursions mentioned by name.
+  if (/\bAjax Tavern\b/i.test(raw)) push("Ajax Tavern");
+  if (/\bGuatap[eé]\b/i.test(raw)) push(raw.match(/\bGuatap[eé]\b/i)?.[0] || "Guatape");
   return found;
 }
 

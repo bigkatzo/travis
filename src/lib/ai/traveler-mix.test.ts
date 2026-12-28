@@ -56,6 +56,64 @@ describe("traveler mix room math", () => {
   });
 });
 
+describe("Aspen 8 people (3 couples + 2 singles)", () => {
+  it("keeps travelerCount 8 with 0 shared and empty roster", () => {
+    const text = "Aspen ski trip, 8 people (3 couples + 2 singles)";
+    const prior = createEmptyTripProfile();
+    const patch = extractProfilePatchFromText(text, prior);
+    expect(patch.attendees?.travelerCount).toBe(8);
+    expect(patch.attendees?.couples).toBe(3);
+    expect(patch.attendees?.solos).toBe(2);
+    expect(patch.attendees?.shared || 0).toBe(0);
+    expect(patch.travelerMix?.travelerCount).toBe(8);
+    expect(patch.travelerMix?.couples).toBe(3);
+    expect(patch.travelerMix?.solos).toBe(2);
+    expect(patch.travelerMix?.shared).toBe(0);
+    expect(patch.guestRoster?.length || 0).toBe(0);
+
+    const mix = computeTravelerMix({
+      couples: 3,
+      solos: 2,
+      shared: 3,
+      travelerCount: 8,
+    });
+    expect(mix.shared).toBe(0);
+    expect(mix.travelerCount).toBe(8);
+  });
+
+  it("puts Ajax Tavern in userRecommendations", () => {
+    const prior = createEmptyTripProfile();
+    const patch = extractProfilePatchFromText(
+      "Aspen with friends, want to hit Ajax Tavern",
+      prior,
+    );
+    expect(patch.userRecommendations || []).toContain("Ajax Tavern");
+  });
+
+  it("syncs partner trip to 2 travelers / 1 couple on both attendees and mix", () => {
+    const patch = extractProfilePatchFromText(
+      "Medellin in October with my partner for 5 days",
+      createEmptyTripProfile(),
+    );
+    expect(patch.attendees?.couples).toBe(1);
+    expect(patch.attendees?.solos || 0).toBe(0);
+    expect(patch.attendees?.travelerCount).toBe(2);
+    expect(patch.travelerMix?.couples).toBe(1);
+    expect(patch.travelerMix?.solos).toBe(0);
+    expect(patch.travelerMix?.travelerCount).toBe(2);
+  });
+
+  it("counts with 4 friends as 5 travelers on both attendees and mix", () => {
+    const patch = extractProfilePatchFromText(
+      "Brazil in February with 4 friends for Carnival",
+      createEmptyTripProfile(),
+    );
+    expect(patch.attendees?.travelerCount).toBe(5);
+    expect(patch.travelerMix?.travelerCount).toBe(5);
+    expect(patch.guestRoster?.length || 0).toBe(0);
+  });
+});
+
 describe("named guest extraction", () => {
   it("parses Eitan solo + Rafa/Maia couple + rest share", () => {
     const text =

@@ -35,7 +35,15 @@ describe("intake closer state machine", () => {
       vibe: "nightlife",
     });
     expect(hasCloserEssentials(profile)).toBe(true);
-    expect(shouldForceClose({ profile, userTurnCount: 2 })).toBe(true);
+    // Turn 2 does NOT auto-close without a neighborhood/stay confirm or build cue.
+    expect(shouldForceClose({ profile, userTurnCount: 2 })).toBe(false);
+    expect(
+      shouldForceClose({
+        profile,
+        userTurnCount: 2,
+        userText: "Ipanema sounds right, keep it boutique",
+      }),
+    ).toBe(true);
     expect(shouldForceClose({ profile, userTurnCount: CLOSER_HARD_CAP_TURN })).toBe(
       true,
     );

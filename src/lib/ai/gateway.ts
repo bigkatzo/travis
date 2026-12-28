@@ -273,6 +273,31 @@ function gatewayProviderOptions(fallbacks: readonly string[]) {
   };
 }
 
+/**
+ * Merge Gateway fallbacks with per-provider options.
+ * Gemini 2.5 burns hidden thinking tokens into maxOutputTokens unless
+ * thinkingBudget is 0 (Round-3 truncated voice replies).
+ */
+export function buildProviderOptions(input: {
+  model: string;
+  gatewayFallbacks?: readonly string[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+}): any | undefined {
+  // AI SDK providerOptions is a branded JSONObject; keep a loose return so
+  // Gemini thinkingConfig + gateway.models merge cleanly.
+  const opts: Record<string, unknown> = {};
+  const gateway = gatewayProviderOptions(input.gatewayFallbacks || []);
+  if (gateway) Object.assign(opts, gateway);
+  if (/^google\/gemini-2\.5/i.test(input.model)) {
+    opts.google = {
+      thinkingConfig: {
+        thinkingBudget: 0,
+      },
+    };
+  }
+  return Object.keys(opts).length ? opts : undefined;
+}
+
 function abortSignalForTimeout(timeoutMs: number | undefined): AbortSignal | undefined {
   if (!timeoutMs || timeoutMs <= 0) return undefined;
   if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
@@ -304,6 +329,7 @@ export async function generateStructured<T>(options: {
    * Required so each model gets its own AbortSignal.timeout and a real retry.
    */
   useGatewayFallbacks?: boolean;
+  maxOutputTokens?: number;
   /**
    * Absolute epoch ms deadline. When set, each attempt's timeout is clamped to
    * remaining time and further models are skipped once the budget is gone.
@@ -356,9 +382,13 @@ export async function generateStructured<T>(options: {
         system: options.system,
         prompt: options.prompt,
         output: Output.object({ schema: options.schema }),
-        providerOptions: useGatewayFallbacks
-          ? gatewayProviderOptions(fallbacks)
-          : undefined,
+        ...(typeof options.maxOutputTokens === "number"
+          ? { maxOutputTokens: options.maxOutputTokens }
+          : {}),
+        providerOptions: buildProviderOptions({
+          model,
+          gatewayFallbacks: useGatewayFallbacks ? fallbacks : [],
+        }),
         abortSignal: abortSignalForTimeout(attemptTimeoutMs),
       });
 
@@ -486,9 +516,10 @@ export async function generateTravisText(options: {
         ...(typeof options.maxOutputTokens === "number"
           ? { maxOutputTokens: options.maxOutputTokens }
           : {}),
-        providerOptions: useGatewayFallbacks
-          ? gatewayProviderOptions(fallbacks)
-          : undefined,
+        providerOptions: buildProviderOptions({
+          model,
+          gatewayFallbacks: useGatewayFallbacks ? fallbacks : [],
+        }),
         abortSignal: abortSignalForTimeout(attemptTimeoutMs),
       });
       const text = (result.text || "").trim();

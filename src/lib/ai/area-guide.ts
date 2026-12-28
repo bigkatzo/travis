@@ -11,21 +11,22 @@ import {
   type ResolvedAreaPhoto,
 } from "@/lib/providers/place-photos";
 
+/** Soft schema: plain required strings + numeric lat/lng. Clamp in parseAreaGuide. */
 export const AreaGuideAreaSchema = z.object({
-  name: z.string().min(1).max(80),
-  lat: z.number().finite().gte(-90).lte(90),
-  lng: z.number().finite().gte(-180).lte(180),
-  vibe: z.string().min(1).max(60),
-  bestFor: z.string().min(1).max(60),
-  stayStyle: z.string().min(1).max(60).optional(),
-  photoQuery: z.string().min(1).max(160),
+  name: z.string().min(1),
+  lat: z.number(),
+  lng: z.number(),
+  vibe: z.string().min(1),
+  bestFor: z.string().min(1),
+  stayStyle: z.string().optional(),
+  photoQuery: z.string().min(1),
 });
 
 export const AreaGuideSchema = z.object({
-  city: z.string().min(1).max(80),
-  overview: z.string().min(1).max(220),
+  city: z.string().min(1),
+  overview: z.string().min(1),
   areas: z.array(AreaGuideAreaSchema).min(3).max(4),
-  whatsappPollOptions: z.array(z.string().min(1).max(40)).min(3).max(4).optional(),
+  whatsappPollOptions: z.array(z.string().min(1)).optional(),
 });
 
 export type AreaGuideArea = z.infer<typeof AreaGuideAreaSchema>;
@@ -108,18 +109,20 @@ export function parseAreaGuide(raw: unknown): AreaGuide | null {
   const parsed = AreaGuideSchema.safeParse(normalized);
   if (!parsed.success) return null;
   const guide = withWhatsappOptions({
-    city: parsed.data.city.trim(),
-    overview: stripEmDashes(parsed.data.overview),
+    city: parsed.data.city.trim().slice(0, 80),
+    overview: stripEmDashes(parsed.data.overview).slice(0, 280),
     areas: parsed.data.areas.map((a) => ({
-      name: a.name.trim(),
-      lat: a.lat,
-      lng: a.lng,
+      name: a.name.trim().slice(0, 80),
+      lat: Math.max(-90, Math.min(90, Number(a.lat) || 0)),
+      lng: Math.max(-180, Math.min(180, Number(a.lng) || 0)),
       vibe: clipVibeLine(a.vibe),
       bestFor: clipVibeLine(a.bestFor),
       stayStyle: clipVibeLine(a.stayStyle || "Mixed stays"),
-      photoQuery: a.photoQuery.trim(),
+      photoQuery: a.photoQuery.trim().slice(0, 160) || `${a.name} travel`,
     })),
-    whatsappPollOptions: parsed.data.whatsappPollOptions,
+    whatsappPollOptions: parsed.data.whatsappPollOptions
+      ?.map((o) => String(o).trim().slice(0, 40))
+      .filter(Boolean),
   });
   return guide;
 }
@@ -152,8 +155,8 @@ const CURATED: Record<string, CuratedGuide> = {
       },
       {
         name: "Santa Teresa",
-        lat: -22.9151,
-        lng: -43.1799,
+        lat: -22.9215,
+        lng: -43.1888,
         vibe: "Hillside villas & bohemian Carnival",
         bestFor: "Character stay with views",
         stayStyle: "Hillside villas",
@@ -161,8 +164,8 @@ const CURATED: Record<string, CuratedGuide> = {
       },
       {
         name: "Lapa",
-        lat: -22.9133,
-        lng: -43.1801,
+        lat: -22.9128,
+        lng: -43.1796,
         vibe: "Samba nights & street parties",
         bestFor: "One dedicated late night",
         stayStyle: "Central nightlife base",
@@ -279,8 +282,8 @@ const CURATED: Record<string, CuratedGuide> = {
     areas: [
       {
         name: "Ajax / Aspen Mountain",
-        lat: 39.1867,
-        lng: -106.8182,
+        lat: 39.1852,
+        lng: -106.8218,
         vibe: "Ski-in base & village",
         bestFor: "Powder-first crews",
         stayStyle: "Ski-in lodges",
@@ -288,8 +291,8 @@ const CURATED: Record<string, CuratedGuide> = {
       },
       {
         name: "Downtown Aspen",
-        lat: 39.1911,
-        lng: -106.8175,
+        lat: 39.1918,
+        lng: -106.8158,
         vibe: "Dining shops & apres",
         bestFor: "Walkable evenings",
         stayStyle: "Downtown hotels",

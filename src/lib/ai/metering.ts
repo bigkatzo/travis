@@ -62,6 +62,8 @@ export const MODEL_TOKEN_RATES: Record<string, ModelTokenRates> = {
   "meta/muse-spark-1.3": { inputPerMillionUsd: 1.25, outputPerMillionUsd: 4.25 },
   "meta/muse-glimmer-1.5": { inputPerMillionUsd: 0.3, outputPerMillionUsd: 1.2 },
   "meta/muse-ember-1.1": { inputPerMillionUsd: 0.07, outputPerMillionUsd: 0.35 },
+  "meta/llama-4-scout": { inputPerMillionUsd: 0.11, outputPerMillionUsd: 0.34 },
+  "meta/llama-4-maverick": { inputPerMillionUsd: 0.2, outputPerMillionUsd: 0.6 },
   "amazon/ergo-1.0": { inputPerMillionUsd: 0.2, outputPerMillionUsd: 0.8 },
   "deepseek/deepseek-v4-flash": {
     inputPerMillionUsd: 0.14,

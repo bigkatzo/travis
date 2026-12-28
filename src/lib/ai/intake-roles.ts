@@ -13,6 +13,7 @@ import {
 } from "@/lib/ai/gateway";
 import {
   attemptTimeoutsForRole,
+  maxOutputTokensForRole,
   modelsForRole,
   roleTelemetry,
   type RoleModelAttempt,
@@ -30,7 +31,10 @@ import {
   TRAVIS_TRUTHFULNESS_RULES,
 } from "@/lib/ai/prompts";
 import { stripEmDashes } from "@/lib/ai/text-sanitize";
-import { computeTravelerMix } from "@/lib/ai/traveler-mix";
+import {
+  computeTravelerMix,
+  isPlaceholderGuestName,
+} from "@/lib/ai/traveler-mix";
 import type { TripProfile } from "@/lib/ai/trip-profile";
 
 export type IntakeRoleMessage = {
@@ -149,11 +153,12 @@ Rules:
 - dates.start/end must be YYYY-MM-DD when specific days are given (e.g. Feb 14 to 18 2027 => 2027-02-14 / 2027-02-18). NEVER invent mid-month defaults when specific days exist.
 - Bare months without days: set dates.label with year (e.g. "February 2027") and leave start/end null unless you can infer a real range.
 - "5 days" => dates.nights = 4 (nights = days - 1). "4 nights" => nights = 4.
-- travelersCount: count ALL people. "with 4 friends" = 5 (user + friends). "1 couple, 1 solo, 5 shared" = 8. "7 of the boys" = 7.
-- guestRoster: real first names only. NEVER invent "User", "partner", "friend", "guest".
+- travelersCount: count ALL people. "with 4 friends" = 5 (user + friends). "with my partner" = 2 (1 couple, 0 solos). "8 people (3 couples + 2 singles)" = 8 with shared=0. "7 of the boys" = 7.
+- travelerMix: when couples*2 + solos already equals travelersCount, shared MUST be 0. Never invent leftover shared.
+- guestRoster: real first names ONLY when the user actually named people. NEVER invent "User", "partner", "friend1", "Guest 2", "Couple1", "Couple1Partner". Prefer null / empty when no names.
 - partnerName is the partner's first name only ("Maia", never "Maia are").
-- userRecommendations / interests: place names AND food/drink interests like "great coffee". Never objects.
-- mustDos: day trips / anchors like Guatape.
+- userRecommendations: NAMED places / venues / excursions only (Ajax Tavern, Guatape). NEVER generic activities (beach, good food, nightlife) or bare neighborhood names.
+- mustDos: day trips / anchors like Guatape (also mirror named places into userRecommendations).
 - vibe: short label when clear (nightlife, food_and_wine, chill_beach, etc.).
 - stayStyle: slopeside, boutique, villa, hostel, etc. when mentioned.
 - budgetAmount + budgetScope: "$1500/person" or "$1500 each" => per_person. Bare "$1500 budget" => total.
@@ -166,19 +171,19 @@ const VOICE_SYSTEM = [
   TRAVIS_VOICE_LAWS,
   `You are Lead Travis on /app/create. Write the next chat reply as plain delimited text (NOT JSON).
 Rules:
-- 2 to 3 crisp sentences. Natural, sharp, warm, confident. Your own words.
+- 2 to 3 crisp COMPLETE sentences that end with period/question mark. Natural, sharp, warm, confident. Your own words.
+- NEVER echo or paraphrase the user's prompt back ("Got it, Aspen from...", "Brazil in February with four friends sounds like..."). Start straight with Travis's take.
 - Zero long em dashes. Prefer commas or short sentences instead.
-- Zero robotic openers (Understood, Got it, Noted, Sounds great).
+- Zero robotic openers (Understood, Got it, Noted, Sounds great, Sounds like a fantastic trip).
 - Zero micro-logistics (cabs vs car service, Lapa vs Zona Sul as a binary).
-- HARD BAN: "itinerary blueprint", "blueprint", "legit", forced slang catchphrases.
+- HARD BAN: "itinerary blueprint", "blueprint", "legit", forced slang catchphrases, "the crew of 2".
 - Origin / departure city is NEVER a close blocker. Do NOT ask "where are you flying from?" more than once, and never stall closing on it.
-- Once destination + rough timing + crew/vibe exist (by Turn 2, hard-cap Turn 3), TAKE THE LEAD, propose a concrete plan, and close.
-- ready=true when closing (user confirms an area / vibe, or says build / take the lead, or essentials exist on Turn 2+).
+- ready=true ONLY when the user confirms a neighborhood/stay ("Ipanema sounds right"), says build / take the lead, or we hit Turn 3 hard-cap with essentials. Do NOT set ready=true on Turn 2 just because destination+dates+crew exist.
 - When origin is still TBD on close, say you are locking stays and the day plan, and will add flights once they drop a departure city. Never claim flights are pulling yet.
 - When ready=true, NEVER say you are dropping a neighborhood guide / map, and NEVER invent a trip length (no "4-day" unless the user stated days/nights).
 - Never invent specific calendar dates for moving holidays. Rio Carnival 2027 is early February (about Feb 5 to 13), NOT late February / March. Prefer "early February Carnival window" unless you have verified dates.
 - guide=true ONLY on first city orientation OR when they explicitly ask to compare / redraw areas ("show me how the areas work", "closer to nightlife", "what about Santa Teresa?"). Confirming a neighborhood ("Ipanema sounds right") is NOT a redraw.
-- CHIP lines must be contextual to THIS turn (neighborhood names, "You take the lead", "Build my trip", date tweaks). Never always return the same three static chips.
+- CHIP lines must be contextual to THIS trip (e.g. "Build my Ipanema trip", "Compare Leblon instead", "Add departure city"). Never always return the same three static chips.
 - Never invent missing cities or dates. Never invent couples from a headcount.
 
 Return exactly these lines:
@@ -230,6 +235,7 @@ export async function runExtractRole(input: {
       models,
       perModelTimeoutMs: attemptTimeoutsForRole(role),
       useGatewayFallbacks: false,
+      maxOutputTokens: maxOutputTokensForRole(role),
       deadlineAt: input.deadlineAt,
     });
     const latencyMs = Date.now() - started;
@@ -279,6 +285,25 @@ export async function runExtractRole(input: {
   }
 }
 
+/**
+ * True when a voice attempt is empty, unparseable, or mid-sentence truncated.
+ * Round-3: Gemini spent thinking tokens and returned e.g. "El Poblado is polished".
+ */
+export function isWeakOrTruncatedVoice(
+  parsed: IntakeVoiceObject | null,
+  rawText: string,
+): boolean {
+  if (!parsed) return true;
+  const reply = parsed.reply.trim();
+  if (!reply) return true;
+  if (!/FLAGS\s*:/i.test(rawText)) return true;
+  const words = reply.split(/\s+/).filter(Boolean);
+  const endsSentence = /[.!?…]"?$/.test(reply);
+  if (!endsSentence && words.length < 22) return true;
+  if (words.length <= 6 && !endsSentence) return true;
+  return false;
+}
+
 /** Run lead voice reply via plain generateText (no JSON schema overhead). */
 export async function runVoiceRole(input: {
   messages: IntakeRoleMessage[];
@@ -288,6 +313,7 @@ export async function runVoiceRole(input: {
 }): Promise<RoleCallResult<IntakeVoiceObject>> {
   const role: TravisModelRole = "voice";
   const models = modelsForRole(role);
+  const timeouts = attemptTimeoutsForRole(role);
   const started = Date.now();
   const prompt = JSON.stringify({
     conversation: conversationBlob(input.messages),
@@ -309,80 +335,92 @@ export async function runVoiceRole(input: {
     },
   });
 
-  try {
-    const text = await generateTravisText({
-      system: VOICE_SYSTEM,
-      prompt,
-      tier: "fast",
-      models,
-      perModelTimeoutMs: attemptTimeoutsForRole(role),
-      useGatewayFallbacks: false,
-      maxOutputTokens: 280,
-      deadlineAt: input.deadlineAt,
-    });
-    const parsed = parseDelimitedVoice(text.text);
-    const latencyMs = Date.now() - started;
-    const attempts = toRoleAttempts(text.attempts);
-    if (!parsed) {
+  const attempts: RoleModelAttempt[] = [];
+  let accruedCost = 0;
+  let lastError = "voice-failed";
+
+  // Try each model alone so parse/truncation failures fall through the chain
+  // (Haiku must still get a chance when Gemini returns truncated text).
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i]!;
+    const attemptStarted = Date.now();
+    try {
+      const text = await generateTravisText({
+        system: VOICE_SYSTEM,
+        prompt,
+        tier: "fast",
+        models: [model],
+        perModelTimeoutMs: [timeouts[i] ?? timeouts[timeouts.length - 1]!],
+        useGatewayFallbacks: false,
+        maxOutputTokens: maxOutputTokensForRole(role),
+        deadlineAt: input.deadlineAt,
+      });
+      accruedCost += text.costMicrocents;
+      const parsed = parseDelimitedVoice(text.text);
+      if (isWeakOrTruncatedVoice(parsed, text.text) || !parsed) {
+        attempts.push({
+          model,
+          ms: Date.now() - attemptStarted,
+          ok: false,
+          error: parsed ? "voice-truncated-or-incomplete" : "voice-text-parse-failed",
+        });
+        lastError = parsed
+          ? "voice-truncated-or-incomplete"
+          : "voice-text-parse-failed";
+        continue;
+      }
+      attempts.push({
+        model,
+        ms: Date.now() - attemptStarted,
+        ok: true,
+      });
+      const latencyMs = Date.now() - started;
       return {
-        ...emptyRoleResult(role, "voice-text-parse-failed", attempts),
-        model: text.model,
+        ok: true,
+        object: parsed,
+        model,
         latencyMs,
-        costMicrocents: text.costMicrocents,
+        costMicrocents: accruedCost,
         telemetry: roleTelemetry({
           role,
-          model: text.model,
+          model,
           latencyMs,
-          costMicrocents: text.costMicrocents,
-          ok: false,
-          error: "voice-text-parse-failed",
+          costMicrocents: accruedCost,
+          ok: true,
           attempts,
         }),
       };
-    }
-    return {
-      ok: true,
-      object: parsed,
-      model: text.model,
-      latencyMs,
-      costMicrocents: text.costMicrocents,
-      telemetry: roleTelemetry({
-        role,
-        model: text.model,
-        latencyMs,
-        costMicrocents: text.costMicrocents,
-        ok: true,
-        attempts,
-      }),
-    };
-  } catch (err) {
-    const latencyMs = Date.now() - started;
-    const error = err instanceof Error ? err.message : String(err);
-    const attempts = toRoleAttempts(
-      (err as { attempts?: ModelAttemptFailure[] })?.attempts,
-    );
-    return {
-      ...emptyRoleResult(role, error, attempts),
-      latencyMs,
-      costMicrocents:
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      lastError = error;
+      accruedCost +=
         typeof (err as { costMicrocents?: number })?.costMicrocents === "number"
           ? (err as { costMicrocents: number }).costMicrocents
-          : 0,
-      telemetry: roleTelemetry({
-        role,
-        model: models[0]!,
-        latencyMs,
-        costMicrocents:
-          typeof (err as { costMicrocents?: number })?.costMicrocents ===
-          "number"
-            ? (err as { costMicrocents: number }).costMicrocents
-            : 0,
+          : 0;
+      attempts.push({
+        model,
+        ms: Date.now() - attemptStarted,
         ok: false,
         error,
-        attempts,
-      }),
-    };
+      });
+    }
   }
+
+  const latencyMs = Date.now() - started;
+  return {
+    ...emptyRoleResult(role, lastError, attempts),
+    latencyMs,
+    costMicrocents: accruedCost,
+    telemetry: roleTelemetry({
+      role,
+      model: models[0]!,
+      latencyMs,
+      costMicrocents: accruedCost,
+      ok: false,
+      error: lastError,
+      attempts,
+    }),
+  };
 }
 
 export function parseDelimitedVoice(text: string): IntakeVoiceObject | null {
@@ -443,6 +481,7 @@ export async function runShapingRole(input: {
       models,
       perModelTimeoutMs: attemptTimeoutsForRole(role),
       useGatewayFallbacks: false,
+      maxOutputTokens: maxOutputTokensForRole(role),
       deadlineAt: input.deadlineAt,
     });
     const latencyMs = Date.now() - started;
@@ -492,8 +531,19 @@ export async function runShapingRole(input: {
   }
 }
 
-const PLACEHOLDER_GUEST =
-  /^(user|partner|friend|guest|traveler|traveller|someone|person)$/i;
+const GENERIC_REC =
+  /^(beach|good food|nightlife|food|party|skiing|museums?|dinner|lunch|breakfast|hotels?|flights?|vibes?|fun|chill|relax|adventure|nature)$/i;
+
+const NEIGHBORHOOD_ONLY_REC =
+  /^(ipanema|leblon|copacabana|lapa|santa teresa|downtown|ajax|snowmass|el poblado|laureles|chiado|baixa|pr[ií]ncipe real)$/i;
+
+function isNamedPlaceRec(value: string): boolean {
+  const s = value.trim();
+  if (!s || s === "[object Object]") return false;
+  if (GENERIC_REC.test(s)) return false;
+  if (NEIGHBORHOOD_ONLY_REC.test(s)) return false;
+  return true;
+}
 
 /** Convert extract object into a Partial TripProfile patch. */
 export function extractObjectToPatch(
@@ -528,10 +578,12 @@ export function extractObjectToPatch(
     const couples = extract.travelerMix.couples ?? 0;
     const solos = extract.travelerMix.solos ?? 0;
     const shared = extract.travelerMix.shared ?? 0;
-    const mix = computeTravelerMix({ couples, solos, shared });
-    if (extract.travelersCount && extract.travelersCount > mix.travelerCount) {
-      mix.travelerCount = extract.travelersCount;
-    }
+    const mix = computeTravelerMix({
+      couples,
+      solos,
+      shared,
+      travelerCount: extract.travelersCount || undefined,
+    });
     patch.travelerMix = mix;
     patch.attendees = {
       ...(patch.attendees || { childrenAges: [] }),
@@ -556,9 +608,10 @@ export function extractObjectToPatch(
       .filter(
         (g) =>
           g.name &&
-          !PLACEHOLDER_GUEST.test(g.name) &&
-          !(g.partnerName && PLACEHOLDER_GUEST.test(g.partnerName)),
+          !isPlaceholderGuestName(g.name) &&
+          !(g.partnerName && isPlaceholderGuestName(g.partnerName)),
       );
+    if (!patch.guestRoster.length) delete patch.guestRoster;
   }
   if (typeof extract.budgetAmount === "number" && extract.budgetAmount > 0) {
     const scope = extract.budgetScope || "total";
@@ -576,13 +629,28 @@ export function extractObjectToPatch(
   if (extract.vibe?.trim()) {
     patch.vibe = extract.vibe.trim();
   }
-  const recs = [
+  const namedPlaces = [
     ...(extract.userRecommendations || []),
-    ...(extract.interests || []),
+    ...(extract.mustDos || []),
   ]
     .map((s) => String(s).trim())
-    .filter((s) => s && s !== "[object Object]");
-  if (recs.length) patch.userRecommendations = recs;
+    .filter(isNamedPlaceRec);
+  // Interests can be places OR food tastes; only keep named-looking ones here.
+  for (const interest of extract.interests || []) {
+    const s = String(interest).trim();
+    if (/great coffee/i.test(s) || (isNamedPlaceRec(s) && /[A-ZÀ-Ü]/.test(s))) {
+      namedPlaces.push(s);
+    }
+  }
+  if (namedPlaces.length) {
+    const seen = new Set<string>();
+    patch.userRecommendations = namedPlaces.filter((v) => {
+      const key = v.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
   if (extract.mustDos?.length) {
     patch.nonNegotiables = extract.mustDos
       .map((s) => String(s).trim())

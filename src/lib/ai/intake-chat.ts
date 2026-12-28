@@ -51,6 +51,7 @@ import {
   computeTravelerMix,
   extractGuestRosterFromText,
   inferTravelerMixFromText,
+  isPlaceholderGuestName,
   roomingProbeChips,
   roomingProbeMessage,
   type GuestRosterEntry,
@@ -1039,7 +1040,10 @@ export function sanitizeCouplesFromPatch(
   const explicit =
     /\b\d+\s+couples?\b/.test(lower) ||
     (/\bcouple\b/.test(lower) && !/\bof us\b/.test(lower)) ||
-    /\bhoneymoon\b|\banniversary\b/.test(lower);
+    /\bhoneymoon\b|\banniversary\b/.test(lower) ||
+    /\b(?:with my partner|me and my partner|my partner and i|just (?:the )?two of us|as a couple)\b/.test(
+      lower,
+    );
   if (explicit || !patch.attendees) return patch;
   if ((patch.attendees.couples || 0) <= 0) return patch;
   const count =
@@ -1277,17 +1281,23 @@ export function extractProfilePatchFromText(
   }
 
   const couplesMatch = lower.match(/(\d+)\s+couples?/);
-  const friendsMatch = lower.match(/(\d+)\s+(?:friends?|solos?|singles?)/);
+  const solosMatch = lower.match(/(\d+)\s+(?:solos?|singles?)\b/);
+  const friendsOnlyMatch = lower.match(/(\d+)\s+friends?\b/);
   const withFriendsMatch = lower.match(/\bwith\s+(\d{1,2})\s+friends?\b/);
   const peopleMatch =
     lower.match(
-      /\b(\d{1,2})\s*(?:people|of us|travelers|pax|friends|boys|girls|guys)\b/,
+      /\b(\d{1,2})\s*(?:people|of us|travelers|pax|boys|girls|guys)\b/,
     ) ||
     lower.match(
       /\b(\d{1,2})\s+of\s+(?:the\s+)?(?:boys|girls|guys|friends|crew)\b/,
     ) ||
     lower.match(/\b(?:we are|we're|group of|party of|crew of)\s*(\d{1,2})\b/) ||
-    lower.match(/\bfor\s+(\d{1,2})\b/);
+    // "for 8" headcount, but never "for 5 days/nights".
+    lower.match(/\bfor\s+(\d{1,2})\b(?!\s*(?:days?|nights?|weeks?|months?))/);
+  const withPartner =
+    /\b(?:with my partner|me and my partner|my partner and i|just (?:the )?two of us|as a couple)\b/i.test(
+      lower,
+    );
 
   const attendees: TripProfile["attendees"] = {
     childrenAges: prior.attendees.childrenAges || [],
@@ -1297,19 +1307,30 @@ export function extractProfilePatchFromText(
     attendees.couples = Number(couplesMatch[1]);
     touchedAttendees = true;
   }
-  if (friendsMatch) {
-    attendees.solos = Number(friendsMatch[1]);
+  if (solosMatch) {
+    attendees.solos = Number(solosMatch[1]);
+    touchedAttendees = true;
+  }
+  const sharedHeadcountMatch = lower.match(/(\d+)\s+shared\b/);
+  if (sharedHeadcountMatch) {
+    attendees.shared = Number(sharedHeadcountMatch[1]);
     touchedAttendees = true;
   }
   if (withFriendsMatch) {
-    // "with 4 friends" => user + 4 friends = 5
+    // "with 4 friends" => user + 4 friends = 5 (do not invent solos=4).
     attendees.travelerCount = Number(withFriendsMatch[1]) + 1;
     touchedAttendees = true;
   } else if (peopleMatch) {
     attendees.travelerCount = Number(peopleMatch[1]);
     touchedAttendees = true;
+  } else if (friendsOnlyMatch && !couplesMatch) {
+    attendees.travelerCount = Number(friendsOnlyMatch[1]);
+    touchedAttendees = true;
   } else if (
     /\bsolo\b/i.test(lower) &&
+    !solosMatch &&
+    !couplesMatch &&
+    !sharedHeadcountMatch &&
     // Named guest "Eitan is solo" must NOT collapse the whole trip to 1 traveler.
     !/\b[A-ZÀ-Ü][A-Za-zÀ-ÿ'’-]*\s+(?:is|wants?|needs?)\s+(?:a\s+)?solo\b/i.test(
       raw,
@@ -1320,18 +1341,32 @@ export function extractProfilePatchFromText(
     attendees.travelerCount = 1;
     attendees.solos = 1;
     touchedAttendees = true;
-  } else if (/\bcouple\b/i.test(lower) && !couplesMatch) {
+  } else if ((/\bcouple\b/i.test(lower) || withPartner) && !couplesMatch) {
     attendees.travelerCount = 2;
     attendees.couples = 1;
+    attendees.solos = 0;
+    attendees.shared = 0;
     touchedAttendees = true;
   }
   if (touchedAttendees) {
     if (
       attendees.travelerCount == null &&
-      (attendees.couples != null || attendees.solos != null)
+      (attendees.couples != null ||
+        attendees.solos != null ||
+        attendees.shared != null)
     ) {
       attendees.travelerCount =
-        (attendees.couples || 0) * 2 + (attendees.solos || 0);
+        (attendees.couples || 0) * 2 +
+        (attendees.solos || 0) +
+        (attendees.shared || 0);
+    }
+    // When couples*2 + solos already equals travelerCount, shared must stay 0.
+    if (
+      attendees.travelerCount != null &&
+      (attendees.couples || 0) * 2 + (attendees.solos || 0) ===
+        attendees.travelerCount
+    ) {
+      attendees.shared = 0;
     }
     patch.attendees = attendees;
   }
@@ -1517,8 +1552,13 @@ export function extractProfilePatchFromText(
     patch.audience = patch.audience || "friends";
   }
 
-  // Never invent couples from headcount alone.
-  if (patch.attendees && !couplesMatch && !/\bcouple\b/i.test(lower)) {
+  // Never invent couples from headcount alone (partner phrasing is real).
+  if (
+    patch.attendees &&
+    !couplesMatch &&
+    !/\bcouple\b/i.test(lower) &&
+    !withPartner
+  ) {
     if (patch.attendees.couples && patch.attendees.couples > 0) {
       const count =
         patch.attendees.travelerCount ||
@@ -2230,7 +2270,14 @@ async function localTurn(
 
   // Generic local orientation (no destination-hardcoded canned slang).
   if (guided.areaGuide && (hasCloserEssentials(profile) || refining)) {
-    const crewLabel = count > 0 ? `a crew of ${count}` : "your crew";
+    const crewLabel =
+      count >= 3
+        ? `a crew of ${count}`
+        : count === 2
+          ? "the two of you"
+          : count === 1
+            ? "you"
+            : "your crew";
     const city = guided.areaGuide.city || dest || "town";
     const message = stripEmDashes(
       refining
@@ -2685,7 +2732,7 @@ function mergeExtractWithLocal(
   if (recs.length) combined.userRecommendations = recs;
   else delete combined.userRecommendations;
 
-  // Clean guest names ("Maia are" -> "Maia"); drop placeholders.
+  // Clean guest names ("Maia are" -> "Maia"); drop ALL synthetic placeholders.
   if (combined.guestRoster?.length) {
     combined.guestRoster = combined.guestRoster
       .map((g) => ({
@@ -2698,10 +2745,10 @@ function mergeExtractWithLocal(
       .filter(
         (g) =>
           g.name &&
-          !/^(user|partner|friend|guest|traveler|traveller|someone|person)$/i.test(
-            g.name,
-          ),
+          !isPlaceholderGuestName(g.name) &&
+          !(g.partnerName && isPlaceholderGuestName(g.partnerName)),
       );
+    if (!combined.guestRoster.length) delete combined.guestRoster;
   }
 
   // Preserve prior couples when a later extract zeros them.
@@ -2720,7 +2767,7 @@ function mergeExtractWithLocal(
   return combined;
 }
 
-/** Parallel extract + voice (+ optional shaping) intake turn. */
+/** Parallel extract + voice (+ early shaping) intake turn. */
 async function runParallelIntakeRoles(
   request: IntakeChatRequest,
   prior: TripProfile,
@@ -2730,8 +2777,36 @@ async function runParallelIntakeRoles(
   const last = lastUserMessage(request.messages);
   const modelsUsed: RoleTelemetry[] = [];
 
-  // 1) extract + voice in parallel
-  const [extractResult, voiceResult] = await Promise.all([
+  // Kick shaping as early as possible once a destination is known, in
+  // parallel with extract + voice, so Area Guide turns finish in ~3-6s.
+  const localEarly = extractProfilePatchFromText(last, prior);
+  const earlyDest =
+    prior.destination ||
+    prior.destinations[0] ||
+    localEarly.destination ||
+    localEarly.destinations?.[0] ||
+    "";
+  const alreadyOriented = Boolean(prior.orientedCity);
+  const earlyRefine =
+    signalsExplicitAreaGuideRequest(last) || signalsAreaGuideRefine(last);
+  const wantEarlyShape =
+    Boolean(earlyDest) &&
+    remainingLlmBudgetMs(startedAt) > 500 &&
+    (!alreadyOriented || earlyRefine) &&
+    !signalsTakeTheLead(last) &&
+    !userSignalsApproval(last);
+
+  const shapingPromise = wantEarlyShape
+    ? runShapingRole({
+        destination: earlyDest,
+        userText: last,
+        areaFocus: null,
+        deadlineAt,
+      })
+    : null;
+
+  // 1) extract + voice (+ optional early shaping) in parallel
+  const [extractResult, voiceResult, earlyShaping] = await Promise.all([
     runExtractRole({
       messages: request.messages,
       prior,
@@ -2742,10 +2817,12 @@ async function runParallelIntakeRoles(
       prior,
       deadlineAt,
     }),
+    shapingPromise,
   ]);
   modelsUsed.push(extractResult.telemetry, voiceResult.telemetry);
+  if (earlyShaping) modelsUsed.push(earlyShaping.telemetry);
 
-  const localPatch = extractProfilePatchFromText(last, prior);
+  const localPatch = localEarly;
   const extractPatch = extractResult.object
     ? extractObjectToPatch(extractResult.object)
     : {};
@@ -2799,31 +2876,59 @@ async function runParallelIntakeRoles(
       });
     }
   }
-  // Keep travelerMix.travelerCount and attendees.travelerCount synchronized.
-  const syncedCount =
-    profile.travelerMix?.travelerCount ||
-    profile.attendees.travelerCount ||
-    0;
-  if (syncedCount > 0) {
-    if (profile.attendees.travelerCount !== syncedCount) {
+
+  // Sync attendees <-> travelerMix on every turn (counts + couple/solo/shared).
+  {
+    const mix = profile.travelerMix;
+    const att = profile.attendees;
+    const couples = mix?.couples ?? att.couples ?? 0;
+    const solos = mix?.solos ?? att.solos ?? 0;
+    const shared = mix?.shared ?? att.shared ?? 0;
+    const synced = computeTravelerMix({
+      couples,
+      solos,
+      shared,
+      travelerCount:
+        mix?.travelerCount ||
+        att.travelerCount ||
+        couples * 2 + solos + shared ||
+        undefined,
+    });
+    if (synced.travelerCount > 0) {
       profile = mergeTripProfile(profile, {
+        travelerMix: synced,
         attendees: {
-          ...profile.attendees,
-          travelerCount: syncedCount,
-          childrenAges: profile.attendees.childrenAges || [],
+          ...att,
+          couples: synced.couples,
+          solos: synced.solos,
+          shared: synced.shared,
+          travelerCount: synced.travelerCount,
+          childrenAges: att.childrenAges || [],
         },
       });
+      patch = {
+        ...patch,
+        travelerMix: synced,
+        attendees: {
+          ...(patch.attendees || att),
+          couples: synced.couples,
+          solos: synced.solos,
+          shared: synced.shared,
+          travelerCount: synced.travelerCount,
+          childrenAges: att.childrenAges || [],
+        },
+      };
     }
-    if (
-      profile.travelerMix &&
-      profile.travelerMix.travelerCount !== syncedCount
-    ) {
-      profile = mergeTripProfile(profile, {
-        travelerMix: {
-          ...profile.travelerMix,
-          travelerCount: syncedCount,
-        },
-      });
+  }
+
+  // Drop leftover placeholder roster entries.
+  if (profile.guestRoster?.length) {
+    const cleaned = profile.guestRoster.filter(
+      (g) => g.name && !isPlaceholderGuestName(g.name),
+    );
+    if (cleaned.length !== profile.guestRoster.length) {
+      profile = { ...profile, guestRoster: cleaned };
+      patch = { ...patch, guestRoster: cleaned };
     }
   }
 
@@ -2831,10 +2936,7 @@ async function runParallelIntakeRoles(
   const voiceReady = Boolean(voice?.readyToBuild);
   const takeLead =
     signalsTakeTheLead(last) || userSignalsApproval(last);
-  const alreadyOriented = Boolean(prior.orientedCity);
-  const explicitGuideAsk =
-    signalsExplicitAreaGuideRequest(last) ||
-    signalsAreaGuideRefine(last);
+  const explicitGuideAsk = earlyRefine;
   // Never shape when closing / take-the-lead; don't re-shape unless first
   // orientation or an explicit redraw/compare request.
   const showGuide =
@@ -2845,21 +2947,28 @@ async function runParallelIntakeRoles(
         (Boolean(voice?.showAreaGuide) ||
           Boolean(profile.destination || profile.destinations[0]))));
 
-  // 2) shaping only when area guide should show and we are not already closing.
+  // 2) use early shaping result, or start shaping now if destination just landed.
   let llmGuide: unknown = null;
-  if (showGuide && remainingLlmBudgetMs(startedAt) > 500) {
-    const dest =
-      profile.destination || profile.destinations[0] || "";
-    if (dest) {
-      const shaping = await runShapingRole({
-        destination: dest,
-        userText: last,
-        areaFocus: voice?.areaFocus,
-        deadlineAt,
-      });
-      modelsUsed.push(shaping.telemetry);
-      if (shaping.ok && shaping.object) {
-        llmGuide = shaping.object;
+  if (showGuide) {
+    if (earlyShaping?.ok && earlyShaping.object) {
+      llmGuide = earlyShaping.object;
+    } else if (
+      !earlyShaping &&
+      remainingLlmBudgetMs(startedAt) > 500
+    ) {
+      const dest =
+        profile.destination || profile.destinations[0] || "";
+      if (dest) {
+        const shaping = await runShapingRole({
+          destination: dest,
+          userText: last,
+          areaFocus: voice?.areaFocus,
+          deadlineAt,
+        });
+        modelsUsed.push(shaping.telemetry);
+        if (shaping.ok && shaping.object) {
+          llmGuide = shaping.object;
+        }
       }
     }
   }

@@ -74,39 +74,53 @@ describe("areaGuide schema", () => {
     ]);
   });
 
-  it("rejects invalid lat/lng", () => {
-    expect(
-      parseAreaGuide({
-        city: "Rio",
-        overview: "test",
-        areas: [
-          {
-            name: "A",
-            lat: 120,
-            lng: -43,
-            vibe: "x",
-            bestFor: "y",
-            photoQuery: "q",
-          },
-          {
-            name: "B",
-            lat: -22,
-            lng: -43,
-            vibe: "x",
-            bestFor: "y",
-            photoQuery: "q",
-          },
-          {
-            name: "C",
-            lat: -22,
-            lng: -43,
-            vibe: "x",
-            bestFor: "y",
-            photoQuery: "q",
-          },
-        ],
-      }),
-    ).toBeNull();
+  it("clamps out-of-range lat/lng instead of rejecting soft LLM output", () => {
+    const parsed = parseAreaGuide({
+      city: "Rio",
+      overview: "test",
+      areas: [
+        {
+          name: "A",
+          lat: 120,
+          lng: -43,
+          vibe: "x",
+          bestFor: "y",
+          photoQuery: "q",
+        },
+        {
+          name: "B",
+          lat: -22,
+          lng: -43,
+          vibe: "x",
+          bestFor: "y",
+          photoQuery: "q",
+        },
+        {
+          name: "C",
+          lat: -22,
+          lng: -43,
+          vibe: "x",
+          bestFor: "y",
+          photoQuery: "q",
+        },
+      ],
+    });
+    expect(parsed).not.toBeNull();
+    expect(parsed!.areas[0]!.lat).toBe(90);
+  });
+
+  it("separates Rio Santa Teresa vs Lapa and Aspen Ajax vs Downtown pins", () => {
+    const rio = curatedAreaGuide("Rio de Janeiro")!;
+    const santa = rio.areas.find((a) => /santa teresa/i.test(a.name))!;
+    const lapa = rio.areas.find((a) => /^lapa$/i.test(a.name))!;
+    const distRio = Math.hypot(santa.lat - lapa.lat, santa.lng - lapa.lng);
+    expect(distRio).toBeGreaterThan(0.005);
+
+    const aspen = curatedAreaGuide("Aspen")!;
+    const ajax = aspen.areas.find((a) => /ajax/i.test(a.name))!;
+    const downtown = aspen.areas.find((a) => /downtown/i.test(a.name))!;
+    const distAspen = Math.hypot(ajax.lat - downtown.lat, ajax.lng - downtown.lng);
+    expect(distAspen).toBeGreaterThan(0.004);
   });
 
   it("does not repeat after orientedCity unless refining", () => {

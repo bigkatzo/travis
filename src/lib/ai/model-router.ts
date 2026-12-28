@@ -1,6 +1,7 @@
 /**
  * Explicit upfront model router for Travis workflow roles.
- * Exact Vercel AI Gateway slugs + fallbacks. Zero long em dashes.
+ * Live Round-3 proven chains (Muse timed out; Gemini Flash is fast).
+ * Zero long em dashes.
  */
 
 export type TravisModelRole = "voice" | "shaping" | "extract" | "planner";
@@ -20,45 +21,62 @@ export type RoleModelChain = {
   attemptTimeoutsMs: number[];
   /** Soft overall role budget hint. */
   timeoutMs: number;
+  /** Completion cap for this role. */
+  maxOutputTokens: number;
   description: string;
 };
 
 /**
- * Canonical role → model mapping.
- * Voice uses Muse Glimmer primary (Spark hung ~12s every Round-2 turn).
- * Intake runs extract + voice in parallel; shaping only when areaGuide is needed.
+ * Canonical role → model mapping from Round-3 live Gateway telemetry.
+ * Gemini Flash / Flash-Lite win on speed+cost; Muse Glimmer/Ember timed out.
  */
 export const TRAVIS_MODEL_ROLES: Record<TravisModelRole, RoleModelChain> = {
+  extract: {
+    role: "extract",
+    models: [
+      "google/gemini-2.5-flash-lite",
+      "meta/llama-4-scout",
+      "google/gemini-2.5-flash",
+    ],
+    attemptTimeoutsMs: [5_000, 6_000, 6_000],
+    timeoutMs: 5_000,
+    maxOutputTokens: 1024,
+    description: "Cheap fast structured profile extraction",
+  },
   voice: {
     role: "voice",
     models: [
-      "meta/muse-glimmer-1.5",
       "google/gemini-2.5-flash",
+      "meta/llama-4-maverick",
       "anthropic/claude-haiku-4.5",
     ],
-    attemptTimeoutsMs: [6_000, 5_000, 5_000],
+    attemptTimeoutsMs: [6_000, 6_000, 8_000],
     timeoutMs: 6_000,
+    maxOutputTokens: 1024,
     description: "Lead Travis voice and closer judgment",
   },
   shaping: {
     role: "shaping",
-    models: ["meta/muse-glimmer-1.5", "google/gemini-2.5-flash"],
-    attemptTimeoutsMs: [8_000, 7_000],
+    models: [
+      "google/gemini-2.5-flash",
+      "anthropic/claude-haiku-4.5",
+      "meta/llama-4-maverick",
+    ],
+    attemptTimeoutsMs: [8_000, 8_000, 8_000],
     timeoutMs: 8_000,
+    maxOutputTokens: 1536,
     description: "Neighborhood area guide and trip shaping",
-  },
-  extract: {
-    role: "extract",
-    models: ["meta/muse-ember-1.1", "google/gemini-2.5-flash-lite"],
-    attemptTimeoutsMs: [8_000, 6_000],
-    timeoutMs: 8_000,
-    description: "Cheap fast structured profile extraction",
   },
   planner: {
     role: "planner",
-    models: ["meta/muse-glimmer-1.5", "meta/muse-spark-1.3"],
-    attemptTimeoutsMs: [20_000, 16_000],
-    timeoutMs: 20_000,
+    models: [
+      "google/gemini-2.5-flash",
+      "anthropic/claude-haiku-4.5",
+      "anthropic/claude-sonnet-4.6",
+    ],
+    attemptTimeoutsMs: [12_000, 12_000, 20_000],
+    timeoutMs: 12_000,
+    maxOutputTokens: 2048,
     description: "Full plan generation / plan-from-chat",
   },
 };
@@ -88,6 +106,10 @@ export function attemptTimeoutsForRole(role: TravisModelRole): number[] {
   return [...TRAVIS_MODEL_ROLES[role].attemptTimeoutsMs];
 }
 
+export function maxOutputTokensForRole(role: TravisModelRole): number {
+  return TRAVIS_MODEL_ROLES[role].maxOutputTokens;
+}
+
 export function microcentsToCostCents(microcents: number): number {
   return Math.round((microcents / 10_000) * 1000) / 1000;
 }
@@ -110,4 +132,9 @@ export function roleTelemetry(input: {
     error: input.error,
     attempts: input.attempts,
   };
+}
+
+/** True for Google Gemini 2.5 models that need thinkingBudget: 0. */
+export function isGemini25Model(model: string): boolean {
+  return /^google\/gemini-2\.5/i.test(model);
 }

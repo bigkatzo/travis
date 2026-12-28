@@ -3,27 +3,34 @@ import {
   modelsForRole,
   timeoutForRole,
   attemptTimeoutsForRole,
+  maxOutputTokensForRole,
   TRAVIS_MODEL_ROLES,
   microcentsToCostCents,
+  isGemini25Model,
 } from "@/lib/ai/model-router";
 import { MODEL_TOKEN_RATES } from "@/lib/ai/metering";
 
 describe("Travis model router", () => {
-  it("maps every workflow role to primary + fallback Gateway slugs", () => {
-    expect(modelsForRole("voice")[0]).toBe("meta/muse-glimmer-1.5");
-    expect(modelsForRole("voice")).toContain("google/gemini-2.5-flash");
-    expect(modelsForRole("voice")).toContain("anthropic/claude-haiku-4.5");
-    expect(modelsForRole("shaping")).toEqual([
-      "meta/muse-glimmer-1.5",
+  it("maps every workflow role to Round-3 live-proven Gateway chains", () => {
+    expect(modelsForRole("extract")).toEqual([
+      "google/gemini-2.5-flash-lite",
+      "meta/llama-4-scout",
       "google/gemini-2.5-flash",
     ]);
-    expect(modelsForRole("extract")).toEqual([
-      "meta/muse-ember-1.1",
-      "google/gemini-2.5-flash-lite",
+    expect(modelsForRole("voice")).toEqual([
+      "google/gemini-2.5-flash",
+      "meta/llama-4-maverick",
+      "anthropic/claude-haiku-4.5",
+    ]);
+    expect(modelsForRole("shaping")).toEqual([
+      "google/gemini-2.5-flash",
+      "anthropic/claude-haiku-4.5",
+      "meta/llama-4-maverick",
     ]);
     expect(modelsForRole("planner")).toEqual([
-      "meta/muse-glimmer-1.5",
-      "meta/muse-spark-1.3",
+      "google/gemini-2.5-flash",
+      "anthropic/claude-haiku-4.5",
+      "anthropic/claude-sonnet-4.6",
     ]);
   });
 
@@ -34,25 +41,18 @@ describe("Travis model router", () => {
     for (const slug of slugs) {
       expect(MODEL_TOKEN_RATES[slug]).toBeTruthy();
     }
-    expect(MODEL_TOKEN_RATES["meta/muse-spark-1.3"]).toEqual({
-      inputPerMillionUsd: 1.25,
-      outputPerMillionUsd: 4.25,
-    });
-    expect(MODEL_TOKEN_RATES["meta/muse-glimmer-1.5"]).toEqual({
-      inputPerMillionUsd: 0.3,
-      outputPerMillionUsd: 1.2,
-    });
-    expect(MODEL_TOKEN_RATES["meta/muse-ember-1.1"]).toEqual({
-      inputPerMillionUsd: 0.07,
-      outputPerMillionUsd: 0.35,
-    });
   });
 
-  it("uses crisp per-attempt timeouts so fallbacks get a real chance", () => {
+  it("uses crisp per-attempt timeouts and raised maxOutputTokens", () => {
     expect(timeoutForRole("voice")).toBe(6_000);
-    expect(attemptTimeoutsForRole("voice")).toEqual([6_000, 5_000, 5_000]);
-    expect(attemptTimeoutsForRole("shaping")).toEqual([8_000, 7_000]);
-    expect(attemptTimeoutsForRole("extract")).toEqual([8_000, 6_000]);
+    expect(attemptTimeoutsForRole("voice")).toEqual([6_000, 6_000, 8_000]);
+    expect(attemptTimeoutsForRole("shaping")).toEqual([8_000, 8_000, 8_000]);
+    expect(attemptTimeoutsForRole("extract")).toEqual([5_000, 6_000, 6_000]);
+    expect(maxOutputTokensForRole("voice")).toBe(1024);
+    expect(maxOutputTokensForRole("extract")).toBe(1024);
+    expect(maxOutputTokensForRole("shaping")).toBe(1536);
+    expect(isGemini25Model("google/gemini-2.5-flash")).toBe(true);
+    expect(isGemini25Model("google/gemini-2.5-flash-lite")).toBe(true);
   });
 
   it("converts microcents to display cents", () => {
