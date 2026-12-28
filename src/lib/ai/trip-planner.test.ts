@@ -478,6 +478,18 @@ describe("future date guard and couples sanitization", () => {
     });
   });
 
+  it('resolves yearless "February" / "in february" to 2027, not 2026', () => {
+    const today = "2026-12-28";
+    for (const phrase of ["February", "in february", "going in February"]) {
+      const fuzzy = resolveFuzzyMonthRange(phrase, { today, nights: 4 });
+      expect(fuzzy, phrase).not.toBeNull();
+      expect(fuzzy!.start, phrase).toMatch(/^2027-02-/);
+      expect(fuzzy!.start, phrase).not.toMatch(/^2026-02-/);
+      expect(fuzzy!.label, phrase).toMatch(/2027/);
+      expect(fuzzy!.label, phrase).not.toMatch(/2026/);
+    }
+  });
+
   it("does not invent couples from 6 of us in heuristic drafts", () => {
     const draft = heuristicDraftFromMessage(
       "Tel Aviv to Tulum, 2027-02-14 to 2027-02-18, 6 of us",

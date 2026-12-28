@@ -26,6 +26,30 @@ describe("Travis prompt modules", () => {
     expect(TRAVIS_TRUTHFULNESS_RULES).toMatch(/Never invent live prices/);
   });
 
+  it("bans Understood/Got it echoing and requires proactive inference", () => {
+    expect(TRAVIS_INTAKE_CONVERSATION).not.toMatch(
+      /ALWAYS acknowledge what they just said/,
+    );
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/HARD BAN/);
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/Understood/);
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/Got it/);
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/Never echo|never echo/i);
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/proactive|inferential/i);
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/Carnival/);
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(
+      /Never repeat a question the user skipped/,
+    );
+    expect(TRAVIS_INTAKE_CONVERSATION).toMatch(/2 to 3 crisp sentences/);
+    expect(TRAVIS_INTAKE_CONVERSATION).not.toContain("\u2014");
+    expect(TRAVIS_VOICE_LAWS).toMatch(/Understood/);
+    expect(TRAVIS_VOICE_LAWS).toMatch(/Got it/);
+
+    const composed = buildIntakeChatSystemPrompt();
+    expect(composed).toMatch(/HARD BAN/);
+    expect(composed).toMatch(/Carnival/);
+    expect(composed).not.toMatch(/ALWAYS acknowledge what (they|the user) just said/);
+  });
+
   it("keeps composed prompts free of em dashes and banned filler", () => {
     const modules = [
       TRAVIS_NORTH_STAR_ETHOS,
