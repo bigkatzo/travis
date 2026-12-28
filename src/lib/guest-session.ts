@@ -1,10 +1,13 @@
 /**
  * Signed guest-session helper for zero-wall /t/<hash> joins.
- * Cookie carries trip + member identity; guest_token_hash lives on trip_members.
+ * The httpOnly cookie carries a signed trip + member identity; only a hash of
+ * the random token is stored on trip_members.guest_token_hash.
  */
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { requireDb, schema } from "@/db";
 
 export const GUEST_COOKIE_NAME = "travis_guest";
+export const GUEST_SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
 
 export type GuestSessionPayload = {
   tripId: string;
@@ -14,43 +17,39 @@ export type GuestSessionPayload = {
   exp: number;
 };
 
-function getSigningSecret(): string | null {
-  const secret =
-    process.env.BETTER_AUTH_SECRET?.trim() ||
-    process.env.GUEST_SESSION_SECRET?.trim();
-  return secret || null;
+function getSigningKey(): Buffer | null {
+  const secret = process.env.BETTER_AUTH_SECRET?.trim();
+  if (!secret) return null;
+  // Domain-separated key so guest signatures never reuse the raw auth secret.
+  return createHmac("sha256", secret).update("travis:guest-session:v1").digest();
 }
 
-function b64url(input: Buffer | string): string {
-  const buf = typeof input === "string" ? Buffer.from(input, "utf8") : input;
-  return buf
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/g, "");
+function sign(payloadPart: string, key: Buffer): Buffer {
+  return createHmac("sha256", key).update(payloadPart).digest();
 }
 
-function fromB64url(input: string): Buffer {
-  const padded = input.replace(/-/g, "+").replace(/_/g, "/");
-  const pad = padded.length % 4 === 0 ? "" : "=".repeat(4 - (padded.length % 4));
-  return Buffer.from(padded + pad, "base64");
+export function createGuestToken(): string {
+  return randomBytes(32).toString("base64url");
 }
 
-export function createGuestToken(bytes = 32): string {
-  return b64url(randomBytes(bytes));
-}
-
+/** SHA-256 of the high-entropy token; stable across auth secret rotation. */
 export function hashGuestToken(token: string): string {
-  const secret = getSigningSecret() || "travis-dev-guest-hash";
-  return createHmac("sha256", secret).update(token).digest("hex");
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export function guestTokenMatches(token: string, storedHash: string | null): boolean {
+  if (!storedHash) return false;
+  const actual = Buffer.from(hashGuestToken(token), "hex");
+  const expected = Buffer.from(storedHash, "hex");
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
 export function signGuestSession(
   payload: Omit<GuestSessionPayload, "exp"> & { exp?: number },
-  ttlSeconds = 60 * 60 * 24 * 30,
+  ttlSeconds = GUEST_SESSION_TTL_SECONDS,
 ): string {
-  const secret = getSigningSecret();
-  if (!secret) {
+  const key = getSigningKey();
+  if (!key) {
     throw new Error("BETTER_AUTH_SECRET is required to sign guest sessions");
   }
 
@@ -61,44 +60,54 @@ export function signGuestSession(
     exp: payload.exp ?? Math.floor(Date.now() / 1000) + ttlSeconds,
   };
 
-  const payloadPart = b64url(JSON.stringify(body));
-  const sig = createHmac("sha256", secret).update(payloadPart).digest();
-  return `${payloadPart}.${b64url(sig)}`;
+  const payloadPart = Buffer.from(JSON.stringify(body), "utf8").toString("base64url");
+  return `${payloadPart}.${sign(payloadPart, key).toString("base64url")}`;
 }
 
 export function verifyGuestSession(raw: string | null | undefined): GuestSessionPayload | null {
-  if (!raw) return null;
-  const secret = getSigningSecret();
-  if (!secret) return null;
+  if (!raw || raw.length > 2048) return null;
+  const key = getSigningKey();
+  if (!key) return null;
 
-  const [payloadPart, sigPart] = raw.split(".");
+  const parts = raw.split(".");
+  if (parts.length !== 2) return null;
+  const [payloadPart, sigPart] = parts;
   if (!payloadPart || !sigPart) return null;
 
-  const expected = createHmac("sha256", secret).update(payloadPart).digest();
-  const actual = fromB64url(sigPart);
+  const expected = sign(payloadPart, key);
+  const actual = Buffer.from(sigPart, "base64url");
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
     return null;
   }
 
   try {
-    const json = fromB64url(payloadPart).toString("utf8");
-    const parsed = JSON.parse(json) as GuestSessionPayload;
+    const parsed = JSON.parse(
+      Buffer.from(payloadPart, "base64url").toString("utf8"),
+    ) as Partial<GuestSessionPayload>;
     if (
-      !parsed?.tripId ||
-      !parsed?.memberId ||
-      !parsed?.token ||
-      typeof parsed.exp !== "number"
+      typeof parsed?.tripId !== "string" ||
+      typeof parsed.memberId !== "string" ||
+      typeof parsed.token !== "string" ||
+      typeof parsed.exp !== "number" ||
+      !parsed.tripId ||
+      !parsed.memberId ||
+      !parsed.token
     ) {
       return null;
     }
-    if (parsed.exp < Math.floor(Date.now() / 1000)) return null;
-    return parsed;
+    if (parsed.exp <= Math.floor(Date.now() / 1000)) return null;
+    return {
+      tripId: parsed.tripId,
+      memberId: parsed.memberId,
+      token: parsed.token,
+      exp: parsed.exp,
+    };
   } catch {
     return null;
   }
 }
 
-export function guestCookieOptions(maxAgeSeconds = 60 * 60 * 24 * 30) {
+export function guestCookieOptions(maxAgeSeconds = GUEST_SESSION_TTL_SECONDS) {
   return {
     httpOnly: true as const,
     secure: process.env.NODE_ENV === "production",
@@ -106,4 +115,37 @@ export function guestCookieOptions(maxAgeSeconds = 60 * 60 * 24 * 30) {
     path: "/",
     maxAge: maxAgeSeconds,
   };
+}
+
+/**
+ * Create a guest trip_members row for a zero-wall join and return the signed
+ * cookie value to set with guestCookieOptions().
+ */
+export async function createGuestMember(input: {
+  tripId: string;
+  displayName: string;
+  partySize?: number;
+  avatarUrl?: string | null;
+}) {
+  const displayName = input.displayName.trim();
+  if (!displayName) throw new Error("displayName is required");
+  if (!getSigningKey()) {
+    throw new Error("BETTER_AUTH_SECRET is required to sign guest sessions");
+  }
+
+  const token = createGuestToken();
+  const [member] = await requireDb()
+    .insert(schema.tripMembers)
+    .values({
+      tripId: input.tripId,
+      displayName,
+      partySize: input.partySize ?? 1,
+      avatarUrl: input.avatarUrl ?? null,
+      role: "guest",
+      guestTokenHash: hashGuestToken(token),
+    })
+    .returning();
+
+  const cookieValue = signGuestSession({ tripId: member.tripId, memberId: member.id, token });
+  return { member, cookieValue };
 }

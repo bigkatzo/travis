@@ -7,7 +7,7 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { emailOTP, magicLink } from "better-auth/plugins";
-import { getDb, isDatabaseConfigured, schema } from "@/db";
+import { getDb, isDatabaseConfigured, schema, type TravisDb } from "@/db";
 import { sendAuthEmail } from "@/lib/mail";
 
 export function isAuthConfigured(): boolean {
@@ -16,23 +16,14 @@ export function isAuthConfigured(): boolean {
   );
 }
 
-function createAuth() {
-  const db = getDb();
-  if (!db) {
-    throw new Error("DATABASE_URL is not configured");
-  }
-
-  const secret = process.env.BETTER_AUTH_SECRET?.trim();
-  if (!secret) {
-    throw new Error("BETTER_AUTH_SECRET is not configured");
-  }
-
+function createAuth(db: TravisDb, secret: string) {
   return betterAuth({
     appName: "Travis",
     secret,
     baseURL: process.env.BETTER_AUTH_URL?.trim() || undefined,
     database: drizzleAdapter(db, {
       provider: "pg",
+      transaction: true,
       schema: {
         user: schema.user,
         session: schema.session,
@@ -43,9 +34,17 @@ function createAuth() {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: false,
+      sendResetPassword: async ({ user, url }) => {
+        await sendAuthEmail({
+          to: user.email,
+          subject: "Reset your Travis password",
+          text: `Reset your Travis password:\n\n${url}\n\nIf you did not request this, you can ignore this email.`,
+        });
+      },
     },
     plugins: [
       magicLink({
+        storeToken: "hashed",
         sendMagicLink: async ({ email, url }) => {
           await sendAuthEmail({
             to: email,
@@ -57,11 +56,13 @@ function createAuth() {
       emailOTP({
         otpLength: 6,
         expiresIn: 300,
-        sendVerificationOTP: async ({ email, otp, type }) => {
+        allowedAttempts: 3,
+        storeOTP: "hashed",
+        sendVerificationOTP: async ({ email, otp }) => {
           await sendAuthEmail({
             to: email,
             subject: "Your Travis code",
-            text: `Your Travis ${type} code is ${otp}.\n\nIt expires in 5 minutes.`,
+            text: `Your Travis verification code is ${otp}.\n\nIt expires in 5 minutes.`,
           });
         },
       }),
@@ -72,27 +73,33 @@ function createAuth() {
 
 export type Auth = ReturnType<typeof createAuth>;
 
-let authInstance: Auth | undefined;
+let cached: { db: TravisDb; auth: Auth } | undefined;
 
 /** Returns the Better Auth instance. Throws when env is not configured. */
 export function getAuth(): Auth {
-  if (authInstance) return authInstance;
-  if (!isAuthConfigured()) {
+  const db = getDb();
+  const secret = process.env.BETTER_AUTH_SECRET?.trim();
+  if (!db || !secret) {
     throw new Error("Auth is not configured (DATABASE_URL / BETTER_AUTH_SECRET)");
   }
-  authInstance = createAuth();
-  return authInstance;
+  if (cached?.db !== db) {
+    cached = { db, auth: createAuth(db, secret) };
+  }
+  return cached.auth;
 }
 
 /**
- * Lazy auth accessor used by route handlers.
- * Prefer getAuth() after isAuthConfigured(); this Proxy keeps `import { auth }` working
- * without constructing at module load.
+ * Lazy auth accessor. Prefer getAuth() after isAuthConfigured(); this Proxy
+ * keeps `import { auth }` working without constructing at module load.
  */
 export const auth: Auth = new Proxy({} as Auth, {
-  get(_target, prop, receiver) {
+  get(_target, prop) {
+    if (prop === "then") return undefined;
     const instance = getAuth();
-    const value = Reflect.get(instance as object, prop, receiver);
+    const value = Reflect.get(instance, prop, instance);
     return typeof value === "function" ? value.bind(instance) : value;
+  },
+  has(_target, prop) {
+    return Reflect.has(getAuth(), prop);
   },
 });

@@ -6,6 +6,9 @@ type ExtensionStatus = {
   vector: boolean;
 };
 
+const NO_EXTENSIONS: ExtensionStatus = { postgis: false, vector: false };
+const HEADERS = { "Cache-Control": "no-store" };
+
 /**
  * GET /api/health/db
  * Checks Postgres connectivity and required extensions.
@@ -17,26 +20,16 @@ export async function GET() {
   await connection();
 
   if (!isDatabaseConfigured()) {
-    return NextResponse.json({
-      ok: false,
-      configured: false,
-      extensions: { postgis: false, vector: false } satisfies ExtensionStatus,
-    });
-  }
-
-  const sql = getSql();
-  if (!sql) {
     return NextResponse.json(
-      {
-        ok: false,
-        configured: false,
-        extensions: { postgis: false, vector: false } satisfies ExtensionStatus,
-      },
-      { status: 503 },
+      { ok: false, configured: false, extensions: NO_EXTENSIONS },
+      { headers: HEADERS },
     );
   }
 
   try {
+    const sql = getSql();
+    if (!sql) throw new Error("DATABASE_URL is not configured");
+
     await sql`select 1 as ok`;
 
     const extensionRows = await sql<{ name: string }[]>`
@@ -53,12 +46,8 @@ export async function GET() {
 
     const ok = extensions.postgis && extensions.vector;
     return NextResponse.json(
-      {
-        ok,
-        configured: true,
-        extensions,
-      },
-      { status: ok ? 200 : 503 },
+      { ok, configured: true, extensions },
+      { status: ok ? 200 : 503, headers: HEADERS },
     );
   } catch (error) {
     console.error("[travis/health/db]", error);
@@ -66,10 +55,10 @@ export async function GET() {
       {
         ok: false,
         configured: true,
-        extensions: { postgis: false, vector: false } satisfies ExtensionStatus,
+        extensions: NO_EXTENSIONS,
         error: "Database unreachable",
       },
-      { status: 503 },
+      { status: 503, headers: HEADERS },
     );
   }
 }

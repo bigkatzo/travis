@@ -10,43 +10,42 @@ import postgres, { type Sql } from "postgres";
 import * as schema from "./schema";
 
 export type TravisDb = PostgresJsDatabase<typeof schema>;
+export type TravisTx = Parameters<Parameters<TravisDb["transaction"]>[0]>[0];
 
-let sqlClient: Sql | null | undefined;
-let dbInstance: TravisDb | null | undefined;
+type DbState = { url: string; sql: Sql; db: TravisDb };
+
+// Survive dev hot reloads without leaking a new pool each time.
+const globalForDb = globalThis as typeof globalThis & { __travisDb?: DbState };
 
 export function isDatabaseConfigured(): boolean {
   return Boolean(process.env.DATABASE_URL?.trim());
 }
 
-export function getSql(): Sql | null {
-  if (sqlClient !== undefined) return sqlClient;
-
+function getState(): DbState | null {
   const url = process.env.DATABASE_URL?.trim();
-  if (!url) {
-    sqlClient = null;
-    return null;
-  }
+  if (!url) return null;
 
-  sqlClient = postgres(url, {
+  const existing = globalForDb.__travisDb;
+  if (existing?.url === url) return existing;
+  if (existing) void existing.sql.end({ timeout: 5 });
+
+  const sql = postgres(url, {
     prepare: false,
-    max: 10,
+    max: 5,
     idle_timeout: 20,
     connect_timeout: 10,
   });
-  return sqlClient;
+  const state = { url, sql, db: drizzle(sql, { schema }) };
+  globalForDb.__travisDb = state;
+  return state;
+}
+
+export function getSql(): Sql | null {
+  return getState()?.sql ?? null;
 }
 
 export function getDb(): TravisDb | null {
-  if (dbInstance !== undefined) return dbInstance;
-
-  const client = getSql();
-  if (!client) {
-    dbInstance = null;
-    return null;
-  }
-
-  dbInstance = drizzle(client, { schema });
-  return dbInstance;
+  return getState()?.db ?? null;
 }
 
 /** Throws when DATABASE_URL is unset. Use only inside routes that already gated on config. */
@@ -59,11 +58,9 @@ export function requireDb(): TravisDb {
 }
 
 export async function closeDb(): Promise<void> {
-  if (sqlClient) {
-    await sqlClient.end({ timeout: 5 });
-  }
-  sqlClient = undefined;
-  dbInstance = undefined;
+  const state = globalForDb.__travisDb;
+  globalForDb.__travisDb = undefined;
+  if (state) await state.sql.end({ timeout: 5 });
 }
 
 export { schema };
