@@ -788,12 +788,16 @@ export function applyPlanPatch(
     if (typeof changes.party.solos === "number") {
       next.party.solos = changes.party.solos;
     }
+    if (typeof changes.party.shared === "number") {
+      next.party.shared = changes.party.shared;
+    }
     if (changes.party.childrenAges) {
       next.party.childrenAges = changes.party.childrenAges;
     }
     const rooms = buildRoomOccupancies({
       couples: next.party.couples,
       solos: next.party.solos,
+      shared: next.party.shared,
       adults: next.party.adults,
       childrenAges: next.party.childrenAges,
       solosShareRooms: changes.party.solosShareRooms,
@@ -826,9 +830,17 @@ export function draftToPartialPlan(
   const adults =
     draft.adults ??
     Math.max(1, draft.travelers - draft.childrenAges.length);
+  const couples = draft.couples ?? 0;
+  const shared = draft.shared ?? 0;
+  // Never default N travelers to N solo rooms when shared/couple mix is present.
+  let solos = draft.solos ?? 0;
+  if (couples === 0 && shared === 0 && solos === 0) {
+    solos = adults;
+  }
   const rooms = buildRoomOccupancies({
-    couples: draft.couples,
-    solos: draft.solos || (draft.couples === 0 ? adults : 0),
+    couples,
+    solos,
+    shared,
     adults,
     childrenAges: draft.childrenAges,
     solosShareRooms: draft.solosShareRooms,
@@ -861,8 +873,9 @@ export function draftToPartialPlan(
       travelers: draft.travelers,
       adults: rooms.reduce((sum, r) => sum + r.adults, 0),
       childrenAges: draft.childrenAges,
-      couples: draft.couples,
-      solos: draft.solos,
+      couples,
+      solos,
+      shared,
       rooms,
     },
     stays: {
@@ -1084,21 +1097,45 @@ export function heuristicDraftFromMessage(
     toMatch && !skipPlace.test(toMatch[2]!.trim()) ? toMatch[2]!.trim() : "";
 
   const couplesMatch = lower.match(/(\d+)\s+couples?/);
-  const friendsMatch = lower.match(/(\d+)\s+(?:friends?|solos?)/);
-  const travelersMatch = lower.match(
-    /(\d+)\s*(?:people|friends|guys|girls|of us|travelers?|pax)\b/,
-  );
+  const solosMatch = lower.match(/(\d+)\s+solos?\b/);
+  const sharedMatch = lower.match(/(\d+)\s+shared\b/);
+  const friendsMatch = lower.match(/(\d+)\s+friends?\b/);
+  const travelersMatch =
+    lower.match(
+      /(\d+)\s*(?:people|friends|guys|girls|of us|travelers?|pax|boys|girls)\b/,
+    ) || lower.match(/\b(?:we are|we're|group of|party of|crew of)\s*(\d{1,2})\b/);
   const currencyMatch = message.match(/\b(USD|EUR|GBP|ILS|AED|CAD|AUD|MXN)\b/i);
   const couples = couplesMatch ? Number(couplesMatch[1]) : 0;
-  const solos = friendsMatch
-    ? Number(friendsMatch[1])
-    : couples === 0 && travelersMatch
-      ? Number(travelersMatch[1])
+  let shared = sharedMatch ? Number(sharedMatch[1]) : 0;
+  let solos = solosMatch
+    ? Number(solosMatch[1])
+    : friendsMatch
+      ? Number(friendsMatch[1])
       : 0;
+  // Headcount with no mix detail: treat as solos only when sharing is not implied.
+  if (
+    couples === 0 &&
+    shared === 0 &&
+    solos === 0 &&
+    travelersMatch &&
+    !/\bshar(?:e|ing)\b/i.test(lower)
+  ) {
+    solos = Number(travelersMatch[1]);
+  }
+  // "the rest can share" / mix summaries like "1 couple, 1 solo, 5 shared".
+  const namedHeadcount = couples * 2 + solos + shared;
+  const travelersHint = travelersMatch ? Number(travelersMatch[1]) : 0;
+  if (
+    shared === 0 &&
+    travelersHint > namedHeadcount &&
+    /\b(?:shar(?:e|ing)|shared)\b/i.test(lower)
+  ) {
+    shared = travelersHint - namedHeadcount;
+  }
   const travelers =
-    couples * 2 + solos ||
-    (travelersMatch ? Number(travelersMatch[1]) : 0) ||
-    (lower.includes("solo") ? 1 : 0);
+    couples * 2 + solos + shared ||
+    travelersHint ||
+    (/\bsolo\b/i.test(lower) && !/\bis solo\b/i.test(lower) ? 1 : 0);
   const mexicoDest =
     /mexico|tulum|cancun|cancún|cabo|oaxaca|riviera maya|playa del carmen/i.test(
       message,
@@ -1146,18 +1183,21 @@ export function heuristicDraftFromMessage(
   const safeTravelers = travelers > 0 ? travelers : 2;
   const friendRecs = extractUserRecommendations(message);
 
+  const resolvedSolos =
+    couples > 0 || shared > 0
+      ? solos
+      : solos || (safeTravelers > 0 ? safeTravelers : 0);
+
   return TripQueryDraftSchema.parse({
     originRaw,
     destinationRaw,
     anchorDepart: depart,
     anchorReturn: ret,
     flexibilityDays: flex,
-    travelers: safeTravelers,
+    travelers: Math.max(safeTravelers, couples * 2 + resolvedSolos + shared),
     couples,
-    solos:
-      couples > 0
-        ? solos
-        : solos || (safeTravelers > 0 && couples === 0 ? safeTravelers : 0),
+    solos: resolvedSolos,
+    shared,
     currency,
     refundablePreference: /free cancellation|refundable/i.test(message)
       ? "prefer"

@@ -625,8 +625,23 @@ export function parseIntakeLlmObject(raw: unknown): IntakeLlmObject {
   return IntakeLlmSchema.parse(normalized);
 }
 
+/**
+ * Strip origin phrases ("from Mexico City", "flying from CDMX", "out of NYC")
+ * so matchKnownDestination never treats departure cities as destinations.
+ */
+function stripOriginPhrases(text: string): string {
+  return text
+    .replace(
+      /\b(?:flying from|leaving from|departing from|out of|from)\s+[A-Za-zÀ-ÿ.'-]{2,40}(?:\s+[A-Za-zÀ-ÿ.'-]{2,40})?\b/gi,
+      " ",
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function matchKnownDestination(text: string): string | undefined {
-  const lower = text.toLowerCase();
+  const lower = stripOriginPhrases(text).toLowerCase();
+  if (!lower) return undefined;
   // Longer names first so "Mexico City" wins over "Mexico".
   const ranked = [...KNOWN_DESTINATIONS].sort((a, b) => b.length - a.length);
   for (const place of ranked) {
@@ -644,7 +659,8 @@ function extractAudience(lower: string): string | undefined {
   if (
     /\bwith (?:the )?friends\b/.test(lower) ||
     /\bfriends?(?:\s+trip)?\b/.test(lower) ||
-    /\bcrew\b/.test(lower)
+    /\bcrew\b/.test(lower) ||
+    /\bthe boys\b|\bthe girls\b|\bthe guys\b/.test(lower)
   ) {
     return "friends";
   }
@@ -652,7 +668,16 @@ function extractAudience(lower: string): string | undefined {
   if (/girls trip|bachelorette|\bhen\b/.test(lower)) return "friends";
   if (/\bcouple\b|\bmy partner\b|\bjust us two\b/.test(lower)) return "couple";
   if (/\bfamily\b/.test(lower)) return "family";
-  if (/\bsolo\b/.test(lower)) return "solo";
+  // Whole-trip solo only (not "Eitan is solo" rooming notes).
+  if (
+    /\bsolo\b/.test(lower) &&
+    !/\b[a-zà-ü][a-zà-ÿ'’-]*\s+(?:is|wants?|needs?)\s+(?:a\s+)?solo\b/i.test(
+      lower,
+    ) &&
+    !/\bthe rest(?: of us)?\b/.test(lower)
+  ) {
+    return "solo";
+  }
   return undefined;
 }
 
@@ -805,10 +830,19 @@ export function extractProfilePatchFromText(
 
   // Origin phrases that are not "City to City": from / flying from / leaving from / out of.
   // Explicit origin phrases always win so follow-ups can replace an earlier guess.
+  // Never let an origin overwrite an already-extracted destination.
   const fromOrigin = extractOriginFromText(raw, lower);
   if (fromOrigin) {
     patch.origin = fromOrigin;
     patch.origins = [fromOrigin];
+    if (
+      patch.destination &&
+      patch.destination.toLowerCase() === fromOrigin.toLowerCase()
+    ) {
+      delete patch.destination;
+      delete patch.destinations;
+      delete patch.destinationOpen;
+    }
   }
 
   if (/\bopen (?:to ideas|destination)|not sure where|somewhere warm\b/i.test(lower)) {
@@ -905,8 +939,8 @@ export function extractProfilePatchFromText(
   const couplesMatch = lower.match(/(\d+)\s+couples?/);
   const friendsMatch = lower.match(/(\d+)\s+(?:friends?|solos?|singles?)/);
   const peopleMatch =
-    lower.match(/\b(\d{1,2})\s*(?:people|of us|travelers|pax|friends)\b/) ||
-    lower.match(/\b(?:group of|party of|crew of)\s*(\d{1,2})\b/) ||
+    lower.match(/\b(\d{1,2})\s*(?:people|of us|travelers|pax|friends|boys|girls|guys)\b/) ||
+    lower.match(/\b(?:we are|we're|group of|party of|crew of)\s*(\d{1,2})\b/) ||
     lower.match(/\bfor\s+(\d{1,2})\b/);
 
   const attendees: TripProfile["attendees"] = {
@@ -924,7 +958,15 @@ export function extractProfilePatchFromText(
   if (peopleMatch) {
     attendees.travelerCount = Number(peopleMatch[1]);
     touchedAttendees = true;
-  } else if (/\bsolo\b/i.test(lower)) {
+  } else if (
+    /\bsolo\b/i.test(lower) &&
+    // Named guest "Eitan is solo" must NOT collapse the whole trip to 1 traveler.
+    !/\b[A-ZÀ-Ü][A-Za-zÀ-ÿ'’-]*\s+(?:is|wants?|needs?)\s+(?:a\s+)?solo\b/i.test(
+      raw,
+    ) &&
+    !/\bthe rest(?: of us)?\b/i.test(lower) &&
+    !/\btravels? with\b/i.test(lower)
+  ) {
     attendees.travelerCount = 1;
     attendees.solos = 1;
     touchedAttendees = true;
@@ -1481,6 +1523,39 @@ function nextQuestion(profile: TripProfile): {
     };
   }
 
+  const roomingOpen =
+    Boolean(profile.needsRoomingProbe) ||
+    (Boolean(profile.attendees.travelerCount || profile.travelerMix?.travelerCount) &&
+      !(
+        (profile.travelerMix?.couples || 0) +
+          (profile.travelerMix?.solos || 0) +
+          (profile.travelerMix?.shared || 0) >
+        0
+      ) &&
+      (profile.audience === "friends" ||
+        profile.archetype === "friends_weekend" ||
+        profile.archetype === "ski" ||
+        profile.archetype === "bachelor_bachelorette" ||
+        profile.purpose === "boys_trip" ||
+        profile.purpose === "girls_trip"));
+
+  // Ask rooming as soon as headcount is known (before dates/origin) so Turn 1/2
+  // never skips the natural share-vs-private question.
+  if (roomingOpen) {
+    return {
+      message: roomingProbeMessage({
+        travelerCount:
+          profile.travelerMix?.travelerCount ||
+          profile.attendees.travelerCount,
+        purpose: String(profile.purpose || ""),
+        vibe: String(profile.vibe || profile.archetype || ""),
+        destination: dest,
+      }),
+      suggestions: contextChipsForBeat("rooming", profile),
+      beat: "rooming",
+    };
+  }
+
   if (missing.includes("dates")) {
     return {
       message: "Roughly how long, and when are you hoping to go?",
@@ -1502,37 +1577,6 @@ function nextQuestion(profile: TripProfile): {
       message: "Where is everyone flying from?",
       suggestions: contextChipsForBeat("origin", profile),
       beat: "origin",
-    };
-  }
-
-  const roomingOpen =
-    Boolean(profile.needsRoomingProbe) ||
-    (Boolean(profile.attendees.travelerCount || profile.travelerMix?.travelerCount) &&
-      !(
-        (profile.travelerMix?.couples || 0) +
-          (profile.travelerMix?.solos || 0) +
-          (profile.travelerMix?.shared || 0) >
-        0
-      ) &&
-      (profile.audience === "friends" ||
-        profile.archetype === "friends_weekend" ||
-        profile.archetype === "ski" ||
-        profile.archetype === "bachelor_bachelorette" ||
-        profile.purpose === "boys_trip" ||
-        profile.purpose === "girls_trip"));
-
-  if (roomingOpen) {
-    return {
-      message: roomingProbeMessage({
-        travelerCount:
-          profile.travelerMix?.travelerCount ||
-          profile.attendees.travelerCount,
-        purpose: String(profile.purpose || ""),
-        vibe: String(profile.vibe || profile.archetype || ""),
-        destination: dest,
-      }),
-      suggestions: contextChipsForBeat("rooming", profile),
-      beat: "rooming",
     };
   }
 
@@ -1822,7 +1866,8 @@ async function tryStructuredIntake(
   request: IntakeChatRequest,
   prior: TripProfile,
 ): Promise<IntakeChatResponse> {
-  const models = resolveTierModels("structured").slice(0, 2);
+  // Walk the full free-tier-first chain (do not truncate to 1-2 models).
+  const models = resolveTierModels("structured");
   const last = lastUserMessage(request.messages);
   const promptCtx = tasteContextFromProfile(prior, last);
   const result = await generateStructured({
@@ -1848,7 +1893,8 @@ async function tryTextJsonFallback(
   prior: TripProfile,
   structuredFailureReason: string,
 ): Promise<IntakeChatResponse> {
-  const models = resolveTierModels("fast").slice(0, 1);
+  // Walk the full free-tier-first chain before dropping to local-heuristic.
+  const models = resolveTierModels("fast");
   const lastMsg = lastUserMessage(request.messages);
   const promptCtx = tasteContextFromProfile(prior, lastMsg);
   const result = await generateTravisText({

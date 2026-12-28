@@ -35,20 +35,23 @@ describe("3-tier generative image router", () => {
     );
 
     expect(resolveImageTierModels("cover")).toEqual([
-      "bfl/flux-3.1-image",
+      "bfl/flux-2-klein-4b",
       "bfl/flux-3-image-klein",
       "meta/muse-image-2.0",
+      "bfl/flux-3.1-image",
     ]);
     expect(resolveImageTierModels("illustration")).toEqual([
-      "recraft/recraft-v4.1-flash-v2",
+      "bfl/flux-2-klein-4b",
       "bfl/flux-3-image-klein",
+      "recraft/recraft-v4.1-flash-v2",
     ]);
     expect(resolveImageTierModels("style_locked")).toEqual([
       "minimax/minimax-h3-image",
       "bytedance/seedream-5.5",
+      "meta/muse-image-2.0",
     ]);
 
-    expect(IMAGE_TIER_DEFAULTS.cover.primary).toBe("bfl/flux-3.1-image");
+    expect(IMAGE_TIER_DEFAULTS.cover.primary).toBe("bfl/flux-2-klein-4b");
     expect(
       IMAGE_TIER_DEFAULTS.cover.modelOptions?.["bfl/flux-3.1-image"]?.blackForestLabs,
     ).toEqual({ mode: "fast", outputFormat: "png" });
@@ -187,12 +190,12 @@ describe("3-tier generative image router", () => {
       model: string;
       prompt: string;
       aspectRatio?: string;
-      providerOptions?: { blackForestLabs?: { mode?: string } };
+      providerOptions?: { blackForestLabs?: { mode?: string; outputFormat?: string } };
     };
-    expect(firstCall.model).toBe("bfl/flux-3.1-image");
+    expect(firstCall.model).toBe("bfl/flux-2-klein-4b");
     expect(firstCall.aspectRatio).toBe("16:9");
     expect(firstCall.prompt).toContain("no text");
-    expect(firstCall.providerOptions?.blackForestLabs?.mode).toBe("fast");
+    expect(firstCall.providerOptions?.blackForestLabs?.outputFormat).toBe("png");
 
     const thirdCall = generateImage.mock.calls[2]?.[0] as {
       model: string;
@@ -214,7 +217,7 @@ describe("3-tier generative image router", () => {
         tier: "illustration",
       }),
     ).rejects.toThrow(/All illustration image tier models failed/);
-    expect(generateImage).toHaveBeenCalledTimes(2);
+    expect(generateImage).toHaveBeenCalledTimes(3);
   });
 
   it("selects the tier from assetPurpose and reference images", async () => {

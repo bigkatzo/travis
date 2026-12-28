@@ -32,27 +32,37 @@ describe("3-tier intelligence gateway", () => {
   });
 
   it("resolves live-verified default model chains per tier", async () => {
-    const { resolveTierModels, TIER_DEFAULTS } = await import("@/lib/ai/gateway");
+    const { resolveTierModels, TIER_DEFAULTS, isModelAccessError } = await import(
+      "@/lib/ai/gateway"
+    );
 
     expect(resolveTierModels("fast")).toEqual([
-      "deepseek/deepseek-v4-flash",
       "zai/glm-5.3-flash",
+      "zai/glm-5.4",
       "openai/gpt-5-nano",
+      "nvidia/nemotron-3.5-lightning-free",
     ]);
     expect(resolveTierModels("structured")).toEqual([
-      "deepseek/deepseek-v4.1-flash",
-      "moonshotai/kimi-k3.2-flash",
+      "zai/glm-5.4",
+      "zai/glm-5.3-flash",
       "openai/gpt-5-mini",
+      "recursive/flint-v1.1",
     ]);
     expect(resolveTierModels("deep")).toEqual([
       "zai/glm-5.4",
+      "zai/glm-5.3-flash",
       "meta/muse-spark-1.3",
       "amazon/ergo-1.0",
     ]);
 
-    expect(TIER_DEFAULTS.fast.primary).toBe("deepseek/deepseek-v4-flash");
-    expect(TIER_DEFAULTS.structured.primary).toBe("deepseek/deepseek-v4.1-flash");
+    expect(TIER_DEFAULTS.fast.primary).toBe("zai/glm-5.3-flash");
+    expect(TIER_DEFAULTS.structured.primary).toBe("zai/glm-5.4");
     expect(TIER_DEFAULTS.deep.primary).toBe("zai/glm-5.4");
+    expect(
+      isModelAccessError(
+        new Error("Free tier users do not have access to this model"),
+      ),
+    ).toBe(true);
   });
 
   it("honors env overrides and legacy aliases", async () => {
@@ -63,8 +73,9 @@ describe("3-tier intelligence gateway", () => {
     const { resolveTierModels } = await import("@/lib/ai/gateway");
 
     expect(resolveTierModels("fast")[0]).toBe("openai/gpt-5-nano");
-    expect(resolveTierModels("fast")).toContain("deepseek/deepseek-v4-flash");
+    expect(resolveTierModels("fast")).toContain("zai/glm-5.3-flash");
     expect(resolveTierModels("structured")[0]).toBe("moonshotai/kimi-k3.2-flash");
+    expect(resolveTierModels("structured")).toContain("zai/glm-5.4");
     expect(resolveTierModels("deep")[0]).toBe("meta/muse-spark-1.3");
   });
 
@@ -121,20 +132,21 @@ describe("3-tier intelligence gateway", () => {
     expect(result.usage).toEqual({ inputTokens: 12, outputTokens: 4 });
     expect(result.latencyMs).toBeGreaterThanOrEqual(0);
     expect(result.attempts).toHaveLength(2);
-    expect(result.attempts[0]?.model).toBe("deepseek/deepseek-v4-flash");
+    expect(result.attempts[0]?.model).toBe("zai/glm-5.3-flash");
     expect(result.attempts[0]?.error).not.toContain("sk-secret-value");
     expect(result.attempts[0]?.error).toContain("[redacted]");
-    expect(result.attempts[1]?.model).toBe("zai/glm-5.3-flash");
+    expect(result.attempts[1]?.model).toBe("zai/glm-5.4");
 
     expect(generateText).toHaveBeenCalledTimes(3);
     const firstCall = generateText.mock.calls[0]?.[0] as {
       model: string;
       providerOptions?: { gateway?: { models?: string[] } };
     };
-    expect(firstCall.model).toBe("deepseek/deepseek-v4-flash");
+    expect(firstCall.model).toBe("zai/glm-5.3-flash");
     expect(firstCall.providerOptions?.gateway?.models).toEqual([
-      "zai/glm-5.3-flash",
+      "zai/glm-5.4",
       "openai/gpt-5-nano",
+      "nvidia/nemotron-3.5-lightning-free",
     ]);
 
     const thirdCall = generateText.mock.calls[2]?.[0] as {
@@ -142,7 +154,9 @@ describe("3-tier intelligence gateway", () => {
       providerOptions?: { gateway?: { models?: string[] } };
     };
     expect(thirdCall.model).toBe("openai/gpt-5-nano");
-    expect(thirdCall.providerOptions).toBeUndefined();
+    expect(thirdCall.providerOptions?.gateway?.models).toEqual([
+      "nvidia/nemotron-3.5-lightning-free",
+    ]);
   });
 
   it("throws after every model in the tier chain fails", async () => {
@@ -160,7 +174,7 @@ describe("3-tier intelligence gateway", () => {
         tier: "deep",
       }),
     ).rejects.toThrow(/All deep tier models failed/);
-    expect(generateText).toHaveBeenCalledTimes(3);
+    expect(generateText).toHaveBeenCalledTimes(4);
   });
 
   it("streamTravisChat defaults to fast tier and passes gateway fallbacks", async () => {
@@ -177,16 +191,17 @@ describe("3-tier intelligence gateway", () => {
     });
 
     expect(result.meta.tier).toBe("fast");
-    expect(result.meta.model).toBe("deepseek/deepseek-v4-flash");
+    expect(result.meta.model).toBe("zai/glm-5.3-flash");
     expect(streamText).toHaveBeenCalledTimes(1);
     const call = streamText.mock.calls[0]?.[0] as {
       model: string;
       providerOptions?: { gateway?: { models?: string[] } };
     };
-    expect(call.model).toBe("deepseek/deepseek-v4-flash");
+    expect(call.model).toBe("zai/glm-5.3-flash");
     expect(call.providerOptions?.gateway?.models).toEqual([
-      "zai/glm-5.3-flash",
+      "zai/glm-5.4",
       "openai/gpt-5-nano",
+      "nvidia/nemotron-3.5-lightning-free",
     ]);
   });
 

@@ -33,7 +33,10 @@ import {
   searchFlights,
   type NormalizedFlightOffer,
 } from "@/lib/providers/duffel";
-import { flightSearchDestinations } from "@/lib/providers/flight-hubs";
+import {
+  flightHubFallbackNote,
+  flightSearchDestinations,
+} from "@/lib/providers/flight-hubs";
 import {
   isGoogleMapsConfigured,
   searchPlaces,
@@ -275,6 +278,8 @@ export type OrchestratorRecommendations = {
   places: CuratedPlacePin[];
   friendPicks: CuratedPlacePin[];
   diningHandoffs: CuratedPickHandoff[];
+  /** Set when production offers came from a nearby hub airport. */
+  flightHubNote?: string | null;
   perPerson: {
     cheapestFlight: number | null;
     cheapestStay: number | null;
@@ -469,6 +474,7 @@ export async function runSearchOrchestrator(
   ];
 
   const destCandidates = flightSearchDestinations(destIata);
+  let usedFlightDestination: string | null = destIata ?? null;
 
   const flightResults = await Promise.all(
     plan.dates.matrix.map((pair) =>
@@ -477,6 +483,7 @@ export async function runSearchOrchestrator(
           throw new Error("Duffel not configured or places unresolved");
         }
         let best: NormalizedFlightOffer[] = [];
+        let bestDestination: string | null = null;
         for (const destination of destCandidates) {
           const offers = await searchFlights({
             slices: [
@@ -500,13 +507,16 @@ export async function runSearchOrchestrator(
             : offers;
           if (filtered.length > 0) {
             best = filtered;
+            bestDestination = destination;
             break;
           }
           // Keep test inventory from the primary airport if hubs also empty.
           if (!options.hideTestInventory && offers.length > 0 && best.length === 0) {
             best = offers;
+            bestDestination = destination;
           }
         }
+        if (bestDestination) usedFlightDestination = bestDestination;
         return best;
       }),
     ),
@@ -753,6 +763,8 @@ export async function runSearchOrchestrator(
     .map((p) => p.handoff)
     .filter((h): h is CuratedPickHandoff => Boolean(h));
 
+  const flightHubNote = flightHubFallbackNote(destIata, usedFlightDestination);
+
   return {
     plan,
     recommendations: {
@@ -761,6 +773,7 @@ export async function runSearchOrchestrator(
       places,
       friendPicks,
       diningHandoffs,
+      flightHubNote,
       perPerson: {
         cheapestFlight:
           typeof cheapestFlight === "number"

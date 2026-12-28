@@ -174,15 +174,37 @@ export function extractUserRecommendations(text: string): string[] {
   const raw = text.trim();
   if (!raw) return [];
   const found: string[] = [];
+  const placeToken =
+    "([A-ZÀ-Ü][\\wÀ-ÿ'&.\\-]*(?:\\s+[A-ZÀ-Ü0-9][\\wÀ-ÿ'&.\\-]*){0,5})";
   const patterns: RegExp[] = [
-    /\bmy friends? told me to (?:go to|try|check out|visit)\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*){0,5})/gi,
-    /\b(?:we |I )?must (?:go to|try|visit)\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*){0,5})/gi,
-    /\b(?:please )?add\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*){0,5})(?:\s+to (?:the )?(?:list|trip|plan))?\b/gi,
-    /\bheard great things about\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*){0,5})/gi,
-    /\bfriend(?:'s)? (?:rec|recommendation|tip)(?:\s+for)?\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*){0,5})/gi,
+    new RegExp(
+      `\\bmy (?:friends?|buddys?|buddies) told me to (?:go to|try|check out|visit)\\s+${placeToken}`,
+      "gi",
+    ),
+    new RegExp(
+      `\\b(?:a |my )?(?:friend|buddy|mate|pal)(?: of mine)? (?:told me to|recommended|suggests?|said to) (?:go to|try|check out|visit|see)?\\s*${placeToken}`,
+      "gi",
+    ),
+    new RegExp(
+      `\\b(?:friends?|buddys?|buddies) recommended\\s+${placeToken}`,
+      "gi",
+    ),
+    new RegExp(
+      `\\b(?:we |I )?must (?:go to|try|visit|check out)\\s+${placeToken}`,
+      "gi",
+    ),
+    new RegExp(
+      `\\b(?:please )?add\\s+${placeToken}(?:\\s+to (?:the )?(?:list|trip|plan))?\\b`,
+      "gi",
+    ),
+    new RegExp(`\\bheard great things about\\s+${placeToken}`, "gi"),
+    new RegExp(
+      `\\bfriend(?:'s)? (?:rec|recommendation|tip)(?:\\s+for)?\\s+${placeToken}`,
+      "gi",
+    ),
   ];
   const skip =
-    /^(The|A|An|Our|My|This|That|Somewhere|Anywhere|Everywhere|Dinner|Lunch|Breakfast|Hotel|Flight)$/i;
+    /^(The|A|An|Our|My|This|That|Somewhere|Anywhere|Everywhere|Dinner|Lunch|Breakfast|Hotel|Flight|To|Try|Check|Visit|See)$/i;
   for (const re of patterns) {
     let match: RegExpExecArray | null;
     while ((match = re.exec(raw)) !== null) {
@@ -539,8 +561,17 @@ export function tripBriefToSearchMessage(brief: TripBrief): string {
   if (brief.flexibilityDays > 0) {
     bits.push(`give or take ${brief.flexibilityDays} day${brief.flexibilityDays > 1 ? "s" : ""}`);
   }
-  if (brief.profile.travelerMix?.travelerCount) {
-    bits.push(brief.profile.travelerMix.summary.split(" · ")[0]!);
+  const mix = brief.profile.travelerMix;
+  if (mix && (mix.couples > 0 || mix.solos > 0 || mix.shared > 0)) {
+    // Explicit parseable mix so plan-from-chat never defaults to N solo rooms.
+    const parts: string[] = [];
+    if (mix.couples) parts.push(`${mix.couples} couple${mix.couples === 1 ? "" : "s"}`);
+    if (mix.solos) parts.push(`${mix.solos} solo${mix.solos === 1 ? "" : "s"}`);
+    if (mix.shared) parts.push(`${mix.shared} shared`);
+    bits.push(parts.join(", "));
+    bits.push(`${mix.travelerCount || brief.travelerCount} travelers`);
+  } else if (mix?.travelerCount) {
+    bits.push(mix.summary.split(" · ")[0]!);
   } else if (brief.couples > 0) {
     const party: string[] = [`${brief.couples} couples`];
     if (brief.solos) party.push(`${brief.solos} friends`);

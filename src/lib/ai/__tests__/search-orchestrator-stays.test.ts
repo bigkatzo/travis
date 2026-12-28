@@ -36,3 +36,9 @@ describe("Tulum flight hub fallback", () => {
     expect(flightSearchDestinations("TQO")).toEqual(["TQO", "CUN"]);
   });
 });
+
+describe("Aspen ski hub fallback", () => {
+  it("searches ASE then DEN/EGE for MEX -> Aspen style queries", () => {
+    expect(flightSearchDestinations("ASE")).toEqual(["ASE", "DEN", "EGE"]);
+  });
+});

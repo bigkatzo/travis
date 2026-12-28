@@ -127,6 +127,8 @@ export const TripQueryPlanSchema = z.object({
     childrenAges: z.array(z.number().int().min(0).max(17)).default([]),
     couples: z.number().int().min(0).default(0),
     solos: z.number().int().min(0).default(0),
+    /** Travelers open to sharing a room (paired into doubles). */
+    shared: z.number().int().min(0).default(0),
     rooms: z.array(RoomOccupancySchema).min(1),
   }),
   stays: StaysPlanSchema,
@@ -167,6 +169,8 @@ export const TripQueryDraftSchema = z.object({
   childrenAges: z.array(z.number().int().min(0).max(17)).default([]),
   couples: z.number().int().min(0).default(0),
   solos: z.number().int().min(0).default(0),
+  /** Travelers open to sharing a room (paired into doubles). */
+  shared: z.number().int().min(0).default(0),
   solosShareRooms: z.boolean().default(false),
   currency: CurrencyCode.default("USD"),
   locale: z.string().default("en"),
@@ -201,6 +205,7 @@ export const TripQueryPlanPatchSchema = z.object({
         travelers: z.number().int().optional(),
         couples: z.number().int().optional(),
         solos: z.number().int().optional(),
+        shared: z.number().int().optional(),
         childrenAges: z.array(z.number().int()).optional(),
         solosShareRooms: z.boolean().optional(),
       })
