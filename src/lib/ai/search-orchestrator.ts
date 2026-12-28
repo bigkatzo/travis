@@ -37,6 +37,7 @@ import {
   flightHubFallbackNote,
   flightSearchDestinations,
 } from "@/lib/providers/flight-hubs";
+import { lookupLocalIataPlace } from "@/lib/providers/place-aliases";
 import {
   isGoogleMapsConfigured,
   searchPlaces,
@@ -304,6 +305,8 @@ export async function resolveLocation(
   kind: "flight_origin" | "flight_destination" | "stay_destination",
   countryHint?: string,
 ): Promise<ResolvedPlace> {
+  const localAlias = lookupLocalIataPlace(query);
+
   const [duffelPlaces, nuiteePlaces] = await Promise.all([
     isDuffelConfigured()
       ? searchDuffelPlaces(query).catch(() => [])
@@ -321,10 +324,26 @@ export async function resolveLocation(
     if (hinted.length) duffelFiltered = hinted;
   }
 
-  const city =
+  let city =
     duffelFiltered.find((p) => p.type === "city" && p.iataCode) ??
     duffelFiltered.find((p) => p.iataCode) ??
     null;
+
+  // Ski / mountain hubs and common origins: local alias when Duffel is empty
+  // or returns no usable IATA (live smoke: Aspen / Mexico City unresolved).
+  if (!city?.iataCode && localAlias) {
+    city = {
+      type: localAlias.type,
+      name: localAlias.name,
+      iataCode: localAlias.iataCode,
+      iataCityCode: localAlias.type === "city" ? localAlias.iataCode : null,
+      iataCountryCode: localAlias.iataCountryCode,
+      cityName: localAlias.name,
+      airportCodes: localAlias.airportCodes,
+      latitude: null,
+      longitude: null,
+    };
+  }
 
   let nuitee =
     nuiteePlaces.find((p) =>
@@ -356,8 +375,8 @@ export async function resolveLocation(
     raw: query,
     label: nuitee
       ? `${nuitee.displayName}${nuitee.formattedAddress ? `, ${nuitee.formattedAddress}` : ""}`
-      : city?.name ?? query,
-    countryCode: city?.iataCountryCode ?? null,
+      : city?.name ?? localAlias?.name ?? query,
+    countryCode: city?.iataCountryCode ?? localAlias?.iataCountryCode ?? null,
     duffel: city?.iataCode
       ? {
           iataCode: city.iataCode,

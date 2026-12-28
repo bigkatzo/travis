@@ -357,7 +357,7 @@ async function duffelRequest<T>(
 ): Promise<T> {
   const token = getDuffelAccessToken();
   if (!token) {
-    throw new Error("DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
+    throw new Error("DUFFEL_API_KEY / DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
   }
 
   const url = new URL(path, DUFFEL_BASE);
@@ -415,7 +415,7 @@ export async function searchDuffelPlaces(query: string): Promise<
   }>
 > {
   if (!isDuffelConfigured()) {
-    throw new Error("DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
+    throw new Error("DUFFEL_API_KEY / DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
   }
 
   const key = normalizeCacheKey(["geo", "duffel", "places", query]);
@@ -457,7 +457,7 @@ export async function searchFlights(
   input: FlightSearchInput,
 ): Promise<NormalizedFlightOffer[]> {
   if (!isDuffelConfigured()) {
-    throw new Error("DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
+    throw new Error("DUFFEL_API_KEY / DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
   }
 
   const key = flightSearchCacheKey(input);
@@ -496,7 +496,7 @@ export async function getFlightOffer(
   offerId: string,
 ): Promise<NormalizedFlightOffer & { availableServices: unknown[] }> {
   if (!isDuffelConfigured()) {
-    throw new Error("DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
+    throw new Error("DUFFEL_API_KEY / DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
   }
 
   // Offer IDs are case-sensitive (verified mixed case).
@@ -530,7 +530,7 @@ export async function refreshFlightOffer(offerId: string): Promise<NormalizedFli
 
 export async function getSeatMaps(offerId: string): Promise<unknown[]> {
   if (!isDuffelConfigured()) {
-    throw new Error("DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
+    throw new Error("DUFFEL_API_KEY / DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
   }
 
   const key = normalizeCacheKey(["duffel", "seat-maps", offerId], {
@@ -590,7 +590,7 @@ export async function createDuffelOrder(
   input: CreateDuffelOrderInput,
 ): Promise<DuffelOrderResult> {
   if (!isDuffelConfigured()) {
-    throw new Error("DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
+    throw new Error("DUFFEL_API_KEY / DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
   }
   const offerId = input.offerId.trim();
   if (!offerId) throw new Error("offerId is required for Duffel order");
@@ -625,7 +625,7 @@ export async function createDuffelOrder(
 
   const token = getDuffelAccessToken();
   if (!token) {
-    throw new Error("DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
+    throw new Error("DUFFEL_API_KEY / DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
   }
 
   const response = await withRateLimit(DUFFEL_RATE_LIMIT, () =>

@@ -4,6 +4,7 @@
 
 export function getDuffelAccessToken(): string | null {
   const token =
+    process.env.DUFFEL_API_KEY?.trim() ||
     process.env.DUFFEL_ACCESS_TOKEN?.trim() ||
     process.env.DUFFEL_TEST_API_KEY?.trim() ||
     "";

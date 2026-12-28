@@ -1,8 +1,9 @@
 /**
  * Anonymous AI credit / spend limits for unauthenticated PLG callers.
  *
- * Identity: signed travis_guest cookie (guestId) + hashed client IP so clearing
- * localStorage or refreshing cannot bypass the cap alone.
+ * Identity: signed travis_guest cookie (guestId) as the primary spend key so
+ * mobile Wi-Fi/cellular IP changes do not split one visitor across counters.
+ * Falls back to hashed client IP only when no guest cookie/id is available.
  * Storage: Upstash Redis via cache helpers when configured (also reads Vercel
  * KV_REST_API_*); in-memory fallback for local/CI. Rolling 24h window.
  *
@@ -147,8 +148,18 @@ export function hashClientIp(ip: string): string {
     .slice(0, 32);
 }
 
-export function buildAnonCreditIdentityKey(guestId: string, ipHash: string): string {
-  return `anoncred:v1:${guestId}:${ipHash}`;
+/**
+ * Primary counter key: guest cookie id.
+ * IP hash is only used when guestId is missing (no usable guest cookie).
+ */
+export function buildAnonCreditIdentityKey(
+  guestId: string | null | undefined,
+  ipHash?: string | null,
+): string {
+  const id = guestId?.trim();
+  if (id) return `anoncred:v2:${id}`;
+  const ip = ipHash?.trim() || "unknown";
+  return `anoncred:v2:ip:${ip}`;
 }
 
 function cacheKeyForIdentity(identityKey: string): string {
@@ -357,7 +368,8 @@ export function readGuestCookieFromRequest(request: Request): string | null {
 }
 
 /**
- * Resolve or mint guest identity + hashed IP for anonymous credit keys.
+ * Resolve or mint guest identity for anonymous credit keys.
+ * Keys by guest cookie id so IP changes do not reset/split the $0.75 cap.
  * Returns cookie value that should be set when a new/refreshed guest cookie is needed.
  */
 export function resolveAnonCreditIdentity(
@@ -366,7 +378,10 @@ export function resolveAnonCreditIdentity(
 ): { identityKey: string; guestCookieValue: string; isNew: boolean } {
   const raw = rawGuestCookie ?? readGuestCookieFromRequest(request);
   const resolved = resolveGuestIdentity(raw);
-  const ipHash = hashClientIp(clientIpFromRequest(request));
+  const hasGuestId = Boolean(resolved.identity.guestId?.trim());
+  const ipHash = hasGuestId
+    ? null
+    : hashClientIp(clientIpFromRequest(request));
   return {
     identityKey: buildAnonCreditIdentityKey(
       resolved.identity.guestId,

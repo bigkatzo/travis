@@ -24,7 +24,7 @@ export async function GET(req: Request, context: RouteContext) {
   if (!isDuffelConfigured()) {
     return providerUnavailable(
       "duffel",
-      "DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured",
+      "DUFFEL_API_KEY / DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured",
     );
   }
 

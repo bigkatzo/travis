@@ -82,11 +82,70 @@ export type IntakeChatResponse = {
 };
 
 /**
- * Per-attempt timeouts. Live Vercel AI Gateway structured calls routinely need
- * >4.5s to finish the intake JSON schema; short aborts forced local-heuristic.
+ * Wall-clock budget so intake-chat always returns HTTP 200 before Vercel's
+ * 60s maxDuration. Live smoke: 4 models × 15s filled the whole budget → 504.
+ * Cap attempts at 2 fast models and keep total LLM time well under 60s.
  */
-const STRUCTURED_ATTEMPT_TIMEOUT_MS = 15_000;
-const TEXT_FALLBACK_TIMEOUT_MS = 12_000;
+export const TOTAL_LLM_BUDGET_MS = 32_000;
+/** Per structured attempt (clamped to remaining wall-clock budget). */
+export const STRUCTURED_ATTEMPT_TIMEOUT_MS = 14_000;
+/** Per text-fallback attempt (clamped to remaining wall-clock budget). */
+export const TEXT_FALLBACK_TIMEOUT_MS = 8_000;
+/** At most two Gateway models for intake structured / text chains. */
+export const INTAKE_MODEL_LIMIT = 2;
+
+/**
+ * Fastest reliable Gateway models for intake (live: zai/glm-5.4 ~9.4s;
+ * zai/glm-5.3-flash was ~30.7s and burned the budget).
+ */
+export const INTAKE_STRUCTURED_PREFERRED = [
+  "zai/glm-5.4",
+  "google/gemini-2.5-flash",
+] as const;
+
+export const INTAKE_TEXT_PREFERRED = [
+  "zai/glm-5.4",
+  "google/gemini-2.5-flash",
+] as const;
+
+/** Pick at most `limit` models: preferred first, then fill from the tier chain. */
+export function pickIntakeModels(
+  preferred: readonly string[],
+  available: string[],
+  limit: number = INTAKE_MODEL_LIMIT,
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of preferred) {
+    if (out.length >= limit) break;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  for (const id of available) {
+    if (out.length >= limit) break;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+/** Remaining wall-clock budget for LLM attempts. */
+export function remainingLlmBudgetMs(
+  startedAt: number,
+  budgetMs: number = TOTAL_LLM_BUDGET_MS,
+): number {
+  return Math.max(0, budgetMs - (Date.now() - startedAt));
+}
+
+/** Clamp a per-attempt timeout to the remaining wall-clock budget. */
+export function clampAttemptTimeoutMs(
+  capMs: number,
+  remainingMs: number,
+): number {
+  return Math.max(0, Math.min(capMs, remainingMs));
+}
 
 const DateFlexEnum = z.enum([
   "strict",
@@ -1874,9 +1933,21 @@ function finalizeLlmTurn(input: {
 async function tryStructuredIntake(
   request: IntakeChatRequest,
   prior: TripProfile,
+  startedAt: number,
 ): Promise<IntakeChatResponse> {
-  // Walk the full free-tier-first chain (do not truncate to 1-2 models).
-  const models = resolveTierModels("structured");
+  const remaining = remainingLlmBudgetMs(startedAt);
+  const timeoutMs = clampAttemptTimeoutMs(
+    STRUCTURED_ATTEMPT_TIMEOUT_MS,
+    remaining,
+  );
+  if (timeoutMs < 250) {
+    throw new Error("wall-clock budget exhausted before structured attempt");
+  }
+  // At most 2 fast models so 2 × 14s stays under the 32s wall-clock budget.
+  const models = pickIntakeModels(
+    INTAKE_STRUCTURED_PREFERRED,
+    resolveTierModels("structured"),
+  );
   const last = lastUserMessage(request.messages);
   const promptCtx = tasteContextFromProfile(prior, last);
   const result = await generateStructured({
@@ -1885,7 +1956,8 @@ async function tryStructuredIntake(
     prompt: buildIntakePrompt(request, prior),
     tier: "structured",
     models,
-    timeoutMs: STRUCTURED_ATTEMPT_TIMEOUT_MS,
+    timeoutMs,
+    deadlineAt: startedAt + TOTAL_LLM_BUDGET_MS,
   });
   const llmObject = parseIntakeLlmObject(result.object);
   return finalizeLlmTurn({
@@ -1902,9 +1974,17 @@ async function tryTextJsonFallback(
   request: IntakeChatRequest,
   prior: TripProfile,
   structuredFailureReason: string,
+  startedAt: number,
 ): Promise<IntakeChatResponse> {
-  // Walk the full free-tier-first chain before dropping to local-heuristic.
-  const models = resolveTierModels("fast");
+  const remaining = remainingLlmBudgetMs(startedAt);
+  const timeoutMs = clampAttemptTimeoutMs(TEXT_FALLBACK_TIMEOUT_MS, remaining);
+  if (timeoutMs < 250) {
+    throw new Error("wall-clock budget exhausted before text fallback");
+  }
+  const models = pickIntakeModels(
+    INTAKE_TEXT_PREFERRED,
+    resolveTierModels("fast"),
+  );
   const lastMsg = lastUserMessage(request.messages);
   const promptCtx = tasteContextFromProfile(prior, lastMsg);
   const result = await generateTravisText({
@@ -1917,7 +1997,8 @@ async function tryTextJsonFallback(
     prompt: buildIntakePrompt(request, prior),
     tier: "fast",
     models,
-    timeoutMs: TEXT_FALLBACK_TIMEOUT_MS,
+    timeoutMs,
+    deadlineAt: startedAt + TOTAL_LLM_BUDGET_MS,
   });
 
   const fallbackReason = `structured-failed: ${structuredFailureReason}`;
@@ -1973,9 +2054,10 @@ export async function runIntakeChatTurn(
     return localTurn(request, prior, "ai-gateway-not-configured");
   }
 
+  const startedAt = Date.now();
   let structuredFailureReason: string | null = null;
   try {
-    return await tryStructuredIntake(request, prior);
+    return await tryStructuredIntake(request, prior, startedAt);
   } catch (err) {
     structuredFailureReason = sanitizeErrorMessage(err);
     console.error(
@@ -1985,11 +2067,23 @@ export async function runIntakeChatTurn(
     );
   }
 
+  // Leave headroom for local-heuristic rather than burning into Vercel's 60s.
+  if (remainingLlmBudgetMs(startedAt) < 250) {
+    return localTurn(
+      request,
+      prior,
+      structuredFailureReason
+        ? `structured-failed: ${structuredFailureReason}; budget-exhausted`
+        : "budget-exhausted",
+    );
+  }
+
   try {
     return await tryTextJsonFallback(
       request,
       prior,
       structuredFailureReason || "structured-failed",
+      startedAt,
     );
   } catch (err) {
     const textFailureReason = sanitizeErrorMessage(err);
