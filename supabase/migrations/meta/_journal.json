@@ -8,6 +8,13 @@
       "when": 1798430796909,
       "tag": "0001_travis_core",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798437000000,
+      "tag": "0002_travis_payments_ledger",
+      "breakpoints": true
     }
   ]
 }

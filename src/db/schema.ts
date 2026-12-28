@@ -1,8 +1,10 @@
 /**
  * Travis core Postgres schema (Drizzle).
- * Mirrors supabase/migrations/0001_travis_core.sql.
+ * Mirrors supabase/migrations/0001_travis_core.sql
+ * and 0002_travis_payments_ledger.sql.
  * Every trip-scoped table has trip_id-first indexes.
- * Money columns are integer minor units (cents) stored as bigint.
+ * Money columns are integer minor units (cents): bigint amount_minor on
+ * Step 1 tables, integer amount_cents on Step 3 bookings/ledger.
  */
 import { relations, sql } from "drizzle-orm";
 import {
@@ -135,6 +137,60 @@ export const supportCaseStatus = pgEnum("support_case_status", [
   "escalated_human",
   "closed",
 ]);
+
+/** Supplier that fulfilled (or will fulfill) a paid booking. */
+export const bookingProvider = pgEnum("booking_provider", [
+  "duffel",
+  "nuitee",
+  "travala",
+  "direct",
+]);
+
+export const bookingType = pgEnum("booking_type", [
+  "flight",
+  "stay",
+  "experience",
+  "esim",
+  "car",
+]);
+
+/** Lifecycle of a Stripe manual-capture booking authorization. */
+export const paymentBookingStatus = pgEnum("payment_booking_status", [
+  "pending_auth",
+  "authorized",
+  "confirmed",
+  "cancelled",
+  "failed",
+  "refunded",
+]);
+
+export const ledgerEntryType = pgEnum("ledger_entry_type", [
+  "booking_charge",
+  "group_expense",
+  "settlement",
+  "refund",
+  "fee",
+  "adjustment",
+]);
+
+export const webhookProvider = pgEnum("webhook_provider", [
+  "stripe",
+  "duffel",
+  "nuitee",
+]);
+
+export const webhookEventStatus = pgEnum("webhook_event_status", [
+  "received",
+  "processed",
+  "ignored",
+  "failed",
+]);
+
+/** Cent-exact split line stored on ledger_entries.splits_json. */
+export type LedgerSplitJson = {
+  memberId: string;
+  amountCents: number;
+};
 
 // ---------------------------------------------------------------------------
 // Better Auth core tables
@@ -483,3 +539,118 @@ export const supportCases = pgTable(
     denyClientAccess("support_cases"),
   ],
 );
+
+// ---------------------------------------------------------------------------
+// Step 3: Stripe bookings, cent-exact Tab ledger, webhook dedupe
+// ---------------------------------------------------------------------------
+
+export const bookings = pgTable(
+  "bookings",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tripId: tripRef(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    provider: bookingProvider("provider").notNull(),
+    providerOrderId: text("provider_order_id"),
+    bookingType: bookingType("booking_type").notNull(),
+    status: paymentBookingStatus("status").notNull().default("pending_auth"),
+    currency: text("currency").notNull(),
+    /** Integer minor units (cents). Never floating-point money. */
+    amountCents: integer("amount_cents").notNull(),
+    refundableUntil: timestamptz("refundable_until"),
+    cancellationPolicyJson: jsonb("cancellation_policy_json")
+      .$type<JsonObject>()
+      .notNull()
+      .default({}),
+    stripePaymentIntentId: text("stripe_payment_intent_id"),
+    metadataJson: jsonb("metadata_json").$type<JsonObject>().notNull().default({}),
+    ...timestamps(),
+  },
+  (t) => [
+    index("bookings_trip_status_idx").on(t.tripId, t.status, t.createdAt),
+    index("bookings_trip_user_idx").on(t.tripId, t.userId),
+    index("bookings_user_id_idx").on(t.userId),
+    uniqueIndex("bookings_stripe_payment_intent_uidx")
+      .on(t.stripePaymentIntentId)
+      .where(sql`${t.stripePaymentIntentId} is not null`),
+    index("bookings_provider_order_idx").on(t.provider, t.providerOrderId),
+    check("bookings_amount_cents_positive", sql`${t.amountCents} > 0`),
+    check("bookings_currency_format", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    denyClientAccess("bookings"),
+  ],
+);
+
+export const ledgerEntries = pgTable(
+  "ledger_entries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tripId: tripRef(),
+    bookingId: uuid("booking_id").references(() => bookings.id, {
+      onDelete: "set null",
+    }),
+    entryType: ledgerEntryType("entry_type").notNull(),
+    payerMemberId: uuid("payer_member_id")
+      .notNull()
+      .references(() => tripMembers.id, { onDelete: "restrict" }),
+    currency: text("currency").notNull(),
+    /** Integer minor units (cents). Always exact; never float. */
+    amountCents: integer("amount_cents").notNull(),
+    splitsJson: jsonb("splits_json").$type<LedgerSplitJson[]>().notNull().default([]),
+    stripePaymentIntentId: text("stripe_payment_intent_id"),
+    stripeRefundId: text("stripe_refund_id"),
+    note: text("note"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("ledger_entries_trip_created_idx").on(t.tripId, t.createdAt),
+    index("ledger_entries_trip_type_idx").on(t.tripId, t.entryType),
+    index("ledger_entries_booking_id_idx").on(t.bookingId),
+    index("ledger_entries_payer_member_idx").on(t.payerMemberId),
+    uniqueIndex("ledger_entries_idempotency_uidx").on(t.idempotencyKey),
+    check("ledger_entries_amount_cents_nonzero", sql`${t.amountCents} <> 0`),
+    check("ledger_entries_currency_format", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    denyClientAccess("ledger_entries"),
+  ],
+);
+
+export const webhookEvents = pgTable(
+  "webhook_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    provider: webhookProvider("provider").notNull(),
+    eventId: text("event_id").notNull(),
+    eventType: text("event_type").notNull(),
+    payloadJson: jsonb("payload_json").$type<JsonObject>().notNull().default({}),
+    status: webhookEventStatus("status").notNull().default("received"),
+    errorMessage: text("error_message"),
+    processedAt: timestamptz("processed_at"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("webhook_events_event_id_uidx").on(t.eventId),
+    index("webhook_events_provider_type_idx").on(t.provider, t.eventType),
+    index("webhook_events_status_idx").on(t.status, t.createdAt),
+    denyClientAccess("webhook_events"),
+  ],
+);
+
+export const bookingsRelations = relations(bookings, ({ one, many }) => ({
+  trip: one(trips, { fields: [bookings.tripId], references: [trips.id] }),
+  user: one(user, { fields: [bookings.userId], references: [user.id] }),
+  ledgerEntries: many(ledgerEntries),
+}));
+
+export const ledgerEntriesRelations = relations(ledgerEntries, ({ one }) => ({
+  trip: one(trips, { fields: [ledgerEntries.tripId], references: [trips.id] }),
+  booking: one(bookings, {
+    fields: [ledgerEntries.bookingId],
+    references: [bookings.id],
+  }),
+  payer: one(tripMembers, {
+    fields: [ledgerEntries.payerMemberId],
+    references: [tripMembers.id],
+  }),
+}));
