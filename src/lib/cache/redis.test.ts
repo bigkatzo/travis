@@ -4,6 +4,7 @@ import {
   cacheGet,
   cacheGetOrSet,
   cacheSet,
+  DUFFEL_RATE_LIMIT,
   isUpstashConfigured,
   normalizeCacheKey,
   RateLimitError,
@@ -18,7 +19,7 @@ function clearRedisEnv() {
 }
 
 describe("normalizeCacheKey", () => {
-  it("normalizes case, whitespace, and drops empties", () => {
+  it("normalizes case, whitespace, and drops empties by default", () => {
     expect(normalizeCacheKey([" Duffel ", "  NYC  ", "", null, "JFK"])).toBe(
       "duffel|nyc|jfk",
     );
@@ -26,6 +27,24 @@ describe("normalizeCacheKey", () => {
 
   it("stringifies numbers and booleans", () => {
     expect(normalizeCacheKey(["stays", 2, true])).toBe("stays|2|true");
+  });
+
+  it("preserves case for case-sensitive provider IDs", () => {
+    const offerId = "off_035MMOKtHoxYIHYMpdN9CS";
+    expect(
+      normalizeCacheKey(["duffel", "offer", offerId], { preserveCase: true }),
+    ).toBe(`duffel|offer|${offerId}`);
+    expect(normalizeCacheKey(["duffel", "offer", offerId])).toBe(
+      `duffel|offer|${offerId.toLowerCase()}`,
+    );
+  });
+});
+
+describe("DUFFEL_RATE_LIMIT defaults", () => {
+  it("defaults to 30 req/min matching live offer_request header", () => {
+    expect(DUFFEL_RATE_LIMIT.name).toBe("duffel");
+    expect(DUFFEL_RATE_LIMIT.maxRequests).toBe(30);
+    expect(DUFFEL_RATE_LIMIT.windowMs).toBe(60_000);
   });
 });
 
@@ -90,14 +109,30 @@ describe("Vercel KV_REST_API_* aliases", () => {
 describe("withRateLimit", () => {
   beforeEach(() => {
     __resetCacheForTests();
+    clearRedisEnv();
   });
 
-  it("allows up to maxRequests then throws", async () => {
+  afterEach(() => {
+    __resetCacheForTests();
+    clearRedisEnv();
+  });
+
+  it("allows up to maxRequests then throws (in-memory fallback)", async () => {
     const opts = { name: "test-limiter", maxRequests: 2, windowMs: 1000 };
     await withRateLimit(opts, async () => "a");
     await withRateLimit(opts, async () => "b");
     await expect(withRateLimit(opts, async () => "c")).rejects.toBeInstanceOf(
       RateLimitError,
     );
+  });
+
+  it("falls back to memory when Upstash is unconfigured", async () => {
+    expect(isUpstashConfigured()).toBe(false);
+    const opts = { name: "fallback-limiter", maxRequests: 1, windowMs: 1000 };
+    await expect(withRateLimit(opts, async () => "ok")).resolves.toBe("ok");
+    await expect(withRateLimit(opts, async () => "nope")).rejects.toMatchObject({
+      name: "RateLimitError",
+      provider: "fallback-limiter",
+    });
   });
 });

@@ -2,6 +2,8 @@
  * Nuitee LiteAPI provider (stays, experiences, eSIM).
  * Data/search: https://api.liteapi.travel/v3.0
  * Book: https://book.liteapi.travel/v3.0
+ *
+ * Field paths verified in docs/PROVIDER_PLAYBOOK.md (live sandbox Dec 2026).
  */
 
 import {
@@ -11,13 +13,14 @@ import {
   withRateLimit,
 } from "@/lib/cache/redis";
 import { getNuiteeApiKey, isNuiteeConfigured } from "@/lib/providers/env";
-import { providerFetch } from "@/lib/providers/http";
+import { ProviderHttpError, providerFetch } from "@/lib/providers/http";
 
 const DATA_BASE = "https://api.liteapi.travel/v3.0";
 const BOOK_BASE = "https://book.liteapi.travel/v3.0";
 const SEARCH_TIMEOUT_MS = 25_000;
 const STAYS_CACHE_TTL = 180;
 const HOTEL_CACHE_TTL = 900;
+const CATALOG_CACHE_TTL = 7 * 24 * 3600;
 const EXPERIENCES_CACHE_TTL = 600;
 const ESIM_CACHE_TTL = 900;
 
@@ -65,11 +68,18 @@ export type NormalizedStayOption = {
   currency: string | null;
 };
 
+export type OccupancyInput = {
+  adults: number;
+  children?: number[];
+};
+
 export type StaySearchInput = {
   checkin: string;
   checkout: string;
   currency?: string;
   adults?: number;
+  /** Multi-room occupancies. When set, overrides `adults`. */
+  occupancies?: OccupancyInput[];
   hotelIds?: string[];
   cityName?: string;
   countryCode?: string;
@@ -78,8 +88,10 @@ export type StaySearchInput = {
   radius?: number;
   placeId?: string;
   limit?: number;
-  /** Use min-rates (lighter) for map pins. */
+  /** Use min-rates (lighter) for map pins. Requires hotelIds (resolved if missing). */
   minRatesOnly?: boolean;
+  guestNationality?: string;
+  roomMapping?: boolean;
 };
 
 type CancelPolicyInfoRaw = {
@@ -98,13 +110,24 @@ type CancellationPoliciesRaw = {
 
 type RateRaw = {
   offerId?: string | null;
+  rateId?: string | null;
   name?: string | null;
   boardName?: string | null;
   boardType?: string | null;
+  occupancyNumber?: number | null;
   retailRate?: {
     total?: Array<{ amount?: number; currency?: string }> | null;
   } | null;
   cancellationPolicies?: CancellationPoliciesRaw;
+};
+
+/** One bookable offer. offerId and offerRetailRate live here, not on rates[]. */
+export type RoomTypeRaw = {
+  offerId?: string | null;
+  roomTypeId?: string | null;
+  offerRetailRate?: { amount?: number; currency?: string } | null;
+  suggestedSellingPrice?: { amount?: number; currency?: string } | null;
+  rates?: RateRaw[] | null;
 };
 
 type HotelRatesRaw = {
@@ -120,8 +143,40 @@ type HotelRatesRaw = {
   main_photo?: string | null;
   mainPhoto?: string | null;
   hotelDescription?: string | null;
-  roomTypes?: Array<{ rates?: RateRaw[] }> | null;
+  roomTypes?: RoomTypeRaw[] | null;
   rates?: RateRaw[] | null;
+  /** min-rates pin price */
+  price?: number | null;
+  offerId?: string | null;
+};
+
+/** Top-level hotels[] when includeHotelData: true (join by id === data[].hotelId). */
+export type HotelsMetaRaw = {
+  id?: string | number;
+  name?: string | null;
+  main_photo?: string | null;
+  thumbnail?: string | null;
+  address?: string | null;
+  country_code?: string | null;
+  city_name?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  rating?: number | null;
+  stars?: number | null;
+  review_count?: number | null;
+};
+
+export type HotelCatalogEntry = {
+  id: string;
+  name: string | null;
+  address: string | null;
+  city: string | null;
+  country: string | null;
+  starRating: number | null;
+  rating: number | null;
+  latitude: number | null;
+  longitude: number | null;
+  mainPhoto: string | null;
 };
 
 function parseRefundableTag(raw: string | null | undefined): RefundableTag {
@@ -153,17 +208,40 @@ export function normalizeCancellationPolicies(
   };
 }
 
-export function normalizeStayRate(raw: RateRaw): NormalizedStayRate {
-  const total = raw.retailRate?.total?.[0];
+/**
+ * Normalize a single rate row. Prefer room-type offerId / offerRetailRate when
+ * provided (verified: rates[] never carry offerId; multi-room total is on the
+ * room type).
+ */
+export function normalizeStayRate(
+  raw: RateRaw,
+  roomType?: Pick<RoomTypeRaw, "offerId" | "offerRetailRate"> | null,
+): NormalizedStayRate {
+  const offerTotal = roomType?.offerRetailRate;
+  const perRoomTotal = raw.retailRate?.total?.[0];
+  const amount =
+    typeof offerTotal?.amount === "number"
+      ? offerTotal.amount
+      : typeof perRoomTotal?.amount === "number"
+        ? perRoomTotal.amount
+        : null;
+  const currency = offerTotal?.currency ?? perRoomTotal?.currency ?? null;
+
   return {
-    offerId: raw.offerId ?? null,
+    offerId: roomType?.offerId ?? raw.offerId ?? null,
     name: raw.name ?? null,
     boardName: raw.boardName ?? null,
     boardType: raw.boardType ?? null,
-    totalAmount: typeof total?.amount === "number" ? total.amount : null,
-    currency: total?.currency ?? null,
+    totalAmount: amount,
+    currency,
     cancellationPolicies: normalizeCancellationPolicies(raw.cancellationPolicies ?? null),
   };
+}
+
+/** One NormalizedStayRate per roomTypes[] entry (one bookable offer). */
+export function normalizeStayRateFromRoomType(roomType: RoomTypeRaw): NormalizedStayRate {
+  const firstRate = roomType.rates?.[0] ?? {};
+  return normalizeStayRate(firstRate, roomType);
 }
 
 /**
@@ -195,9 +273,88 @@ export function computeRefundableDelta(rates: NormalizedStayRate[]): number | nu
   return Math.round((cheapestRfn - cheapestNrfn) * 100) / 100;
 }
 
+/**
+ * Join top-level hotels[] metadata onto data[] by id === hotelId.
+ * Arrays return in different orders (verified); never join by index.
+ */
+export function joinHotelsMetadata(
+  data: HotelRatesRaw[],
+  hotels: HotelsMetaRaw[] = [],
+): HotelRatesRaw[] {
+  if (!hotels.length) return data;
+  const byId = new Map(
+    hotels
+      .filter((h) => h.id !== undefined && h.id !== null)
+      .map((h) => [String(h.id), h]),
+  );
+
+  return data.map((item) => {
+    const meta = byId.get(String(item.hotelId ?? ""));
+    if (!meta) return item;
+    return {
+      ...item,
+      name: meta.name ?? item.name ?? null,
+      address: meta.address ?? item.address ?? null,
+      city: meta.city_name ?? item.city ?? null,
+      country: meta.country_code ?? item.country ?? null,
+      starRating:
+        typeof meta.stars === "number"
+          ? meta.stars
+          : typeof item.starRating === "number"
+            ? item.starRating
+            : null,
+      rating:
+        typeof meta.rating === "number"
+          ? meta.rating
+          : typeof item.rating === "number"
+            ? item.rating
+            : null,
+      latitude:
+        typeof meta.latitude === "number"
+          ? meta.latitude
+          : typeof item.latitude === "number"
+            ? item.latitude
+            : null,
+      longitude:
+        typeof meta.longitude === "number"
+          ? meta.longitude
+          : typeof item.longitude === "number"
+            ? item.longitude
+            : null,
+      main_photo: meta.main_photo ?? item.main_photo ?? null,
+      mainPhoto: meta.main_photo ?? item.mainPhoto ?? null,
+    };
+  });
+}
+
 export function normalizeStayOption(raw: HotelRatesRaw): NormalizedStayOption {
-  const nestedRates = (raw.roomTypes ?? []).flatMap((room) => room.rates ?? []);
-  const rates = [...(raw.rates ?? []), ...nestedRates].map(normalizeStayRate);
+  const roomTypeRates = (raw.roomTypes ?? []).map(normalizeStayRateFromRoomType);
+  // Legacy / min-rates flat rates (no roomTypes): keep offerId on the rate if present.
+  const flatRates = (raw.rates ?? []).map((rate) => normalizeStayRate(rate));
+  // min-rates: single pin price + offerId at hotel level.
+  const minRateFallback: NormalizedStayRate[] =
+    roomTypeRates.length === 0 &&
+    flatRates.length === 0 &&
+    typeof raw.price === "number"
+      ? [
+          {
+            offerId: raw.offerId ?? null,
+            name: null,
+            boardName: null,
+            boardType: null,
+            totalAmount: raw.price,
+            currency: null,
+            cancellationPolicies: normalizeCancellationPolicies(null),
+          },
+        ]
+      : [];
+
+  const rates =
+    roomTypeRates.length > 0
+      ? roomTypeRates
+      : flatRates.length > 0
+        ? flatRates
+        : minRateFallback;
 
   return {
     hotelId: String(raw.hotelId ?? ""),
@@ -253,7 +410,18 @@ async function nuiteeRequest<T>(
   );
 }
 
+function buildOccupancies(input: StaySearchInput): OccupancyInput[] {
+  if (input.occupancies?.length) return input.occupancies;
+  return [{ adults: input.adults ?? 2 }];
+}
+
 export function staySearchCacheKey(input: StaySearchInput): string {
+  const occ = buildOccupancies(input)
+    .map((o) => {
+      const kids = (o.children ?? []).join(".");
+      return kids ? `${o.adults}a-c${kids}` : `${o.adults}a`;
+    })
+    .join("|");
   return normalizeCacheKey([
     "nuitee",
     "stays",
@@ -261,7 +429,7 @@ export function staySearchCacheKey(input: StaySearchInput): string {
     input.checkin,
     input.checkout,
     input.currency ?? "USD",
-    input.adults ?? 2,
+    occ,
     input.cityName,
     input.countryCode,
     input.placeId,
@@ -274,6 +442,111 @@ export function staySearchCacheKey(input: StaySearchInput): string {
   ]);
 }
 
+export async function listHotelCatalog(input: {
+  placeId?: string;
+  cityName?: string;
+  countryCode?: string;
+  latitude?: number;
+  longitude?: number;
+  radius?: number;
+  limit?: number;
+}): Promise<HotelCatalogEntry[]> {
+  if (!isNuiteeConfigured()) {
+    throw new Error("NUITEE_API_KEY / NUITEE_SANDBOX_API_KEY not configured");
+  }
+
+  const key = normalizeCacheKey([
+    "nuitee",
+    "catalog",
+    input.placeId,
+    input.countryCode,
+    input.cityName,
+    input.latitude,
+    input.longitude,
+    input.radius,
+    input.limit ?? 50,
+  ]);
+
+  return cacheGetOrSet(key, CATALOG_CACHE_TTL, async () => {
+    const query: Record<string, string | number | undefined> = {
+      limit: input.limit ?? 50,
+    };
+    if (input.placeId) query.placeId = input.placeId;
+    if (input.cityName) query.cityName = input.cityName;
+    if (input.countryCode) query.countryCode = input.countryCode;
+    if (typeof input.latitude === "number" && typeof input.longitude === "number") {
+      query.latitude = input.latitude;
+      query.longitude = input.longitude;
+      query.radius = input.radius ?? 5000;
+    }
+
+    const response = await nuiteeRequest<{
+      data?: Array<{
+        id?: string;
+        name?: string | null;
+        address?: string | null;
+        city?: string | null;
+        country?: string | null;
+        stars?: number | null;
+        rating?: number | null;
+        latitude?: number | null;
+        longitude?: number | null;
+        main_photo?: string | null;
+      }>;
+    }>(DATA_BASE, "/data/hotels", { query });
+
+    return (response.data ?? [])
+      .filter((h) => Boolean(h.id))
+      .map((h) => ({
+        id: String(h.id),
+        name: h.name ?? null,
+        address: h.address ?? null,
+        city: h.city ?? null,
+        country: h.country ?? null,
+        starRating: typeof h.stars === "number" ? h.stars : null,
+        rating: typeof h.rating === "number" ? h.rating : null,
+        latitude: typeof h.latitude === "number" ? h.latitude : null,
+        longitude: typeof h.longitude === "number" ? h.longitude : null,
+        mainPhoto: h.main_photo ?? null,
+      }));
+  });
+}
+
+export async function searchNuiteePlaces(textQuery: string): Promise<
+  Array<{
+    placeId: string;
+    displayName: string;
+    formattedAddress: string | null;
+    types: string[];
+  }>
+> {
+  if (!isNuiteeConfigured()) {
+    throw new Error("NUITEE_API_KEY / NUITEE_SANDBOX_API_KEY not configured");
+  }
+
+  const key = normalizeCacheKey(["geo", "nuitee", "places", textQuery, "en"]);
+  return cacheGetOrSet(key, 30 * 24 * 3600, async () => {
+    const response = await nuiteeRequest<{
+      data?: Array<{
+        placeId?: string;
+        displayName?: string;
+        formattedAddress?: string;
+        types?: string[];
+      }>;
+    }>(DATA_BASE, "/data/places", {
+      query: { textQuery },
+    });
+    return (response.data ?? [])
+      .filter((p) => Boolean(p.placeId))
+      .map((p) => ({
+        placeId: String(p.placeId),
+        displayName: p.displayName ?? textQuery,
+        formattedAddress: p.formattedAddress ?? null,
+        types: p.types ?? [],
+      }));
+  });
+}
+
 export async function searchStays(input: StaySearchInput): Promise<NormalizedStayOption[]> {
   if (!isNuiteeConfigured()) {
     throw new Error("NUITEE_API_KEY / NUITEE_SANDBOX_API_KEY not configured");
@@ -281,22 +554,100 @@ export async function searchStays(input: StaySearchInput): Promise<NormalizedSta
 
   const key = staySearchCacheKey(input);
   return cacheGetOrSet(key, STAYS_CACHE_TTL, async () => {
-    const adults = input.adults ?? 2;
     const currency = input.currency ?? "USD";
-    const path = input.minRatesOnly ? "/hotels/min-rates" : "/hotels/rates";
+    const guestNationality = input.guestNationality ?? "US";
+    const occupancies = buildOccupancies(input).map((o) => ({
+      adults: o.adults,
+      ...(o.children?.length ? { children: o.children } : {}),
+    }));
+
+    let hotelIds = input.hotelIds ? [...input.hotelIds] : [];
+    let catalogById = new Map<string, HotelCatalogEntry>();
+
+    // min-rates requires hotelIds (verified HTTP 400 for cityName/placeId alone).
+    if (input.minRatesOnly && hotelIds.length === 0) {
+      const catalog = await listHotelCatalog({
+        placeId: input.placeId,
+        cityName: input.cityName,
+        countryCode: input.countryCode,
+        latitude: input.latitude,
+        longitude: input.longitude,
+        radius: input.radius,
+        limit: input.limit ?? 50,
+      });
+      hotelIds = catalog.map((h) => h.id);
+      catalogById = new Map(catalog.map((h) => [h.id, h]));
+      if (hotelIds.length === 0) return [];
+    }
+
+    if (input.minRatesOnly) {
+      const body: Record<string, unknown> = {
+        hotelIds,
+        checkin: input.checkin,
+        checkout: input.checkout,
+        currency,
+        occupancies,
+        guestNationality,
+      };
+
+      try {
+        const response = await nuiteeRequest<{
+          data?: HotelRatesRaw[];
+          error?: { code?: number; message?: string };
+        }>(DATA_BASE, "/hotels/min-rates", {
+          method: "POST",
+          body,
+          timeoutMs: SEARCH_TIMEOUT_MS,
+        });
+
+        if (response.error?.code === 2001) return [];
+
+        return (response.data ?? []).map((item) => {
+          const catalog = catalogById.get(String(item.hotelId ?? ""));
+          const stay = normalizeStayOption({
+            ...item,
+            name: catalog?.name ?? item.name ?? null,
+            address: catalog?.address ?? item.address ?? null,
+            city: catalog?.city ?? item.city ?? null,
+            country: catalog?.country ?? item.country ?? null,
+            starRating: catalog?.starRating ?? item.starRating ?? null,
+            rating: catalog?.rating ?? item.rating ?? null,
+            latitude: catalog?.latitude ?? item.latitude ?? null,
+            longitude: catalog?.longitude ?? item.longitude ?? null,
+            main_photo: catalog?.mainPhoto ?? item.main_photo ?? null,
+            mainPhoto: catalog?.mainPhoto ?? item.mainPhoto ?? null,
+          });
+          return {
+            ...stay,
+            currency: stay.currency ?? currency,
+            rates: stay.rates.map((rate) => ({
+              ...rate,
+              currency: rate.currency ?? currency,
+            })),
+          };
+        });
+      } catch (error) {
+        if (error instanceof ProviderHttpError && error.status === 400) {
+          // Defensive: treat empty-hotel-ids as zero results.
+          return [];
+        }
+        throw error;
+      }
+    }
 
     const body: Record<string, unknown> = {
       checkin: input.checkin,
       checkout: input.checkout,
       currency,
-      occupancies: [{ adults }],
-      guestNationality: "US",
+      occupancies,
+      guestNationality,
       includeHotelData: true,
-      maxRatesPerHotel: input.minRatesOnly ? 1 : 5,
+      roomMapping: input.roomMapping ?? true,
+      maxRatesPerHotel: 5,
       limit: input.limit ?? 50,
     };
 
-    if (input.hotelIds?.length) body.hotelIds = input.hotelIds;
+    if (hotelIds.length) body.hotelIds = hotelIds;
     if (input.cityName) body.cityName = input.cityName;
     if (input.countryCode) body.countryCode = input.countryCode;
     if (typeof input.latitude === "number" && typeof input.longitude === "number") {
@@ -306,13 +657,21 @@ export async function searchStays(input: StaySearchInput): Promise<NormalizedSta
     }
     if (input.placeId) body.placeId = input.placeId;
 
-    const response = await nuiteeRequest<{ data?: HotelRatesRaw[] }>(DATA_BASE, path, {
+    const response = await nuiteeRequest<{
+      data?: HotelRatesRaw[];
+      hotels?: HotelsMetaRaw[];
+      error?: { code?: number; message?: string };
+    }>(DATA_BASE, "/hotels/rates", {
       method: "POST",
       body,
       timeoutMs: SEARCH_TIMEOUT_MS,
     });
 
-    return (response.data ?? []).map(normalizeStayOption);
+    // Verified: error.code 2001 arrives as HTTP 200 with no data.
+    if (response.error?.code === 2001) return [];
+
+    const joined = joinHotelsMetadata(response.data ?? [], response.hotels ?? []);
+    return joined.map(normalizeStayOption);
   });
 }
 
@@ -388,12 +747,20 @@ export async function searchExperiences(input: ExperienceSearchInput): Promise<u
       query["location[radiusKm]"] = input.radiusKm;
     }
 
-    const response = await nuiteeRequest<{ data?: unknown[] }>(
-      DATA_BASE,
-      "/experiences/tours",
-      { query },
-    );
-    return response.data ?? [];
+    try {
+      const response = await nuiteeRequest<{ data?: unknown[] }>(
+        DATA_BASE,
+        "/experiences/tours",
+        { query },
+      );
+      return response.data ?? [];
+    } catch (error) {
+      // Verified: Experiences API may return 403 / 40301 when not enabled.
+      if (error instanceof ProviderHttpError && error.status === 403) {
+        return [];
+      }
+      throw error;
+    }
   });
 }
 

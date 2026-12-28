@@ -37,12 +37,27 @@ function getRateBuckets(): Map<string, number[]> {
   return globalForCache.__travisRateBuckets;
 }
 
-/** Stable cache key: trim, lowercase, collapse whitespace, drop empties. */
-export function normalizeCacheKey(parts: Array<string | number | boolean | null | undefined>): string {
+export type NormalizeCacheKeyOptions = {
+  /**
+   * When true, do not lowercase parts. Use for case-sensitive provider IDs
+   * (Duffel offer IDs, seat-map keys). Search keys should keep the default.
+   */
+  preserveCase?: boolean;
+};
+
+/**
+ * Stable cache key: trim, collapse whitespace, drop empties.
+ * Lowercases by default. Pass `{ preserveCase: true }` for case-sensitive IDs.
+ */
+export function normalizeCacheKey(
+  parts: Array<string | number | boolean | null | undefined>,
+  options: NormalizeCacheKeyOptions = {},
+): string {
   return parts
     .map((part) => {
       if (part === null || part === undefined) return "";
-      return String(part).trim().toLowerCase().replace(/\s+/g, " ");
+      const trimmed = String(part).trim().replace(/\s+/g, " ");
+      return options.preserveCase ? trimmed : trimmed.toLowerCase();
     })
     .filter(Boolean)
     .join("|");
@@ -187,12 +202,7 @@ export class RateLimitError extends Error {
   }
 }
 
-/**
- * Sliding-window rate limiter (process-local). When Upstash is configured we
- * still use the same in-process window for simplicity; distributed quota can
- * be layered later via Redis counters without changing call sites.
- */
-export async function withRateLimit<T>(
+async function withMemoryRateLimit<T>(
   options: RateLimitOptions,
   fn: () => Promise<T>,
 ): Promise<T> {
@@ -212,15 +222,58 @@ export async function withRateLimit<T>(
   return fn();
 }
 
+/**
+ * Fixed-window rate limiter.
+ * When Upstash is configured, counters live in Redis so all Vercel instances
+ * share one quota. Falls back to process-local memory when Redis is unset or
+ * errors.
+ */
+export async function withRateLimit<T>(
+  options: RateLimitOptions,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const redis = getUpstash();
+  if (redis) {
+    const windowId = Math.floor(Date.now() / options.windowMs);
+    const key = `ratelimit:${options.name}:${windowId}`;
+    try {
+      const count = await redis.incr(key);
+      if (count === 1) {
+        await redis.pexpire(key, options.windowMs);
+      }
+      if (count > options.maxRequests) {
+        const ttl = await redis.pttl(key);
+        const retryAfterMs =
+          typeof ttl === "number" && ttl > 0
+            ? ttl
+            : Math.max(1, options.windowMs - (Date.now() % options.windowMs));
+        throw new RateLimitError(options.name, retryAfterMs);
+      }
+      return fn();
+    } catch (error) {
+      if (error instanceof RateLimitError) throw error;
+      console.warn(
+        "[travis/cache] Upstash rate limit failed, using memory",
+        error,
+      );
+    }
+  }
+
+  return withMemoryRateLimit(options, fn);
+}
+
 function positiveInt(raw: string | undefined, fallback: number): number {
   const n = Number(raw);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
 }
 
-/** Duffel default: 60 requests / minute. */
+/**
+ * Duffel offer-request default: 30 req/min (verified live header `30/min`).
+ * Override with DUFFEL_RATE_LIMIT_PER_MIN.
+ */
 export const DUFFEL_RATE_LIMIT: RateLimitOptions = {
   name: "duffel",
-  maxRequests: positiveInt(process.env.DUFFEL_RATE_LIMIT_PER_MIN, 60),
+  maxRequests: positiveInt(process.env.DUFFEL_RATE_LIMIT_PER_MIN, 30),
   windowMs: 60_000,
 };
 
