@@ -702,42 +702,66 @@ export default function CreateTripPage() {
       setCaptainName(sessionName);
     }
 
-    // Confirm-link / new-tab path: draft mirrored in localStorage.
-    const resume = consumePendingCreateDraft();
-    if (!resume) return;
+    const resumeFromDraft = (draft: {
+      messages: { role: "user" | "assistant"; content: string; id?: string }[];
+      profile: TripProfile;
+      brief: TripBrief | null;
+      composer?: string;
+      chipSuggestions?: string[];
+      captainName?: string;
+      resumeAction: "create_trip" | "continue_chat";
+      reachedBrief?: boolean;
+    }) => {
+      if (!draftUiRestored.current) {
+        draftUiRestored.current = true;
+        applyDraftToUi(draft);
+      }
 
-    if (!draftUiRestored.current) {
-      draftUiRestored.current = true;
-      applyDraftToUi(resume.draft);
-    }
-
-    const auto = shouldAutoCreateAfterAuth({
-      isAuthenticated: true,
-      resumeAction: resume.draft.resumeAction,
-      hasBrief: Boolean(resume.draft.brief),
-      captainName: resume.draft.captainName || captainName,
-      sessionName: session?.user?.name,
-    });
-
-    if (auto.create && resume.draft.brief) {
-      if (auto.captainName) setCaptainName(auto.captainName);
-      void finishCreateTrip(resume.draft.brief, auto.captainName, {
-        authenticated: true,
+      const auto = shouldAutoCreateAfterAuth({
+        isAuthenticated: true,
+        resumeAction: draft.resumeAction,
+        hasBrief: Boolean(draft.brief),
+        captainName: draft.captainName || captainName,
+        sessionName: session?.user?.name,
       });
+
+      if (auto.create && draft.brief) {
+        if (auto.captainName) setCaptainName(auto.captainName);
+        void finishCreateTrip(draft.brief, auto.captainName, {
+          authenticated: true,
+        });
+        return;
+      }
+
+      if (auto.needName && draft.brief) {
+        setBrief(draft.brief);
+        setStep("login_gate");
+        return;
+      }
+
+      if (draft.reachedBrief && draft.brief) {
+        setStep("brief");
+      } else if (draft.messages.length > 0) {
+        setStep("chat");
+      }
+    };
+
+    // Confirm-link / new-tab / cross-device path: prefer localStorage, else fetch server-side draft keyed by verified email.
+    const localResume = consumePendingCreateDraft();
+    if (localResume) {
+      fetch("/api/trips/intake-draft", { method: "DELETE" }).catch(() => {});
+      resumeFromDraft(localResume.draft);
       return;
     }
 
-    if (auto.needName && resume.draft.brief) {
-      setBrief(resume.draft.brief);
-      setStep("login_gate");
-      return;
-    }
-
-    if (resume.draft.reachedBrief && resume.draft.brief) {
-      setStep("brief");
-    } else if (resume.draft.messages.length > 0) {
-      setStep("chat");
-    }
+    void fetch("/api/trips/intake-draft?consume=1", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (json?.ok && json.draft) {
+          resumeFromDraft(json.draft);
+        }
+      })
+      .catch(() => {});
     // finishCreateTrip is stable enough for post-login resume; omit from deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, sessionPending]);

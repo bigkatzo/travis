@@ -53,9 +53,7 @@ export function renderOtpSignInEmail(input: {
           `${escapeHtml(greeting)}, tap once to sign in, or enter the code below.`,
         ),
         renderCtaButton("Confirm & sign in", confirmUrl),
-        paragraph(
-          `Prefer typing? Use this 6-digit code on the device where you started:`,
-        ),
+        `<p style="margin:20px 0 12px 0;font-family:${FONT_STACK};font-size:15px;line-height:1.55;color:${EMAIL_BRAND.ink};">Prefer typing? Use this 6-digit code:</p>`,
       ].join("")
     : [
         paragraph(`${escapeHtml(greeting)}, here is your Travis login code.`),

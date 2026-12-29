@@ -8,6 +8,7 @@ import { authClient } from "@/lib/auth-client";
 import { rememberAuthNext } from "@/lib/auth/auth-next-cookie";
 import {
   createAuthHref,
+  peekPendingCreateDraft,
   type PendingCreateResumeAction,
 } from "@/lib/create-trip/pending-draft";
 
@@ -67,6 +68,21 @@ export function CreateLoginGate({
     setNote(null);
     try {
       rememberAuthNext("/app/create");
+      const pending = peekPendingCreateDraft();
+      if (pending?.draft) {
+        const name = resolvedName();
+        await fetch("/api/trips/intake-draft", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: trimmed,
+            draft: {
+              ...pending.draft,
+              ...(name ? { captainName: name } : {}),
+            },
+          }),
+        }).catch(() => {});
+      }
       const result = await authClient.emailOtp.sendVerificationOtp({
         email: trimmed,
         type: "sign-in",
