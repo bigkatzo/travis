@@ -1,6 +1,6 @@
 /**
  * Destination page discovery via Vercel AI Gateway search tools.
- * Falls back to deterministic source URL candidates when Gateway is unavailable.
+ * Falls back to deterministic on-domain destination URLs when Gateway is unavailable.
  * Costs are metered from real Gateway usage only.
  */
 
@@ -18,16 +18,18 @@ export type WebSearchHit = {
   title: string;
   url: string;
   snippet?: string;
+  /** Host this hit actually came from (for honest citation). */
+  host: string;
 };
 
 export type WebSearchResult = {
   hits: WebSearchHit[];
   costMicrocents: number;
-  via: "gateway_deepseek" | "gateway_exa" | "candidates_only" | "none";
+  via: "gateway_deepseek" | "candidates_only" | "none";
   error?: string;
 };
 
-function citySlug(city: string): string {
+export function citySlug(city: string): string {
   return city
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -36,9 +38,85 @@ function citySlug(city: string): string {
     .replace(/^-|-$/g, "");
 }
 
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function sourceHost(source: RankedCurationSource): string {
+  return hostOf(source.url);
+}
+
+/** True when URL/title/snippet clearly mentions the destination city. */
+export function pageMentionsDestination(
+  hit: { url: string; title?: string; snippet?: string },
+  destination: string,
+): boolean {
+  const city = (destination.split(",")[0]?.trim() || destination).toLowerCase();
+  if (!city) return false;
+  const slug = citySlug(city);
+  const compact = city.replace(/\s+/g, "");
+  const hay = `${hit.url} ${hit.title || ""} ${hit.snippet || ""}`.toLowerCase();
+  return (
+    hay.includes(city) ||
+    hay.includes(slug) ||
+    (compact.length > 3 && hay.includes(compact))
+  );
+}
+
+/** Reject bare homepages and global rank lists with no destination context. */
+export function isDestinationGuidePage(
+  url: string,
+  destination: string,
+  title?: string,
+  snippet?: string,
+): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  const path = parsed.pathname.replace(/\/+$/, "") || "/";
+  // Global World's 50 Best list pages are not city guides.
+  if (/theworlds50best\.com/i.test(parsed.hostname)) {
+    if (/\/list\/1-50|\/list\/51-100/i.test(path)) return false;
+    if (path === "/" || path === "/discovery") {
+      return pageMentionsDestination(
+        { url, title, snippet },
+        destination,
+      );
+    }
+  }
+  // Bare domain roots (macarfi.com/, eater.com/) are not destination pages.
+  if (path === "/" || path === "") {
+    return pageMentionsDestination({ url, title, snippet }, destination);
+  }
+  // Search pages need the destination in the query string.
+  if (/\/search\/?$/i.test(path) || parsed.search.includes("q=")) {
+    return pageMentionsDestination({ url, title, snippet }, destination);
+  }
+  return pageMentionsDestination({ url, title, snippet }, destination);
+}
+
+function toHit(url: string, title: string, snippet?: string): WebSearchHit | null {
+  const check = validateBrowseUrl(url);
+  if (!check.ok) return null;
+  const finalUrl = check.url.toString();
+  return {
+    title: title || finalUrl,
+    url: finalUrl,
+    snippet,
+    host: hostOf(finalUrl),
+  };
+}
+
 /**
  * Deterministic destination URLs for known editorial sources.
- * Not every URL will load; fetch reports blocked/empty honestly.
+ * Only destination-specific paths; never bare homepages or global lists.
  */
 export function candidateUrlsForSource(
   source: RankedCurationSource,
@@ -54,86 +132,66 @@ export function candidateUrlsForSource(
       urls.push(
         `https://www.eater.com/maps/best-${slug}-restaurants`,
         `https://www.eater.com/maps/best-${slug}-restaurants-38`,
-        `https://www.eater.com/search?q=${encoded}+restaurants`,
       );
       break;
     case "infatuation":
-      urls.push(
-        `https://www.theinfatuation.com/${slug}`,
-        `https://www.theinfatuation.com/search?q=${encoded}`,
-      );
+      urls.push(`https://www.theinfatuation.com/${slug}`);
       break;
     case "michelin":
       urls.push(
         `https://guide.michelin.com/en/${slug}/restaurants`,
         `https://guide.michelin.com/en/restaurants/${slug}`,
-        `https://guide.michelin.com/en/search?q=${encoded}`,
       );
       break;
     case "worlds_50_best":
+      // Discovery search for the city only; never the global 1-50 list.
       urls.push(
-        `https://www.theworlds50best.com/discovery/`,
-        `https://www.theworlds50best.com/list/1-50`,
-        source.url,
+        `https://www.theworlds50best.com/discovery/establishments?q=${encoded}`,
       );
       break;
     case "conde_nast_traveler":
       urls.push(
         `https://www.cntraveler.com/gallery/best-hotels-in-${slug}`,
-        `https://www.cntraveler.com/search?q=${encoded}+hotels`,
-        source.url,
+        `https://www.cntraveler.com/gallery/best-restaurants-in-${slug}`,
       );
       break;
     case "monocle":
+      urls.push(`https://monocle.com/travel/${slug}/`);
+      break;
+    case "timeout":
       urls.push(
-        `https://monocle.com/travel/${slug}/`,
-        `https://monocle.com/?s=${encoded}`,
-        source.url,
+        `https://www.timeout.com/${slug}`,
+        `https://www.timeout.com/${slug}/things-to-do`,
+        `https://www.timeout.com/${slug}/travel`,
       );
       break;
     case "guia_repsol":
-      urls.push(
-        `https://www.guiarepsol.com/es/buscar/?q=${encoded}`,
-        source.url,
-      );
+      urls.push(`https://www.guiarepsol.com/es/buscar/?q=${encoded}`);
       break;
     case "macarfi":
-      urls.push(`https://macarfi.com/`, `https://www.macarfi.com/`);
+      // No reliable city path; rely on Gateway search only.
       break;
     case "tapas_magazine":
-      urls.push(
-        `https://www.tapasmagazine.es/?s=${encoded}`,
-        source.url,
-      );
+      urls.push(`https://www.tapasmagazine.es/?s=${encoded}`);
       break;
     case "happycow":
-      urls.push(
-        `https://www.happycow.net/searchmap?q=${encoded}`,
-        source.url,
-      );
+      urls.push(`https://www.happycow.net/europe/spain/${slug}/`);
       break;
     case "localized_social_tastemakers":
-      // Social needs a real provider; do not invent Instagram scrapes.
       break;
     default:
-      if (source.url) urls.push(source.url);
       break;
-  }
-
-  // Always keep the catalog homepage as a last resort (except social placeholder).
-  if (source.id !== "localized_social_tastemakers" && source.url) {
-    urls.push(source.url);
   }
 
   const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of urls) {
-    const check = validateBrowseUrl(raw);
-    if (!check.ok) continue;
-    const key = check.url.toString();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(key);
+    const hit = toHit(raw, source.name);
+    if (!hit) continue;
+    if (!isDestinationGuidePage(hit.url, destination)) continue;
+    if (seen.has(hit.url)) continue;
+    seen.add(hit.url);
+    out.push(hit.url);
   }
   return out.slice(0, 4);
 }
@@ -172,11 +230,11 @@ function parseToolHits(result: {
       (typeof obj.description === "string" && obj.description) ||
       (typeof obj.summary === "string" && obj.summary) ||
       undefined;
-    if (url && validateBrowseUrl(url).ok) {
-      const key = url.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        hits.push({ title: title || url, url, snippet });
+    if (url) {
+      const hit = toHit(url, title, snippet);
+      if (hit && !seen.has(hit.url.toLowerCase())) {
+        seen.add(hit.url.toLowerCase());
+        hits.push(hit);
       }
     }
     if (obj.output != null) visit(obj.output);
@@ -189,32 +247,69 @@ function parseToolHits(result: {
   return hits.slice(0, 8);
 }
 
+function buildSearchQuery(input: {
+  source: RankedCurationSource;
+  destination: string;
+  focus?: "hotels" | "food" | "activities" | "mixed";
+  profileHints?: string[];
+}): string {
+  const focus =
+    input.focus === "hotels"
+      ? "hotels stays"
+      : input.focus === "activities"
+        ? "things to do attractions museums"
+        : input.focus === "food"
+          ? "restaurants bars food guide"
+          : "restaurants hotels things to do guide";
+  const hints = (input.profileHints || []).filter(Boolean).slice(0, 4).join(" ");
+  return `${input.source.name} ${input.destination} ${focus}${hints ? ` ${hints}` : ""}`.trim();
+}
+
 /**
- * Search the web for a curation source + destination via AI Gateway.
- * Uses deepseekSearch (Gateway-billed, no separate DeepSeek key).
+ * Search for curation pages for a source + destination via AI Gateway.
+ * Only keeps hits on the source domain that mention the destination.
+ * Off-domain hits are dropped (caller can browse other sources separately).
  */
 export async function searchCurationPages(input: {
   source: RankedCurationSource;
   destination: string;
   maxResults?: number;
+  focus?: "hotels" | "food" | "activities" | "mixed";
+  profileHints?: string[];
+  /** Absolute deadline; search aborts when passed. */
+  deadlineAt?: number;
 }): Promise<WebSearchResult> {
-  const query = `${input.source.name} ${input.destination} restaurants hotels guide`;
-  const candidates = candidateUrlsForSource(input.source, input.destination);
+  const candidates = candidateUrlsForSource(input.source, input.destination).map(
+    (url) => toHit(url, input.source.name)!,
+  ).filter(Boolean);
+
+  const remainingMs = input.deadlineAt
+    ? Math.max(0, input.deadlineAt - Date.now())
+    : 12_000;
+  if (remainingMs < 400) {
+    return {
+      hits: candidates.slice(0, input.maxResults ?? 3),
+      costMicrocents: 0,
+      via: "candidates_only",
+      error: "skipped: browse budget exhausted before search",
+    };
+  }
 
   if (!isAiGatewayConfigured()) {
     return {
-      hits: candidates.map((url) => ({ title: input.source.name, url })),
+      hits: candidates.slice(0, input.maxResults ?? 3),
       costMicrocents: 0,
       via: "candidates_only",
     };
   }
 
+  const host = sourceHost(input.source);
+  const query = buildSearchQuery(input);
   const model = resolveTierModels("fast")[0]!;
   try {
     const result = await generateText({
       model,
       tools: {
-        // Gateway DeepSeek search; cast keeps optional knobs without fighting SDK types.
         deepseek_search: gateway.tools.deepseekSearch({
           ...(input.maxResults
             ? ({ maxResults: input.maxResults } as Record<string, number>)
@@ -222,9 +317,17 @@ export async function searchCurationPages(input: {
         } as Parameters<typeof gateway.tools.deepseekSearch>[0]),
       },
       toolChoice: { type: "tool", toolName: "deepseek_search" },
-      prompt: `Search for editorial guide pages listing real restaurants, hotels, or activities for this query. Return only useful result pages.\nQuery: ${query}\nPrefer site: ${new URL(input.source.url).hostname}`,
+      prompt: [
+        "Search for editorial guide pages that list real venues for this destination.",
+        "Prefer pages on the named source domain.",
+        "Skip homepages and global ranking lists.",
+        `Query: ${query}`,
+        host ? `Prefer site: ${host}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n"),
       maxOutputTokens: 200,
-      abortSignal: AbortSignal.timeout(20_000),
+      abortSignal: AbortSignal.timeout(Math.min(12_000, remainingMs)),
     });
 
     const costMicrocents = meterAiCallCostMicrocents({
@@ -234,32 +337,42 @@ export async function searchCurationPages(input: {
       providerMetadata: result.providerMetadata,
     });
 
-    const hits = parseToolHits(result as {
-      steps?: Array<{ toolResults?: unknown[] }>;
-      toolResults?: unknown[];
+    const rawHits = parseToolHits(
+      result as {
+        steps?: Array<{ toolResults?: unknown[] }>;
+        toolResults?: unknown[];
+      },
+    );
+
+    // Only on-domain + destination-relevant hits count for this source.
+    const onDomain = rawHits.filter((h) => {
+      if (host && h.host !== host && !h.host.endsWith(`.${host}`)) return false;
+      return isDestinationGuidePage(
+        h.url,
+        input.destination,
+        h.title,
+        h.snippet,
+      );
     });
 
-    // Prefer hits on the source domain, then fill with deterministic candidates.
-    const host = (() => {
-      try {
-        return new URL(input.source.url).hostname.replace(/^www\./, "");
-      } catch {
-        return "";
-      }
-    })();
-    const ranked = [
-      ...hits.filter((h) => host && h.url.includes(host)),
-      ...hits,
-      ...candidates.map((url) => ({ title: input.source.name, url })),
-    ];
-    const seen = new Set<string>();
     const merged: WebSearchHit[] = [];
-    for (const hit of ranked) {
+    const seen = new Set<string>();
+    for (const hit of [...onDomain, ...candidates]) {
       const key = hit.url.toLowerCase();
       if (seen.has(key)) continue;
+      if (
+        !isDestinationGuidePage(
+          hit.url,
+          input.destination,
+          hit.title,
+          hit.snippet,
+        )
+      ) {
+        continue;
+      }
       seen.add(key);
       merged.push(hit);
-      if (merged.length >= 4) break;
+      if (merged.length >= (input.maxResults ?? 3)) break;
     }
 
     return {
@@ -269,7 +382,7 @@ export async function searchCurationPages(input: {
     };
   } catch (error) {
     return {
-      hits: candidates.map((url) => ({ title: input.source.name, url })),
+      hits: candidates.slice(0, input.maxResults ?? 3),
       costMicrocents: 0,
       via: "candidates_only",
       error: sanitizeErrorMessage(error),
@@ -277,24 +390,14 @@ export async function searchCurationPages(input: {
   }
 }
 
-/** Social browse is only attempted when a real provider is configured. */
+/** Social browse is not supported in this build. */
 export function socialBrowseCapability(): {
   capable: boolean;
   note: string;
 } {
-  const apify = Boolean(process.env.APIFY_API_TOKEN?.trim());
-  const supadata = Boolean(process.env.SUPADATA_API_KEY?.trim());
-  if (apify || supadata) {
-    return {
-      capable: true,
-      note: apify
-        ? "Apify configured for social ingestion."
-        : "Supadata configured for social ingestion.",
-    };
-  }
   return {
     capable: false,
     note:
-      "TikTok / Instagram need Apify or Supadata (or another social provider). Plain Instagram.com fetches are not used; they do not return creator lists.",
+      "TikTok / Instagram browsing is not supported. Travis does not scrape social feeds.",
   };
 }

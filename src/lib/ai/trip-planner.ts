@@ -531,6 +531,12 @@ export type StayRankContext = {
   userRecommendations?: string[];
   /** Stay names from real browsed editorial sources (not invented). */
   curatedStayNames?: string[];
+  /** Curated stays with real source name/URL for whyThisPick. */
+  curatedStays?: Array<{
+    name: string;
+    sourceName: string;
+    sourceUrl?: string;
+  }>;
   /** Archetype id (friends_weekend, bachelor_bachelorette, …). */
   archetype?: string;
   /** Free-text stay strategy from the archetype playbook. */
@@ -621,18 +627,33 @@ function stayHaystack(stay: NormalizedStayOption): string {
     .toLowerCase();
 }
 
+function normalizeStayMatchKey(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\b(hotel|hotels|the|a|an|and|&|spa|resort)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function stayNameMatchScore(
   stay: NormalizedStayOption,
   names: string[] = [],
   reasonPrefix: string,
 ): { score: number; reason?: string } {
   if (!names.length) return { score: 0 };
-  const hay = stayHaystack(stay);
-  const stayName = (stay.name || "").toLowerCase();
+  const hay = normalizeStayMatchKey(stayHaystack(stay));
+  const stayName = normalizeStayMatchKey(stay.name || "");
   for (const rec of names) {
-    const needle = rec.trim().toLowerCase();
+    const needle = normalizeStayMatchKey(rec);
     if (!needle) continue;
-    if (hay.includes(needle) || needle.includes(stayName.slice(0, 14))) {
+    if (
+      hay.includes(needle) ||
+      needle.includes(stayName) ||
+      (stayName.length >= 6 && needle.includes(stayName.slice(0, 10)))
+    ) {
       return { score: 1, reason: `${reasonPrefix}: ${rec.trim()}` };
     }
   }
@@ -648,9 +669,29 @@ function stayFriendPickScore(
 
 function stayCuratedScore(
   stay: NormalizedStayOption,
-  names: string[] = [],
+  context: StayRankContext,
 ): { score: number; reason?: string } {
-  return stayNameMatchScore(stay, names, "curated");
+  const cited = context.curatedStays || [];
+  if (cited.length) {
+    const hay = normalizeStayMatchKey(stayHaystack(stay));
+    const stayName = normalizeStayMatchKey(stay.name || "");
+    for (const row of cited) {
+      const needle = normalizeStayMatchKey(row.name);
+      if (!needle) continue;
+      if (
+        hay.includes(needle) ||
+        needle.includes(stayName) ||
+        (stayName.length >= 6 && needle.includes(stayName.slice(0, 10)))
+      ) {
+        return {
+          score: 1,
+          reason: row.sourceName || "guide",
+        };
+      }
+    }
+    return { score: 0 };
+  }
+  return stayNameMatchScore(stay, context.curatedStayNames || [], "guide");
 }
 
 function stayPreferredAreaScore(
@@ -949,7 +990,7 @@ export function rankStayOptions(
     const price = stayCheapestTotal(stay);
     const priceScore = 1 - (price - minPrice) / priceRange;
     const friend = stayFriendPickScore(stay, context.userRecommendations);
-    const curated = stayCuratedScore(stay, context.curatedStayNames);
+    const curated = stayCuratedScore(stay, context);
     const areaName = stayPreferredAreaScore(stay, context);
     const location = stayLocationScore(stay, context);
     const archetype = stayArchetypeFit(stay, context);

@@ -9,9 +9,7 @@ describe("browseCurationForTrip", () => {
     __resetCacheForTests();
   });
 
-  it("extracts Eater Madrid venues and skips social without a provider", async () => {
-    delete process.env.APIFY_API_TOKEN;
-    delete process.env.SUPADATA_API_KEY;
+  it("extracts Eater Madrid venues and notes social is unsupported", async () => {
     delete process.env.AI_GATEWAY_API_KEY;
     delete process.env.VERCEL;
     delete process.env.VERCEL_OIDC_TOKEN;
@@ -51,7 +49,11 @@ describe("browseCurationForTrip", () => {
             headers: { "content-type": "text/html" },
           });
         }
-        if (/guiarepsol|michelin|macarfi|cntraveler|monocle|happycow|theworlds50best|tapas/i.test(url)) {
+        if (
+          /guiarepsol|michelin|macarfi|cntraveler|monocle|happycow|theworlds50best|tapas|timeout/i.test(
+            url,
+          )
+        ) {
           return new Response("blocked", { status: 403 });
         }
         return new Response("missing", { status: 404 });
@@ -71,16 +73,42 @@ describe("browseCurationForTrip", () => {
     for (const place of result.places) {
       expect(place.citations[0]?.sourceUrl).toMatch(/^https?:\/\//);
     }
-    expect(result.notes.some((n) => /TikTok|Instagram|Apify|Supadata/i.test(n))).toBe(
+    expect(result.notes.some((n) => /not supported/i.test(n))).toBe(true);
+    expect(result.attempts.every((a) => a.pages.every((p) => !p.text))).toBe(
       true,
     );
     const socialAttempt = result.attempts.find(
       (a) => a.sourceId === "localized_social_tastemakers",
     );
-    // Social should be filtered out when incapable, or marked not capable.
-    if (socialAttempt) {
-      expect(socialAttempt.socialCapable).toBe(false);
-      expect(socialAttempt.placesFound).toBe(0);
-    }
+    expect(socialAttempt).toBeUndefined();
+  });
+
+  it("does not cache empty browse results", async () => {
+    delete process.env.AI_GATEWAY_API_KEY;
+    delete process.env.VERCEL;
+    delete process.env.VERCEL_OIDC_TOKEN;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("blocked", { status: 403 })),
+    );
+
+    const first = await browseCurationForTrip({
+      destination: "Nowhereville, ZZ",
+      country: "ZZ",
+      archetype: "solo",
+      bypassCache: false,
+    });
+    expect(first.places).toEqual([]);
+    expect(first.cached).toBe(false);
+
+    // Second call should still attempt (not served from a failed cache).
+    const second = await browseCurationForTrip({
+      destination: "Nowhereville, ZZ",
+      country: "ZZ",
+      archetype: "solo",
+      bypassCache: false,
+    });
+    expect(second.cached).toBe(false);
   });
 });

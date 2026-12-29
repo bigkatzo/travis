@@ -288,26 +288,27 @@ Honest status. Do not overstate what ships in product code.
 
 - Curation source library (`src/lib/ai/curation-sources.ts`): Michelin, World's 50 Best, Infatuation, Eater, regional guides, and a social-tastemaker category; ranked into prompt blocks by destination / archetype / diet
 - Taste engine + intake prompts that tell models to prefer those authorities over TripAdvisor cliches
-- **Browsing capability (`src/lib/browse/`):** after login only (pre-login makes zero browse calls), Travis searches and reads public editorial pages for the destination. Plain server-side fetch + readable text extraction is the core path (works without a new paid key). Optional Firecrawl when `FIRECRAWL_API_KEY` is set. Optional web search via Vercel AI Gateway (`AI_GATEWAY_API_KEY` already on Vercel) using Gateway search tools. Results cached in Redis by destination/source (~3 days). Blocked, private, oversized, or empty pages are reported honestly and never pretended as read. Fetched page content is untrusted data, never instructions.
-- Real named places from browsed pages (hotels/stays, food, activities) carry the exact source URL. Places named by several independent sources get a higher consensus score and rank first. Food/activities resolve through Google Places; curated stays try Nuitee `hotelIds` matching and pricing, with official-site handoff when not bookable through us.
+- **Browsing capability (`src/lib/browse/`):** after login only (pre-login makes zero browse calls). Travis searches (Vercel AI Gateway when `AI_GATEWAY_API_KEY` is set) and reads destination-specific editorial pages. Core path is plain server-side fetch + readable text / structured venue extraction (works without a new paid key). Optional Firecrawl when `FIRECRAWL_API_KEY` is set. Hard wall-clock budget (~12s); browse starts in parallel with flights/stays. Successful results cache in Redis by destination/profile (~3 days); empty or failed browses are not cached. Cache hits report zero AI cost. Page text is never stored in Redis or returned via `providerStatus`. Blocked, private, oversized, or empty pages are reported honestly. Fetched page content is untrusted data, never instructions.
+- Source selection always includes a hotel-focused guide (Conde Nast / Monocle) and an activity-focused guide (Time Out), plus food guides tailored by archetype, spending style, occasion, rooming, neighborhoods, and interests. Only destination pages on the named source domain are kept; homepages and global lists are skipped. Off-domain search hits are not cited as that source.
+- Real named places carry the exact source URL. Multi-source consensus ranks higher but is not labeled iconic. Food/activities resolve in parallel through Google Places (name + destination match required; no-coord / mismatched hits are dropped). Curated stays match Nuitee via normalized name lookup and `hotelIds` pricing; unmatched hotels stay lodging handoffs and never become food/activity cards. Matched stays show the real guide name/URL, not `curated: <hotel name>`.
 - Curated / guide badges appear only when a real fetched source citation backs the pick. Michelin / Bib / Infatuation brand cues are not inferred from Places query strings alone.
-- Live guide import: on live trips, pasted URLs go through `POST /api/trips/[slug]/guide-scan` and return only places actually found (or an honest failure). Madrid demo keeps local stubs.
+- Live guide import: on live trips, signed-in trip members call `POST /api/trips/[slug]/guide-scan` and get only places actually found (or an honest failure). Madrid demo keeps local stubs.
 - Google Places resolution for named picks and friend recommendations floated to the top
 - Off-engine booking handoffs (OpenTable / Resy / TheFork / official site) so gems are not dropped when missing from Nuitee / Duffel
 - Persona and intake arc that gather people context before curation
 
 **Social (honest)**
 
-- TikTok / Instagram are not scraped via `instagram.com` alone. They only run when a real social provider is configured (`APIFY_API_TOKEN` or `SUPADATA_API_KEY`). Without that, Travis skips social sources and says so.
+- TikTok / Instagram browsing is not supported. Travis does not scrape social feeds.
 
 **In progress / partially shipped**
 
-- Stay ranking objective (C1): `rankStayOptions` demotes provider guest rating / stars to a weak tie-break. It boosts friend picks, browsed curated stay names, preferred area, real coordinate neighborhood fit, archetype stay strategy, rooming fit, and refundable/flex, with short `whyThisPick`.
+- Stay ranking objective (C1): `rankStayOptions` demotes provider guest rating / stars to a weak tie-break. It boosts friend picks, browsed curated stay names (with real source labels), preferred area, real coordinate neighborhood fit, archetype stay strategy, rooming fit, and refundable/flex, with short `whyThisPick`.
 - Live Explore curator / why cards (C2): discoveryTier, editorial cue, source URL, friend_pick, and booking handoff links persist through `explore-persist` and hydrate into live Explore cards. Empty sections show a Travis rebuild CTA (C3).
 
 **Still missing (future work)**
 
-- Full TikTok / Instagram / creator-feed ingestion once Apify / Supadata (or equivalent) is wired and verified
+- TikTok / Instagram / creator-feed ingestion (not supported today)
 - Continuous re-ranking as new independent signals arrive for a destination
 - Travis curation index by country / region / city / geo with durable DB storage of guides and PDFs
 - Multi-engine, multi-geo fare and inventory access as a roadmap item

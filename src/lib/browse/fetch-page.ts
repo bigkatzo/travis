@@ -11,7 +11,7 @@ import { assertSafeBrowseUrl } from "@/lib/browse/safe-url";
 import type { BrowsePageResult } from "@/lib/browse/types";
 
 export const BROWSE_MAX_BYTES = 1_500_000;
-export const BROWSE_FETCH_TIMEOUT_MS = 12_000;
+export const BROWSE_FETCH_TIMEOUT_MS = 8_000;
 
 const USER_AGENT =
   "Mozilla/5.0 (compatible; TravisBot/1.0; +https://travis.run; research)";
@@ -162,7 +162,7 @@ async function fetchViaFirecrawl(url: string): Promise<BrowsePageResult | null> 
  */
 export async function fetchBrowsePage(
   rawUrl: string,
-  options: { preferFirecrawl?: boolean } = {},
+  options: { preferFirecrawl?: boolean; deadlineAt?: number } = {},
 ): Promise<BrowsePageResult & { nextDataNames?: string[] }> {
   const started = Date.now();
   const safe = await assertSafeBrowseUrl(rawUrl);
@@ -177,6 +177,19 @@ export async function fetchBrowsePage(
   }
 
   const url = safe.url.toString();
+  const remainingMs = options.deadlineAt
+    ? Math.max(0, options.deadlineAt - Date.now())
+    : BROWSE_FETCH_TIMEOUT_MS;
+  if (remainingMs < 300) {
+    return {
+      url,
+      status: "timeout",
+      via: "none",
+      error: "browse budget exhausted",
+      latencyMs: Date.now() - started,
+    };
+  }
+  const timeoutMs = Math.min(BROWSE_FETCH_TIMEOUT_MS, remainingMs);
 
   if (options.preferFirecrawl && isFirecrawlConfigured()) {
     const viaFc = await fetchViaFirecrawl(url);
@@ -192,7 +205,7 @@ export async function fetchBrowsePage(
         "Accept-Language": "en-US,en;q=0.8",
         "User-Agent": USER_AGENT,
       },
-      signal: AbortSignal.timeout(BROWSE_FETCH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
       cache: "no-store",
     });
 

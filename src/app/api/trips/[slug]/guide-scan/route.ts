@@ -2,15 +2,20 @@
  * POST /api/trips/[slug]/guide-scan
  * Live-trip guide URL scan via the browsing capability.
  * Madrid demo keeps client-side stubs; this route is for LIVE_EXPLORE only.
+ * Requires a signed-in trip member.
  */
 
 import { connection } from "next/server";
 import { NextResponse } from "next/server";
 import { isDatabaseConfigured, requireDb } from "@/db";
+import { getAuth, isAuthConfigured } from "@/lib/auth";
 import { scanGuideUrl } from "@/lib/browse";
 import { MADRID_SHARE_CODE, codesMatch } from "@/lib/share-code";
 import { enforceIpRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
-import { resolveTripBySlugOrId } from "@/lib/trips/access";
+import {
+  findTripMembership,
+  resolveTripBySlugOrId,
+} from "@/lib/trips/access";
 
 const HEADERS = { "Cache-Control": "no-store" };
 
@@ -49,10 +54,19 @@ export async function POST(
     );
   }
 
-  if (!isDatabaseConfigured()) {
+  if (!isDatabaseConfigured() || !isAuthConfigured()) {
     return NextResponse.json(
       { ok: false, error: "Database not configured" },
       { status: 503, headers: HEADERS },
+    );
+  }
+
+  const session = await getAuth().api.getSession({ headers: request.headers });
+  const userId = session?.user?.id;
+  if (!userId) {
+    return NextResponse.json(
+      { ok: false, error: "Sign in required" },
+      { status: 401, headers: HEADERS },
     );
   }
 
@@ -62,6 +76,14 @@ export async function POST(
     return NextResponse.json(
       { ok: false, error: "Trip not found" },
       { status: 404, headers: HEADERS },
+    );
+  }
+
+  const member = await findTripMembership(db, trip.id, userId);
+  if (!member) {
+    return NextResponse.json(
+      { ok: false, error: "Trip membership required" },
+      { status: 403, headers: HEADERS },
     );
   }
 

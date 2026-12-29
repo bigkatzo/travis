@@ -64,17 +64,15 @@ export async function scanGuideUrl(input: {
 
   if (isSocialUrl(sourceUrl)) {
     const social = socialBrowseCapability();
-    if (!social.capable) {
-      return {
-        ok: false,
-        sourceUrl,
-        badge,
-        places: [],
-        error: social.note,
-        costMicrocents: 0,
-        latencyMs: Date.now() - started,
-      };
-    }
+    return {
+      ok: false,
+      sourceUrl,
+      badge,
+      places: [],
+      error: social.note,
+      costMicrocents: 0,
+      latencyMs: Date.now() - started,
+    };
   }
 
   const page = await fetchBrowsePage(sourceUrl);

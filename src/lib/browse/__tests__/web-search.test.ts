@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   candidateUrlsForSource,
+  isDestinationGuidePage,
   socialBrowseCapability,
 } from "@/lib/browse/web-search";
 import type { RankedCurationSource } from "@/lib/ai/curation-sources";
@@ -40,18 +41,67 @@ describe("candidateUrlsForSource", () => {
     );
     expect(urls).toEqual([]);
   });
+
+  it("skips global World's 50 Best list and bare homepages", () => {
+    const urls = candidateUrlsForSource(
+      source({
+        id: "worlds_50_best",
+        name: "World's 50 Best",
+        url: "https://www.theworlds50best.com/discovery",
+      }),
+      "Madrid",
+    );
+    expect(urls.every((u) => !/\/list\/1-50/i.test(u))).toBe(true);
+    expect(urls.every((u) => /madrid/i.test(u))).toBe(true);
+
+    const macarfi = candidateUrlsForSource(
+      source({
+        id: "macarfi",
+        name: "Macarfi",
+        url: "https://macarfi.com",
+      }),
+      "Madrid",
+    );
+    expect(macarfi).toEqual([]);
+  });
+
+  it("builds Time Out activity candidates", () => {
+    const urls = candidateUrlsForSource(
+      source({
+        id: "timeout",
+        name: "Time Out",
+        url: "https://www.timeout.com",
+        categories: ["insider_gems"],
+      }),
+      "Madrid, Spain",
+    );
+    expect(urls.some((u) => /timeout\.com\/madrid/i.test(u))).toBe(true);
+  });
+});
+
+describe("isDestinationGuidePage", () => {
+  it("rejects global lists and accepts city pages", () => {
+    expect(
+      isDestinationGuidePage(
+        "https://www.theworlds50best.com/list/1-50",
+        "Madrid",
+      ),
+    ).toBe(false);
+    expect(
+      isDestinationGuidePage(
+        "https://www.eater.com/maps/best-madrid-restaurants",
+        "Madrid",
+      ),
+    ).toBe(true);
+    expect(isDestinationGuidePage("https://macarfi.com/", "Madrid")).toBe(false);
+  });
 });
 
 describe("socialBrowseCapability", () => {
-  it("reports social unavailable without Apify/Supadata", () => {
-    const prevApify = process.env.APIFY_API_TOKEN;
-    const prevSupa = process.env.SUPADATA_API_KEY;
-    delete process.env.APIFY_API_TOKEN;
-    delete process.env.SUPADATA_API_KEY;
+  it("states social is not supported", () => {
     const cap = socialBrowseCapability();
     expect(cap.capable).toBe(false);
-    expect(cap.note).toMatch(/Apify|Supadata/i);
-    if (prevApify) process.env.APIFY_API_TOKEN = prevApify;
-    if (prevSupa) process.env.SUPADATA_API_KEY = prevSupa;
+    expect(cap.note).toMatch(/not supported/i);
+    expect(cap.note).not.toMatch(/Apify|Supadata/i);
   });
 });

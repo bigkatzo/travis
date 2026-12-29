@@ -6,9 +6,13 @@
 export {
   browseCurationForTrip,
   curatedFoodAndActivityNames,
+  curatedStayCitations,
   curatedStayNames,
+  sanitizeBrowseResult,
   BROWSE_LIMITS,
   CURATION_BROWSE_TTL_SECONDS,
+  type BrowseProfileHints,
+  type CuratedStayCitation,
 } from "@/lib/browse/curation-browse";
 export { fetchBrowsePage, isFirecrawlConfigured } from "@/lib/browse/fetch-page";
 export { scanGuideUrl } from "@/lib/browse/guide-scan";
@@ -19,6 +23,8 @@ export {
 } from "@/lib/browse/safe-url";
 export {
   candidateUrlsForSource,
+  isDestinationGuidePage,
+  pageMentionsDestination,
   searchCurationPages,
   socialBrowseCapability,
 } from "@/lib/browse/web-search";

@@ -13,6 +13,7 @@ import { cacheGet, cacheSet, normalizeCacheKey } from "@/lib/cache/redis";
 import {
   extractPlacesFromPage,
   mergeBrowsePlaces,
+  rankBrowsePlacesForGroup,
 } from "@/lib/browse/extract-places";
 import { fetchBrowsePage } from "@/lib/browse/fetch-page";
 import {
@@ -21,52 +22,68 @@ import {
 } from "@/lib/browse/web-search";
 import type {
   BrowseExtractedPlace,
+  BrowsePageResult,
   BrowseSourceAttempt,
   CurationBrowseResult,
 } from "@/lib/browse/types";
 
-/** Cache browsed curation for a city/source mix ~3 days. */
+/** Cache successful browsed curation for a city/source mix ~3 days. */
 export const CURATION_BROWSE_TTL_SECONDS = 3 * 24 * 3600;
 
 /** Hard caps so browse stays cheap and fast. */
 export const BROWSE_LIMITS = {
-  maxSources: 6,
+  maxSources: 5,
   maxPagesPerSource: 2,
   maxConcurrent: 4,
-  wallClockMs: 25_000,
+  /** Hard overall browse budget (search + fetch + extract). */
+  wallClockMs: 12_000,
 } as const;
 
-/**
- * Prefer sources that often return public HTML with real venue lists.
- * Eater / Infatuation first: structured map/list pages extract cleanly.
- */
-const FETCHABLE_SOURCE_PRIORITY = [
+const FOOD_PRIORITY = [
   "eater",
   "infatuation",
-  "conde_nast_traveler",
-  "happycow",
-  "tapas_magazine",
   "michelin",
   "guia_repsol",
-  "macarfi",
-  "monocle",
-  "worlds_50_best",
+  "tapas_magazine",
+  "happycow",
 ] as const;
-const FETCHABLE_SOURCE_IDS = new Set<string>(FETCHABLE_SOURCE_PRIORITY);
+
+const HOTEL_PRIORITY = ["conde_nast_traveler", "monocle"] as const;
+
+const ACTIVITY_PRIORITY = ["timeout", "monocle"] as const;
+
+/** Synthetic Time Out source when not already in the library. */
+function timeoutSource(destination: string): RankedCurationSource {
+  return {
+    id: "timeout",
+    name: "Time Out",
+    url: "https://www.timeout.com",
+    scope: "global",
+    countries: [],
+    cities: [destination.split(",")[0]?.trim() || destination],
+    categories: ["insider_gems"],
+    archetypes: [],
+    trustSignal: "City things-to-do desk with local editors.",
+    score: 8,
+    matchReasons: ["activity guide slot"],
+  };
+}
 
 function browseCacheKey(input: {
   destination: string;
   country?: string;
   archetype?: string;
   dietary?: string[];
+  profileKey?: string;
 }): string {
   return normalizeCacheKey([
     "browse",
     "curation",
-    "v1",
+    "v2",
     input.destination,
     input.country,
     input.archetype,
+    input.profileKey,
     ...(input.dietary || []).sort(),
   ]);
 }
@@ -99,24 +116,65 @@ function isSocialSource(source: RankedCurationSource): boolean {
   );
 }
 
+/** Strip page text before cache / client / providerStatus. */
+export function sanitizeBrowsePage(page: BrowsePageResult): BrowsePageResult {
+  const { text: _text, ...rest } = page;
+  return rest;
+}
+
+export function sanitizeBrowseResult(
+  result: CurationBrowseResult,
+): CurationBrowseResult {
+  return {
+    ...result,
+    attempts: result.attempts.map((a) => ({
+      ...a,
+      pages: a.pages.map(sanitizeBrowsePage),
+    })),
+  };
+}
+
+function focusForSource(
+  source: RankedCurationSource,
+  slot: "hotel" | "activity" | "food" | "mixed",
+): "hotels" | "food" | "activities" | "mixed" {
+  if (slot === "hotel") return "hotels";
+  if (slot === "activity") return "activities";
+  if (slot === "food") return "food";
+  if (source.categories.includes("design_hotels") && source.id !== "monocle") {
+    return "hotels";
+  }
+  if (source.id === "timeout") return "activities";
+  if (
+    source.categories.some((c) =>
+      /fine_dining|street_food|bars|coffee|vegan/.test(c),
+    )
+  ) {
+    return "food";
+  }
+  return "mixed";
+}
+
 async function browseOneSource(input: {
   source: RankedCurationSource;
   destination: string;
   deadlineAt: number;
+  slot: "hotel" | "activity" | "food" | "mixed";
+  profileHints: string[];
 }): Promise<{
   attempt: BrowseSourceAttempt;
   places: BrowseExtractedPlace[];
   costMicrocents: number;
 }> {
-  const { source, destination, deadlineAt } = input;
-  const social = socialBrowseCapability();
+  const { source, destination, deadlineAt, slot, profileHints } = input;
 
-  if (isSocialSource(source) && !social.capable) {
+  if (isSocialSource(source)) {
+    const social = socialBrowseCapability();
     return {
       attempt: {
         sourceId: source.id,
         sourceName: source.name,
-        attemptedUrls: [source.url],
+        attemptedUrls: [],
         pages: [],
         placesFound: 0,
         socialCapable: false,
@@ -135,7 +193,7 @@ async function browseOneSource(input: {
         attemptedUrls: [],
         pages: [],
         placesFound: 0,
-        socialCapable: isSocialSource(source) ? social.capable : true,
+        socialCapable: true,
         note: "skipped: browse wall-clock budget exhausted",
       },
       places: [],
@@ -143,12 +201,33 @@ async function browseOneSource(input: {
     };
   }
 
-  const search = await searchCurationPages({ source, destination, maxResults: 4 });
+  const focus = focusForSource(source, slot);
+  const search = await searchCurationPages({
+    source,
+    destination,
+    maxResults: 3,
+    focus,
+    profileHints,
+    deadlineAt,
+  });
   const urls = search.hits
     .map((h) => h.url)
     .slice(0, BROWSE_LIMITS.maxPagesPerSource);
 
-  const pages = await mapPool(urls, 2, async (url) => fetchBrowsePage(url));
+  const pages = await mapPool(urls, 2, async (url) => {
+    if (Date.now() > deadlineAt) {
+      return {
+        url,
+        status: "timeout" as const,
+        via: "none" as const,
+        latencyMs: 0,
+        error: "browse budget exhausted",
+      };
+    }
+    return fetchBrowsePage(url, {
+      deadlineAt,
+    });
+  });
   const okPages = pages.filter((p) => p.status === "ok");
 
   let costMicrocents = search.costMicrocents;
@@ -163,6 +242,7 @@ async function browseOneSource(input: {
       sourceCategories: source.categories,
       destination,
       useLlm: true,
+      pageFocus: focus,
     });
     costMicrocents += extracted.costMicrocents;
     placeBatches.push(...extracted.places);
@@ -174,14 +254,108 @@ async function browseOneSource(input: {
       sourceId: source.id,
       sourceName: source.name,
       attemptedUrls: urls,
-      pages,
+      // Never keep page text on the attempt object that gets cached/returned.
+      pages: pages.map(sanitizeBrowsePage),
       placesFound: places.length,
-      socialCapable: isSocialSource(source) ? social.capable : true,
+      socialCapable: true,
       note: search.error,
     },
     places,
     costMicrocents,
   };
+}
+
+export type BrowseProfileHints = {
+  vibe?: string[];
+  interests?: string[];
+  neighborhoods?: string[];
+  /** luxury_only | smart_saver | budget_af | mid */
+  spendingStyle?: string;
+  occasion?: string;
+  /** e.g. couples / shared rooms summary */
+  rooming?: string;
+};
+
+function profileHintsFrom(input: BrowseProfileHints | undefined): string[] {
+  if (!input) return [];
+  const out: string[] = [];
+  if (input.spendingStyle === "luxury_only") out.push("luxury");
+  if (input.spendingStyle === "budget_af" || input.spendingStyle === "smart_saver") {
+    out.push("value");
+  }
+  if (input.occasion) out.push(input.occasion);
+  if (input.rooming) out.push(input.rooming);
+  for (const n of input.neighborhoods || []) out.push(n);
+  for (const v of input.vibe || []) out.push(v);
+  for (const i of input.interests || []) out.push(i);
+  return out.filter(Boolean).slice(0, 6);
+}
+
+function pickSourcesForTrip(input: {
+  ranked: RankedCurationSource[];
+  destination: string;
+  dietary?: DietaryProfile[];
+  profile?: BrowseProfileHints;
+}): Array<{ source: RankedCurationSource; slot: "hotel" | "activity" | "food" | "mixed" }> {
+  const ranked = input.ranked.filter((s) => !isSocialSource(s));
+  const byId = (id: string) => ranked.find((s) => s.id === id);
+
+  const picks: Array<{
+    source: RankedCurationSource;
+    slot: "hotel" | "activity" | "food" | "mixed";
+  }> = [];
+  const used = new Set<string>();
+
+  const push = (
+    source: RankedCurationSource | undefined,
+    slot: "hotel" | "activity" | "food" | "mixed",
+  ) => {
+    if (!source || used.has(source.id)) return;
+    used.add(source.id);
+    picks.push({ source, slot });
+  };
+
+  // Guarantee hotel + activity slots first.
+  for (const id of HOTEL_PRIORITY) push(byId(id), "hotel");
+  if (![...used].some((id) => HOTEL_PRIORITY.includes(id as (typeof HOTEL_PRIORITY)[number]))) {
+    const hotelish = ranked.find((s) => s.categories.includes("design_hotels"));
+    push(hotelish, "hotel");
+  }
+
+  for (const id of ACTIVITY_PRIORITY) {
+    if (id === "timeout") {
+      push(byId("timeout") || timeoutSource(input.destination), "activity");
+    } else {
+      push(byId(id), "activity");
+    }
+  }
+
+  // Food / editorial next; dietary can bump HappyCow.
+  if (input.dietary?.some((d) => /vegan|vegetarian|plant/i.test(d))) {
+    push(byId("happycow"), "food");
+  }
+  for (const id of FOOD_PRIORITY) push(byId(id), "food");
+
+  // Fill remaining ranked sources.
+  for (const source of ranked) {
+    if (picks.length >= BROWSE_LIMITS.maxSources) break;
+    push(source, "mixed");
+  }
+
+  // Luxury spending: prefer hotel source earlier (already first).
+  // Budget: prefer street-food / value guides.
+  if (
+    input.profile?.spendingStyle === "budget_af" ||
+    input.profile?.spendingStyle === "smart_saver"
+  ) {
+    picks.sort((a, b) => {
+      const score = (p: typeof a) =>
+        p.source.id === "eater" || p.source.id === "happycow" ? 0 : 1;
+      return score(a) - score(b);
+    });
+  }
+
+  return picks.slice(0, BROWSE_LIMITS.maxSources);
 }
 
 /**
@@ -193,6 +367,7 @@ export async function browseCurationForTrip(input: {
   country?: string;
   archetype?: TripArchetype;
   dietary?: DietaryProfile[];
+  profile?: BrowseProfileHints;
   /** Skip Redis read (tests). */
   bypassCache?: boolean;
 }): Promise<CurationBrowseResult> {
@@ -200,7 +375,7 @@ export async function browseCurationForTrip(input: {
   const destination = input.destination.trim();
   const notes: string[] = [];
   const social = socialBrowseCapability();
-  if (!social.capable) notes.push(social.note);
+  notes.push(social.note);
 
   if (!destination) {
     return {
@@ -214,21 +389,25 @@ export async function browseCurationForTrip(input: {
     };
   }
 
+  const hints = profileHintsFrom(input.profile);
+  const profileKey = hints.join("|");
   const cacheKey = browseCacheKey({
     destination,
     country: input.country,
     archetype: input.archetype,
     dietary: input.dietary,
+    profileKey,
   });
 
   if (!input.bypassCache) {
     const cached = await cacheGet<CurationBrowseResult>(cacheKey);
-    if (cached && Array.isArray(cached.places)) {
-      return {
+    if (cached && Array.isArray(cached.places) && cached.places.length > 0) {
+      return sanitizeBrowseResult({
         ...cached,
         cached: true,
+        costMicrocents: 0,
         latencyMs: Date.now() - started,
-      };
+      });
     }
   }
 
@@ -237,26 +416,45 @@ export async function browseCurationForTrip(input: {
     country: input.country,
     archetype: input.archetype,
     dietary: input.dietary,
-    limit: BROWSE_LIMITS.maxSources + 2,
+    limit: BROWSE_LIMITS.maxSources + 4,
   };
-  const ranked = getCurationSourcesForTrip(lookup)
-    // Prefer editorial over social unless social is actually capable.
-    .filter((s) => !isSocialSource(s) || social.capable);
-  const preferred = FETCHABLE_SOURCE_PRIORITY
-    .map((id) => ranked.find((s) => s.id === id))
-    .filter((s): s is (typeof ranked)[number] => Boolean(s));
-  const rest = ranked.filter((s) => !FETCHABLE_SOURCE_IDS.has(s.id));
-  const sources = [...preferred, ...rest].slice(0, BROWSE_LIMITS.maxSources);
+  const ranked = getCurationSourcesForTrip(lookup);
+  const selected = pickSourcesForTrip({
+    ranked,
+    destination,
+    dietary: input.dietary,
+    profile: input.profile,
+  });
 
   const deadlineAt = started + BROWSE_LIMITS.wallClockMs;
   const settled = await mapPool(
-    sources,
+    selected,
     BROWSE_LIMITS.maxConcurrent,
-    (source) => browseOneSource({ source, destination, deadlineAt }),
+    ({ source, slot }) =>
+      browseOneSource({
+        source,
+        destination,
+        deadlineAt,
+        slot,
+        profileHints: hints,
+      }),
   );
 
   const attempts: BrowseSourceAttempt[] = settled.map((s) => s.attempt);
-  const places = mergeBrowsePlaces(settled.flatMap((s) => s.places));
+  const places = rankBrowsePlacesForGroup(
+    mergeBrowsePlaces(settled.flatMap((s) => s.places)),
+    {
+      preferLuxury: input.profile?.spendingStyle === "luxury_only",
+      preferBudget:
+        input.profile?.spendingStyle === "budget_af" ||
+        input.profile?.spendingStyle === "smart_saver",
+      preferActivities: Boolean(
+        input.profile?.interests?.length ||
+          input.profile?.occasion?.match(/bachelor|wedding|birthday/i),
+      ),
+      interests: input.profile?.interests,
+    },
+  );
   const costMicrocents = settled.reduce((sum, s) => sum + s.costMicrocents, 0);
 
   const blocked = attempts.flatMap((a) =>
@@ -268,7 +466,20 @@ export async function browseCurationForTrip(input: {
     );
   }
 
-  const result: CurationBrowseResult = {
+  const hotelRead = attempts.some(
+    (a) =>
+      (a.sourceId === "conde_nast_traveler" || a.sourceId === "monocle") &&
+      a.pages.some((p) => p.status === "ok"),
+  );
+  const activityRead = attempts.some(
+    (a) =>
+      (a.sourceId === "timeout" || a.sourceId === "monocle") &&
+      a.pages.some((p) => p.status === "ok"),
+  );
+  if (!hotelRead) notes.push("No hotel-focused guide page was readable.");
+  if (!activityRead) notes.push("No activity-focused guide page was readable.");
+
+  const result: CurationBrowseResult = sanitizeBrowseResult({
     destination,
     places,
     attempts,
@@ -276,28 +487,67 @@ export async function browseCurationForTrip(input: {
     costMicrocents,
     cached: false,
     notes,
-  };
+  });
 
-  // Cache even partial success so we do not re-hammer blocked hosts every trip.
-  await cacheSet(cacheKey, result, CURATION_BROWSE_TTL_SECONDS);
+  // Only cache successful extractions places; never cache empty/failed for 3 days.
+  if (places.length > 0) {
+    await cacheSet(cacheKey, result, CURATION_BROWSE_TTL_SECONDS);
+  }
   return result;
+}
+
+/** Curated stays with real source attribution for ranking / Explore. */
+export type CuratedStayCitation = {
+  name: string;
+  sourceName: string;
+  sourceUrl: string;
+  consensusScore: number;
+};
+
+export function curatedStayCitations(
+  places: BrowseExtractedPlace[],
+): CuratedStayCitation[] {
+  return places
+    .filter((p) => p.kind === "stay")
+    .sort((a, b) => b.consensusScore - a.consensusScore)
+    .slice(0, 20)
+    .map((p) => ({
+      name: p.name,
+      sourceName: p.citations[0]?.sourceName || "guide",
+      sourceUrl: p.citations[0]?.sourceUrl || "",
+      consensusScore: p.consensusScore,
+    }));
 }
 
 /** Names of curated stays for Nuitee matching / ranking boosts. */
 export function curatedStayNames(places: BrowseExtractedPlace[]): string[] {
-  return places
-    .filter((p) => p.kind === "stay")
-    .sort((a, b) => b.consensusScore - a.consensusScore)
-    .map((p) => p.name)
-    .slice(0, 20);
+  return curatedStayCitations(places).map((p) => p.name);
 }
 
-/** Food / activity names for Google Places resolution. */
+/**
+ * Food / activity names for Google Places resolution.
+ * Stays are excluded so unmatched hotels never become activities.
+ */
 export function curatedFoodAndActivityNames(
   places: BrowseExtractedPlace[],
+  profile?: BrowseProfileHints,
 ): BrowseExtractedPlace[] {
-  return places
-    .filter((p) => p.kind === "food" || p.kind === "activity" || p.kind === "unknown")
-    .sort((a, b) => b.consensusScore - a.consensusScore)
-    .slice(0, 24);
+  const ranked = rankBrowsePlacesForGroup(
+    places.filter((p) => p.kind === "food" || p.kind === "activity"),
+    {
+      preferLuxury: profile?.spendingStyle === "luxury_only",
+      preferBudget:
+        profile?.spendingStyle === "budget_af" ||
+        profile?.spendingStyle === "smart_saver",
+      preferActivities: Boolean(profile?.interests?.length),
+      interests: profile?.interests,
+    },
+  );
+  // Mix: up to 8 food + 4 activities (or whatever is available).
+  const food = ranked.filter((p) => p.kind === "food").slice(0, 8);
+  const activities = ranked.filter((p) => p.kind === "activity").slice(0, 4);
+  const rest = ranked
+    .filter((p) => !food.includes(p) && !activities.includes(p))
+    .slice(0, Math.max(0, 12 - food.length - activities.length));
+  return [...food, ...activities, ...rest].slice(0, 12);
 }
