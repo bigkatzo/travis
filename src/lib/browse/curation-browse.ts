@@ -50,7 +50,8 @@ const FOOD_PRIORITY = [
 
 const HOTEL_PRIORITY = ["conde_nast_traveler", "monocle"] as const;
 
-const ACTIVITY_PRIORITY = ["lonely_planet", "timeout", "conde_nast_traveler"] as const;
+/** Condé Nast things-to-do prose extracts better than Lonely Planet nav shells. */
+const ACTIVITY_PRIORITY = ["conde_nast_traveler", "lonely_planet", "timeout"] as const;
 
 /** Synthetic hotel/activity guides when the ranked library omits them. */
 function syntheticSource(
@@ -128,7 +129,7 @@ function browseCacheKey(input: {
   return normalizeCacheKey([
     "browse",
     "curation",
-    "v3",
+    "v4",
     input.destination,
     input.country,
     input.archetype,

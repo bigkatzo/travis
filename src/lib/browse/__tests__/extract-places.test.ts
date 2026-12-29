@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   escapeRegExp,
+  focusHeuristicNames,
   inferKind,
   mergeBrowsePlaces,
 } from "@/lib/browse/extract-places";
@@ -59,5 +60,31 @@ describe("inferKind", () => {
 describe("escapeRegExp", () => {
   it("escapes destination punctuation for safe regex", () => {
     expect(escapeRegExp("St. Louis")).toBe("St\\. Louis");
+  });
+});
+
+describe("focusHeuristicNames", () => {
+  it("pulls hotel names from Condé Nast-style lines", () => {
+    const names = focusHeuristicNames({
+      pageFocus: "hotels",
+      text: [
+        "17 Dreamy Hotels in Madrid",
+        "Gran Hotel Inglés",
+        "The Mandarin Oriental Ritz, Madrid",
+        "Four Seasons Hotel Madrid",
+        "Courtesy Gran Hotel Inglés",
+        "Madrid is one of our favorite city breaks in Europe.",
+      ].join("\n"),
+    });
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "Gran Hotel Inglés",
+        "The Mandarin Oriental Ritz, Madrid",
+        "Four Seasons Hotel Madrid",
+      ]),
+    );
+    expect(names.some((n) => /Courtesy|Best with|Koenig/i.test(n))).toBe(
+      false,
+    );
   });
 });

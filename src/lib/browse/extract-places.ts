@@ -100,6 +100,63 @@ function normalizePlaceName(name: string): string {
 }
 
 /**
+ * Pull hotel / activity names from editorial line lists when __NEXT_DATA__
+ * venue maps are missing (Condé Nast galleries, Lonely Planet overviews).
+ */
+export function focusHeuristicNames(input: {
+  text: string;
+  pageFocus?: "hotels" | "food" | "activities" | "mixed";
+  limit?: number;
+}): string[] {
+  const focus = input.pageFocus || "mixed";
+  if (focus !== "hotels" && focus !== "activities") return [];
+  const limit = input.limit ?? 30;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const skip =
+    /^(courtesy|save |more editor|best for|best with|find hotels|skip |destinations|plan your|subscribe|newsletter|account|menu|search|cookie|privacy|updated|by |october|november|december|january|february|march|april|may|june|july|august|september|not sure|view all|start discovering|popular|trending|get inspired)/i;
+
+  for (const raw of input.text.split(/\n+/)) {
+    let line = raw
+      .replace(/\s+/g, " ")
+      .replace(/^[\d]+[.)]\s+/, "")
+      .replace(/^•\s*/, "")
+      .trim();
+    if (!line || line.length < 4 || line.length > 70) continue;
+    if (/[.!?]/.test(line)) continue;
+    // Photo credits and multi-part captions.
+    if (/\//.test(line)) continue;
+    if (skip.test(line)) continue;
+    line = line.replace(/^Best (?:for|with)[^:]+:\s*/i, "").trim();
+    if (!line) continue;
+
+    const isHotel =
+      /\b(hotel|hostel|aparthotel|resort|inn|rosewood|mandarin|ritz|edition|seasons|palace)\b/i.test(
+        line,
+      ) ||
+      (focus === "hotels" &&
+        /^(gran |only you|urso |seven rooms|dear |vp |palacio )/i.test(line));
+    const isActivity =
+      /\b(museum|museo|gallery|park|parque|plaza|cathedral|palace|palacio|market|mercado|temple|garden|jard[ií]n|stadium|teatro|theatre|bridge|mirador|viewpoint)\b/i.test(
+        line,
+      );
+
+    if (focus === "hotels" && !isHotel) continue;
+    if (focus === "activities" && !isActivity) continue;
+    // Avoid nav crumbs and cross-destination garden-route noise.
+    if (/^(hotels?|activities|things to do)$/i.test(line)) continue;
+    if (/garden route|south africa|best in travel/i.test(line)) continue;
+
+    const key = line.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(line);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/**
  * Extract places from one successful page read.
  * Prefer embedded venue lists + heuristics; optionally refine with a cheap LLM.
  */
@@ -119,10 +176,18 @@ export async function extractPlacesFromPage(input: {
 
   const sourceUrl = page.finalUrl || page.url;
   const pageText = page.text;
-  const heuristic = heuristicPlaceNames({
+  const focusNames = focusHeuristicNames({
     text: pageText,
-    limit: 40,
+    pageFocus: input.pageFocus,
+    limit: 30,
   });
+  const heuristic = [
+    ...focusNames,
+    ...heuristicPlaceNames({
+      text: pageText,
+      limit: 40,
+    }),
+  ];
   const hasStructuredVenues = /^VENUES:\n/m.test(pageText);
 
   let llmPlaces: Array<{
@@ -133,11 +198,16 @@ export async function extractPlacesFromPage(input: {
   }> = [];
   let costMicrocents = 0;
 
+  // LLM when structured/focus heuristics found nothing. Always allow for
+  // activity prose pages (landmarks live in paragraphs, not line lists).
   const shouldLlm =
     input.useLlm !== false &&
     isAiGatewayConfigured() &&
     !hasStructuredVenues &&
-    heuristic.length === 0 &&
+    focusNames.length === 0 &&
+    (input.pageFocus === "activities" ||
+      input.pageFocus === "hotels" ||
+      heuristicPlaceNames({ text: pageText, limit: 5 }).length === 0) &&
     pageText.length > 1200;
 
   if (shouldLlm) {
