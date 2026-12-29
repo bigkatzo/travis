@@ -63,8 +63,40 @@ export function decodeHtmlEntities(text: string): string {
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
-    .replace(/&nbsp;/g, " ");
+    .replace(/&nbsp;/g, " ")
+    .replace(/&([a-zA-Z]+);/g, (match, name: string) => {
+      const named = NAMED_HTML_ENTITIES[name];
+      return named ?? match;
+    });
 }
+
+/** Named entities seen in neighborhood names, e.g. Malasa&ntilde;a, Sol-Gran V&iacute;a. */
+const NAMED_HTML_ENTITIES: Record<string, string> = {
+  ntilde: "ñ",
+  Ntilde: "Ñ",
+  aacute: "á",
+  eacute: "é",
+  iacute: "í",
+  oacute: "ó",
+  uacute: "ú",
+  Aacute: "Á",
+  Eacute: "É",
+  Iacute: "Í",
+  Oacute: "Ó",
+  Uacute: "Ú",
+  agrave: "à",
+  egrave: "è",
+  acirc: "â",
+  ecirc: "ê",
+  ocirc: "ô",
+  auml: "ä",
+  ouml: "ö",
+  uuml: "ü",
+  ccedil: "ç",
+  Ccedil: "Ç",
+  oslash: "ø",
+  aring: "å",
+};
 
 /**
  * Clean area card blurbs without mid-sentence hard slices.

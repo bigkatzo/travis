@@ -166,6 +166,8 @@ export type TripProfile = {
     /** Total trip budget when the user did not say per person. */
     total?: number | null;
     scope?: "per_person" | "total";
+    /** Unit the traveler used, when it is not per person or total (e.g. "$200 a night per room"). */
+    unit?: "per_room_night" | "per_night" | "per_room";
     currency?: string;
   };
   /**
@@ -228,6 +230,11 @@ export type TripProfile = {
    * Drives closing chips and the trip brief home base.
    */
   preferredArea?: string;
+  /**
+   * Neighborhood pins from the Area Guide card shown in chat (name + real lat/lng).
+   * Lets stay ranking favor the chosen area without geocoding.
+   */
+  areaPins?: Array<{ name: string; lat: number; lng: number }>;
 };
 
 export type TripBrief = {
@@ -516,7 +523,10 @@ export function mergeTripProfile(
         : base.separateHotelsOk,
     dates: {
       ...base.dates,
-      ...patch.dates,
+      // Undefined patch fields must not erase a known start/end (LLM nulls arrive as undefined).
+      ...Object.fromEntries(
+        Object.entries(patch.dates || {}).filter(([, v]) => v !== undefined),
+      ),
     },
     budget: patch.budget
       ? { ...base.budget, ...patch.budget }
@@ -727,13 +737,25 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
   const flexibilityLabel = flexLabel(profile.dates.flexibility);
   const vibePurpose =
     [profile.archetype, profile.purpose, profile.vibe]
+      .map((v) => String(v).replace(/_/g, " ").trim())
       .filter(Boolean)
       .join(" · ") || "Vibe TBD";
   const preferredArea = profile.preferredArea?.trim() || undefined;
   const stayStyle = preferredArea
     ? preferredArea
     : String(profile.stayStyle || "Stay TBD");
-  const budgetCurrency = profile.budget?.perPerson
+  const budgetAmount = profile.budget?.perPerson ?? profile.budget?.total;
+  const budgetUnitLabel =
+    profile.budget?.unit === "per_room_night"
+      ? "/night per room"
+      : profile.budget?.unit === "per_night"
+        ? "/night"
+        : profile.budget?.unit === "per_room"
+          ? "/room"
+          : null;
+  const budgetCurrency = budgetUnitLabel && budgetAmount
+    ? `~${currency} ${budgetAmount}${budgetUnitLabel}`
+    : profile.budget?.perPerson
     ? `~${currency} ${profile.budget.perPerson}/person`
     : profile.budget?.total
       ? `~${currency} ${profile.budget.total} total`
@@ -847,6 +869,15 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
 }
 
 /** Natural-language search message for plan-from-chat from an approved brief. */
+/** Compare area names ignoring case, accents, and stray control characters. */
+export function areaMatchKey(value: string): string {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
 export function tripBriefToSearchMessage(brief: TripBrief): string {
   const origin = String(brief.origin || "").trim();
   const destination = String(brief.destination || "").trim();
@@ -920,9 +951,20 @@ export function tripBriefToSearchMessage(brief: TripBrief): string {
     .replace(/_/g, " ")
     .trim();
   if (occasion) bits.push(occasion);
+  const baseArea = brief.preferredArea || brief.profile.preferredArea || "";
   if (brief.preferredArea) bits.push(`base ${brief.preferredArea}`);
   else if (brief.profile.preferredArea) {
     bits.push(`base ${brief.profile.preferredArea}`);
+  }
+  if (baseArea && brief.profile.areaPins?.length) {
+    const key = areaMatchKey(baseArea);
+    const pin = brief.profile.areaPins.find((p) => {
+      const pk = areaMatchKey(p.name);
+      return pk && key && (pk === key || pk.includes(key) || key.includes(pk));
+    });
+    if (pin) {
+      bits.push(`area pin ${pin.lat.toFixed(4)},${pin.lng.toFixed(4)}`);
+    }
   }
   if (brief.profile.stayStyle) bits.push(String(brief.profile.stayStyle).replace(/_/g, " "));
   if (brief.profile.stayDynamic) {
@@ -939,7 +981,19 @@ export function tripBriefToSearchMessage(brief: TripBrief): string {
   if (brief.profile.spendingStyle) {
     bits.push(String(brief.profile.spendingStyle).replace(/_/g, " "));
   }
-  if (brief.profile.budget?.perPerson) {
+  const briefBudgetAmount =
+    brief.profile.budget?.perPerson ?? brief.profile.budget?.total;
+  const briefBudgetUnit =
+    brief.profile.budget?.unit === "per_room_night"
+      ? "per night per room"
+      : brief.profile.budget?.unit === "per_night"
+        ? "per night"
+        : brief.profile.budget?.unit === "per_room"
+          ? "per room"
+          : null;
+  if (briefBudgetUnit && briefBudgetAmount) {
+    bits.push(`~${brief.currency || "USD"} ${briefBudgetAmount} ${briefBudgetUnit}`);
+  } else if (brief.profile.budget?.perPerson) {
     bits.push(`~${brief.currency || "USD"} ${brief.profile.budget.perPerson}/person`);
   } else if (brief.profile.budget?.total) {
     bits.push(`~${brief.currency || "USD"} ${brief.profile.budget.total} total`);

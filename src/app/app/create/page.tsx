@@ -143,7 +143,11 @@ export default function CreateTripPage() {
    * After one approval (card or chat confirm): queue create_trip draft, then
    * create once authenticated. Name lives on the card / login gate.
    */
-  function enterTripGate(activeBrief: TripBrief, nameOverride?: string) {
+  function enterTripGate(
+    activeBrief: TripBrief,
+    nameOverride?: string,
+    opts?: { chatConfirmed?: boolean },
+  ) {
     setBrief(activeBrief);
     const decision = decideCreateGate({
       isAuthenticated,
@@ -156,6 +160,14 @@ export default function CreateTripPage() {
         brief: activeBrief,
         reachedBrief: true,
       });
+      // Chat confirm is the one approval. Signed out with no name: the login
+      // gate asks for the Captain name, so no second approval on the card.
+      if (opts?.chatConfirmed && !isAuthenticated) {
+        authResumeHandled.current = false;
+        setBeat(0);
+        setStep("login_gate");
+        return;
+      }
       // Collect name on the brief card first; login gate also accepts it.
       setStep("brief");
       return;
@@ -282,7 +294,7 @@ export default function CreateTripPage() {
           brief: turn.tripBrief,
           reachedBrief: true,
         });
-        enterTripGate(turn.tripBrief);
+        enterTripGate(turn.tripBrief, undefined, { chatConfirmed: true });
         return;
       }
 
@@ -879,7 +891,7 @@ export default function CreateTripPage() {
               brief={brief}
               captainName={captainName || sessionNamePrefill()}
               onCaptainNameChange={setCaptainName}
-              showNameField={!resolveCaptainName()}
+              showNameField={!sessionNamePrefill()}
               onApprove={() => void onApproveAndSearch()}
               onKeepTweaking={() => setStep("chat")}
             />
@@ -894,7 +906,7 @@ export default function CreateTripPage() {
             resumeAction="create_trip"
             captainName={captainName || sessionNamePrefill()}
             onCaptainNameChange={setCaptainName}
-            requireName={!resolveCaptainName()}
+            requireName={!sessionNamePrefill()}
             onAuthenticated={(payload) => {
               // Do NOT call finishCreateTrip here: isAuthenticated may still be
               // false in this render. Queue create for the session effect.

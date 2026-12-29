@@ -562,15 +562,22 @@ export function parseNaturalMonthDayRange(
   text: string,
   today: string,
 ): { start: string; end: string; label: string } | null {
-  const re =
-    /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\s+(\d{1,2})(?:st|nd|rd|th)?\s*(?:to|-|–|through)\s*(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(20\d{2}))?\b/i;
+  const months =
+    "january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec";
+  // "Feb 14 to 18 2027", plus a repeated or second month: "May 26 to May 31, 2027", "May 30 to June 2".
+  const re = new RegExp(
+    "\\b(" + months + ")\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s*(20\\d{2}))?\\s*(?:to|-|–|through)\\s*(?:(" + months + ")\\s+)?(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s*(20\\d{2}))?\\b",
+    "i",
+  );
   const match = text.match(re);
   if (!match) return null;
   const monthKey = match[1]!.toLowerCase();
   const monthIndex = MONTH_TO_INDEX[monthKey];
-  if (monthIndex == null) return null;
+  const endMonthKey = match[4] ? match[4].toLowerCase() : null;
+  const endMonthIndex = endMonthKey ? MONTH_TO_INDEX[endMonthKey] : monthIndex;
+  if (monthIndex == null || endMonthIndex == null) return null;
   const dayStart = Number(match[2]);
-  const dayEnd = Number(match[3]);
+  const dayEnd = Number(match[5]);
   if (
     !Number.isFinite(dayStart) ||
     !Number.isFinite(dayEnd) ||
@@ -582,19 +589,24 @@ export function parseNaturalMonthDayRange(
     return null;
   }
   const year =
-    match[4] ||
+    match[6] ||
+    match[3] ||
     resolveFuzzyMonthRange(match[1]!, { today })?.start.slice(0, 4) ||
     today.slice(0, 4);
   const y = Number(year);
   const pad = (n: number) => String(n).padStart(2, "0");
   const start = `${y}-${pad(monthIndex + 1)}-${pad(dayStart)}`;
-  let end = `${y}-${pad(monthIndex + 1)}-${pad(dayEnd)}`;
-  if (dayEnd < dayStart) {
+  let endMonth = endMonthIndex;
+  let endYear = y;
+  if (endMonthKey) {
+    // Explicit second month, e.g. "May 30 to June 2" or "December 28 to January 3".
+    if (endMonth < monthIndex) endYear = y + 1;
+  } else if (dayEnd < dayStart) {
     // Cross-month rare case: bump end month.
-    const endMonth = monthIndex === 11 ? 0 : monthIndex + 1;
-    const endYear = monthIndex === 11 ? y + 1 : y;
-    end = `${endYear}-${pad(endMonth + 1)}-${pad(dayEnd)}`;
+    endMonth = monthIndex === 11 ? 0 : monthIndex + 1;
+    endYear = monthIndex === 11 ? y + 1 : y;
   }
+  let end = `${endYear}-${pad(endMonth + 1)}-${pad(dayEnd)}`;
   const guarded = ensureFutureDateRange(start, end, today);
   const monthLabel = monthKey[0]!.toUpperCase() + monthKey.slice(1);
   return {
@@ -1759,7 +1771,39 @@ export function extractProfilePatchFromText(
     patch.budget = { ...(prior.budget || {}), tier: "balanced" };
     if (!patch.splurgeFocus) patch.splurgeFocus = "balanced";
   }
-  const perPersonMatch =
+  // Keep the traveler's own unit: "$200 a night per room", "$150 per night", "$300 per room".
+  const stayUnitMatch =
+    raw.match(
+      /(?:[$€£]|\b(?:usd|eur|gbp)\b)\s*([\d,]+(?:\.\d+)?)\s*(?:\/|\ba\b|\bper\b)?\s*(night|room)\b(?:\s*(?:\/|\ba\b|\bper\b)?\s*(night|room)\b)?/i,
+    ) ||
+    raw.match(
+      /\b([\d,]+(?:\.\d+)?)\s*(?:usd|eur|gbp|dollars?|euros?)\s*(?:\/|\ba\b|\bper\b)?\s*(night|room)\b(?:\s*(?:\/|\ba\b|\bper\b)?\s*(night|room)\b)?/i,
+    );
+  if (stayUnitMatch) {
+    const amount = Number(stayUnitMatch[1]!.replace(/,/g, ""));
+    const units = [stayUnitMatch[2], stayUnitMatch[3]]
+      .filter(Boolean)
+      .map((u) => String(u).toLowerCase());
+    const unit =
+      units.includes("night") && units.includes("room")
+        ? "per_room_night"
+        : units.includes("room")
+          ? "per_room"
+          : "per_night";
+    if (Number.isFinite(amount) && amount > 0) {
+      patch.budget = {
+        ...(patch.budget || prior.budget || {}),
+        total: amount,
+        perPerson: null,
+        scope: "total",
+        unit,
+        currency: (prior.budget?.currency || "USD").toUpperCase(),
+      };
+    }
+  }
+  const perPersonMatch = stayUnitMatch
+    ? null
+    :
     raw.match(
       /\$\s*([\d,]+(?:\.\d+)?)\s*(?:\/|\bper\b)\s*(?:person|pax)|\$\s*([\d,]+(?:\.\d+)?)\s*(?:each|pp)\b/i,
     ) ||
@@ -2457,6 +2501,14 @@ async function attachAreaGuide(
   }
   const orientedPatch: Partial<TripProfile> = {
     orientedCity: areaGuide.city,
+    areaPins: areaGuide.areas
+      .filter(
+        (a) =>
+          Number.isFinite(a.lat) &&
+          Number.isFinite(a.lng) &&
+          !(a.lat === 0 && a.lng === 0),
+      )
+      .map((a) => ({ name: a.name, lat: a.lat, lng: a.lng })),
   };
   return {
     areaGuide,

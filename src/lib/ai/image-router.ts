@@ -247,7 +247,7 @@ export function buildTripCoverPrompt(input: TripCoverPromptInput): string {
     `Mood: ${occasion}, for ${travelers}.`,
     "Minimalist Kinfolk and Cereal magazine aesthetic: soft natural light, shallow depth of field, quiet composition, tactile textures, generous negative space.",
     "Palette: warm canvas light #F6F5EF, deep natural greens #073B30, gentle golden hour highlights.",
-    "Focus on landscape, coastline, gardens, or street atmosphere from a respectful distance.",
+    `Focus on recognizable streets, architecture, landmarks, or landscape of ${destination}, from a respectful distance.`,
     "Any people are small, distant, and turned away.",
     "No text, no typography, no signage, no logos, no watermarks.",
     "High-taste widescreen travel cover.",

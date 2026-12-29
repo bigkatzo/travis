@@ -298,6 +298,16 @@ export function recommendationsToExploreItems(
     },
     kind: "place" | "friend_pick",
   ) => {
+    // Lodging pins (stay fallback when Places is unavailable, curated hotels)
+    // belong in Stays, never in Activities or Food.
+    const pinTypes = (pin.types || []).join(" ").toLowerCase();
+    if (
+      pin.source === "stay" ||
+      String(pin.placeId || "").startsWith("stay:") ||
+      /\blodging\b|\bhotel\b/.test(pinTypes)
+    ) {
+      return;
+    }
     const externalId =
       pin.placeId ||
       `place:${(pin.name || "place").toLowerCase().replace(/\s+/g, "-")}`;

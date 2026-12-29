@@ -241,6 +241,29 @@ export async function planFromChat(input: {
     destination,
   });
 
+  // Area Guide coordinates for the chosen base, passed through the search message.
+  const areaPin = message.match(
+    /\barea pin\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/i,
+  );
+  if (areaPin && plan.stays.anchors.length === 0) {
+    const latitude = Number(areaPin[1]);
+    const longitude = Number(areaPin[2]);
+    if (
+      Number.isFinite(latitude) &&
+      Number.isFinite(longitude) &&
+      Math.abs(latitude) <= 90 &&
+      Math.abs(longitude) <= 180
+    ) {
+      plan.stays.anchors = [
+        {
+          label: plan.stays.neighborhoods[0] || "preferred area",
+          latitude,
+          longitude,
+        },
+      ];
+    }
+  }
+
   return {
     plan,
     meta: {

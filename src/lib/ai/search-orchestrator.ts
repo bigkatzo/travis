@@ -15,6 +15,7 @@ import {
   type StayRankContext,
   type TripQueryPlan,
 } from "@/lib/ai/trip-planner";
+import { curatedAreaGuide } from "@/lib/ai/area-guide";
 import {
   buildCuratedPickHandoff,
   getCurationSourcesForTrip,
@@ -226,6 +227,14 @@ export function buildActivitySearchQueries(plan: TripQueryPlan): CuratedQuery[] 
  * Fill missing trip-center / preferred-area coords from real signals only:
  * stay inventory centroid + geocoded preferred neighborhoods.
  */
+function areaKey(value: string): string {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
 export async function enrichStayRankContext(
   base: StayRankContext,
   plan: TripQueryPlan,
@@ -264,6 +273,28 @@ export async function enrichStayRankContext(
   ]
     .map((s) => String(s || "").trim())
     .filter(Boolean);
+  // Fallback when geocoding is unavailable: curated Area Guide coordinates for this city.
+  const curatedGuide = curatedAreaGuide(city);
+  if (curatedGuide && labels.length) {
+    for (const label of labels.slice(0, 2)) {
+      const key = areaKey(label);
+      const already = (next.locationAnchors || []).some(
+        (a) => areaKey(a.label || "") === key,
+      );
+      if (already || !key) continue;
+      const area = curatedGuide.areas.find((a) => {
+        const ak = areaKey(a.name);
+        return ak === key || ak.includes(key) || key.includes(ak);
+      });
+      if (area && !(area.lat === 0 && area.lng === 0)) {
+        next.locationAnchors = [
+          ...(next.locationAnchors || []),
+          { label: area.name, latitude: area.lat, longitude: area.lng },
+        ];
+      }
+    }
+  }
+
   const canGeocode = isGoogleMapsConfigured() || isMapboxConfigured();
   if (canGeocode && labels.length && city) {
     for (const label of labels.slice(0, 2)) {

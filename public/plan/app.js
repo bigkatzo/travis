@@ -3698,6 +3698,20 @@ function applyLiveCatalog(json) {
   }
 }
 
+/** Vague interest phrases are preferences, not places, so they stay off Explore. */
+function isVagueWishPhrase(title) {
+  const t = String(title || "").trim().toLowerCase();
+  if (!t) return true;
+  if (/\blike\b/.test(t)) return true;
+  const generic = /^(nightlife|food|foodie|art|culture|museums?|art museums?|shopping|beach|beaches|nature|history|music|bars?|restaurants?|tapas|local food|street food|sightseeing|adventure|relaxing|party|parties|clubs?|cafes?|markets?)$/;
+  if (generic.test(t)) return true;
+  // Descriptive phrases joined by "and" with no proper noun, e.g. "tapas bars and street life".
+  const words = String(title || "").trim().split(/\s+/);
+  const hasProperNoun = words.slice(1).some((w) => /^[A-ZÀ-Þ]/.test(w));
+  if (/\band\b/.test(t) && !hasProperNoun) return true;
+  return false;
+}
+
 /** Populate WEDDING_EVENTS (locked chips) + wish-list agenda from live trip metadata. */
 function hydrateLiveAnchorsAndWishes(json, place) {
   const meta = json.trip?.metadata || {};
@@ -3747,8 +3761,9 @@ function hydrateLiveAnchorsAndWishes(json, place) {
     });
   }
 
-  // Wish-list ideas stay visible on the Explore activities agenda.
-  for (const s of unique.filter((x) => x.kind === "wish" && !x.locked)) {
+  // Wish-list ideas stay visible on the Explore activities agenda, unless they are
+  // vague interest phrases ("Nightlife", "Tapas bars and street life") rather than places.
+  for (const s of unique.filter((x) => x.kind === "wish" && !x.locked && !isVagueWishPhrase(x.title))) {
     EXPLORE_ACTIVITIES.push({
       id: s.id || ("wish-" + String(s.title || "idea").toLowerCase().replace(/\s+/g, "-")),
       name: s.title,
