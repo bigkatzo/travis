@@ -408,6 +408,6 @@ Next.js App Router handlers (contracts only; implement when infra is on).
 - [ ] Wire Vercel Workflows/Queues consumers for `agent_jobs`
 - [ ] Implement the route handlers above against `travis-schema` types
 - [ ] Sign guest cookies with `src/lib/guest-session.ts` (keyed from `BETTER_AUTH_SECRET`)
-- [ ] Bind first WhatsApp / Telegram test chats via `channel_bindings`
+- [x] Bind first WhatsApp test chats via `channel_bindings` (`GET|POST /api/whatsapp`, migration `0006_channel_bindings_whatsapp.sql`; see `docs/whatsapp/CLOUD_API.md`)
 
 Until then: demo mode and localStorage continue to power `/app` and `/plan`. These files are the skull they plug into.
