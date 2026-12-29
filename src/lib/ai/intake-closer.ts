@@ -373,14 +373,14 @@ export function signalsExcitedExpansion(text?: string | null): boolean {
 /** True when a voice reply is a group-specific AHA synthesis, not a follow-up question. */
 export function looksLikeAhaSynthesis(reply?: string | null): boolean {
   const t = String(reply || "").trim();
-  if (t.length < 20) return false;
+  if (t.length < 40) return false;
   if (
     /\?/.test(t) &&
     !/\b(?:want me to build|shall i build|want me to lock|should i build)\b/i.test(t)
   ) {
     return false;
   }
-  return /\b(?:i know what you need|want me to build|here(?:'?s| is) (?:the|your) trip|based around|food-led|shared villa)\b/i.test(
+  return /\b(?:i know what you need|want me to build|shall i build|should i build|i can (?:definitely )?build|here(?:'?s| is) (?:the|your) trip)\b/i.test(
     t,
   );
 }
@@ -738,8 +738,30 @@ function cleanAreaLabel(label: string): string | null {
     .replace(/\s+/g, " ");
   if (!cleaned) return null;
   if (AREA_STOPWORDS.has(cleaned.toLowerCase())) return null;
+  const first = cleaned.split(/\s+/)[0]?.toLowerCase() || "";
+  if (AREA_STOPWORDS.has(first)) return null;
   if (cleaned.length < 3) return null;
   return cleaned;
+}
+
+/** Loose synthesis: names this destination and occasion, and is not a question. */
+export function looksLikeGroupSynthesis(
+  reply: string | null | undefined,
+  profile: { destination?: string; destinations?: string[]; occasion?: string; purpose?: string },
+): boolean {
+  const t = String(reply || "").trim();
+  if (t.length < 60 || /\?/.test(t)) return false;
+  const dest = String(profile.destination || profile.destinations?.[0] || "")
+    .split(",")[0]
+    ?.trim();
+  if (!dest || !new RegExp(`\\b${dest.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(t)) {
+    return false;
+  }
+  const occasion = String(profile.occasion || profile.purpose || "").trim();
+  if (occasion && new RegExp(`\\b${occasion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(t)) {
+    return true;
+  }
+  return /\b(?:wedding|birthday|trip)\b/i.test(t);
 }
 
 /**

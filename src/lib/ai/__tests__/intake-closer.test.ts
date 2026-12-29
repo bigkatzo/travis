@@ -12,6 +12,7 @@ import {
   extractPreferredAreaFromText,
   hasTripLength,
   isPlausiblePreferredArea,
+  looksLikeAhaSynthesis,
   missingCoreJuice,
   userStatedTripSpan,
   shouldForceClose,
@@ -275,6 +276,7 @@ describe("intake closer state machine", () => {
 
   it("does not treat 'that sounds right' as a neighborhood", () => {
     expect(extractPreferredAreaFromText("Yeah, that sounds right.")).toBeNull();
+    expect(extractPreferredAreaFromText("That still sounds right.")).toBeNull();
     expect(isPlausiblePreferredArea("that")).toBe(false);
     expect(extractPreferredAreaFromText("Ipanema sounds right")).toBe("Ipanema");
     const cleaned = sanitizeLiveIntakeProfile(
@@ -289,6 +291,26 @@ describe("intake closer state machine", () => {
     expect(cleaned.dates.end).toBeUndefined();
     expect(cleaned.dates.nights).toBeUndefined();
     expect(cleaned.dates.start).toBe("2027-05-28");
+    const invented = sanitizeLiveIntakeProfile(
+      mergeTripProfile(createEmptyTripProfile(), {
+        destination: "Madrid",
+        dates: { start: "2027-05-15", label: "May 2027" },
+      }),
+      [{ role: "user", content: "The wedding is Friday, May 28 2027." }],
+    );
+    expect(invented.dates.start).toBeUndefined();
+    expect(invented.dates.label).toBe("May 2027");
+    const restored = sanitizeLiveIntakeProfile(
+      mergeTripProfile(createEmptyTripProfile(), {
+        destination: "Madrid",
+        dates: { start: "2027-05-15", label: "May 2027" },
+      }),
+      [{ role: "user", content: "The wedding is Friday, May 28 2027." }],
+      mergeTripProfile(createEmptyTripProfile(), {
+        dates: { start: "2027-05-28", label: "May 2027" },
+      }),
+    );
+    expect(restored.dates.start).toBe("2027-05-28");
     expect(
       userStatedTripSpan([
         { role: "user", content: "We fly in Thursday and leave Monday." },
@@ -304,6 +326,24 @@ describe("intake closer state machine", () => {
     expect(closerSuggestionChips(false, madridStay, { softPropose: true })).toEqual(
       ["Let's dive in", "Build my Madrid trip", "Refine the stay"],
     );
+  });
+
+  it("treats only a real build offer as an AHA synthesis", () => {
+    expect(
+      looksLikeAhaSynthesis(
+        "I love that: food as the anchor. I'll make sure those tapas crawls and long Sunday lunches are epic.",
+      ),
+    ).toBe(false);
+    expect(
+      looksLikeAhaSynthesis(
+        "Okay, I know what you need: seven for Madrid, wedding with you and Maya, food-led long weekend. Want me to build it?",
+      ),
+    ).toBe(true);
+    expect(
+      looksLikeAhaSynthesis(
+        "Thursday to Monday in Madrid around the wedding. I can definitely build this.",
+      ),
+    ).toBe(true);
   });
 
   it("returns no field chips mid-conversation (LLM / geo only)", () => {
