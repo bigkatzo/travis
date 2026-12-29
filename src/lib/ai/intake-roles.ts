@@ -199,6 +199,9 @@ Rules:
 - dates.start/end must be YYYY-MM-DD when specific days are given (e.g. Feb 14 to 18 2027 => 2027-02-14 / 2027-02-18). NEVER invent mid-month defaults when specific days exist.
 - Bare months without days: set dates.label with year (e.g. "February 2027") and leave start/end null unless you can infer a real range.
 - "5 days" => dates.nights = 4 (nights = days - 1). "4 nights" => nights = 4.
+- Never invent trip length, nights, or an end date the user did not state. A wedding day or bare month is not a stay length.
+- Never use past dates. Yearless months become the next future occurrence with the year.
+- Never invent specific calendar dates for moving holidays. Rio Carnival 2027 is early February (about Feb 5 to 13), not late February / March.
 - travelersCount: count ALL people. "with 4 friends" = 5 (user + friends). "with my partner" = 2 (1 couple, 0 solos). "8 people (3 couples + 2 singles)" = 8 with shared=0. "7 of the boys" = 7.
 - travelerMix: when couples*2 + solos already equals travelersCount, shared MUST be 0. Never invent leftover shared.
 - travelerMix: ONLY fill couples/solos/shared when the user explicitly stated rooming (own rooms, sharing, couple counts). Neighborhood picks ("Ipanema") and stay style ("boutique") must leave travelerMix null. Never flip shared travelers into solos/private rooms.

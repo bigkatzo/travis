@@ -15,6 +15,9 @@ describe("humanizeTravisReply", () => {
     expect(out).not.toMatch(/Understood/i);
     expect(out).not.toContain("\u2014");
     expect(out.toLowerCase()).toMatch(/ipanema/);
+    expect(
+      humanizeTravisReply("Got it: a long weekend around the wedding."),
+    ).not.toMatch(/^Got it/i);
   });
 
   it("caps long robotic walls to about 2 sentences", () => {
