@@ -42,7 +42,11 @@ describe("live plan workspace helpers", () => {
       ),
     ).not.toMatch(/Rafa|Maia|Madrid/i);
 
-    // Even if a bad caller passes Madrid seed leftovers, scrub them.
+    // Missing / coast cover uses neutral Travis splash (empty poster).
+    expect(splash.poster).toBe("");
+    expect(loading.poster).toBe("");
+
+    // Even if a bad caller passes wedding demo leftovers, scrub Rafa & Maia + madrid-group.
     const scrubbed = buildLiveSplashConfig({
       name: "Rafa & Maia · Madrid",
       location: "Madrid",
@@ -52,8 +56,20 @@ describe("live plan workspace helpers", () => {
     expect(splashConfigLeaksMadridDemo(scrubbed)).toBe(false);
     expect(
       [scrubbed.ariaLabel, scrubbed.badge, scrubbed.kicker, scrubbed.titleHtml].join(" "),
-    ).not.toMatch(/Rafa|Maia|Madrid/i);
-    expect(scrubbed.poster).not.toMatch(/madrid-group/i);
+    ).not.toMatch(/Rafa|Maia|R&M/i);
+    expect(scrubbed.poster).toBe("");
+
+    // A normal user Madrid trip keeps its own Madrid name and generated cover.
+    const realMadrid = buildLiveSplashConfig({
+      name: "Malasaña · Madrid Trip",
+      location: "Madrid, Spain",
+      dateLabel: "May 2027",
+      coverUrl: "https://example.supabase.co/storage/v1/object/public/travis-assets/trips/mad-1/cover.png",
+    });
+    expect(realMadrid.kicker).toBe("Madrid");
+    expect(realMadrid.titleHtml).toContain("Madrid");
+    expect(realMadrid.poster).toContain("cover.png");
+    expect(splashConfigLeaksMadridDemo(realMadrid)).toBe(false);
   });
 
   it("maps members and votes into workspace ids", () => {

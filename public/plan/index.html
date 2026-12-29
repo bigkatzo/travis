@@ -5756,7 +5756,7 @@
     /* ---------- Splash (per-trip; TRIP.splash in data.js) ---------- */
     .splash {
       position: fixed; inset: 0; z-index: 4000;
-      background: var(--splash-backdrop, #f3c98a);
+      background: var(--splash-backdrop, #073B30);
       display: flex; align-items: center; justify-content: center;
       overflow: hidden; cursor: pointer;
       -webkit-overflow-scrolling: touch;
@@ -5797,7 +5797,7 @@
     .splash-title {
       position: absolute; z-index: 2;
       left: 0; right: 0; top: 4.5%;
-      text-align: center; color: var(--splash-title-color, #1a120c);
+      text-align: center; color: var(--splash-title-color, #F4FBF7);
       pointer-events: none;
       text-shadow: 0 2px 16px rgba(255, 220, 160, 0.7);
       padding: 0 16px;
@@ -7073,15 +7073,16 @@
   </head>
 <body>
 
-  <div id="splash" class="splash" role="button" tabindex="0" aria-label="Rafa &amp; Maia · Madrid. Tap to continue">
-    <video class="splash-bg" id="splashBgVideo" src="/plan/splash/madrid-group.mp4" autoplay muted playsinline loop poster="/plan/splash/madrid-group.jpg" aria-hidden="true"></video>
+  <div id="splash" class="splash" role="button" tabindex="0" aria-label="Travis. Tap to continue">
+    <video class="splash-bg" id="splashBgVideo" autoplay muted playsinline loop style="display:none" aria-hidden="true"></video>
     <div class="splash-stage">
-      <video id="splashStageVideo" src="/plan/splash/madrid-group.mp4" autoplay muted playsinline loop poster="/plan/splash/madrid-group.jpg" aria-hidden="true"></video>
+      <video id="splashStageVideo" autoplay muted playsinline loop style="display:none" aria-hidden="true"></video>
+      <img class="splash-poster" id="splashStagePoster" alt="" style="display:none" aria-hidden="true" />
       <div class="splash-title" aria-hidden="true">
-        <div class="splash-badge" id="splashBadge">Madrid · May 2027</div>
-        <div class="splash-kicker" id="splashKicker">Rafa &amp; Maia</div>
-        <div class="splash-rm" id="splashTitle">R&amp;M</div>
-        <div class="splash-tagline" id="splashTagline">Wedding weekend</div>
+        <div class="splash-badge" id="splashBadge">Travis</div>
+        <div class="splash-kicker" id="splashKicker"></div>
+        <div class="splash-rm" id="splashTitle">travis</div>
+        <div class="splash-tagline" id="splashTagline">Getting your trip ready</div>
       </div>
       <div class="splash-footer" aria-hidden="true">
         <div class="splash-brand">
@@ -7099,10 +7100,10 @@
   <aside id="deskRail" class="desk-rail" aria-label="Desktop navigation">
     <div class="desk-rail-panel">
       <div class="desk-rail-head">
-        <button type="button" class="trip-sw-rail" id="tripSwRailBtn" data-trip-sw-trigger aria-haspopup="dialog" aria-expanded="false" aria-label="Madrid" title="Madrid">
-          <span class="trip-sw-rail-thumb" id="tripSwRailThumb"><img src="/plan/splash/madrid-group.jpg" alt="" /></span>
+        <button type="button" class="trip-sw-rail" id="tripSwRailBtn" data-trip-sw-trigger aria-haspopup="dialog" aria-expanded="false" aria-label="Trip" title="Trip">
+          <span class="trip-sw-rail-thumb" id="tripSwRailThumb"></span>
           <span class="trip-sw-rail-meta">
-            <span class="trip-sw-rail-name" data-trip-sw-label>Madrid</span>
+            <span class="trip-sw-rail-name" data-trip-sw-label>Trip</span>
             <svg class="trip-sw-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
           </span>
         </button>

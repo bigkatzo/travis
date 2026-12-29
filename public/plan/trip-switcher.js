@@ -148,6 +148,7 @@ function shortLabel(trip) {
 }
 
 function madridCover(trip) {
+  if (trip?.liveSlug) return trip?.coverUrl || trip?.coverImageUrl || null;
   return (
     trip?.splash?.poster ||
     trip?.coverImageUrl ||

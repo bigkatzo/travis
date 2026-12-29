@@ -3482,11 +3482,25 @@ async function writeLiveLedger(bodies) {
 }
 
 /** Pick up the generated trip cover once background generation finishes. */
+let liveCoverTriggeredSlug = "";
 function watchLiveCover(trip, attempt = 0) {
+  if (!live.enabled || !live.slug || attempt >= 18) return;
   const meta = trip?.metadata || {};
-  const pending = meta.coverStatus === "queued" || meta.coverStatus === "generating";
-  const started = Date.parse(meta.coverStartedAt || "");
-  if (!pending || attempt >= 12 || !(Date.now() - started < 3 * 60_000)) return;
+  if (meta.coverStatus === "ready" && meta.coverImageUrl) return;
+  if (
+    attempt === 0 &&
+    !meta.coverImageUrl &&
+    meta.coverStatus !== "queued" &&
+    meta.coverStatus !== "generating" &&
+    liveCoverTriggeredSlug !== live.slug
+  ) {
+    liveCoverTriggeredSlug = live.slug;
+    fetch(`/api/trips/${encodeURIComponent(live.slug)}/generate-cover`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ async: true }),
+    }).catch(() => {});
+  }
   setTimeout(async () => {
     try {
       const res = await fetch(`/api/trips/${encodeURIComponent(live.slug)}`, { cache: "no-store" });
@@ -3494,7 +3508,7 @@ function watchLiveCover(trip, attempt = 0) {
       const next = json?.trip;
       if (!next) return;
       if (next.metadata?.coverStatus === "ready" && next.metadata.coverImageUrl) {
-        TRIP.coverUrl = liveCoverUrl(next.metadata.coverImageUrl, next.destination);
+        TRIP.coverUrl = next.metadata.coverImageUrl;
         TRIP.splash = buildLiveSplashConfig({
           name: TRIP.name,
           location: TRIP.location,
@@ -3502,12 +3516,15 @@ function watchLiveCover(trip, attempt = 0) {
           coverUrl: TRIP.coverUrl,
         });
         applyTripChrome();
-        document.querySelectorAll("img.home-hero-img").forEach((img) => { img.src = TRIP.coverUrl; });
+        document.querySelectorAll("img.home-hero-img").forEach((img) => {
+          img.src = TRIP.coverUrl;
+          img.style.display = "";
+        });
         return;
       }
       watchLiveCover(next, attempt + 1);
-    } catch { /* keep the curated cover */ }
-  }, 5000);
+    } catch { /* keep neutral splash */ }
+  }, 4000);
 }
 
 function startLiveTrip() {
@@ -3576,7 +3593,10 @@ async function hydrateLiveExplore() {
       TRIP.country = (t.destination || "").split(",").slice(1).join(",").trim();
       TRIP.countryCode = "";
       TRIP.currency = t.currency || TRIP.currency;
-      TRIP.coverUrl = liveCoverUrl(t.metadata?.coverImageUrl, t.destination);
+      TRIP.coverUrl =
+        t.metadata?.coverStatus === "ready" && t.metadata?.coverImageUrl
+          ? t.metadata.coverImageUrl
+          : (t.metadata?.coverImageUrl || "");
       TRIP.dateLabel = "Dates TBD";
       if (t.startDate && t.endDate) {
         rebuildLiveDateWindows(t.startDate, t.endDate);
@@ -3823,7 +3843,7 @@ function primeLiveTripSplashFromBoot() {
   let name = "Your trip";
   let location = "";
   let dateLabel = "";
-  let coverUrl = "/images/trips/destination-coast.jpg";
+  let coverUrl = "";
   try {
     const trips = readDemoTrips();
     const needle = shareCodeMatchKeyLocal(code);
@@ -3842,7 +3862,7 @@ function primeLiveTripSplashFromBoot() {
       if (hit.startDate && hit.endDate) {
         dateLabel = `${hit.startDate} – ${hit.endDate}`;
       }
-      coverUrl = liveCoverUrl(hit.coverImageUrl, hit.destination || location);
+      coverUrl = hit.coverImageUrl && !/madrid-group|destination-coast|og-image/i.test(hit.coverImageUrl) ? hit.coverImageUrl : "";
     }
   } catch { /* keep neutral travis splash */ }
 
@@ -5502,9 +5522,9 @@ function buildHomeSummaryHtml() {
   const personal = homePersonalTodos();
   const todoCount = personal.length || actions.filter(a => !String(a.id || "").startsWith("event-")).length;
   const cdCls = status.phase === "active" ? "is-active" : status.phase === "past" ? "is-past" : "";
-  const heroPhoto = (live.enabled && TRIP.coverUrl) || "/images/trips/destination-coast.jpg";
-  const tripName = (TRIP && TRIP.name) || "Rafa & Maia · Madrid";
-  const tripMeta = ((TRIP && TRIP.dateLabel) || "May 2027") + " · " + ((TRIP && TRIP.location) || "Madrid");
+  const heroPhoto = live.enabled ? (TRIP.coverUrl || "") : ((TRIP && TRIP.coverUrl) || "/plan/splash/madrid-group.jpg");
+  const tripName = (TRIP && TRIP.name) || (live.enabled ? "Your trip" : "Rafa & Maia · Madrid");
+  const tripMeta = ((TRIP && TRIP.dateLabel) || (live.enabled ? "Dates TBD" : "May 2027")) + " · " + ((TRIP && TRIP.location) || (live.enabled ? "Trip" : "Madrid"));
   const balCls = !exp.me ? "zero" : exp.myBal > 0 ? "pos" : exp.myBal < 0 ? "neg" : "zero";
   const balPill = !exp.me
     ? "-"
@@ -5514,7 +5534,7 @@ function buildHomeSummaryHtml() {
 
   return (
     '<article class="home-hero" aria-label="Trip hero">' +
-      '<img class="home-hero-img" src="' + esc(heroPhoto) + '" alt="' + (live.enabled ? esc(TRIP.location) : "Madrid") + '" loading="eager" decoding="async" fetchpriority="high">' +
+      (heroPhoto ? '<img class="home-hero-img" src="' + esc(heroPhoto) + '" alt="' + (live.enabled ? esc(TRIP.location) : "Madrid") + '" loading="eager" decoding="async" fetchpriority="high">' : '<img class="home-hero-img" src="" alt="" style="display:none">') +
       '<div class="home-hero-scrim" aria-hidden="true"></div>' +
       '<button type="button" class="home-share-pill" id="homeShareBtn" aria-label="Share trip">' +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v14"/></svg>' +
@@ -11857,19 +11877,35 @@ function applyTripChrome() {
   setText("splashTitle", splashCfg.titleHtml || splashCfg.title, Boolean(splashCfg.titleHtml));
   setText("splashTagline", splashCfg.tagline);
 
+  const hasVideo = Boolean(splashCfg.video);
   const wireMedia = (el) => {
     if (!el) return;
-    if (splashCfg.poster) el.setAttribute("poster", splashCfg.poster);
-    if (live.enabled && !splashCfg.video && el.getAttribute("src")) {
-      el.removeAttribute("src");
-      el.load?.();
-    }
-    if (splashCfg.video && el.tagName === "VIDEO") {
+    if (hasVideo && el.tagName === "VIDEO") {
+      if (splashCfg.poster) el.setAttribute("poster", splashCfg.poster);
       if (el.getAttribute("src") !== splashCfg.video) el.setAttribute("src", splashCfg.video);
+      el.style.display = "";
+    } else {
+      try { el.pause?.(); } catch {}
+      if (el.getAttribute("src")) {
+        el.removeAttribute("src");
+        el.load?.();
+      }
+      el.removeAttribute("poster");
+      el.style.display = "none";
     }
   };
   wireMedia(document.getElementById("splashBgVideo"));
   wireMedia(document.getElementById("splashStageVideo"));
+  const posterEl = document.getElementById("splashStagePoster");
+  if (posterEl) {
+    if (!hasVideo && splashCfg.poster) {
+      posterEl.setAttribute("src", splashCfg.poster);
+      posterEl.style.display = "";
+    } else {
+      posterEl.removeAttribute("src");
+      posterEl.style.display = "none";
+    }
+  }
 
   setText("pickerEyebrow", trip.inviteEyebrow || [trip.location, trip.dateLabel].filter(Boolean).join(" · "));
   setText("pickerBrand", trip.name);

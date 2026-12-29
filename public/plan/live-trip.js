@@ -10,7 +10,7 @@ const MEMBER_COLORS = [
 ];
 
 const MADRID_LEAK =
-  /\b(?:rafa|maia|madrid|r\s*&\s*m|oktoberhouse)\b/i;
+  /\b(?:rafa|maia|r\s*&\s*m|oktoberhouse|wedding weekend)\b|madrid-group/i;
 
 /**
  * Escape text for splash titleHtml (plan workspace has no DOM here).
@@ -45,9 +45,9 @@ export function buildLiveSplashConfig(input = {}) {
   const cover =
     typeof input.coverUrl === "string" &&
     input.coverUrl &&
-    !/madrid-group|og-image|travis-body|\.svg$/i.test(input.coverUrl)
+    !/madrid-group|destination-coast|og-image|travis-body|\.svg$/i.test(input.coverUrl)
       ? input.coverUrl
-      : "/images/trips/destination-coast.jpg";
+      : "";
   const badgeBits = [location || (loading ? "Travis" : "Trip"), safeDate].filter(
     Boolean,
   );
