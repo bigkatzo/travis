@@ -13,7 +13,6 @@ import {
 } from "@/components/travis-chat";
 import { AreaGuideCard } from "@/components/create-trip/AreaGuideCard";
 import { AnonCreditGateCard } from "@/components/create-trip/AnonCreditGateCard";
-import { CreateCaptainNameGate } from "@/components/create-trip/CreateCaptainNameGate";
 import { CreateLoginGate } from "@/components/create-trip/CreateLoginGate";
 import { TripBriefApprovalCard } from "@/components/create-trip/TripBriefApprovalCard";
 import type { AreaGuideWithPhotos } from "@/lib/ai/area-guide";
@@ -26,6 +25,12 @@ import {
   type TripProfile,
 } from "@/lib/ai/trip-profile";
 import { useSession } from "@/lib/auth-client";
+import {
+  decideCreateGate,
+  isUsableCaptainName,
+  pickCaptainName,
+  shouldAutoCreateAfterAuth,
+} from "@/lib/create-trip/auto-create";
 import {
   AnonCreditLimitError,
   callIntakeChat,
@@ -48,7 +53,6 @@ type Step =
   | "chat"
   | "brief"
   | "searching"
-  | "name_gate"
   | "login_gate"
   | "error";
 
@@ -109,6 +113,11 @@ export default function CreateTripPage() {
   const [captainName, setCaptainName] = useState("");
   const draftUiRestored = useRef(false);
   const authResumeHandled = useRef(false);
+  /** In-place OTP: queue create so the auth effect starts it once session is true. */
+  const createAfterAuthRef = useRef<{
+    brief: TripBrief;
+    name: string;
+  } | null>(null);
   const createInFlight = useRef(false);
   const savedTripSlug = useRef<string | null>(null);
   const turnInFlight = useRef(false);
@@ -118,44 +127,61 @@ export default function CreateTripPage() {
     forceApproval?: boolean;
   } | null>(null);
 
-  /** Prefer an explicitly captured Captain name for this create flow. */
-  function resolveCaptainName(fallback?: string | null): string {
-    const fromState = captainName.trim();
-    if (fromState.length >= 2) return fromState;
-    const fromFallback = fallback?.trim();
-    if (
-      fromFallback &&
-      fromFallback.length >= 2 &&
-      !/^(captain|leader|user|guest|traveler)$/i.test(fromFallback)
-    ) {
-      return fromFallback;
-    }
-    return "";
-  }
-
   function sessionNamePrefill(): string {
-    const fromSession = session?.user?.name?.trim() || "";
-    if (!fromSession || fromSession.includes("@")) return "";
-    if (/^(captain|leader|user|guest|traveler)$/i.test(fromSession)) return "";
-    return fromSession;
+    return pickCaptainName({ sessionName: session?.user?.name });
   }
 
-  /** Name first, then login (if needed), then create. Never skip the trip gate. */
-  function enterTripGate(activeBrief: TripBrief) {
+  /** Prefer captured name, then a real account name. */
+  function resolveCaptainName(fallback?: string | null): string {
+    return pickCaptainName({
+      captainName: captainName || fallback,
+      sessionName: session?.user?.name,
+    });
+  }
+
+  /**
+   * After one approval (card or chat confirm): queue create_trip draft, then
+   * create once authenticated. Name lives on the card / login gate.
+   */
+  function enterTripGate(activeBrief: TripBrief, nameOverride?: string) {
     setBrief(activeBrief);
-    persistDraft("create_trip", { brief: activeBrief, reachedBrief: true });
-    // Always ask for Captain name once per create flow (session name only prefills).
-    if (!captainName.trim()) {
-      setBeat(0);
-      setStep("name_gate");
+    const decision = decideCreateGate({
+      isAuthenticated,
+      captainName: nameOverride || captainName,
+      sessionName: session?.user?.name,
+    });
+
+    if (decision.action === "need_name") {
+      persistDraft("create_trip", {
+        brief: activeBrief,
+        reachedBrief: true,
+      });
+      // Collect name on the brief card first; login gate also accepts it.
+      setStep("brief");
       return;
     }
-    if (!isAuthenticated) {
+
+    if (decision.captainName && decision.captainName !== captainName) {
+      setCaptainName(decision.captainName);
+    }
+
+    persistDraft("create_trip", {
+      brief: activeBrief,
+      captainName: decision.captainName,
+      reachedBrief: true,
+    });
+
+    if (decision.action === "login") {
+      // Allow the auth effect to run create exactly once after OTP / confirm-link.
+      authResumeHandled.current = false;
       setBeat(0);
       setStep("login_gate");
       return;
     }
-    void finishCreateTrip(activeBrief, captainName.trim());
+
+    void finishCreateTrip(activeBrief, decision.captainName, {
+      authenticated: true,
+    });
   }
 
   const fade = reduceMotion
@@ -195,9 +221,7 @@ export default function CreateTripPage() {
         resumeAction,
         reachedBrief:
           overrides?.reachedBrief ??
-          (step === "brief" ||
-            step === "name_gate" ||
-            step === "login_gate"),
+          (step === "brief" || step === "login_gate"),
       }),
     );
   }
@@ -241,12 +265,27 @@ export default function CreateTripPage() {
         Array.isArray(turn.suggestions) ? turn.suggestions.slice(0, 3) : [],
       );
 
-      // Soft propose / brief ready: show the trip card. Never auto-create.
-      // readyToBuild only means the traveler confirmed build in chat; still
-      // land on the brief so they control the Approve → name → login gate.
+      // Chat confirm (readyToBuild) is the one approval: go straight to the gate.
+      // Soft propose only (readyForApproval) shows the trip card for Approve.
+      const chatConfirmed = Boolean(turn.readyToBuild && turn.tripBrief);
       const showBrief =
         Boolean(turn.tripBrief) &&
         (turn.readyToBuild || turn.readyForApproval);
+
+      if (chatConfirmed && turn.tripBrief) {
+        setBrief(turn.tripBrief);
+        setAreaGuide(null);
+        setAreaGuideMessageId(null);
+        persistDraft("continue_chat", {
+          messages: [...nextMessages, assistantMsg],
+          profile: turn.profile,
+          brief: turn.tripBrief,
+          reachedBrief: true,
+        });
+        enterTripGate(turn.tripBrief);
+        return;
+      }
+
       if (showBrief) {
         setBrief(turn.tripBrief);
         setAreaGuide(null);
@@ -353,6 +392,7 @@ export default function CreateTripPage() {
   async function finishCreateTrip(
     activeBrief: TripBrief,
     nameOverride?: string,
+    opts?: { authenticated?: boolean },
   ) {
     if (createInFlight.current) return;
 
@@ -360,15 +400,18 @@ export default function CreateTripPage() {
     const displayName = resolveCaptainName(nameOverride);
     if (!displayName) {
       setBrief(activeBrief);
-      setStep("name_gate");
+      // Name is collected on the brief card or login gate (no separate step).
+      setStep(isAuthenticated ? "brief" : "login_gate");
       return;
     }
-    if (!isAuthenticated) {
+    const authed = opts?.authenticated === true || isAuthenticated;
+    if (!authed) {
       persistDraft("create_trip", {
         brief: activeBrief,
         captainName: displayName,
         reachedBrief: true,
       });
+      authResumeHandled.current = false;
       setBeat(0);
       setStep("login_gate");
       return;
@@ -558,7 +601,13 @@ export default function CreateTripPage() {
 
   async function onApproveAndSearch() {
     if (!brief || drafting) return;
-    enterTripGate(brief);
+    const name = resolveCaptainName();
+    if (!name) {
+      // Keep them on the card with the name field visible.
+      setStep("brief");
+      return;
+    }
+    enterTripGate(brief, name);
   }
 
   function applyDraftToUi(draft: {
@@ -586,7 +635,8 @@ export default function CreateTripPage() {
 
   // Restore cached intake after session resolves.
   // Signed-out return: peek chat + trip card only (no provider/create fetches).
-  // Signed-in return: consume and finish create when the draft asked for it.
+  // Signed-in return (OTP in-place OR confirm-link new tab via localStorage):
+  // one place starts creation exactly once when authenticated.
   useEffect(() => {
     if (sessionPending) return;
 
@@ -605,9 +655,28 @@ export default function CreateTripPage() {
       return;
     }
 
+    // In-place OTP path: createAfterAuthRef is set from onAuthenticated.
+    const queued = createAfterAuthRef.current;
+    if (queued) {
+      createAfterAuthRef.current = null;
+      authResumeHandled.current = true;
+      clearPendingCreateDraft();
+      if (queued.name) setCaptainName(queued.name);
+      void finishCreateTrip(queued.brief, queued.name, {
+        authenticated: true,
+      });
+      return;
+    }
+
     if (authResumeHandled.current) return;
     authResumeHandled.current = true;
 
+    const sessionName = sessionNamePrefill();
+    if (sessionName && !isUsableCaptainName(captainName)) {
+      setCaptainName(sessionName);
+    }
+
+    // Confirm-link / new-tab path: draft mirrored in localStorage.
     const resume = consumePendingCreateDraft();
     if (!resume) return;
 
@@ -616,13 +685,25 @@ export default function CreateTripPage() {
       applyDraftToUi(resume.draft);
     }
 
-    if (resume.shouldCreateTrip && resume.draft.brief) {
-      const name = resume.draft.captainName?.trim() || resolveCaptainName();
-      if (!name) {
-        setStep("name_gate");
-        return;
-      }
-      void finishCreateTrip(resume.draft.brief, name);
+    const auto = shouldAutoCreateAfterAuth({
+      isAuthenticated: true,
+      resumeAction: resume.draft.resumeAction,
+      hasBrief: Boolean(resume.draft.brief),
+      captainName: resume.draft.captainName || captainName,
+      sessionName: session?.user?.name,
+    });
+
+    if (auto.create && resume.draft.brief) {
+      if (auto.captainName) setCaptainName(auto.captainName);
+      void finishCreateTrip(resume.draft.brief, auto.captainName, {
+        authenticated: true,
+      });
+      return;
+    }
+
+    if (auto.needName && resume.draft.brief) {
+      setBrief(resume.draft.brief);
+      setStep("login_gate");
       return;
     }
 
@@ -651,10 +732,6 @@ export default function CreateTripPage() {
           className="mb-4 self-start text-[15px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
           onClick={() => {
             if (step === "login_gate") {
-              setStep(captainName.trim() ? "brief" : "name_gate");
-              return;
-            }
-            if (step === "name_gate") {
               setStep("brief");
               return;
             }
@@ -800,34 +877,13 @@ export default function CreateTripPage() {
             ) : null}
             <TripBriefApprovalCard
               brief={brief}
+              captainName={captainName || sessionNamePrefill()}
+              onCaptainNameChange={setCaptainName}
+              showNameField={!resolveCaptainName()}
               onApprove={() => void onApproveAndSearch()}
               onKeepTweaking={() => setStep("chat")}
             />
           </motion.div>
-        )}
-
-        {step === "name_gate" && (
-          <CreateCaptainNameGate
-            initialName={captainName || sessionNamePrefill()}
-            onSubmit={(name) => {
-              setCaptainName(name);
-              persistDraft("create_trip", {
-                captainName: name,
-                reachedBrief: true,
-              });
-              if (!isAuthenticated) {
-                setBeat(0);
-                setStep("login_gate");
-                return;
-              }
-              if (!brief) {
-                setStep("brief");
-                return;
-              }
-              void finishCreateTrip(brief, name);
-            }}
-            onDismiss={() => setStep("brief")}
-          />
         )}
 
         {step === "login_gate" && (
@@ -836,26 +892,36 @@ export default function CreateTripPage() {
               LOGIN_THINKING_BEATS[beat] || "Travis is thinking…"
             }
             resumeAction="create_trip"
-            onAuthenticated={() => {
+            captainName={captainName || sessionNamePrefill()}
+            onCaptainNameChange={setCaptainName}
+            requireName={!resolveCaptainName()}
+            onAuthenticated={(payload) => {
+              // Do NOT call finishCreateTrip here: isAuthenticated may still be
+              // false in this render. Queue create for the session effect.
               if (!brief) {
                 setStep("brief");
                 return;
               }
-              const name = resolveCaptainName();
+              const name = pickCaptainName({
+                captainName: payload?.captainName || captainName,
+                sessionName: session?.user?.name,
+              });
               if (!name) {
-                setStep("name_gate");
+                setStep("login_gate");
                 return;
               }
+              setCaptainName(name);
               persistDraft("create_trip", {
+                brief,
                 captainName: name,
                 reachedBrief: true,
               });
-              // Fetches start only now (brief persist, then one provider search).
-              void finishCreateTrip(brief, name);
+              createAfterAuthRef.current = { brief, name };
+              authResumeHandled.current = false;
+              setBeat(0);
+              setStep("searching");
             }}
-            onDismiss={() =>
-              setStep(captainName.trim() ? "brief" : "name_gate")
-            }
+            onDismiss={() => setStep("brief")}
           />
         )}
 

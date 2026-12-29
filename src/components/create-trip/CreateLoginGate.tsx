@@ -15,10 +15,19 @@ type Props = {
   /** Shown under the thinking beat while the gate is up. */
   thinkingLabel?: string;
   resumeAction: PendingCreateResumeAction;
-  /** Called after a successful in-place OTP verify (session ready). */
-  onAuthenticated: () => void;
+  /**
+   * Called after a successful in-place OTP verify.
+   * Parent must wait for the authenticated session effect to start create
+   * (do not call create while isAuthenticated is still false).
+   */
+  onAuthenticated: (payload?: { captainName?: string }) => void;
   /** Optional dismiss when the traveler wants to keep browsing the brief. */
   onDismiss?: () => void;
+  /** Captain name when collected on this gate (no separate name step). */
+  captainName?: string;
+  onCaptainNameChange?: (name: string) => void;
+  /** Ask for a name here when the brief card did not capture one. */
+  requireName?: boolean;
 };
 
 /**
@@ -30,6 +39,9 @@ export function CreateLoginGate({
   resumeAction,
   onAuthenticated,
   onDismiss,
+  captainName = "",
+  onCaptainNameChange,
+  requireName = false,
 }: Props) {
   const reduceMotion = useReducedMotion();
   const [step, setStep] = useState<"email" | "otp">("email");
@@ -39,6 +51,10 @@ export function CreateLoginGate({
   const [note, setNote] = useState<string | null>(null);
 
   const authHref = createAuthHref({ resume: resumeAction });
+
+  function resolvedName(): string {
+    return captainName.trim().replace(/\s+/g, " ");
+  }
 
   async function sendCode(e: FormEvent) {
     e.preventDefault();
@@ -76,6 +92,13 @@ export function CreateLoginGate({
       setNote("Enter the 6-digit code.");
       return;
     }
+    if (requireName) {
+      const name = resolvedName();
+      if (name.length < 2 || /^(captain|leader|user|guest|traveler|me)$/i.test(name)) {
+        setNote("Add your first name so the crew knows the Captain.");
+        return;
+      }
+    }
     setBusy(true);
     setNote(null);
     try {
@@ -92,7 +115,16 @@ export function CreateLoginGate({
       } catch {
         /* best-effort claim */
       }
-      onAuthenticated();
+      // Persist create_trip draft + queue BEFORE refreshing session, so the
+      // parent auth effect can start create once isAuthenticated flips.
+      onAuthenticated({
+        captainName: requireName ? resolvedName() : resolvedName() || undefined,
+      });
+      try {
+        await authClient.getSession();
+      } catch {
+        /* parent effect still retries once session propagates */
+      }
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Could not verify code.");
     } finally {
@@ -143,6 +175,17 @@ export function CreateLoginGate({
 
         {step === "email" ? (
           <form className="mt-5 space-y-3" onSubmit={(e) => void sendCode(e)}>
+            {requireName ? (
+              <input
+                className="h-12 w-full rounded-2xl border border-[var(--border)] bg-[var(--background)] px-4 text-[15px] outline-none ring-[var(--foreground)] focus:ring-2"
+                value={captainName}
+                onChange={(e) => onCaptainNameChange?.(e.target.value)}
+                placeholder="Captain first name"
+                autoComplete="given-name"
+                autoFocus
+                required
+              />
+            ) : null}
             <input
               className="h-12 w-full rounded-2xl border border-[var(--border)] bg-[var(--background)] px-4 text-[15px] outline-none ring-[var(--foreground)] focus:ring-2"
               value={email}
@@ -150,7 +193,7 @@ export function CreateLoginGate({
               placeholder="you@email.com"
               type="email"
               autoComplete="email"
-              autoFocus
+              autoFocus={!requireName}
               required
             />
             <button
