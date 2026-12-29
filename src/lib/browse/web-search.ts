@@ -67,7 +67,7 @@ export function pageMentionsDestination(
   );
 }
 
-/** Reject bare homepages and global rank lists with no destination context. */
+/** Reject bare homepages and global rank lists with no destination in the URL. */
 export function isDestinationGuidePage(
   url: string,
   destination: string,
@@ -81,25 +81,29 @@ export function isDestinationGuidePage(
     return false;
   }
   const path = parsed.pathname.replace(/\/+$/, "") || "/";
+  const city = (destination.split(",")[0]?.trim() || destination).toLowerCase();
+  const slug = citySlug(city);
+  const urlHay = `${parsed.pathname} ${parsed.search}`.toLowerCase();
+  const urlHasCity =
+    Boolean(city) &&
+    (urlHay.includes(slug) ||
+      urlHay.includes(city) ||
+      urlHay.includes(city.replace(/\s+/g, "")));
+
   // Global World's 50 Best list pages are not city guides.
   if (/theworlds50best\.com/i.test(parsed.hostname)) {
     if (/\/list\/1-50|\/list\/51-100/i.test(path)) return false;
-    if (path === "/" || path === "/discovery") {
-      return pageMentionsDestination(
-        { url, title, snippet },
-        destination,
-      );
-    }
   }
-  // Bare domain roots (macarfi.com/, eater.com/) are not destination pages.
-  if (path === "/" || path === "") {
-    return pageMentionsDestination({ url, title, snippet }, destination);
-  }
-  // Search pages need the destination in the query string.
-  if (/\/search\/?$/i.test(path) || parsed.search.includes("q=")) {
-    return pageMentionsDestination({ url, title, snippet }, destination);
-  }
-  return pageMentionsDestination({ url, title, snippet }, destination);
+  // Bare domain roots are never destination pages.
+  if (path === "/" || path === "") return false;
+  // National ceremony / awards pages without the city in the URL are out.
+  if (/michelin\.com/i.test(parsed.hostname) && !urlHasCity) return false;
+  // Time Out / Conde Nast / Monocle / Eater / Infatuation: city must appear in URL.
+  if (!urlHasCity) return false;
+  // Title/snippet can reinforce, but URL city is required.
+  return (
+    pageMentionsDestination({ url, title, snippet }, destination) || urlHasCity
+  );
 }
 
 function toHit(url: string, title: string, snippet?: string): WebSearchHit | null {

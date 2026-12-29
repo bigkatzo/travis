@@ -94,6 +94,24 @@ describe("isDestinationGuidePage", () => {
       ),
     ).toBe(true);
     expect(isDestinationGuidePage("https://macarfi.com/", "Madrid")).toBe(false);
+    expect(
+      isDestinationGuidePage(
+        "https://www.timeout.com/things-to-do/best-cities-in-the-world",
+        "Madrid",
+      ),
+    ).toBe(false);
+    expect(
+      isDestinationGuidePage(
+        "https://guide.michelin.com/es/es/articulo/michelin-guide-ceremony/nuevos-bib-gourmand-espana-2027",
+        "Madrid",
+      ),
+    ).toBe(false);
+    expect(
+      isDestinationGuidePage(
+        "https://www.timeout.com/madrid/things-to-do",
+        "Madrid",
+      ),
+    ).toBe(true);
   });
 });
 
