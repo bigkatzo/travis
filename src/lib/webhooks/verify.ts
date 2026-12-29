@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import type { TravisDb } from "@/db";
 import { schema } from "@/db";
 
-export type WebhookProvider = "stripe" | "duffel" | "nuitee";
+export type WebhookProvider = "stripe" | "duffel" | "nuitee" | "whatsapp";
 
 /** Default replay window for timestamped signatures (Duffel-style). */
 export const DEFAULT_WEBHOOK_TOLERANCE_SECONDS = 300;

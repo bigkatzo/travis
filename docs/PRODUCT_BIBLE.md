@@ -398,6 +398,8 @@ Travis lives inside the group chat where decisions already happen.
 - Chat-native actions and shared conversational widgets (dates, group size, stay style, interest chips) so Create Trip and Travis chat feel like one continuous conversation.
 - Permanent membership before, during, and across trips: the group keeps Travis for the next dinner and the next reunion.
 
+**Day-1 thin member (shipped):** WhatsApp Cloud API webhook at `GET|POST /api/whatsapp` (env-gated). Attributes by phone, binds chat → trip via `channel_bindings`, keeps a short trip memory, and replies in Travis voice with core actions only: drop `/t/<slug>`, drop votes (`?tab=votes`), log Tab expenses (`paid 120 dinner`), and answer quick trip questions. Groups stay plain text + links (no interactive buttons; max 8 participants). Setup: `docs/whatsapp/CLOUD_API.md`.
+
 ### 5.5 iOS Native Surfaces (Widgets, Live Activities & 1-Tap Real-World Launcher)
 
 On an active trip, Travis is not only a destination app; it is a **1-tap launcher to the real world** that gets out of the way.

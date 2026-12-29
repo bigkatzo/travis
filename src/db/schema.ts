@@ -186,6 +186,14 @@ export const webhookProvider = pgEnum("webhook_provider", [
   "stripe",
   "duffel",
   "nuitee",
+  "whatsapp",
+]);
+
+/** External chat platforms that can bind to a canonical trip. */
+export const channelPlatform = pgEnum("channel_platform", [
+  "whatsapp",
+  "telegram",
+  "imessage",
 ]);
 
 export const webhookEventStatus = pgEnum("webhook_event_status", [
@@ -412,6 +420,39 @@ export const tripMembers = pgTable(
     index("trip_members_phone_number_idx").on(t.phoneNumber),
     check("trip_members_party_size_range", sql`${t.partySize} between 1 and 50`),
     denyClientAccess("trip_members"),
+  ],
+);
+
+/**
+ * Maps an external chat thread (WhatsApp group / 1:1, Telegram, iMessage)
+ * onto a canonical trip. Unique on (platform, external_chat_id).
+ * See docs/architecture-schema.md § Channel bindings.
+ */
+export const channelBindings = pgTable(
+  "channel_bindings",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    platform: channelPlatform("platform").notNull(),
+    /** Provider thread / chat id (WhatsApp group id or wa_id for 1:1). */
+    externalChatId: text("external_chat_id").notNull(),
+    tripId: tripRef(),
+    /** Denormalized public slug for fast /t link drops without a join. */
+    tripSlug: text("trip_slug").notNull(),
+    boundByMemberId: uuid("bound_by_member_id").references(() => tripMembers.id, {
+      onDelete: "set null",
+    }),
+    /** True when external_chat_id is a WhatsApp / Telegram group. */
+    isGroup: boolean("is_group").notNull().default(false),
+    metadata: jsonObject("metadata").notNull().default({}),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("channel_bindings_platform_external_uidx").on(
+      t.platform,
+      t.externalChatId,
+    ),
+    index("channel_bindings_trip_id_idx").on(t.tripId),
+    denyClientAccess("channel_bindings"),
   ],
 );
 
