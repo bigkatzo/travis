@@ -179,6 +179,58 @@ describe("pending create draft persistence + resume", () => {
     expect(window.localStorage.getItem(PENDING_CREATE_DRAFT_KEY)).toBeNull();
   });
 
+  it("confirm-link new tab resumes create_trip from localStorage alone", () => {
+    const profile = createEmptyTripProfile();
+    profile.destination = "Madrid";
+    const draft = buildPendingCreateDraft({
+      messages: [
+        { role: "user", content: "Build my Madrid trip" },
+        { role: "assistant", content: "Locking stays and the day plan." },
+      ],
+      profile,
+      brief: {
+        title: "Madrid wedding",
+        route: "TLV → MAD",
+        datesLabel: "Late May 2027",
+        flexibilityLabel: "±2 days",
+        travelersLabel: "7 travelers",
+        roomsLabel: "shared villa",
+        vibePurpose: "wedding",
+        stayStyle: "Malasaña",
+        preferredArea: "Malasaña",
+        budgetCurrency: "EUR",
+        activities: ["tapas"],
+        origin: "Tel Aviv",
+        destination: "Madrid",
+        travelerCount: 7,
+        couples: 1,
+        solos: 0,
+        flexibilityDays: 2,
+        currency: "EUR",
+        summary: "Madrid wedding for 7",
+        profile,
+      },
+      captainName: "Arik",
+      resumeAction: "create_trip",
+      reachedBrief: true,
+    });
+    // Simulate a confirm-link opening in a fresh tab: sessionStorage empty,
+    // localStorage still holds the mirrored draft.
+    window.localStorage.setItem(PENDING_CREATE_DRAFT_KEY, JSON.stringify(draft));
+    expect(window.sessionStorage.getItem(PENDING_CREATE_DRAFT_KEY)).toBeNull();
+
+    const peeked = peekPendingCreateDraft();
+    expect(peeked?.shouldCreateTrip).toBe(true);
+    expect(peeked?.draft.captainName).toBe("Arik");
+    expect(peeked?.draft.brief?.preferredArea).toBe("Malasaña");
+    expect(peeked?.draft.reachedBrief).toBe(true);
+
+    const consumed = consumePendingCreateDraft();
+    expect(consumed?.shouldCreateTrip).toBe(true);
+    expect(consumed?.draft.brief?.destination).toBe("Madrid");
+    expect(window.localStorage.getItem(PENDING_CREATE_DRAFT_KEY)).toBeNull();
+  });
+
   it("keeps a brief without reachedBrief so resume can stay in chat", () => {
     savePendingCreateDraft(
       buildPendingCreateDraft({

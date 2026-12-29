@@ -7,6 +7,11 @@ type Props = {
   onApprove: () => void;
   onKeepTweaking: () => void;
   approving?: boolean;
+  /** Captain name collected on the card (no separate name step). */
+  captainName?: string;
+  onCaptainNameChange?: (name: string) => void;
+  /** Show the name field when we do not already have a usable name. */
+  showNameField?: boolean;
 };
 
 function Row({ label, value }: { label: string; value: string }) {
@@ -28,6 +33,9 @@ export function TripBriefApprovalCard({
   onApprove,
   onKeepTweaking,
   approving,
+  captainName = "",
+  onCaptainNameChange,
+  showNameField = false,
 }: Props) {
   const activities =
     brief.activities.length > 0 ? brief.activities.join(", ") : "";
@@ -61,6 +69,21 @@ export function TripBriefApprovalCard({
           ) : null}
         </div>
       </div>
+
+      {showNameField ? (
+        <label className="block space-y-1.5">
+          <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">
+            Captain name
+          </span>
+          <input
+            className="h-12 w-full rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 text-[15px] outline-none ring-[var(--foreground)] focus:ring-2"
+            value={captainName}
+            onChange={(e) => onCaptainNameChange?.(e.target.value)}
+            placeholder="Your first name"
+            autoComplete="given-name"
+          />
+        </label>
+      ) : null}
 
       <div className="flex flex-col gap-2.5">
         <button

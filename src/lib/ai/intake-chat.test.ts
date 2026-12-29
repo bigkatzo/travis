@@ -312,8 +312,13 @@ describe("readyForApproval gating", () => {
       },
       attendees: { couples: 3, solos: 1, travelerCount: 7, childrenAges: [] },
       purpose: "wedding",
+      occasion: "wedding",
       vibe: "culture_and_design",
       stayStyle: "boutique_hotel",
+      preferredArea: "Malasaña",
+      budget: { currency: "EUR", perPerson: 250, tier: "smart_saver" },
+      splurgeFocus: "food",
+      dailyRhythm: "late_nights",
       activities: ["group dinners", "Toledo day trip"],
     });
     const brief = buildTripBrief(profile);
@@ -323,6 +328,11 @@ describe("readyForApproval gating", () => {
     const message = tripBriefToSearchMessage(brief);
     expect(message).toMatch(/Tel Aviv to Madrid/);
     expect(message).toMatch(/2027-05-26/);
+    expect(message).toMatch(/wedding/i);
+    expect(message).toMatch(/Malasaña|Malasana/i);
+    expect(message).toMatch(/250|smart saver|EUR/i);
+    expect(message).toMatch(/splurge on food/i);
+    expect(message).toMatch(/late nights rhythm|late_nights/i);
   });
 
   it("multi-turn local intake soft-proposes only after people juice, then dives in", async () => {

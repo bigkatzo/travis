@@ -95,7 +95,15 @@ export type RoleTelemetry = {
 
 /** Ordered model chain for a role. */
 export function modelsForRole(role: TravisModelRole): string[] {
-  return [...TRAVIS_MODEL_ROLES[role].models];
+  const defaults = [...TRAVIS_MODEL_ROLES[role].models];
+  // Preview / local bakeoff: pin a primary voice model without redeploying the chain.
+  if (role === "voice") {
+    const pinned = process.env.TRAVIS_VOICE_MODEL?.trim();
+    if (pinned) {
+      return [pinned, ...defaults.filter((m) => m !== pinned)];
+    }
+  }
+  return defaults;
 }
 
 export function timeoutForRole(role: TravisModelRole): number {

@@ -914,6 +914,16 @@ export function tripBriefToSearchMessage(brief: TripBrief): string {
   if (brief.profile.discoveryStyle) {
     bits.push(`${brief.profile.discoveryStyle} discovery`);
   }
+  const occasion = String(
+    brief.profile.occasion || brief.profile.purpose || "",
+  )
+    .replace(/_/g, " ")
+    .trim();
+  if (occasion) bits.push(occasion);
+  if (brief.preferredArea) bits.push(`base ${brief.preferredArea}`);
+  else if (brief.profile.preferredArea) {
+    bits.push(`base ${brief.profile.preferredArea}`);
+  }
   if (brief.profile.stayStyle) bits.push(String(brief.profile.stayStyle).replace(/_/g, " "));
   if (brief.profile.stayDynamic) {
     bits.push(String(brief.profile.stayDynamic).replace(/_/g, " "));
@@ -928,6 +938,25 @@ export function tripBriefToSearchMessage(brief: TripBrief): string {
   }
   if (brief.profile.spendingStyle) {
     bits.push(String(brief.profile.spendingStyle).replace(/_/g, " "));
+  }
+  if (brief.profile.budget?.perPerson) {
+    bits.push(`~${brief.currency || "USD"} ${brief.profile.budget.perPerson}/person`);
+  } else if (brief.profile.budget?.total) {
+    bits.push(`~${brief.currency || "USD"} ${brief.profile.budget.total} total`);
+  } else if (brief.profile.budget?.tier) {
+    bits.push(`${String(brief.profile.budget.tier).replace(/_/g, " ")} budget`);
+  } else if (brief.budgetCurrency && brief.budgetCurrency !== "Budget TBD") {
+    bits.push(brief.budgetCurrency);
+  }
+  if (brief.splurgeFocus || brief.profile.splurgeFocus) {
+    bits.push(
+      `splurge on ${String(brief.splurgeFocus || brief.profile.splurgeFocus).replace(/_/g, " ")}`,
+    );
+  }
+  if (brief.dailyRhythm || brief.profile.dailyRhythm) {
+    bits.push(
+      `${String(brief.dailyRhythm || brief.profile.dailyRhythm).replace(/_/g, " ")} rhythm`,
+    );
   }
   if (brief.profile.vibe) bits.push(String(brief.profile.vibe).replace(/_/g, " "));
   if (brief.activities.length) bits.push(brief.activities.join(", "));

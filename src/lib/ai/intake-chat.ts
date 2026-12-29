@@ -2519,15 +2519,15 @@ function applyHardClose(input: {
       input.request.messages,
     );
     const llmReply = input.assistantMessage?.trim() || "";
+    // Card only when the voice model flagged aha AND delivered a synthesis with a proposal.
+    // Never auto-AHA on an echo or city+"trip" statement.
     const synthesisReady =
-      looksLikeAhaSynthesis(llmReply) ||
-      (voiceAha && looksLikeGroupSynthesis(llmReply, input.profile));
+      voiceAha &&
+      (looksLikeAhaSynthesis(llmReply) ||
+        looksLikeGroupSynthesis(llmReply, input.profile));
 
-    // Trip card only when the voice reply is an actual AHA synthesis.
-    // A voice aha flag alone is not enough. Never a follow-up question.
-    if (softPropose && (synthesisReady || !input.assistantMessage)) {
+    if (softPropose && synthesisReady) {
       const propose =
-        synthesisReady &&
         !/budget-af|smart saver|luxury only|flying from nyc|ski weekend/i.test(
           llmReply,
         )
