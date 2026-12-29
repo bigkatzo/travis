@@ -505,10 +505,39 @@ export type RankedFlightBuckets = {
   best_refundable_value: NormalizedFlightOffer[];
 };
 
+/** Ranked stay with a short "why this pick" from real ranking signals. */
+export type RankedStayOption = NormalizedStayOption & {
+  whyThisPick?: string;
+};
+
 export type RankedStayBuckets = {
-  best_overall: NormalizedStayOption[];
-  cheapest: NormalizedStayOption[];
-  best_refundable_value: NormalizedStayOption[];
+  best_overall: RankedStayOption[];
+  cheapest: RankedStayOption[];
+  best_refundable_value: RankedStayOption[];
+};
+
+/** Real signals used to rank stays. No invented metrics. */
+export type StayRankContext = {
+  preferredNeighborhoods?: string[];
+  preferredAreaLabel?: string;
+  /** Coordinates for preferred area / venue / anchor events. */
+  locationAnchors?: Array<{
+    label?: string;
+    latitude: number;
+    longitude: number;
+  }>;
+  /** Trip center from destination or average of pins. */
+  tripCenter?: { latitude: number; longitude: number } | null;
+  userRecommendations?: string[];
+  /** Archetype id (friends_weekend, bachelor_bachelorette, …). */
+  archetype?: string;
+  /** Free-text stay strategy from the archetype playbook. */
+  stayStrategy?: string;
+  roomsNeeded?: number;
+  travelers?: number;
+  couples?: number;
+  stayDynamic?: string;
+  refundablePreference?: "required" | "prefer" | "any";
 };
 
 function flightTotal(offer: NormalizedFlightOffer): number {
@@ -554,13 +583,250 @@ function stayFlexScore(stay: NormalizedStayOption): number {
   return 0.3;
 }
 
-function stayQualityScore(stay: NormalizedStayOption): number {
+/**
+ * Weak tie-break only: provider guest rating + stars must never dominate.
+ * Kept as a tiny nudge when curation/location/price already agree.
+ */
+function stayRatingTieBreak(stay: NormalizedStayOption): number {
   const rating = typeof stay.rating === "number" ? stay.rating / 10 : 0.5;
   const stars =
     typeof stay.starRating === "number" && stay.starRating > 0
       ? stay.starRating / 5
       : 0.5;
-  return rating * 0.7 + stars * 0.3;
+  return rating * 0.6 + stars * 0.4;
+}
+
+function haversineKm(
+  a: { latitude: number; longitude: number },
+  b: { latitude: number; longitude: number },
+): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(b.latitude - a.latitude);
+  const dLon = toRad(b.longitude - a.longitude);
+  const lat1 = toRad(a.latitude);
+  const lat2 = toRad(b.latitude);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function stayHaystack(stay: NormalizedStayOption): string {
+  return [stay.name, stay.address, stay.city]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
+
+function stayFriendPickScore(
+  stay: NormalizedStayOption,
+  recs: string[] = [],
+): { score: number; reason?: string } {
+  if (!recs.length) return { score: 0 };
+  const hay = stayHaystack(stay);
+  for (const rec of recs) {
+    const needle = rec.trim().toLowerCase();
+    if (!needle) continue;
+    if (hay.includes(needle) || needle.includes((stay.name || "").toLowerCase().slice(0, 14))) {
+      return { score: 1, reason: `friend pick: ${rec.trim()}` };
+    }
+  }
+  return { score: 0 };
+}
+
+function stayPreferredAreaScore(
+  stay: NormalizedStayOption,
+  ctx: StayRankContext,
+): { score: number; reason?: string } {
+  const labels = [
+    ctx.preferredAreaLabel,
+    ...(ctx.preferredNeighborhoods || []),
+  ]
+    .map((s) => String(s || "").trim())
+    .filter(Boolean);
+  if (!labels.length) return { score: 0 };
+  const hay = stayHaystack(stay);
+  for (const label of labels) {
+    if (hay.includes(label.toLowerCase())) {
+      return { score: 1, reason: `in ${label}` };
+    }
+  }
+  return { score: 0 };
+}
+
+/**
+ * Neighborhood fit from real coordinates: distance to preferred area /
+ * anchor events / trip center. No hardcoded constant.
+ */
+function stayLocationScore(
+  stay: NormalizedStayOption,
+  ctx: StayRankContext,
+): { score: number; reason?: string; km?: number } {
+  if (
+    typeof stay.latitude !== "number" ||
+    typeof stay.longitude !== "number" ||
+    !Number.isFinite(stay.latitude) ||
+    !Number.isFinite(stay.longitude)
+  ) {
+    return { score: 0.35 };
+  }
+  const points: Array<{ label?: string; latitude: number; longitude: number }> =
+    [...(ctx.locationAnchors || [])];
+  if (
+    ctx.tripCenter &&
+    Number.isFinite(ctx.tripCenter.latitude) &&
+    Number.isFinite(ctx.tripCenter.longitude)
+  ) {
+    points.push({
+      label: "trip center",
+      latitude: ctx.tripCenter.latitude,
+      longitude: ctx.tripCenter.longitude,
+    });
+  }
+  if (!points.length) return { score: 0.45 };
+
+  let bestKm = Number.POSITIVE_INFINITY;
+  let bestLabel = "";
+  for (const p of points) {
+    const km = haversineKm(
+      { latitude: stay.latitude, longitude: stay.longitude },
+      p,
+    );
+    if (km < bestKm) {
+      bestKm = km;
+      bestLabel = p.label || "";
+    }
+  }
+  // ~1km => 0.75, ~3km => 0.5, far => approaches 0.
+  const score = 1 / (1 + bestKm / 3);
+  const reason =
+    bestLabel && bestKm < 8
+      ? bestLabel === "trip center"
+        ? "near the trip center"
+        : `near ${bestLabel}`
+      : undefined;
+  return { score, reason, km: bestKm };
+}
+
+function stayArchetypeFit(
+  stay: NormalizedStayOption,
+  ctx: StayRankContext,
+): { score: number; reason?: string } {
+  const hay = stayHaystack(stay);
+  const strategy = String(ctx.stayStrategy || "").toLowerCase();
+  const archetype = String(ctx.archetype || "").toLowerCase();
+  const dynamic = String(ctx.stayDynamic || "").toLowerCase();
+
+  const looksVilla = /villa|house|chalet|apartment|apart\.|entire|home|residence/.test(
+    hay,
+  );
+  const looksBoutique = /boutique|design|suite|adults.?only|ryokan/.test(hay);
+  const looksHostel = /hostel|dorm|backpack/.test(hay);
+  const looksHotel = /hotel|resort|inn|lodge/.test(hay);
+  const looksSki = /ski|chalet|lodge|slopeside|mountain/.test(hay);
+
+  if (
+    (archetype.includes("bachelor") ||
+      archetype.includes("friends") ||
+      dynamic.includes("villa") ||
+      /villa|shared|common space|one roof/.test(strategy)) &&
+    looksVilla
+  ) {
+    return { score: 1, reason: "shared villa fit for the crew" };
+  }
+  if (
+    (archetype.includes("honeymoon") ||
+      archetype.includes("romance") ||
+      /boutique|suite|quiet|adults/.test(strategy)) &&
+    looksBoutique
+  ) {
+    return { score: 1, reason: "boutique/privacy fit" };
+  }
+  if (
+    (archetype.includes("ski") || /ski|slopeside|chalet/.test(strategy)) &&
+    looksSki
+  ) {
+    return { score: 1, reason: "ski-base fit" };
+  }
+  if (
+    (archetype.includes("party") || archetype.includes("nightlife")) &&
+    (looksVilla || /centro|downtown|night|scene/.test(hay))
+  ) {
+    return { score: 0.8, reason: "near the night energy" };
+  }
+  if (
+    (archetype.includes("family") || /family|connecting|suite/.test(strategy)) &&
+    (looksHotel || /suite|family|apartment/.test(hay))
+  ) {
+    return { score: 0.8, reason: "family rooming fit" };
+  }
+  if (looksHostel && (archetype.includes("honeymoon") || archetype.includes("family"))) {
+    return { score: 0, reason: undefined };
+  }
+  if (looksBoutique || looksVilla) return { score: 0.45 };
+  if (looksHotel) return { score: 0.4 };
+  return { score: 0.35 };
+}
+
+function stayRoomingFit(
+  stay: NormalizedStayOption,
+  ctx: StayRankContext,
+): { score: number; reason?: string } {
+  const rooms = Math.max(1, ctx.roomsNeeded || 1);
+  const travelers = Math.max(1, ctx.travelers || 1);
+  const couples = Math.max(0, ctx.couples || 0);
+  const hay = stayHaystack(stay);
+  const looksMulti =
+    /villa|house|apartment|apart\.|residence|entire|3.?bed|4.?bed|5.?bed|multi/.test(
+      hay,
+    );
+  const looksPrivateRoom = /suite|double|king|private room|boutique/.test(hay);
+
+  if (rooms >= 3 || travelers >= 6) {
+    if (looksMulti) {
+      return { score: 1, reason: `fits ${rooms} rooms / group base` };
+    }
+    return { score: 0.35 };
+  }
+  if (couples >= 2 && looksMulti) {
+    return { score: 0.9, reason: "private rooms for couples" };
+  }
+  if (couples >= 1 && looksPrivateRoom) {
+    return { score: 0.7, reason: "couple rooming fit" };
+  }
+  if (rooms === 1 && looksPrivateRoom) return { score: 0.65 };
+  return { score: 0.4 };
+}
+
+function stayFlexFit(
+  stay: NormalizedStayOption,
+  preference: StayRankContext["refundablePreference"] = "prefer",
+): { score: number; reason?: string } {
+  const base = stayFlexScore(stay);
+  const hasRfn = stay.rates.some(
+    (r) => r.cancellationPolicies.refundableTag === "RFN",
+  );
+  if (preference === "required") {
+    return hasRfn
+      ? { score: 1, reason: "refundable rate" }
+      : { score: 0 };
+  }
+  if (preference === "prefer" && hasRfn) {
+    return { score: Math.max(base, 0.85), reason: "flexible cancel" };
+  }
+  return { score: base, reason: hasRfn ? "flexible cancel" : undefined };
+}
+
+function buildStayWhy(signals: Array<{ weight: number; reason?: string }>): string {
+  const ranked = signals
+    .filter((s) => s.reason && s.weight > 0.15)
+    .sort((a, b) => b.weight - a.weight)
+    .slice(0, 2)
+    .map((s) => s.reason!);
+  if (!ranked.length) return "solid group fit on price and place";
+  if (ranked.length === 1) return ranked[0]!;
+  return `${ranked[0]}; ${ranked[1]}`;
 }
 
 export function rankFlightOffers(
@@ -638,7 +904,15 @@ export function rankFlightOffers(
   return { best_overall, cheapest, fastest_nonstop, best_refundable_value };
 }
 
-export function rankStayOptions(stays: NormalizedStayOption[]): RankedStayBuckets {
+/**
+ * Rank stays for THIS group. Provider guest rating / stars are a weak tie-break
+ * only. Location comes from real coordinates vs preferred area / anchors /
+ * trip center. Friend picks, archetype stay strategy, rooming, and flex boost.
+ */
+export function rankStayOptions(
+  stays: NormalizedStayOption[],
+  context: StayRankContext = {},
+): RankedStayBuckets {
   const pool = stays.filter((s) => s.hotelId && stayCheapestTotal(s) < Infinity);
   if (pool.length === 0) {
     return { best_overall: [], cheapest: [], best_refundable_value: [] };
@@ -652,21 +926,53 @@ export function rankStayOptions(stays: NormalizedStayOption[]): RankedStayBucket
   const scored = pool.map((stay) => {
     const price = stayCheapestTotal(stay);
     const priceScore = 1 - (price - minPrice) / priceRange;
-    const quality = stayQualityScore(stay);
-    const flex = stayFlexScore(stay);
-    const location = 0.7;
+    const friend = stayFriendPickScore(stay, context.userRecommendations);
+    const areaName = stayPreferredAreaScore(stay, context);
+    const location = stayLocationScore(stay, context);
+    const archetype = stayArchetypeFit(stay, context);
+    const rooming = stayRoomingFit(stay, context);
+    const flex = stayFlexFit(stay, context.refundablePreference);
+    // Weak tie-break only (~3% of overall).
+    const ratingTie = stayRatingTieBreak(stay);
+
+    const curationFit =
+      0.4 * friend.score +
+      0.25 * areaName.score +
+      0.2 * archetype.score +
+      0.15 * rooming.score;
+
     const overall =
-      0.4 * priceScore + 0.25 * quality + 0.2 * location + 0.15 * flex;
-    return { stay, overall, price };
+      0.3 * priceScore +
+      0.27 * location.score +
+      0.25 * curationFit +
+      0.15 * flex.score +
+      0.03 * ratingTie;
+
+    const whyThisPick = buildStayWhy([
+      { weight: friend.score * 1.2, reason: friend.reason },
+      { weight: areaName.score * 1.0, reason: areaName.reason },
+      { weight: location.score * 0.9, reason: location.reason },
+      { weight: archetype.score * 0.85, reason: archetype.reason },
+      { weight: rooming.score * 0.8, reason: rooming.reason },
+      { weight: flex.score * 0.7, reason: flex.reason },
+    ]);
+
+    const ranked: RankedStayOption = { ...stay, whyThisPick };
+    return { stay: ranked, overall, price, ratingTie };
   });
 
   const best_overall = [...scored]
-    .sort((a, b) => b.overall - a.overall)
+    .sort(
+      (a, b) =>
+        b.overall - a.overall ||
+        b.ratingTie - a.ratingTie ||
+        a.price - b.price,
+    )
     .slice(0, 3)
     .map((s) => s.stay);
 
   const cheapest = [...scored]
-    .sort((a, b) => a.price - b.price)
+    .sort((a, b) => a.price - b.price || b.overall - a.overall)
     .slice(0, 3)
     .map((s) => s.stay);
 
@@ -674,7 +980,7 @@ export function rankStayOptions(stays: NormalizedStayOption[]): RankedStayBucket
     s.stay.rates.some((r) => r.cancellationPolicies.refundableTag === "RFN"),
   );
   const best_refundable_value = [...refundable]
-    .sort((a, b) => a.price - b.price)
+    .sort((a, b) => a.price - b.price || b.overall - a.overall)
     .slice(0, 3)
     .map((s) => s.stay);
 
@@ -876,7 +1182,19 @@ export function applyPlanPatch(
   if (changes.stays) next.stays = { ...next.stays, ...changes.stays };
   if (changes.flights) next.flights = { ...next.flights, ...changes.flights };
   if (changes.activities) {
+    const priorAnchors = next.activities.lockedAnchors || [];
     next.activities = { ...next.activities, ...changes.activities };
+    // C10: Travis / planner refuses to overwrite locked anchors.
+    if (priorAnchors.length) {
+      const incoming = next.activities.lockedAnchors || [];
+      const byKey = new Map<string, (typeof priorAnchors)[number]>();
+      for (const a of [...priorAnchors, ...incoming]) {
+        if (!a?.locked) continue;
+        const key = `${(a.title || "").toLowerCase()}|${a.date || ""}|${a.time || ""}`;
+        byKey.set(key, { ...a, locked: true as const });
+      }
+      next.activities.lockedAnchors = [...byKey.values()];
+    }
   }
   if (changes.budget) next.budget = { ...next.budget, ...changes.budget };
 

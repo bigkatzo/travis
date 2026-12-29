@@ -305,17 +305,21 @@ Honest status. Do not overstate what ships in product code.
 - Off-engine booking handoffs (OpenTable / Resy / TheFork / official site) so gems are not dropped when missing from Nuitee / Duffel / Travala
 - Persona and intake arc that gather people context before curation
 
-**Still missing (future work, not built in this PR)**
+**In progress / partially shipped**
+
+- Stay ranking objective (C1): `rankStayOptions` now demotes provider guest rating / stars to a weak tie-break. It boosts friend picks, preferred area, real coordinate neighborhood fit (preferred area / anchors / trip center), archetype stay strategy, rooming fit, and refundable/flex, and attaches a short `whyThisPick` from those signals. Full multi-signal social consensus is still future work.
+- Live Explore curator / why cards (C2): discoveryTier, editorial cue, source, friend_pick, and booking handoff links persist through `explore-persist` and hydrate into live Explore cards (Madrid-style curators + why text). Empty sections show a Travis rebuild CTA instead of a blank list (C3).
+
+**Still missing (future work)**
 
 - Live ingestion / scrapers or APIs for TikTok, Instagram, and creator feeds (today: catalog + prompt guidance only)
 - Automated multi-signal consensus score that cross-checks the same venue across social + editorial + platforms and demotes single-source hype
-- Stay / activity ranking that stops leaning on OTA guest ratings / star proxies as a primary quality signal (`rankStayOptions` still weights provider rating heavily)
-- Durable cache of verified creator / guide citations attached to each Explore pick in the trip UI
+- Durable cache of verified creator / guide citations attached to each Explore pick beyond the current editorialCue / handoff fields
 - Continuous re-ranking as new independent signals arrive for a destination
 - Travis curation index by country / region / city / geo: identify the best local sources (guides, local creators, editorial lists, downloadable guides and PDFs), ingest and index them in our database so Travis and travelers can query them
 - Multi-engine, multi-geo fare and inventory access as a roadmap item (same route, different engines and geos, so the group sees real availability and price spread)
 
-Ship the persona, intake, and locked-agenda rails first. Build the full cross-reference pipeline as a dedicated product track.
+Ship the persona, intake, locked-agenda, and honest ranking rails first. Build the full cross-reference pipeline as a dedicated product track.
 
 ---
 

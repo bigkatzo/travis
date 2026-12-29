@@ -351,6 +351,101 @@ describe("ranking buckets", () => {
     expect(ranked.cheapest[0]?.hotelId).toBe("lp1");
     expect(ranked.best_refundable_value.length).toBeGreaterThan(0);
     expect(ranked.best_overall.length).toBeGreaterThan(0);
+    expect(ranked.best_overall[0]?.whyThisPick).toBeTruthy();
+  });
+
+  it("demotes OTA rating vs friend pick, area fit, and real location", () => {
+    const stays: NormalizedStayOption[] = [
+      {
+        hotelId: "ota-king",
+        name: "Generic Airport Hotel",
+        address: "Aeropuerto",
+        city: "Madrid",
+        country: "ES",
+        starRating: 5,
+        rating: 9.8,
+        latitude: 40.49,
+        longitude: -3.57,
+        mainPhoto: null,
+        currency: "USD",
+        refundableDelta: null,
+        rates: [
+          {
+            offerId: "nrfn",
+            name: "NRFN",
+            boardName: null,
+            boardType: "RO",
+            totalAmount: 400,
+            currency: "USD",
+            cancellationPolicies: {
+              refundableTag: "NRFN",
+              cancelTime: null,
+              amount: null,
+              currency: null,
+              timezone: "GMT",
+              infos: [],
+            },
+          },
+        ],
+      },
+      {
+        hotelId: "friend-villa",
+        name: "Casa Malasaña Villa",
+        address: "Malasaña, Madrid",
+        city: "Madrid",
+        country: "ES",
+        starRating: 3,
+        rating: 7.2,
+        latitude: 40.426,
+        longitude: -3.704,
+        mainPhoto: null,
+        currency: "USD",
+        refundableDelta: -20,
+        rates: [
+          {
+            offerId: "rfn",
+            name: "RFN",
+            boardName: null,
+            boardType: "RO",
+            totalAmount: 520,
+            currency: "USD",
+            cancellationPolicies: {
+              refundableTag: "RFN",
+              cancelTime: "2027-05-20 08:00:00",
+              amount: 100,
+              currency: "USD",
+              timezone: "GMT",
+              infos: [],
+            },
+          },
+        ],
+      },
+    ];
+
+    const ranked = rankStayOptions(stays, {
+      preferredAreaLabel: "Malasaña",
+      preferredNeighborhoods: ["Malasaña"],
+      locationAnchors: [
+        { label: "wedding venue", latitude: 40.425, longitude: -3.7 },
+      ],
+      tripCenter: { latitude: 40.424, longitude: -3.703 },
+      userRecommendations: ["Casa Malasaña Villa"],
+      archetype: "friends_weekend",
+      stayStrategy:
+        "Shared villa or apartment with common space, or hotel rooms near a lively neighborhood.",
+      roomsNeeded: 3,
+      travelers: 7,
+      couples: 2,
+      stayDynamic: "shared_villa",
+      refundablePreference: "prefer",
+    });
+
+    expect(ranked.best_overall[0]?.hotelId).toBe("friend-villa");
+    expect(ranked.best_overall[0]?.whyThisPick?.toLowerCase()).toMatch(
+      /friend|malasa|villa|flex|near/i,
+    );
+    // High OTA rating alone must not win best_overall.
+    expect(ranked.best_overall[0]?.hotelId).not.toBe("ota-king");
   });
 });
 

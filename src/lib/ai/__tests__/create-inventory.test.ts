@@ -12,9 +12,11 @@ import {
 } from "@/lib/ai/trip-planner";
 import {
   exploreItemsToLivePayload,
+  exploreSectionPresence,
   recommendationsToExploreItems,
   type TripPlanSnapshot,
 } from "@/lib/trips/explore-persist";
+import { buildActivitySearchQueries } from "@/lib/ai/search-orchestrator";
 import type { TripQueryPlan } from "@/lib/ai/trip-planner";
 import type { NormalizedFlightOffer } from "@/lib/providers/duffel";
 import type { NormalizedStayOption } from "@/lib/providers/nuitee";
@@ -179,7 +181,11 @@ describe("new trip inventory: stays, activities, flights", () => {
             lng: -3.69,
             rating: 4.8,
             types: ["museum", "tourist_attraction"],
-            source: "google_places",
+            source: "editorial",
+            discoveryTier: "iconic",
+            editorialCue: "Guia Repsol day culture",
+            bookingUrl: "https://www.google.com/maps/search/?api=1&query=Prado",
+            bookingChannel: "official_site",
           },
           {
             placeId: "place-tapas",
@@ -189,7 +195,11 @@ describe("new trip inventory: stays, activities, flights", () => {
             lng: -3.71,
             rating: 4.6,
             types: ["restaurant", "food"],
-            source: "google_places",
+            source: "editorial",
+            discoveryTier: "insider",
+            editorialCue: "Michelin / Bib Gourmand",
+            bookingUrl: "https://www.opentable.com/",
+            bookingChannel: "opentable",
           },
         ],
         friendPicks: [],
@@ -244,5 +254,55 @@ describe("new trip inventory: stays, activities, flights", () => {
       payload.exploreItems.some((i) => i.category === "activity"),
     ).toBe(true);
     expect(payload.exploreItems.some((i) => i.category === "food")).toBe(true);
+
+    const food = items.find((i) => i.title === "Casa Lucio");
+    const foodUi = (food?.metadata as { ui?: Record<string, unknown> })?.ui;
+    expect(foodUi?.discoveryTier).toBe("insider");
+    expect(foodUi?.editorialCue).toMatch(/Michelin/i);
+    expect(foodUi?.bookingUrl).toBeTruthy();
+
+    const presence = exploreSectionPresence({
+      stays: payload.stays.length,
+      flights: payload.flights.length,
+      food: payload.exploreItems.filter((i) => i.category === "food").length,
+      activities: payload.exploreItems.filter((i) => i.category === "activity")
+        .length,
+    });
+    expect(presence.stays).toBe("ready");
+    expect(presence.food).toBe("ready");
+    expect(presence.activities).toBe("ready");
+  });
+
+  it("marks empty Explore sections as explicit Travis empty-CTA state", () => {
+    const empty = exploreSectionPresence({
+      stays: 0,
+      food: 0,
+      activities: 0,
+      flights: 0,
+    });
+    expect(empty).toEqual({
+      stays: "empty_cta",
+      food: "empty_cta",
+      activities: "empty_cta",
+      flights: "empty_cta",
+    });
+  });
+
+  it("builds activity Places queries from curation/archetype, not generic top attractions", () => {
+    const plan = samplePlan();
+    plan.vibe = ["wedding", "friends"];
+    plan.activities.wishList = [
+      { title: "flamenco show", status: "open" },
+    ];
+    const queries = buildActivitySearchQueries(plan);
+    expect(queries.length).toBeGreaterThan(0);
+    expect(
+      queries.every(
+        (q) => !/top attractions museums things to do/i.test(q.q),
+      ),
+    ).toBe(true);
+    expect(queries.some((q) => /flamenco|experience|neighborhood|day/i.test(q.q))).toBe(
+      true,
+    );
   });
 });

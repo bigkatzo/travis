@@ -2,7 +2,12 @@
  * Map plan-from-chat ranked recommendations into Postgres explore_items rows
  * and back into Explore UI shapes (FLIGHTS / STAYS compatible).
  */
-import type { AdvocacyHighlight, DateMatrixRow, TripQueryPlan } from "@/lib/ai/trip-planner";
+import type {
+  AdvocacyHighlight,
+  DateMatrixRow,
+  RankedStayOption,
+  TripQueryPlan,
+} from "@/lib/ai/trip-planner";
 import type { OrchestratorRecommendations } from "@/lib/ai/search-orchestrator";
 import type { NormalizedFlightOffer } from "@/lib/providers/duffel";
 import type { NormalizedStayOption } from "@/lib/providers/nuitee";
@@ -139,7 +144,7 @@ function flightUiShape(
 }
 
 function stayUiShape(
-  stay: NormalizedStayOption,
+  stay: RankedStayOption | NormalizedStayOption,
   plan: TripQueryPlan,
   buckets: StayBucketKey[],
 ): Record<string, unknown> {
@@ -159,6 +164,10 @@ function stayUiShape(
 
   const nightly =
     cheapest != null ? Math.round((cheapest / nights) * 100) / 100 : null;
+  const whyThisPick =
+    "whyThisPick" in stay && typeof stay.whyThisPick === "string"
+      ? stay.whyThisPick
+      : null;
 
   return {
     id: `stay-${stay.hotelId}`,
@@ -183,6 +192,9 @@ function stayUiShape(
     freeCancel: hasRfn,
     refundableDelta: stay.refundableDelta,
     confirmed: false,
+    whyThisPick,
+    note: whyThisPick,
+    editorialCue: whyThisPick,
     buckets,
     rankBadges: buckets.map((b) => {
       if (b === "best_overall") return "Best";
@@ -218,12 +230,16 @@ export function recommendationsToExploreItems(
   addFlight("best_refundable_value", recommendations.flights.best_refundable_value);
 
   const stayBuckets: Record<string, StayBucketKey[]> = {};
-  const stayOffers: Record<string, NormalizedStayOption> = {};
+  const stayOffers: Record<string, RankedStayOption> = {};
 
-  const addStay = (bucket: StayBucketKey, stays: NormalizedStayOption[]) => {
+  const addStay = (bucket: StayBucketKey, stays: RankedStayOption[]) => {
     for (const stay of stays) {
       if (!stay?.hotelId) continue;
-      stayOffers[stay.hotelId] = stay;
+      const prevStay = stayOffers[stay.hotelId];
+      stayOffers[stay.hotelId] = {
+        ...stay,
+        whyThisPick: stay.whyThisPick || prevStay?.whyThisPick,
+      };
       const prev = stayBuckets[stay.hotelId] || [];
       if (!prev.includes(bucket)) prev.push(bucket);
       stayBuckets[stay.hotelId] = prev;
@@ -377,6 +393,24 @@ export function recommendationsToExploreItems(
   }
 
   return items;
+}
+
+/**
+ * C3: Explore sections are never blank without an explicit Travis rebuild CTA.
+ * Returns per-section state for create / hydrate tests and UI wiring.
+ */
+export function exploreSectionPresence(input: {
+  stays?: number;
+  food?: number;
+  activities?: number;
+  flights?: number;
+}): Record<"stays" | "food" | "activities" | "flights", "ready" | "empty_cta"> {
+  return {
+    stays: (input.stays || 0) > 0 ? "ready" : "empty_cta",
+    food: (input.food || 0) > 0 ? "ready" : "empty_cta",
+    activities: (input.activities || 0) > 0 ? "ready" : "empty_cta",
+    flights: (input.flights || 0) > 0 ? "ready" : "empty_cta",
+  };
 }
 
 /** Trip-level metadata saved next to the explore_items. */

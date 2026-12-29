@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   CLOSER_HARD_CAP_TURN,
   buildCoreJuiceAskMessage,
+  coreJuiceSuggestionChips,
   countUserTurns,
   hasCloserEssentials,
   hasEnoughCuratedJuice,
+  hasSoftProposeBasics,
   hasTripLength,
   missingCoreJuice,
   shouldForceClose,
@@ -12,6 +14,7 @@ import {
   signalsTakeTheLead,
   unaskedMissingCoreJuice,
 } from "@/lib/ai/intake-closer";
+import { capAreaGuideOverview } from "@/lib/ai/intake-chat";
 import {
   runIntakeChatTurn,
   signalsExplicitRoomingChange,
@@ -146,6 +149,77 @@ describe("intake closer state machine", () => {
     expect(ask).toMatch(/\?/);
     expect(ask).not.toContain("\u2014");
     expect(ask.split("?").length - 1).toBeLessThanOrEqual(2);
+  });
+
+  it("soft-proposes with estimated spending/schedule after people understanding", () => {
+    const askedSpendSchedule = [
+      { role: "user" as const, content: "7 friends Madrid wedding late May from Tel Aviv" },
+      {
+        role: "assistant" as const,
+        content:
+          "Seven for a Madrid wedding, love it. Who's the crew and rooming? Budget af, smart saver, or luxury only, and anything locked on the calendar?",
+      },
+      {
+        role: "user" as const,
+        content:
+          "Me and my fiancée plus friends, couples want their own rooms, shared villa vibe",
+      },
+      {
+        role: "assistant" as const,
+        content: "I'm guessing a walkable Malasaña base. How many nights?",
+      },
+      {
+        role: "user" as const,
+        content: "About a week late May 2027, wedding is fixed",
+      },
+    ];
+    const profile = mergeTripProfile(createEmptyTripProfile(), {
+      destination: "Madrid",
+      destinations: ["Madrid"],
+      origin: "Tel Aviv",
+      dates: { start: "2027-05-24", end: "2027-05-31", nights: 7, label: "May 2027" },
+      attendees: { travelerCount: 7, childrenAges: [] },
+      occasion: "wedding",
+      purpose: "wedding",
+      vibe: "friends",
+      stayDynamic: "shared_villa",
+      separateHotelsOk: false,
+      preferredArea: "Malasaña",
+      plannedSchedule: { hasPlans: true, notes: "wedding" },
+      travelerMix: computeTravelerMix({ couples: 2, shared: 3, travelerCount: 7 }),
+      // Spending still estimated / asked, not explicitly filled.
+    });
+    expect(hasSoftProposeBasics(profile, askedSpendSchedule)).toBe(true);
+    expect(
+      shouldSoftPropose({
+        profile,
+        userTurnCount: 3,
+        messages: askedSpendSchedule,
+      }),
+    ).toBe(true);
+    expect(
+      shouldForceClose({
+        profile,
+        userTurnCount: 3,
+        userText: "sounds good",
+        messages: askedSpendSchedule,
+      }),
+    ).toBe(false);
+  });
+
+  it("returns chip-less turns for open taste/goals questions", () => {
+    expect(coreJuiceSuggestionChips(["taste"])).toEqual([]);
+    expect(coreJuiceSuggestionChips(["goals"])).toEqual([]);
+    expect(coreJuiceSuggestionChips(["spending"]).length).toBeGreaterThan(0);
+  });
+
+  it("caps area-guide overview to a short Travis reaction", () => {
+    const long =
+      "Madrid is a vibrant European capital bursting with world-class museums, endless tapas bars, royal palaces, leafy parks, and buzzing nightlife that rewards late dinners and long walks through every barrio.";
+    const capped = capAreaGuideOverview(long, "Madrid");
+    expect(capped.length).toBeLessThanOrEqual(160);
+    expect(capped).not.toContain("\u2014");
+    expect(capped.toLowerCase()).toMatch(/madrid|vibrant|museum|tapas/);
   });
 
   it("does not hard-close on take-the-lead without group dynamics", () => {

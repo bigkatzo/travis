@@ -12,16 +12,19 @@ import {
   rankStayOptions,
   type AdvocacyHighlight,
   type DateMatrixRow,
+  type StayRankContext,
   type TripQueryPlan,
 } from "@/lib/ai/trip-planner";
 import {
   buildCuratedPickHandoff,
+  getCurationSourcesForTrip,
   getDiningBookingLinks,
   type BookingChannel,
   type CuratedPickHandoff,
 } from "@/lib/ai/curation-sources";
 import {
   buildSourceAwarePlaceQueries,
+  getArchetypePlaybook,
   type CuratedQuery,
   type DietaryProfile,
   type DiscoveryTag,
@@ -79,7 +82,13 @@ export type CuratedPlacePin = Omit<NormalizedPlacePin, "source"> & {
 export function buildPlacesSearchQueries(plan: TripQueryPlan): CuratedQuery[] {
   const destination =
     plan.destination.label || plan.destination.raw || "destination";
-  const interests = plan.activities?.interests || plan.vibe || [];
+  const interests = [
+    ...(plan.activities?.interests || []),
+    ...(plan.vibe || []),
+    ...(plan.activities?.wishList || [])
+      .filter((w) => w.status !== "dropped")
+      .map((w) => w.title),
+  ];
   const archetype = inferArchetypeFromPlan(plan);
   const diets = inferDietsFromPlan(plan);
   return buildSourceAwarePlaceQueries({
@@ -91,6 +100,145 @@ export function buildPlacesSearchQueries(plan: TripQueryPlan): CuratedQuery[] {
     discoveryStyle: "balanced",
     interests,
   });
+}
+
+/**
+ * Activity / "things to do" queries from curation sources + archetype taste,
+ * never generic "top attractions museums things to do".
+ */
+export function buildActivitySearchQueries(plan: TripQueryPlan): CuratedQuery[] {
+  const city = plan.destination.label || plan.destination.raw || "destination";
+  const archetype = inferArchetypeFromPlan(plan);
+  const playbook = getArchetypePlaybook(archetype);
+  const sources = getCurationSourcesForTrip({
+    destination: city,
+    country: plan.destination.countryCode ?? undefined,
+    archetype,
+    limit: 4,
+  });
+  const wishes = (plan.activities?.wishList || [])
+    .filter((w) => w.status !== "dropped")
+    .map((w) => w.title)
+    .slice(0, 2);
+  const interests = (plan.activities?.interests || plan.vibe || []).slice(0, 2);
+  const queries: CuratedQuery[] = [];
+
+  for (const s of sources.slice(0, 2)) {
+    queries.push({
+      q: `${city} ${s.name} experiences day trips`,
+      tag: s.scope === "global" ? "iconic" : "insider",
+      editorialCue: s.name,
+    });
+  }
+
+  if (archetype === "food_culture") {
+    queries.push({
+      q: `${city} neighborhood food markets walking tours`,
+      tag: "insider",
+      editorialCue: "food and culture walk",
+    });
+  } else if (archetype === "party_nightlife" || archetype === "bachelor_bachelorette") {
+    queries.push({
+      q: `${city} rooftop bars live music nightlife`,
+      tag: "iconic",
+      editorialCue: "night energy",
+    });
+  } else if (archetype === "adventure") {
+    queries.push({
+      q: `${city} outdoor adventure day trips hiking`,
+      tag: "insider",
+      editorialCue: "adventure day",
+    });
+  } else if (archetype === "ski") {
+    queries.push({
+      q: `${city} ski experiences apres activities`,
+      tag: "iconic",
+      editorialCue: "mountain day",
+    });
+  } else if (archetype === "honeymoon_romance") {
+    queries.push({
+      q: `${city} scenic walks sunset viewpoints galleries`,
+      tag: "insider",
+      editorialCue: "quiet romance",
+    });
+  } else if (archetype === "family") {
+    queries.push({
+      q: `${city} family friendly parks museums experiences`,
+      tag: "iconic",
+      editorialCue: "family day",
+    });
+  } else {
+    queries.push({
+      q: playbook
+        ? `${city} ${playbook.label.toLowerCase()} neighborhood experiences`
+        : `${city} local neighborhood experiences day trips`,
+      tag: "insider",
+      editorialCue: playbook?.label || "local experiences",
+    });
+  }
+
+  for (const wish of wishes) {
+    queries.push({
+      q: `${city} ${wish}`,
+      tag: "insider",
+      editorialCue: `wish list: ${wish}`,
+    });
+  }
+  for (const interest of interests) {
+    queries.push({
+      q: `${city} ${interest}`,
+      tag: "insider",
+      editorialCue: "trip interest",
+    });
+  }
+
+  // Always keep at least one activity query.
+  if (!queries.length) {
+    queries.push({
+      q: `${city} local experiences day trips`,
+      tag: "insider",
+      editorialCue: "local experiences",
+    });
+  }
+  return queries.slice(0, 4);
+}
+
+export function buildStayRankContext(plan: TripQueryPlan): StayRankContext {
+  const archetype = inferArchetypeFromPlan(plan);
+  const playbook = getArchetypePlaybook(archetype);
+  const destLat = plan.destination.nuitee?.latitude;
+  const destLng = plan.destination.nuitee?.longitude;
+  const tripCenter =
+    typeof destLat === "number" && typeof destLng === "number"
+      ? { latitude: destLat, longitude: destLng }
+      : null;
+  const locationAnchors = (plan.stays.anchors || [])
+    .filter(
+      (a) =>
+        typeof a.latitude === "number" && typeof a.longitude === "number",
+    )
+    .map((a) => ({
+      label: a.label,
+      latitude: a.latitude,
+      longitude: a.longitude,
+    }));
+  for (const anchor of plan.activities?.lockedAnchors || []) {
+    // Anchors without coords still feed preferred-area text via title/location.
+    void anchor;
+  }
+  return {
+    preferredNeighborhoods: plan.stays.neighborhoods || [],
+    preferredAreaLabel: plan.stays.neighborhoods?.[0],
+    locationAnchors,
+    tripCenter,
+    userRecommendations: plan.activities?.userRecommendations || [],
+    archetype,
+    stayStrategy: playbook?.stayStrategy,
+    roomsNeeded: plan.party.rooms?.length || 1,
+    travelers: plan.party.travelers,
+    couples: plan.party.couples,
+    refundablePreference: plan.stays.refundablePreference,
+  };
 }
 
 function inferArchetypeFromPlan(plan: TripQueryPlan): TripArchetype | undefined {
@@ -622,21 +770,20 @@ export async function runSearchOrchestrator(
     if (!isGoogleMapsConfigured()) {
       throw new Error("Google Maps not configured");
     }
-    const queries = buildPlacesSearchQueries(plan);
+    const foodQueries = buildPlacesSearchQueries(plan);
+    const activityQueries = buildActivitySearchQueries(plan);
     const city = plan.destination.label || plan.destination.raw || "destination";
-    // First query is dining. Also search attractions so Explore activities are not empty.
-    const selected = [
-      queries[0] || {
+    // Keep food + activities both populated from curation / archetype queries.
+    const selected: CuratedQuery[] = [
+      foodQueries[0] || {
         q: `${city} Michelin Bib Gourmand restaurants`,
         tag: "iconic" as const,
         editorialCue: "Michelin / Bib Gourmand",
       },
-      {
-        q: `${city} top attractions museums things to do`,
-        tag: "iconic" as const,
-        editorialCue: "destination activities",
-      },
-    ];
+      foodQueries[1],
+      activityQueries[0],
+      activityQueries[1],
+    ].filter((q): q is CuratedQuery => Boolean(q));
     const batches = await Promise.all(
       selected.map(async (query) => {
         const places = await searchPlaces({ q: query.q });
@@ -751,7 +898,7 @@ export async function runSearchOrchestrator(
     hideTestInventory: options.hideTestInventory,
     maxConnections: plan.flights.maxConnections,
   });
-  const stayBuckets = rankStayOptions(anchorStays);
+  const stayBuckets = rankStayOptions(anchorStays, buildStayRankContext(plan));
 
   const dateMatrix = buildDateSavingsMatrix({
     matrix: plan.dates.matrix,

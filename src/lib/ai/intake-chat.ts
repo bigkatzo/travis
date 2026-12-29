@@ -97,6 +97,31 @@ import { z } from "zod";
 export { extractUserRecommendations };
 
 /**
+ * NS-4: never paste brochure overview into chat. Cap to one short reaction
+ * (about 1 sentence / ~140 chars) so Travis voice stays 1–2 short sentences.
+ */
+export function capAreaGuideOverview(
+  overview: string | null | undefined,
+  city?: string,
+): string {
+  const raw = stripEmDashes(String(overview || "").replace(/\s+/g, " ").trim());
+  if (!raw) {
+    return city ? `${city} has a few strong bases` : "A few strong bases stand out";
+  }
+  const firstSentence = raw.split(/(?<=[.!?])\s+/)[0] || raw;
+  let capped =
+    firstSentence.length > 140
+      ? `${firstSentence.slice(0, 137).replace(/\s+\S*$/, "")}...`
+      : firstSentence;
+  capped = capped.replace(/\s*[.!?]*$/, "");
+  // Keep the city name in the reaction when overview prose omits it.
+  if (city && !new RegExp(city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i").test(capped)) {
+    capped = `${city}: ${capped}`;
+  }
+  return capped;
+}
+
+/**
  * Prefer still-missing people/group keys even if already asked once.
  * Then never-asked juice; then any remaining missing juice.
  */
@@ -104,7 +129,7 @@ function prioritizeAskableJuice(
   profile: TripProfile,
   messages: IntakeChatMessageLike[],
 ): CoreJuiceKey[] {
-  const missing = missingCoreJuice(profile);
+  const missing = missingCoreJuice(profile, messages);
   const critical = missing.filter((k) =>
     (
       [
@@ -1478,7 +1503,7 @@ export function extractProfilePatchFromText(
     patch.stayStyle = "boutique_hotel";
   }
 
-  // Stay dynamic (social model) — distinct from property stayStyle.
+  // Stay dynamic (social model) - distinct from property stayStyle.
   if (
     /\bshared villa\b|\bunder one roof\b|\bone roof\b|\beveryone together\b|\bhouse with (?:a )?pool\b|\bbig house\b/i.test(
       lower,
@@ -2388,7 +2413,7 @@ function applyHardClose(input: {
   const userTurnCount = countUserTurns(input.request.messages);
   const refiningAreas = signalsAreaGuideRefine(input.last);
   const takeLead = signalsTakeTheLead(input.last);
-  // Broad "sounds good" mid-chat is NOT a hard close — only dive-in / build language.
+  // Broad "sounds good" mid-chat is NOT a hard close - only dive-in / build language.
   const forceClose = shouldForceClose({
     profile: input.profile,
     userTurnCount,
@@ -2422,7 +2447,8 @@ function applyHardClose(input: {
     // Even if they try to rush ("build it"), keep digging into people first.
     const askJuice =
       hasCloserEssentials(input.profile) &&
-      (!hasEnoughCuratedJuice(input.profile) || !hasGroupDynamics(input.profile)) &&
+      (!hasEnoughCuratedJuice(input.profile, input.request.messages) ||
+        !hasGroupDynamics(input.profile)) &&
       juiceMissing.length > 0;
 
     if (softPropose) {
@@ -2586,7 +2612,7 @@ async function localTurn(
   const juiceMissing = prioritizeAskableJuice(profile, request.messages);
   if (
     hasCloserEssentials(profile) &&
-    !hasEnoughCuratedJuice(profile) &&
+    !hasEnoughCuratedJuice(profile, request.messages) &&
     juiceMissing.length > 0 &&
     (userTurnCount >= 2 || Boolean(profile.orientedCity)) &&
     !signalsAreaGuideRefine(last) &&
@@ -2638,8 +2664,8 @@ async function localTurn(
     const city = guided.areaGuide.city || dest || "town";
     const message = stripEmDashes(
       refining
-        ? `${guided.areaGuide.overview} Tap a ${city} base or tell me to take the wheel.`
-        : `${city}: ${guided.areaGuide.overview} Tap where you want your base for ${crewLabel}, or tell me to take the wheel.`,
+        ? `${capAreaGuideOverview(guided.areaGuide.overview, city)} Tap a ${city} base or tell me to take the wheel.`
+        : `${capAreaGuideOverview(guided.areaGuide.overview, city)} Tap where you want your base for ${crewLabel}, or tell me to take the wheel.`,
     );
     return {
       assistantMessage: message,
@@ -2668,8 +2694,8 @@ async function localTurn(
     const message = guided.areaGuide
       ? stripEmDashes(
           refining
-            ? `${guided.areaGuide.overview} Tap a base or tell me to take the wheel.`
-            : `${guided.areaGuide.overview} Tap where you want your base, or tell me to take the wheel.`,
+            ? `${capAreaGuideOverview(guided.areaGuide.overview, guided.areaGuide.city || dest || undefined)} Tap a base or tell me to take the wheel.`
+            : `${capAreaGuideOverview(guided.areaGuide.overview, guided.areaGuide.city || dest || undefined)} Tap where you want your base, or tell me to take the wheel.`,
         )
       : stripEmDashes(
           `I have enough to build ${dest || "this trip"}. Want me to take the lead, or tweak one piece first?`,
