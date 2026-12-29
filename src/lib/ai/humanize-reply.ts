@@ -9,7 +9,7 @@ import { stripEmDashes } from "@/lib/ai/text-sanitize";
 import { enforceFirstPersonVoice } from "@/lib/ai/intake-closer";
 
 const ROBOTIC_OPENERS =
-  /^(Got it|Got that|Understood|Noted|Sounds great|Great choice|Absolutely|Certainly|Of course|Sure thing|Perfect|Awesome|Fantastic|Amazing|Wonderful|Excellent|Alright|Okay|OK|Captain)[,:!.]?\s+/i;
+  /^(Got it|Got that|Understood|Noted|Sounds great|Great choice|Great|Absolutely|Certainly|Of course|Sure thing|Perfect|Awesome|Fantastic|Amazing|Wonderful|Excellent|Alright|Okay|OK|Captain)[,:!.]?\s+/i;
 
 /** Filler to drop anywhere in the reply (not only openers). */
 const INLINE_FILLERS: RegExp[] = [
