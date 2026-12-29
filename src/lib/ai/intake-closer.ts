@@ -970,16 +970,8 @@ export function buildCloserMessage(profile: TripProfile): string {
 /** Chosen neighborhood for chips / brief - never invent areas[0] defaults. */
 export function preferredBaseLabel(profile?: TripProfile | null): string | null {
   if (!profile) return null;
-  if (profile.preferredArea?.trim()) return profile.preferredArea.trim();
-  const stay = String(profile.stayStyle || "").trim();
-  if (
-    stay &&
-    !/^(boutique_hotel|airbnb_villa|resort|hostel|mix|slopeside|Stay TBD)$/i.test(
-      stay,
-    )
-  ) {
-    return stay;
-  }
+  const area = profile.preferredArea?.trim() || "";
+  if (area && isPlausiblePreferredArea(area)) return area;
   return null;
 }
 
@@ -1014,7 +1006,10 @@ export function closerSuggestionChips(
   opts?: { softPropose?: boolean },
 ): string[] {
   const dest =
-    profile?.destination || profile?.destinations?.[0] || "";
+    profile?.orientedCity ||
+    profile?.destination ||
+    profile?.destinations?.[0] ||
+    "";
   const base = preferredBaseLabel(profile);
   const hasOrigin = Boolean(profile?.origin || profile?.origins?.[0]);
 

@@ -3,6 +3,7 @@ import {
   CLOSER_HARD_CAP_TURN,
   buildCoreJuiceAskMessage,
   buildSoftProposeMessage,
+  closerSuggestionChips,
   coreJuiceSuggestionChips,
   countUserTurns,
   hasCloserEssentials,
@@ -293,6 +294,16 @@ describe("intake closer state machine", () => {
         { role: "user", content: "We fly in Thursday and leave Monday." },
       ]),
     ).toBe(true);
+    const madridStay = mergeTripProfile(createEmptyTripProfile(), {
+      destination: "madrid",
+      destinations: ["madrid"],
+      orientedCity: "Madrid",
+      stayStyle: "boutique_rooms",
+      stayDynamic: "boutique_rooms",
+    });
+    expect(closerSuggestionChips(false, madridStay, { softPropose: true })).toEqual(
+      ["Let's dive in", "Build my Madrid trip", "Refine the stay"],
+    );
   });
 
   it("returns no field chips mid-conversation (LLM / geo only)", () => {

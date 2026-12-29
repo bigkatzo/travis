@@ -9,7 +9,7 @@ import { stripEmDashes } from "@/lib/ai/text-sanitize";
 import { enforceFirstPersonVoice } from "@/lib/ai/intake-closer";
 
 const ROBOTIC_OPENERS =
-  /^(Got it|Understood|Noted|Sounds great|Great choice|Absolutely|Certainly|Of course|Sure thing|Perfect|Awesome|Fantastic|Amazing|Wonderful|Excellent|Alright|Okay|OK)[,!.]?\s+/i;
+  /^(Got it|Understood|Noted|Sounds great|Great choice|Absolutely|Certainly|Of course|Sure thing|Perfect|Awesome|Fantastic|Amazing|Wonderful|Excellent|Alright|Okay|OK)[,:!.]?\s+/i;
 
 const AI_FILLER_PHRASES: RegExp[] = [
   /\bimmediately brings\b[^.?!]*[.?!]?\s*/gi,
