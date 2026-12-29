@@ -128,5 +128,8 @@ describe("POST /api/trips/plan-from-chat auth gate", () => {
     expect(json.ok).toBe(true);
     expect(planFromChatMock).toHaveBeenCalledOnce();
     expect(runSearchOrchestratorMock).toHaveBeenCalledOnce();
+    expect(runSearchOrchestratorMock.mock.calls[0]?.[1]).toMatchObject({
+      enableCurationBrowse: true,
+    });
   });
 });
