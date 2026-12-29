@@ -12,6 +12,8 @@ type Props = {
   onCaptainNameChange?: (name: string) => void;
   /** Show the name field when we do not already have a usable name. */
   showNameField?: boolean;
+  /** Hide Approve / Keep tweaking when the chat confirm already approved. */
+  hideActions?: boolean;
 };
 
 function Row({ label, value }: { label: string; value: string }) {
@@ -36,6 +38,7 @@ export function TripBriefApprovalCard({
   captainName = "",
   onCaptainNameChange,
   showNameField = false,
+  hideActions = false,
 }: Props) {
   const activities =
     brief.activities.length > 0 ? brief.activities.join(", ") : "";
@@ -85,6 +88,7 @@ export function TripBriefApprovalCard({
         </label>
       ) : null}
 
+      {hideActions ? null : (
       <div className="flex flex-col gap-2.5">
         <button
           type="button"
@@ -103,6 +107,7 @@ export function TripBriefApprovalCard({
           Keep tweaking
         </button>
       </div>
+      )}
     </div>
   );
 }

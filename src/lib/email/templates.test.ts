@@ -7,6 +7,7 @@ import {
   renderBookingConfirmationEmail,
   renderMagicLinkEmail,
   renderOtpSignInEmail,
+  renderPasswordResetEmail,
   renderTripInviteEmail,
   renderTripUpdateEmail,
   type TravisEmailContent,
@@ -107,6 +108,34 @@ describe("email templates", () => {
     expect(email.html).toContain(EMAIL_BRAND.accent);
     // URL encoding in the query string is preserved as provided.
     expect(email.html).toContain("t=abc.def%2Bghi");
+  });
+
+  it("auth emails hide the raw link in HTML but keep it in plain text", () => {
+    const confirmUrl = "https://travis.run/api/auth/otp-click?t=abc.def%2Bghi";
+    const otp = renderOtpSignInEmail({
+      code: "654321",
+      expiresMinutes: 5,
+      recipientName: "Sam",
+      confirmUrl,
+    });
+    expect(otp.html).toContain("Confirm &amp; sign in");
+    expect(otp.html).toContain("654 321");
+    expect(otp.html).not.toContain("Or open this confirm link:");
+    // The button href is the only place the URL appears; it is never shown as text.
+    expect(otp.html).not.toContain(">" + confirmUrl);
+    expect(otp.text).toContain(confirmUrl);
+
+    const magicUrl = "https://travis.run/api/auth/magic-link/verify?token=abc";
+    const magic = renderMagicLinkEmail({ url: magicUrl, expiresMinutes: 10 });
+    expect(magic.html).not.toContain("Or paste this link into your browser:");
+    expect(magic.html).not.toContain(">" + magicUrl);
+    expect(magic.text).toContain(magicUrl);
+
+    const resetUrl = "https://travis.run/api/auth/reset-password?token=xyz";
+    const reset = renderPasswordResetEmail({ url: resetUrl });
+    expect(reset.html).not.toContain("Or paste this link into your browser:");
+    expect(reset.html).not.toContain(">" + resetUrl);
+    expect(reset.text).toContain(resetUrl);
   });
 
   it("renderMagicLinkEmail includes CTA and fallback link", () => {

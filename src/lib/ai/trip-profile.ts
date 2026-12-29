@@ -525,7 +525,11 @@ export function mergeTripProfile(
       ...base.dates,
       // Undefined patch fields must not erase a known start/end (LLM nulls arrive as undefined).
       ...Object.fromEntries(
-        Object.entries(patch.dates || {}).filter(([, v]) => v !== undefined),
+        Object.entries(patch.dates || {}).filter(
+          ([k, v]) =>
+            v !== undefined &&
+            !((k === "start" || k === "end") && (v === null || v === "")),
+        ),
       ),
     },
     budget: patch.budget
@@ -737,6 +741,7 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
   const flexibilityLabel = flexLabel(profile.dates.flexibility);
   const vibePurpose =
     [profile.archetype, profile.purpose, profile.vibe]
+      .filter((v) => Boolean(v))
       .map((v) => String(v).replace(/_/g, " ").trim())
       .filter(Boolean)
       .join(" · ") || "Vibe TBD";

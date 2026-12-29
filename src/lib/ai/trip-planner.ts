@@ -732,7 +732,9 @@ function stayLocationScore(
   }
   const points: Array<{ label?: string; latitude: number; longitude: number }> =
     [...(ctx.locationAnchors || [])];
+  // A chosen neighborhood anchor beats the inventory centroid ("trip center").
   if (
+    points.length === 0 &&
     ctx.tripCenter &&
     Number.isFinite(ctx.tripCenter.latitude) &&
     Number.isFinite(ctx.tripCenter.longitude)

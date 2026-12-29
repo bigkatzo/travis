@@ -53,7 +53,6 @@ export function renderOtpSignInEmail(input: {
           `${escapeHtml(greeting)}, tap once to sign in, or enter the code below.`,
         ),
         renderCtaButton("Confirm & sign in", confirmUrl),
-        fallbackLink(confirmUrl, "Or open this confirm link:"),
         paragraph(
           `Prefer typing? Use this 6-digit code on the device where you started:`,
         ),
@@ -123,7 +122,6 @@ export function renderMagicLinkEmail(input: {
       `${escapeHtml(greeting)}, tap the button below to jump back into your trips.`,
     ),
     renderCtaButton("Sign in to Travis", input.url),
-    fallbackLink(input.url),
     mutedNote(
       `${escapeHtml(expiryLine)} If you did not ask for this, you can ignore this email.`,
     ),
@@ -163,7 +161,6 @@ export function renderPasswordResetEmail(input: {
       `${escapeHtml(greeting)}, tap below to choose a new password for your Travis account.`,
     ),
     renderCtaButton("Reset password", input.url),
-    fallbackLink(input.url),
     mutedNote(
       "If you did not ask for this, you can ignore this email. Your password will stay the same.",
     ),

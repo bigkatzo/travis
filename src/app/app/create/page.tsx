@@ -100,6 +100,8 @@ export default function CreateTripPage() {
   const [messages, setMessages] = useState<TravisChatThreadMessage[]>([]);
   const [profile, setProfile] = useState<TripProfile>(createEmptyTripProfile);
   const [brief, setBrief] = useState<TripBrief | null>(null);
+  /** Chat confirm already approved, so the gate shows the brief without Approve. */
+  const [chatConfirmed, setChatConfirmed] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const [beat, setBeat] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -285,6 +287,7 @@ export default function CreateTripPage() {
         (turn.readyToBuild || turn.readyForApproval);
 
       if (chatConfirmed && turn.tripBrief) {
+        setChatConfirmed(true);
         setBrief(turn.tripBrief);
         setAreaGuide(null);
         setAreaGuideMessageId(null);
@@ -899,6 +902,15 @@ export default function CreateTripPage() {
         )}
 
         {step === "login_gate" && (
+          <div className="space-y-5">
+          {brief && chatConfirmed ? (
+            <TripBriefApprovalCard
+              brief={brief}
+              onApprove={() => undefined}
+              onKeepTweaking={() => undefined}
+              hideActions
+            />
+          ) : null}
           <CreateLoginGate
             thinkingLabel={
               LOGIN_THINKING_BEATS[beat] || "Travis is thinking…"
@@ -933,8 +945,9 @@ export default function CreateTripPage() {
               setBeat(0);
               setStep("searching");
             }}
-            onDismiss={() => setStep("brief")}
+            onDismiss={() => setStep(chatConfirmed ? "chat" : "brief")}
           />
+          </div>
         )}
 
         {step === "searching" && (

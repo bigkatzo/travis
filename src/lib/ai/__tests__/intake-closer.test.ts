@@ -17,6 +17,10 @@ import {
   missingCoreJuice,
   userStatedTripSpan,
   shouldForceClose,
+  isBuildSuggestionChip,
+  previousAssistantOfferedBuild,
+  signalsBuildOfferConfirm,
+  userSignalsExplicitBuild,
   shouldSoftPropose,
   signalsExcitedExpansion,
   signalsTakeTheLead,
@@ -471,13 +475,32 @@ describe("intake closer state machine", () => {
       separateHotelsOk: false,
       travelerMix: computeTravelerMix({ shared: 7, travelerCount: 7 }),
     });
+    // "Let's dive in" only confirms an offer Travis already made.
     expect(
       shouldForceClose({
         profile: withPeople,
         userTurnCount: 2,
         userText: "Let's dive in",
       }),
+    ).toBe(false);
+    expect(
+      shouldForceClose({
+        profile: withPeople,
+        userTurnCount: 2,
+        userText: "Let's dive in",
+        messages: [
+          { role: "assistant", content: "I'd base you in Ipanema. Want me to build it?" },
+          { role: "user", content: "Let's dive in" },
+        ],
+      }),
     ).toBe(true);
+    expect(
+      shouldForceClose({
+        profile: withPeople,
+        userTurnCount: 1,
+        userText: "You take the lead",
+      }),
+    ).toBe(false);
 
     const ready = mergeTripProfile(withPeople, {
       origin: "New York",
@@ -492,6 +515,10 @@ describe("intake closer state machine", () => {
         profile: ready,
         userTurnCount: 2,
         userText: "Let's dive in",
+        messages: [
+          { role: "assistant", content: "Want me to build it?" },
+          { role: "user", content: "Let's dive in" },
+        ],
       }),
     ).toBe(true);
   });
@@ -550,7 +577,7 @@ describe("intake closer state machine", () => {
           role: "user",
           content: "Shared villa under one roof, NYC hub",
         },
-        { role: "assistant", content: rushed.assistantMessage },
+        { role: "assistant", content: "I'd base you in Ipanema. Want me to build it?" },
         { role: "user", content: "Let's dive in" },
       ],
       profile: withRooming,
@@ -656,7 +683,7 @@ describe("intake closer state machine", () => {
     const closed = await runIntakeChatTurn({
       messages: [
         { role: "user", content: "7 boys rio carnival february" },
-        { role: "assistant", content: proposed.assistantMessage },
+        { role: "assistant", content: "I'd base you in Ipanema. Want me to build it?" },
         { role: "user", content: "Let's dive in" },
       ],
       profile: juicy,
@@ -894,5 +921,106 @@ describe("low-info conversationalist intake (founder philosophy)", () => {
     expect(turn.assistantMessage.toLowerCase()).toMatch(
       /into|eat|chill|adventure|guess|room|read/i,
     );
+  });
+});
+
+describe("premature login close", () => {
+  const ready = mergeTripProfile(createEmptyTripProfile(), {
+    destination: "Madrid",
+    destinations: ["Madrid"],
+    dates: { start: "2027-05-26", end: "2027-05-31", label: "May 26 to May 31, 2027" },
+    attendees: { travelerCount: 7, childrenAges: [] },
+    stayDynamic: "shared_villa",
+    travelerMix: computeTravelerMix({ shared: 7, travelerCount: 7 }),
+    origin: "Mexico City",
+  });
+
+  it("does not close when the traveler says You take the lead", () => {
+    expect(
+      shouldForceClose({
+        profile: ready,
+        userTurnCount: 2,
+        userText: "You take the lead",
+        messages: [
+          { role: "user", content: "Madrid in May with 6 friends" },
+          { role: "assistant", content: "Want me to build it?" },
+          { role: "user", content: "You take the lead" },
+        ],
+      }),
+    ).toBe(false);
+  });
+
+  it("does not close on generic enthusiasm before an offer", () => {
+    for (const text of ["let's go", "do it", "dive in", "build it", "Let's dive in"]) {
+      expect(
+        shouldForceClose({
+          profile: ready,
+          userTurnCount: 2,
+          userText: text,
+          messages: [
+            { role: "user", content: "Madrid in May with 6 friends" },
+            { role: "assistant", content: "Which neighborhood feels right?" },
+            { role: "user", content: text },
+          ],
+        }),
+      ).toBe(false);
+    }
+  });
+
+  it("closes when enthusiasm confirms an offer to build", () => {
+    expect(
+      shouldForceClose({
+        profile: ready,
+        userTurnCount: 4,
+        userText: "Let's dive in",
+        messages: [
+          { role: "assistant", content: "Malasana fits this crew. Want me to build it?" },
+          { role: "user", content: "Let's dive in" },
+        ],
+      }),
+    ).toBe(true);
+    expect(previousAssistantOfferedBuild([
+      { role: "assistant", content: "Which neighborhood feels right?" },
+      { role: "user", content: "do it" },
+    ])).toBe(false);
+    expect(signalsBuildOfferConfirm("You take the lead")).toBe(false);
+  });
+
+  it("closes on an explicit build request", () => {
+    expect(userSignalsExplicitBuild("Build my Malasana trip")).toBe(true);
+    expect(userSignalsExplicitBuild("please build the trip")).toBe(true);
+    expect(userSignalsExplicitBuild("let's go")).toBe(false);
+    expect(
+      shouldForceClose({
+        profile: ready,
+        userTurnCount: 3,
+        userText: "Build my Malasana trip",
+      }),
+    ).toBe(true);
+  });
+
+  it("treats build and dive-in chips as build chips", () => {
+    expect(isBuildSuggestionChip("Build my Malasana trip")).toBe(true);
+    expect(isBuildSuggestionChip("Let's dive in")).toBe(true);
+    expect(isBuildSuggestionChip("Refine the stay")).toBe(false);
+  });
+
+  it("does not jump to build when You take the lead is clicked early", async () => {
+    const turn = await runIntakeChatTurn({
+      messages: [
+        {
+          role: "user",
+          content:
+            "I'm planning a trip to Madrid with 6 friends from Mexico City, May 26 to May 31, 2027. We want great food and a lively central neighborhood.",
+        },
+        { role: "assistant", content: "Here are a few areas." },
+        { role: "user", content: "You take the lead" },
+      ],
+      profile: ready,
+    });
+    expect(turn.readyToBuild).toBe(false);
+    if (!turn.readyForApproval) {
+      expect(turn.suggestions.some((chip) => isBuildSuggestionChip(chip))).toBe(false);
+    }
   });
 });

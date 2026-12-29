@@ -27,6 +27,7 @@ import {
   looksLikeAhaSynthesis,
   looksLikeGroupSynthesis,
   isBadSuggestionChip,
+  isBuildSuggestionChip,
   missingCoreJuice,
   prioritizeJuiceAsks,
   shouldForceClose,
@@ -2981,6 +2982,19 @@ async function finalizeLlmTurn(input: {
     { ...localPatch, ...rawPatch },
     last,
   );
+  // An explicit day range parsed from the traveler's words wins over the LLM dates,
+  // which often come back as a month label with a null end.
+  if (localPatch.dates?.start && localPatch.dates?.end) {
+    patch = {
+      ...patch,
+      dates: {
+        ...(patch.dates || {}),
+        start: localPatch.dates.start,
+        end: localPatch.dates.end,
+        label: localPatch.dates.label || patch.dates?.label,
+      },
+    };
+  }
   // Prefer a year-qualified local month label over a bare LLM "February".
   if (
     localPatch.dates?.label &&
@@ -3071,7 +3085,7 @@ async function finalizeLlmTurn(input: {
             ? closerSuggestionChips(false)
             : llmObject.suggestions || [],
           profile,
-        ),
+        ).filter((s) => !isBuildSuggestionChip(s)),
     areaGuide: guided.areaGuide,
     meta: {
       usedLlm: true,
@@ -3668,7 +3682,7 @@ async function runParallelIntakeRoles(
             ? voice.suggestions
             : closerSuggestionChips(false, profile),
           profile,
-        ),
+        ).filter((s) => !isBuildSuggestionChip(s)),
     areaGuide: guided.areaGuide,
     meta: {
       usedLlm: true,

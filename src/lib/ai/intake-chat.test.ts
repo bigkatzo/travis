@@ -369,7 +369,7 @@ describe("readyForApproval gating", () => {
           role: "user",
           content: "Separate boutique rooms are fine, smart saver, wedding is fixed",
         },
-        { role: "assistant", content: "Ok, I think I've got a good read." },
+        { role: "assistant", content: "Ok, I think I've got a good read. Want me to build it?" },
         { role: "user", content: "Let's dive in" },
       ],
       profile: juicy,

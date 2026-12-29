@@ -857,16 +857,60 @@ export function shouldForceClose(input: {
 }): boolean {
   if (!hasCloserEssentials(input.profile)) return false;
   if (input.forceApproval) return true;
-  if (signalsTakeTheLead(input.userText || "") || userSignalsBuildChip(input.userText || "")) {
-    // After AHA, confirm must proceed with dest + dates + group understanding.
-    // Full basics checklist (spending/schedule/goals) must not block.
-    return (
-      hasDestination(input.profile) &&
-      hasRoughDates(input.profile) &&
-      hasGroupDynamics(input.profile)
+  const text = input.userText || "";
+  const basics =
+    hasDestination(input.profile) &&
+    hasRoughDates(input.profile) &&
+    hasGroupDynamics(input.profile);
+  // A real "build the trip" request closes once the basics exist.
+  if (userSignalsExplicitBuild(text)) return basics;
+  // Generic enthusiasm ("let's go", "do it", "dive in", "build it") only confirms
+  // an offer Travis already made. "You take the lead" never closes intake.
+  if (
+    signalsBuildOfferConfirm(text) &&
+    previousAssistantOfferedBuild(input.messages)
+  ) {
+    return basics;
+  }
+  return false;
+}
+
+/** Explicit request to build now: "Build my Malasana trip", "build the trip". */
+export function userSignalsExplicitBuild(text: string): boolean {
+  const t = String(text || "").trim();
+  if (userSignalsBuildChip(t)) return true;
+  return /\bbuild (?:my|the|this|our) (?:[\wÀ-ÿ'&.\-]+\s+){0,4}trip\b/i.test(t);
+}
+
+/** Short confirmations of an offer to build. Not a build request on their own. */
+export function signalsBuildOfferConfirm(text: string): boolean {
+  const t = String(text || "").trim();
+  if (!t || /\btake the lead\b/i.test(t)) return false;
+  return /^(?:yes[,!. ]*|ok(?:ay)?[,!. ]*|sure[,!. ]*)?(?:let'?s (?:go|build(?: it)?|do it|dive in)|dive in|build it|do it|go for it|sounds good|perfect|yes|lock it in|ship it)[.!]*$/i.test(
+    t,
+  );
+}
+
+/** True when the assistant turn right before the latest user message offered to build. */
+export function previousAssistantOfferedBuild(
+  messages?: IntakeChatMessageLike[],
+): boolean {
+  if (!messages?.length) return false;
+  let index = messages.length - 1;
+  while (index >= 0 && messages[index]!.role !== "user") index -= 1;
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const m = messages[i]!;
+    if (m.role !== "assistant") continue;
+    return /\b(?:want me to build|shall i (?:build|lock)|ready (?:for me )?to build|build (?:my|the|this) (?:[\wÀ-ÿ'&.\-]+\s+){0,4}trip|let'?s dive in|lock the brief)\b/i.test(
+      m.content || "",
     );
   }
   return false;
+}
+
+/** Build / dive-in chips belong only on the AHA offer or the close. */
+export function isBuildSuggestionChip(chip: string): boolean {
+  return /\b(?:build|dive in)\b/i.test(String(chip || ""));
 }
 
 /** "Build my Madrid trip" / "Build my Malasaña trip" from the AHA chips. */

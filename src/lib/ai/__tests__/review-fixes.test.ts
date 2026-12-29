@@ -206,3 +206,70 @@ describe("hotels are never activities", () => {
     expect(items.find((i) => i.title === "Prado Museum")?.category).toBe("activity");
   });
 });
+
+describe("follow-up review fixes", () => {
+  it("does not let a later null end erase a known end", () => {
+    const base = mergeTripProfile(createEmptyTripProfile(), {
+      dates: { start: "2027-05-26", end: "2027-05-31" },
+    });
+    const merged = mergeTripProfile(base, {
+      dates: { start: "2027-05-26", end: null, label: "May 2027" } as never,
+    });
+    expect(merged.dates.end).toBe("2027-05-31");
+    expect(merged.dates.start).toBe("2027-05-26");
+  });
+
+  it("does not print undefined in the vibe label", () => {
+    const profile = mergeTripProfile(createEmptyTripProfile(), {
+      archetype: "food_culture",
+      purpose: null as never,
+      vibe: "nightlife",
+    });
+    const brief = buildTripBrief(profile);
+    expect(brief.vibePurpose).toBe("food culture · nightlife");
+    expect(brief.vibePurpose).not.toContain("undefined");
+  });
+
+  it("drops a vague friend pick with no coordinates", () => {
+    const snapshot = {
+      plan: { currency: "USD" },
+      recommendations: {
+        flights: { best_overall: [], cheapest: [], fastest_nonstop: [], best_refundable_value: [] },
+        stays: { best_overall: [], cheapest: [], best_refundable_value: [] },
+        places: [],
+        friendPicks: [
+          {
+            placeId: "friend:art-museums",
+            name: "art museums",
+            lat: null,
+            lng: null,
+            types: ["friend_recommendation"],
+            source: "friend_rec",
+          },
+          {
+            placeId: "friend:prado",
+            name: "Prado Museum",
+            lat: null,
+            lng: null,
+            types: ["friend_recommendation"],
+            source: "friend_rec",
+          },
+        ],
+      },
+      dateMatrix: [],
+      advocacyHighlights: [],
+    } as unknown as TripPlanSnapshot;
+    const items = recommendationsToExploreItems(snapshot);
+    expect(items.some((i) => i.title === "art museums")).toBe(false);
+    expect(items.some((i) => i.title === "Prado Museum")).toBe(true);
+  });
+});
+
+describe("hex area entities", () => {
+  it("decodes hex entities, including a swallowed following letter", () => {
+    expect(decodeHtmlEntities("Malasa&#xf1a;")).toBe("Malasaña");
+    expect(decodeHtmlEntities("Sol-Gran V&#xed;a")).toBe("Sol-Gran Vía");
+    expect(decodeHtmlEntities("Malasa#xf1a")).toBe("Malasaña");
+    expect(decodeHtmlEntities("Sol-Gran V#xed a")).toBe("Sol-Gran Vía");
+  });
+});

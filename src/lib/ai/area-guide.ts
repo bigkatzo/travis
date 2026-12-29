@@ -48,15 +48,43 @@ export type AreaGuideWithPhotos = {
 };
 
 /** Decode HTML entities like Guatap&#233; → Guatapé. */
+
+/**
+ * Hex entities are ambiguous when the next letter is also a hex digit:
+ * "Malasa&#xf1a;" is n-tilde plus "a", not U+0F1A.
+ * Prefer the longest prefix that lands in Latin-1 letters, else the full value.
+ */
+function decodeHexEntity(match: string, hex: string): string {
+  const full = Number.parseInt(hex, 16);
+  const latin = (n: number) => n >= 0xc0 && n <= 0xff;
+  if (hex.length > 2 && !latin(full)) {
+    for (let len = Math.min(4, hex.length - 1); len >= 2; len -= 1) {
+      const n = Number.parseInt(hex.slice(0, len), 16);
+      if (latin(n)) return String.fromCharCode(n) + hex.slice(len);
+    }
+  }
+  return Number.isFinite(full) ? String.fromCharCode(full) : match;
+}
+
 export function decodeHtmlEntities(text: string): string {
   return text
     .replace(/&#(\d+);/g, (_, code: string) => {
       const n = Number(code);
       return Number.isFinite(n) ? String.fromCharCode(n) : _;
     })
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {
+    .replace(/&#x([0-9a-f]+);?/gi, (match, hex: string) => decodeHexEntity(match, hex))
+    // Some model output drops the leading "&" and turns ";" into a space:
+    // "Malasa#xf1a" / "Sol-Gran V#xed a".
+    .replace(/(^|[^&])#x([0-9a-f]{2,4})(;)?( )?/gi, (match, prefix: string, hex: string, semi: string, space: string) => {
+      const decoded = decodeHexEntity(match, hex);
+      // Drop a space that stands in for the closing ";". Keep it if nothing decoded.
+      const unchanged = decoded === hex || decoded === match;
+      return prefix + decoded + (space && unchanged ? space : "");
+    })
+    // Mangled unicode escapes, e.g. "Malasa#00f1a" for Malasaña.
+    .replace(/#00([0-9a-f]{2})/gi, (match, hex: string) => {
       const n = Number.parseInt(hex, 16);
-      return Number.isFinite(n) ? String.fromCharCode(n) : _;
+      return n >= 0xa0 && n <= 0xff ? String.fromCharCode(n) : match;
     })
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")

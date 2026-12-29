@@ -12,6 +12,25 @@ import type { OrchestratorRecommendations } from "@/lib/ai/search-orchestrator";
 import type { NormalizedFlightOffer } from "@/lib/providers/duffel";
 import type { NormalizedStayOption } from "@/lib/providers/nuitee";
 
+
+function isVaguePlacePhrase(title: string): boolean {
+  const raw = String(title || "").trim();
+  const t = raw.toLowerCase();
+  if (!t) return true;
+  if (/\blike\b/.test(t)) return true;
+  if (
+    /^(nightlife|food|foodie|art|culture|museums?|art museums?|shopping|beach|beaches|nature|history|music|bars?|restaurants?|tapas|local food|street food|sightseeing|adventure|relaxing|party|parties|clubs?|cafes?|markets?)$/.test(
+      t,
+    )
+  ) {
+    return true;
+  }
+  const words = raw.split(/\s+/);
+  const hasProperNoun = words.slice(1).some((w) => /^[A-ZÀ-Þ]/.test(w));
+  return /\band\b/.test(t) && !hasProperNoun;
+}
+
+
 export type FlightBucketKey =
   | "best_overall"
   | "cheapest"
@@ -312,6 +331,8 @@ export function recommendationsToExploreItems(
       pin.placeId ||
       `place:${(pin.name || "place").toLowerCase().replace(/\s+/g, "-")}`;
     if (!pin.name || seenPlaces.has(externalId)) return;
+    // Vague interest phrases with no coordinates are not places.
+    if (pin.lat == null && pin.lng == null && isVaguePlacePhrase(pin.name)) return;
     seenPlaces.add(externalId);
     const category = placeCategory(pin.types);
     // Curated badge / guide provider only when a real browsed citation backs it.
