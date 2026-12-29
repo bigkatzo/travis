@@ -51,6 +51,8 @@ export type BrowseExtractedPlace = {
 export type BrowseSourceAttempt = {
   sourceId: string;
   sourceName: string;
+  /** Why this source was selected for the trip. */
+  slot?: "hotel" | "activity" | "food" | "mixed";
   attemptedUrls: string[];
   pages: BrowsePageResult[];
   placesFound: number;

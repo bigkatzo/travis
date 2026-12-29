@@ -50,7 +50,7 @@ describe("browseCurationForTrip", () => {
           });
         }
         if (
-          /guiarepsol|michelin|macarfi|cntraveler|monocle|happycow|theworlds50best|tapas|timeout/i.test(
+          /guiarepsol|michelin|macarfi|cntraveler|monocle|happycow|theworlds50best|tapas|timeout|lonelyplanet|infatuation/i.test(
             url,
           )
         ) {
@@ -67,6 +67,10 @@ describe("browseCurationForTrip", () => {
       bypassCache: true,
     });
 
+    const slots = new Set(result.attempts.map((a) => a.slot).filter(Boolean));
+    expect(slots.has("hotel")).toBe(true);
+    expect(slots.has("activity")).toBe(true);
+    expect(slots.has("food")).toBe(true);
     expect(result.places.map((p) => p.name)).toEqual(
       expect.arrayContaining(["DiverXO", "Sacha", "Casa Dani"]),
     );

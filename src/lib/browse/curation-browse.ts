@@ -193,6 +193,7 @@ async function browseOneSource(input: {
       attempt: {
         sourceId: source.id,
         sourceName: source.name,
+        slot,
         attemptedUrls: [],
         pages: [],
         placesFound: 0,
@@ -209,6 +210,7 @@ async function browseOneSource(input: {
       attempt: {
         sourceId: source.id,
         sourceName: source.name,
+        slot,
         attemptedUrls: [],
         pages: [],
         placesFound: 0,
@@ -273,6 +275,7 @@ async function browseOneSource(input: {
     attempt: {
       sourceId: source.id,
       sourceName: source.name,
+      slot,
       attemptedUrls: urls,
       // Never keep page text on the attempt object that gets cached/returned.
       pages: pages.map(sanitizeBrowsePage),
@@ -319,6 +322,7 @@ function pickSourcesForTrip(input: {
 }): Array<{ source: RankedCurationSource; slot: "hotel" | "activity" | "food" | "mixed" }> {
   const ranked = input.ranked.filter((s) => !isSocialSource(s));
   const byId = (id: string) => ranked.find((s) => s.id === id);
+  const max = BROWSE_LIMITS.maxSources;
 
   const picks: Array<{
     source: RankedCurationSource;
@@ -329,55 +333,110 @@ function pickSourcesForTrip(input: {
   const push = (
     source: RankedCurationSource | undefined,
     slot: "hotel" | "activity" | "food" | "mixed",
-  ) => {
+  ): boolean => {
     // Allow the same source once per slot (e.g. Conde Nast hotels + things to do).
     const key = `${source?.id || ""}:${slot}`;
-    if (!source || used.has(key)) return;
+    if (!source || used.has(key) || picks.length >= max) return false;
     used.add(key);
     picks.push({ source, slot });
+    return true;
   };
 
-  // Guarantee hotel + activity slots first.
-  for (const id of HOTEL_PRIORITY) push(byId(id), "hotel");
-  if (![...used].some((id) => HOTEL_PRIORITY.includes(id as (typeof HOTEL_PRIORITY)[number]))) {
-    const hotelish = ranked.find((s) => s.categories.includes("design_hotels"));
-    push(hotelish, "hotel");
+  // Reserve one hotel, one activity, one food so no category is crowded out.
+  let hotelOk = false;
+  for (const id of HOTEL_PRIORITY) {
+    if (push(byId(id), "hotel")) {
+      hotelOk = true;
+      break;
+    }
+  }
+  if (!hotelOk) {
+    push(
+      ranked.find((s) => s.categories.includes("design_hotels")),
+      "hotel",
+    );
   }
 
+  let activityOk = false;
   for (const id of ACTIVITY_PRIORITY) {
-    if (id === "timeout" || id === "lonely_planet") {
-      push(byId(id) || syntheticSource(id, input.destination), "activity");
-    } else {
-      push(byId(id), "activity");
+    const source =
+      id === "timeout" || id === "lonely_planet"
+        ? byId(id) || syntheticSource(id, input.destination)
+        : byId(id);
+    if (push(source, "activity")) {
+      activityOk = true;
+      break;
+    }
+  }
+  if (!activityOk) {
+    push(
+      ranked.find((s) => s.categories.includes("insider_gems")),
+      "activity",
+    );
+  }
+
+  // Food slot: dietary bump, then food priority, then any remaining ranked foodish.
+  let foodOk = false;
+  if (input.dietary?.some((d) => /vegan|vegetarian|plant/i.test(d))) {
+    foodOk = push(byId("happycow"), "food");
+  }
+  if (!foodOk) {
+    for (const id of FOOD_PRIORITY) {
+      if (push(byId(id), "food")) {
+        foodOk = true;
+        break;
+      }
     }
   }
 
-  // Food / editorial next; dietary can bump HappyCow.
-  if (input.dietary?.some((d) => /vegan|vegetarian|plant/i.test(d))) {
-    push(byId("happycow"), "food");
-  }
-  for (const id of FOOD_PRIORITY) push(byId(id), "food");
-
-  // Fill remaining ranked sources.
-  for (const source of ranked) {
-    if (picks.length >= BROWSE_LIMITS.maxSources) break;
-    push(source, "mixed");
-  }
-
-  // Luxury spending: prefer hotel source earlier (already first).
-  // Budget: prefer street-food / value guides.
-  if (
+  // Profile-aware fill for remaining slots (luxury → more hotels; budget → more food).
+  const luxury =
+    input.profile?.spendingStyle === "luxury_only" ||
+    input.profile?.occasion === "honeymoon";
+  const budget =
     input.profile?.spendingStyle === "budget_af" ||
-    input.profile?.spendingStyle === "smart_saver"
-  ) {
-    picks.sort((a, b) => {
-      const score = (p: typeof a) =>
-        p.source.id === "eater" || p.source.id === "happycow" ? 0 : 1;
-      return score(a) - score(b);
-    });
+    input.profile?.spendingStyle === "smart_saver";
+
+  const fillHotel = () => {
+    for (const id of HOTEL_PRIORITY) {
+      if (push(byId(id), "hotel")) return;
+    }
+  };
+  const fillActivity = () => {
+    for (const id of ACTIVITY_PRIORITY) {
+      const source =
+        id === "timeout" || id === "lonely_planet"
+          ? byId(id) || syntheticSource(id, input.destination)
+          : byId(id);
+      if (push(source, "activity")) return;
+    }
+  };
+  const fillFood = () => {
+    for (const id of FOOD_PRIORITY) {
+      if (push(byId(id), "food")) return;
+    }
+  };
+
+  if (luxury) {
+    fillHotel();
+    fillActivity();
+    fillFood();
+  } else if (budget) {
+    fillFood();
+    fillFood();
+    fillActivity();
+  } else {
+    fillFood();
+    fillActivity();
+    fillHotel();
   }
 
-  return picks.slice(0, BROWSE_LIMITS.maxSources);
+  // Any leftover ranked sources.
+  for (const source of ranked) {
+    if (!push(source, "mixed")) break;
+  }
+
+  return picks;
 }
 
 /**
@@ -490,18 +549,10 @@ export async function browseCurationForTrip(input: {
   }
 
   const hotelRead = attempts.some(
-    (a) =>
-      (a.sourceId === "conde_nast_traveler" || a.sourceId === "monocle") &&
-      a.pages.some((p) => p.status === "ok"),
+    (a) => a.slot === "hotel" && a.pages.some((p) => p.status === "ok"),
   );
   const activityRead = attempts.some(
-    (a) =>
-      (a.sourceId === "timeout" ||
-        a.sourceId === "lonely_planet" ||
-        a.sourceId === "conde_nast_traveler" ||
-        a.sourceId === "monocle") &&
-      a.pages.some((p) => p.status === "ok") &&
-      a.attemptedUrls.some((u) => /thing|do|attraction|destination|travel/i.test(u)),
+    (a) => a.slot === "activity" && a.pages.some((p) => p.status === "ok"),
   );
   if (!hotelRead) notes.push("No hotel-focused guide page was readable.");
   if (!activityRead) notes.push("No activity-focused guide page was readable.");
