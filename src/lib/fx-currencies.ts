@@ -175,3 +175,61 @@ export async function fetchFrankfurterRates(
 
   return { rates, date, source };
 }
+
+const COUNTRY_TO_CURRENCY: Record<string, string> = {
+  US: "USD", MX: "MXN", JP: "JPY", ES: "EUR", FR: "EUR", DE: "EUR", IT: "EUR",
+  PT: "EUR", NL: "EUR", BE: "EUR", AT: "EUR", IE: "EUR", FI: "EUR", GR: "EUR",
+  GB: "GBP", UK: "GBP", CA: "CAD", IL: "ILS", CH: "CHF", AU: "AUD", BR: "BRL",
+  CO: "COP", AR: "ARS", AE: "AED", TH: "THB", KR: "KRW", IN: "INR", TR: "TRY",
+  PL: "PLN", SE: "SEK", NO: "NOK", DK: "DKK", SG: "SGD", HK: "HKD", NZ: "NZD",
+  ZA: "ZAR", CL: "CLP", PE: "PEN",
+};
+
+const PLACE_TO_CURRENCY: Array<[RegExp, string]> = [
+  [/(?:japan|tokyo|kyoto|osaka|shibuya|shinjuku|hokkaido|okinawa)/i, "JPY"],
+  [/(?:mexico|cdmx|cancun|tulum|oaxaca|monterrey|guadalajara)/i, "MXN"],
+  [/(?:spain|madrid|barcelona|france|paris|italy|rome|milan|portugal|lisbon|germany|berlin|greece|athens|amsterdam)/i, "EUR"],
+  [/(?:israel|tel aviv|jerusalem)/i, "ILS"],
+  [/(?:uk|united kingdom|england|london|scotland|edinburgh)/i, "GBP"],
+  [/(?:canada|toronto|vancouver|montreal)/i, "CAD"],
+  [/(?:brazil|brasil|rio|sao paulo|são paulo)/i, "BRL"],
+  [/(?:colombia|bogota|medellin|cartagena)/i, "COP"],
+  [/(?:argentina|buenos aires|patagonia)/i, "ARS"],
+  [/(?:thailand|bangkok|phuket|chiang mai)/i, "THB"],
+  [/(?:korea|seoul|busan)/i, "KRW"],
+  [/(?:dubai|abu dhabi|uae)/i, "AED"],
+  [/(?:switzerland|zurich|geneva)/i, "CHF"],
+  [/(?:australia|sydney|melbourne)/i, "AUD"],
+  [/(?:usa|united states|new york|miami|los angeles|aspen|hawaii|vegas)/i, "USD"],
+];
+
+function currencyForPlace(countryCode?: string | null, place?: string | null): string | null {
+  const cc = String(countryCode || "").trim().toUpperCase();
+  if (cc && COUNTRY_TO_CURRENCY[cc]) return COUNTRY_TO_CURRENCY[cc];
+  const text = String(place || "").trim();
+  if (!text) return null;
+  for (const [re, code] of PLACE_TO_CURRENCY) {
+    if (re.test(text)) return code;
+  }
+  return null;
+}
+
+/**
+ * Standard 3-currency mix for a trip: [home currency, destination currency, USD] (deduped, max 3).
+ * Example: Mexico -> Japan => ["MXN", "JPY", "USD"].
+ */
+export function inferTripCurrencies(input: {
+  originCountryCode?: string | null;
+  origin?: string | null;
+  destinationCountryCode?: string | null;
+  destination?: string | null;
+}): string[] {
+  const home = currencyForPlace(input.originCountryCode, input.origin);
+  const dest = currencyForPlace(input.destinationCountryCode, input.destination);
+  const out: string[] = [];
+  for (const c of [home, dest, "USD"]) {
+    if (c && !out.includes(c)) out.push(c);
+    if (out.length >= 3) break;
+  }
+  return out;
+}

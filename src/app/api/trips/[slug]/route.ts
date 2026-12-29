@@ -187,6 +187,17 @@ export async function PATCH(
 
     let planSnapshot: TripPlanSnapshot | undefined;
     if (body.plan && body.recommendations) {
+      const inferred = inferTripCurrencies({
+        originCountryCode: body.plan.origin?.countryCode,
+        origin: body.plan.origin?.raw || body.plan.origin?.label,
+        destinationCountryCode: body.plan.destination?.countryCode,
+        destination: body.plan.destination?.raw || body.plan.destination?.label || body.destination,
+      });
+      body.metadata = {
+        ...(body.metadata && typeof body.metadata === "object" ? body.metadata : {}),
+        currencies: inferred,
+        ...(body.plan.origin?.countryCode ? { originCountryCode: body.plan.origin.countryCode } : {}),
+      };
       planSnapshot = {
         plan: body.plan,
         recommendations: body.recommendations,

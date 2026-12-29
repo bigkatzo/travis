@@ -522,6 +522,10 @@ export default function CreateTripPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: searchMessage,
+          clientTimeZone:
+            typeof Intl !== "undefined"
+              ? Intl.DateTimeFormat().resolvedOptions().timeZone
+              : undefined,
           currency: activeBrief.currency,
         }),
       });

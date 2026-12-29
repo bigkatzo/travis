@@ -3591,8 +3591,15 @@ async function hydrateLiveExplore() {
       TRIP.location = (t.destination || "").split(",")[0].trim() || TRIP.name;
       TRIP.city = TRIP.location;
       TRIP.country = (t.destination || "").split(",").slice(1).join(",").trim();
-      TRIP.countryCode = "";
+      const planMeta = t.metadata?.plan || {};
+      TRIP.countryCode = planMeta?.destination?.countryCode || "";
+      TRIP.originCountryCode = planMeta?.origin?.countryCode || t.metadata?.originCountryCode || "";
+      TRIP.currencies = Array.isArray(t.metadata?.currencies) ? t.metadata.currencies : null;
       TRIP.currency = t.currency || TRIP.currency;
+      state.currencyOptions = defaultCurrencyOptions();
+      if (!state.currencyOptions.includes(state.currency)) {
+        state.currency = state.currencyOptions[0] || "USD";
+      }
       TRIP.coverUrl =
         t.metadata?.coverStatus === "ready" && t.metadata?.coverImageUrl
           ? t.metadata.coverImageUrl
@@ -3900,7 +3907,7 @@ function rebuildLiveDateWindows(startDate, endDate) {
   const windows = [
     { key: "all", label: "All dates", nights },
     {
-      key: "anchor",
+      key: "d0",
       label: formatRangeChipLabel(arrive, depart, nights),
       short: true,
       nights,
@@ -3908,7 +3915,7 @@ function rebuildLiveDateWindows(startDate, endDate) {
       depart,
     },
     {
-      key: "flex-m1",
+      key: "d-1",
       label: formatRangeChipLabel(shiftIso(arrive, -1), shiftIso(depart, -1), nights),
       short: true,
       nights,
@@ -3916,7 +3923,7 @@ function rebuildLiveDateWindows(startDate, endDate) {
       depart: shiftIso(depart, -1),
     },
     {
-      key: "flex-p1",
+      key: "d+1",
       label: formatRangeChipLabel(shiftIso(arrive, 1), shiftIso(depart, 1), nights),
       short: true,
       nights,
@@ -8081,7 +8088,10 @@ function syncFlightFilterButtons(votedCnt) {
 function filterFlightsByDates(list) {
   if (state.dates === "all") return { list, flexible: false };
   if (state.dates !== "custom") {
-    return { list: list.filter(x => x.f.dateKey === state.dates), flexible: false };
+    const targetKey = state.dates === "anchor" ? "d0" : state.dates;
+    const matched = list.filter(x => x.f.dateKey === targetKey);
+    if (matched.length || !live.enabled) return { list: matched, flexible: false };
+    return { list, flexible: true };
   }
   const custom = customDateWindow();
   if (!custom) return { list, flexible: false };
@@ -8146,8 +8156,9 @@ function renderFlights() {
     ? datesFlexNoteHtml("Showing closest matches for your custom dates.", "fltDatesFlexNote")
     : "";
 
-  // Final destination is always MAD outbound / TLV return. Hub is a stop only — never the arrival airport.
-  const ORIGIN = "TLV", DEST = "MAD";
+  const livePlan = LIVE_EXPLORE?.trip?.metadata?.plan;
+  const ORIGIN = (live.enabled && livePlan?.origin?.duffel?.iataCode) || "TLV";
+  const DEST = (live.enabled && livePlan?.destination?.duffel?.iataCode) || "MAD";
   const leg = (label, dir, from, dep, to, arr, dur, stops, hub) => `
     <div class="f-leg ${dir}">
       <div class="f-leg-label"><span class="f-leg-ico" aria-hidden="true">${dir === "back" ? "←" : "→"}</span>${label}</div>

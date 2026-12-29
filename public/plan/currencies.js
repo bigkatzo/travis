@@ -230,8 +230,8 @@ export function detectLocalCurrency() {
  */
 export function currencyForTripDestination(trip) {
   if (!trip || typeof trip !== "object") return "EUR";
-  const direct = String(trip.currency || "").toUpperCase();
-  if (direct && CURRENCY_CATALOG[direct]) return direct;
+  const explicitDest = String(trip.destinationCurrency || "").toUpperCase();
+  if (explicitDest && CURRENCY_CATALOG[explicitDest]) return explicitDest;
 
   const code = String(trip.countryCode || trip.country_code || "").toUpperCase();
   if (code && COUNTRY_CURRENCY[code] && CURRENCY_CATALOG[COUNTRY_CURRENCY[code]]) {
@@ -256,7 +256,15 @@ export function currencyForTripDestination(trip) {
     return countryMap[country];
   }
 
-  const city = String(trip.city || trip.destination || "").trim().toLowerCase();
+  const placeBlob = [trip.country, trip.city, trip.location, trip.destination]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  for (const [name, curr] of Object.entries(countryMap)) {
+    if (placeBlob.includes(name) && CURRENCY_CATALOG[curr]) return curr;
+  }
+
+  const city = String(trip.city || trip.location || trip.destination || "").trim().toLowerCase();
   const cityMap = {
     madrid: "EUR", barcelona: "EUR", paris: "EUR", rome: "EUR",
     london: "GBP", "tel aviv": "ILS", jerusalem: "ILS",
@@ -268,14 +276,33 @@ export function currencyForTripDestination(trip) {
     return cityMap[city];
   }
 
+  const direct = String(trip.currency || "").toUpperCase();
+  if (direct && CURRENCY_CATALOG[direct]) return direct;
   return "EUR";
 }
 
-/** Smart defaults: USD + user local + trip destination (deduped, max 3). */
+/** Smart defaults: home/origin currency + trip destination + USD (deduped, max 3). */
 export function smartDefaultCurrencies(trip) {
-  const local = detectLocalCurrency();
+  if (Array.isArray(trip?.currencies) && trip.currencies.length) {
+    const out = [];
+    const seen = new Set();
+    for (const c of [...trip.currencies, "USD"]) {
+      const code = String(c || "").toUpperCase();
+      if (!code || !CURRENCY_CATALOG[code] || seen.has(code)) continue;
+      seen.add(code);
+      out.push(code);
+      if (out.length >= MAX_CURRENCY_OPTIONS) break;
+    }
+    if (out.length) return out;
+  }
+  const originCode = String(trip?.originCountryCode || "").toUpperCase();
+  const homeFromOrigin =
+    originCode && COUNTRY_CURRENCY[originCode] && CURRENCY_CATALOG[COUNTRY_CURRENCY[originCode]]
+      ? COUNTRY_CURRENCY[originCode]
+      : "";
+  const local = homeFromOrigin || detectLocalCurrency();
   const dest = currencyForTripDestination(trip);
-  const ordered = ["USD", local, dest];
+  const ordered = [local, dest, "USD"];
   const out = [];
   const seen = new Set();
   for (const c of ordered) {

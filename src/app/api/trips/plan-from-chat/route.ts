@@ -92,6 +92,51 @@ export async function POST(req: Request) {
       tier: body.tier,
     });
 
+    // If origin is missing or "Flexible", fall back to request geo / browser timezone so live flights still fetch.
+    const rawOrigin = String(plan.origin?.raw || "").trim();
+    if (!rawOrigin || /^flexible/i.test(rawOrigin)) {
+      const hint =
+        originHintFromHeaders(request.headers) ||
+        originHintFromTimezone(body.clientTimeZone);
+      if (hint?.city) {
+        plan.origin = {
+          ...plan.origin,
+          raw: hint.city,
+          label: hint.city,
+          ...(hint.countryCode ? { countryCode: hint.countryCode } : {}),
+        };
+      }
+    }
+
+    // Respect explicit strict duration cap (e.g. "up to 9 days" / "Strict maximum 9 days").
+    const strictMaxDaysMatch = message.match(
+      /\b(?:strict(?:\s+max(?:imum)?)?|up to|max(?:imum)?|at most|no more than)\s*(\d{1,2})\s*days?\b/i,
+    );
+    if (strictMaxDaysMatch && plan.dates?.anchorDepart && plan.dates?.anchorReturn) {
+      const maxDays = Number(strictMaxDaysMatch[1]);
+      const maxNights = Math.max(1, maxDays - 1);
+      const depMs = Date.parse(plan.dates.anchorDepart + "T00:00:00Z");
+      const retMs = Date.parse(plan.dates.anchorReturn + "T00:00:00Z");
+      const curNights = Math.round((retMs - depMs) / 86_400_000);
+      if (Number.isFinite(curNights) && curNights > maxNights) {
+        plan.dates.anchorReturn = new Date(depMs + maxNights * 86_400_000)
+          .toISOString()
+          .slice(0, 10);
+      }
+      plan.dates.allowShorterOrLongerStay = false;
+      if (Array.isArray(plan.dates.matrix)) {
+        plan.dates.matrix = plan.dates.matrix.map((pair) => {
+          if (pair.nights <= maxNights) return pair;
+          const pDep = Date.parse(pair.depart + "T00:00:00Z");
+          return {
+            ...pair,
+            return: new Date(pDep + maxNights * 86_400_000).toISOString().slice(0, 10),
+            nights: maxNights,
+          };
+        });
+      }
+    }
+
     // Auth already required above; browse is safe to enable.
     const result = await runSearchOrchestrator(plan, {
       hideTestInventory:
