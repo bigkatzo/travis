@@ -225,6 +225,7 @@ export type IntakeChatRequest = {
   forceApproval?: boolean;
   /** Best-effort departure city from request geo (one-tap confirm). */
   originHintCity?: string | null;
+  originHintCountryCode?: string | null;
 };
 
 export type IntakeChatResponse = {
@@ -1192,7 +1193,7 @@ export function sanitizeCouplesFromPatch(
     /\b\d+\s+couples?\b/.test(lower) ||
     (/\bcouple\b/.test(lower) && !/\bof us\b/.test(lower)) ||
     /\bhoneymoon\b|\banniversary\b/.test(lower) ||
-    /\b(?:with my (?:partner|fianc[eé]e|wife|husband|girlfriend|boyfriend)|me and my partner|my partner and i|just (?:the )?two of us|as a couple)\b/.test(
+    /\b(?:with my (?:partner|fianc[eé]e|wife|husband|girlfriend|gf|boyfriend|bf)|me and my partner|my partner and i|just (?:the )?two of us|as a couple)\b/.test(
       lower,
     );
   if (explicit || !patch.attendees) return patch;
@@ -1332,7 +1333,15 @@ export function extractProfilePatchFromText(
   }
 
   const nightsMatch = raw.match(/\b(\d{1,2})\s*nights?\b/i);
-  const daysMatch = raw.match(/\b(\d{1,2})\s*days?\b/i);
+  const maxDaysMatch = raw.match(
+    /\b(?:up to|max(?:imum)?|at most|no more than|under)\s*(\d{1,2})\s*days?\b/i,
+  );
+  const daysMatch = maxDaysMatch || raw.match(/\b(\d{1,2})\s*days?\b/i);
+  const strictDurationMentioned =
+    Boolean(maxDaysMatch) ||
+    /\b(?:strict(?:ly)?(?:\s+about\s+it)?|hard cap|cannot exceed|can'?t exceed|no longer than)\b/i.test(
+      lower,
+    );
   const nightCountForFuzzy = nightsMatch
     ? Number(nightsMatch[1])
     : daysMatch
@@ -1344,6 +1353,13 @@ export function extractProfilePatchFromText(
     patch.dates = {
       ...(patch.dates || prior.dates || {}),
       nights: nightCountForFuzzy,
+      ...(maxDaysMatch ? { maxDays: Number(maxDaysMatch[1]) } : {}),
+      ...(strictDurationMentioned ? { durationStrict: true } : {}),
+    };
+  } else if (strictDurationMentioned && (prior.dates?.nights || prior.dates?.maxDays)) {
+    patch.dates = {
+      ...(patch.dates || prior.dates || {}),
+      durationStrict: true,
     };
   }
 
@@ -1411,7 +1427,7 @@ export function extractProfilePatchFromText(
     patch.dates = { ...(patch.dates || prior.dates || {}), nights: 3 };
   }
 
-  if (/exact dates|locked dates|fixed dates/i.test(lower)) {
+  if (/exact dates|locked dates|fixed dates|strict(?:ly)?\s+about\s+(?:it|dates|the\s+days)|strict\s+(?:dates|limit|cap)/i.test(lower)) {
     patch.dates = { ...(patch.dates || prior.dates || {}), flexibility: "strict" };
   } else if (/\+\/-?\s*3|±\s*3|three days (?:either|flex)/i.test(lower)) {
     patch.dates = {
@@ -1451,7 +1467,7 @@ export function extractProfilePatchFromText(
     // "for 8" headcount, but never "for 5 days/nights".
     lower.match(/\bfor\s+(\d{1,2})\b(?!\s*(?:days?|nights?|weeks?|months?))/);
   const withPartner =
-    /\b(?:with my (?:partner|fianc[eé]e|fiancee|wife|husband|girlfriend|boyfriend)|me and my partner|my partner and i|just (?:the )?two of us|as a couple)\b/i.test(
+    /\b(?:with my (?:partner|fianc[eé]e|fiancee|wife|husband|girlfriend|gf|boyfriend|bf)|me and my partner|my partner and i|just (?:the )?two of us|as a couple)\b/i.test(
       lower,
     );
 
@@ -1541,6 +1557,8 @@ export function extractProfilePatchFromText(
   else if (/bachelor|boys trip/i.test(lower)) patch.purpose = "boys_trip";
   else if (/bachelorette|girls trip|hen\b/i.test(lower)) {
     patch.purpose = "girls_trip";
+  } else if (/\b(?:with my (?:girlfriend|gf|boyfriend|bf|partner|wife|husband|fianc[eé]e?)|my gf\b|with my gf\b)\b/i.test(lower)) {
+    patch.purpose = "romantic_getaway";
   } else if (/honeymoon|romantic|anniversary/i.test(lower)) {
     patch.purpose = "romantic_getaway";
   } else if (/birthday/i.test(lower)) patch.purpose = "birthday";
@@ -2942,6 +2960,9 @@ function buildIntakePrompt(request: IntakeChatRequest, prior: TripProfile): stri
     userTurnCount,
     /** Background goals to learn eventually. NOT a script or questionnaire. */
     gatheringGoals,
+    ...(request.originHintCity && !hasDeparture(prior)
+      ? { originHintCity: request.originHintCity }
+      : {}),
     notes: [
       "You drive the conversation like a person. Extract everything the latest user message already implies. NEVER re-ask known facts.",
       "gatheringGoals are background context only: learn them naturally over turns. Do NOT dump them as a form, chip wall, or Budget-af / Smart saver / Luxury only script.",
@@ -2953,7 +2974,9 @@ function buildIntakePrompt(request: IntakeChatRequest, prior: TripProfile): stri
       "HARD BAN micro-logistics A-or-B: never ask cabs vs car service, same-night transitions, or Lapa vs Zona Sul as a binary.",
       "AHA moment: once the profile is rich (people + dynamics + basics filled or reasonably inferred), synthesize THIS group specifically (who they are, the trip you have in mind, 1-2 concrete details only this chat would know). Offer to build. No generic 'good read on this crew' line. readyToBuild stays false until they confirm.",
       `Soft-propose only after enough understanding and >=3 user turns (current userTurnCount=${userTurnCount}). Missing logistics alone must never force a form question.`,
-      "If they want you to take the lead, fill soft assumptions and offer the trip card. Still wait for explicit confirm before readyToBuild.",
+      "If they say 'You take the lead' / 'you pick' / 'take the wheel', it means 'I don't know, recommend something concrete on the current topic and keep gathering info'. Give a specific recommendation and ask the next natural question. NEVER offer the trip card or set readyToBuild from 'You take the lead'.",
+      "When traveling with a girlfriend, partner, spouse, or specific friend, naturally ask about them and what they enjoy (food, pace, experiences) before building.",
+      "If originHintCity is provided and origin is still missing, naturally ask once if they are flying out of that city.",
       "areaGuide for ANY city: 3-4 areas with real lat/lng, vibe, bestFor, stayStyle, photoQuery, plus whatsappPollOptions. Re-show a refined areaGuide when they ask to adjust neighborhoods.",
       "Yearless months must become dates.label with year (February 2027), never bare February.",
       "Keep replies to 1 to 2 short sentences. One question max unless a second pulls several facts at once. Zero long em dashes.",

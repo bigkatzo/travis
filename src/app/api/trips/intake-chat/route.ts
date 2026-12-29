@@ -5,7 +5,7 @@ import {
   mergeTripProfile,
   type TripProfile,
 } from "@/lib/ai/trip-profile";
-import { originHintFromHeaders } from "@/lib/geo/request-origin-hint";
+import { originHintFromHeaders, originHintFromTimezone } from "@/lib/geo/request-origin-hint";
 import {
   enforceAnonAiCredit,
   finalizeAnonAiCredit,
@@ -66,6 +66,7 @@ export async function POST(req: NextRequest) {
       messages?: unknown;
       profile?: Partial<TripProfile>;
       forceApproval?: boolean;
+      clientTimeZone?: string;
     };
 
     const messages = Array.isArray(body.messages)
@@ -90,12 +91,15 @@ export async function POST(req: NextRequest) {
       (body.profile || {}) as Partial<TripProfile>,
     );
 
-    const originHint = originHintFromHeaders(req.headers);
+    const originHint =
+      originHintFromHeaders(req.headers) ||
+      originHintFromTimezone(body.clientTimeZone);
     const response = await runIntakeChatTurn({
       messages,
       profile,
       forceApproval: Boolean(body.forceApproval),
       originHintCity: originHint?.city || null,
+      originHintCountryCode: originHint?.countryCode || null,
     });
 
     return finalizeAnonAiCredit({
@@ -106,6 +110,7 @@ export async function POST(req: NextRequest) {
         ok: true,
         ...response,
         originHintCity: response.originHintCity ?? originHint?.city ?? null,
+        originHintCountryCode: originHint?.countryCode ?? null,
       },
       headers: corsHeaders(),
     });

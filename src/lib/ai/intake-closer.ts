@@ -38,7 +38,7 @@ export const SOFT_PROPOSE_MIN_USER_TURNS = 3;
 
 /** Explicit dive-in / build handoff language after the AHA moment. */
 export const DIVE_IN_HANDOFF =
-  /\b(?:let'?s dive in|dive in|build (?:my |the )?(?:[\wÀ-ÿ'&.\-]+\s+){0,4}trip|you take the lead|i(?:'?ve| have) (?:got )?(?:enough|it)|i know (?:exactly )?what you need|ready to build)\b/i;
+  /\b(?:let'?s dive in|dive in|build (?:my |the )?(?:[\wÀ-ÿ'&.\-]+\s+){0,4}trip|i(?:'?ve| have) (?:got )?(?:enough|it)|i know (?:exactly )?what you need|ready to build)\b/i;
 
 /** Basics checklist keys the founder requires before build (asked 1–2 at a time). */
 export type BasicsChecklistKey =

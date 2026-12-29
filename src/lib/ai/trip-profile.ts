@@ -158,6 +158,10 @@ export type TripProfile = {
     end?: string;
     label?: string;
     nights?: number;
+    /** Hard upper bound on trip length in days (e.g. "up to 9 days"). */
+    maxDays?: number;
+    /** True when the traveler stated the duration limit is strict. */
+    durationStrict?: boolean;
     flexibility?: DateFlexibility;
   };
   budget?: {

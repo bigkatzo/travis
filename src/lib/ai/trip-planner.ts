@@ -325,6 +325,7 @@ export function expandDateMatrix(input: {
   anchorReturn: string;
   flexibilityDays?: number;
   allowShorterOrLongerStay?: boolean;
+  maxNights?: number;
   today?: string;
 }): DatePair[] {
   const flex = input.flexibilityDays ?? 0;

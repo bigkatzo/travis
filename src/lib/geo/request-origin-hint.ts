@@ -6,7 +6,7 @@
 export type OriginHint = {
   city: string;
   countryCode?: string;
-  source: "vercel_geo" | "accept_language";
+  source: "vercel_geo" | "accept_language" | "timezone";
 };
 
 const CITY_HEADER_KEYS = [
@@ -108,4 +108,47 @@ const LOCALE_REGION_CITY: Record<string, string> = {
 export function originHintChip(hint: OriginHint | null | undefined): string | null {
   if (!hint?.city) return null;
   return `Flying from ${hint.city}`;
+}
+
+/** Coarse IANA timezone -> departure city + country fallback (e.g. localhost without Vercel geo headers). */
+const TIMEZONE_ORIGIN_HINT: Record<string, { city: string; countryCode: string }> = {
+  "America/Mexico_City": { city: "Mexico City", countryCode: "MX" },
+  "America/Monterrey": { city: "Monterrey", countryCode: "MX" },
+  "America/Cancun": { city: "Cancun", countryCode: "MX" },
+  "America/Tijuana": { city: "Tijuana", countryCode: "MX" },
+  "America/Merida": { city: "Merida", countryCode: "MX" },
+  "America/New_York": { city: "New York", countryCode: "US" },
+  "America/Los_Angeles": { city: "Los Angeles", countryCode: "US" },
+  "America/Chicago": { city: "Chicago", countryCode: "US" },
+  "America/Denver": { city: "Denver", countryCode: "US" },
+  "America/Toronto": { city: "Toronto", countryCode: "CA" },
+  "America/Vancouver": { city: "Vancouver", countryCode: "CA" },
+  "America/Sao_Paulo": { city: "São Paulo", countryCode: "BR" },
+  "America/Argentina/Buenos_Aires": { city: "Buenos Aires", countryCode: "AR" },
+  "America/Bogota": { city: "Bogotá", countryCode: "CO" },
+  "Europe/London": { city: "London", countryCode: "GB" },
+  "Europe/Madrid": { city: "Madrid", countryCode: "ES" },
+  "Europe/Paris": { city: "Paris", countryCode: "FR" },
+  "Europe/Berlin": { city: "Berlin", countryCode: "DE" },
+  "Europe/Lisbon": { city: "Lisbon", countryCode: "PT" },
+  "Europe/Rome": { city: "Rome", countryCode: "IT" },
+  "Europe/Amsterdam": { city: "Amsterdam", countryCode: "NL" },
+  "Asia/Jerusalem": { city: "Tel Aviv", countryCode: "IL" },
+  "Asia/Tel_Aviv": { city: "Tel Aviv", countryCode: "IL" },
+  "Asia/Tokyo": { city: "Tokyo", countryCode: "JP" },
+  "Asia/Dubai": { city: "Dubai", countryCode: "AE" },
+  "Australia/Sydney": { city: "Sydney", countryCode: "AU" },
+};
+
+export function originHintFromTimezone(timeZone?: string | null): OriginHint | null {
+  const tz = String(timeZone || "").trim();
+  if (!tz) return null;
+  const hit = TIMEZONE_ORIGIN_HINT[tz];
+  if (hit) {
+    return { city: hit.city, countryCode: hit.countryCode, source: "timezone" };
+  }
+  if (tz.startsWith("America/Mexico")) {
+    return { city: "Mexico City", countryCode: "MX", source: "timezone" };
+  }
+  return null;
 }

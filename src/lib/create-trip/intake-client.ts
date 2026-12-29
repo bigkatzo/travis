@@ -22,6 +22,7 @@ export type IntakeChatRequestBody = {
   messages: Array<{ role: "user" | "assistant"; content: string; id?: string }>;
   profile: TripProfile;
   forceApproval?: boolean;
+  clientTimeZone?: string;
 };
 
 /** iOS Safari often surfaces transient fetch failures as TypeError: Load failed. */
@@ -52,7 +53,14 @@ async function postIntakeChat(
   const res = await fetchImpl("/api/trips/intake-chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      ...body,
+      clientTimeZone:
+        body.clientTimeZone ||
+        (typeof Intl !== "undefined"
+          ? Intl.DateTimeFormat().resolvedOptions().timeZone
+          : undefined),
+    }),
   });
   const json = (await res.json().catch(() => ({}))) as IntakeChatResponse & {
     ok?: boolean;
