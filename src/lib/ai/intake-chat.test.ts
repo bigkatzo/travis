@@ -186,7 +186,7 @@ describe("Tulum with the friends intake turn", () => {
     );
   });
 
-  it("switches chips by beat after vibe is known", async () => {
+  it("drops destination chip walls after vibe is known", async () => {
     const first = await runIntakeChatTurn({
       messages: [{ role: "user", content: "Tulum with the friends" }],
     });
@@ -199,19 +199,12 @@ describe("Tulum with the friends intake turn", () => {
       profile: first.profile,
     });
     expect(second.profile.vibe).toBeTruthy();
-    expect(second.suggestions).toHaveLength(3);
+    // Mid-conversation: no destination walls; chips only for real choices or [].
     expect(second.suggestions.join(" ")).not.toMatch(
       /Lisbon|Mexico City|somewhere warm/i,
     );
-    // "Quiet villa week" fills nights → closer essentials → juice beat
-    // (departure / stay dynamic / headcount) instead of generic dest chips.
-    expect(
-      second.suggestions.some((s) =>
-        /friends|couples|weekend|days|month|just us|flying|cities|flexible|nights|villa|boutique|splurge|late-night|early/i.test(
-          s,
-        ),
-      ),
-    ).toBe(true);
+    expect(second.suggestions.length).toBeLessThanOrEqual(3);
+    expect(second.readyToBuild).toBe(false);
   });
 
   it("includes Mexico City on Tulum origin chips", () => {
@@ -332,7 +325,7 @@ describe("readyForApproval gating", () => {
     expect(message).toMatch(/2027-05-26/);
   });
 
-  it("multi-turn local intake reaches readyForApproval on GOT IT", async () => {
+  it("multi-turn local intake soft-proposes only after people juice, then dives in", async () => {
     const first = await runIntakeChatTurn({
       messages: [
         {
@@ -343,8 +336,17 @@ describe("readyForApproval gating", () => {
       ],
     });
     expect(first.readyForApproval).toBe(false);
+    expect(first.readyToBuild).toBe(false);
     expect(isSearchReady(first.profile)).toBe(true);
 
+    const juicy = mergeTripProfile(first.profile, {
+      stayDynamic: "boutique_rooms",
+      separateHotelsOk: true,
+      spendingStyle: "smart_saver",
+      plannedSchedule: { hasPlans: true, notes: "wedding" },
+      mustHaves: ["group dinners"],
+      preferredArea: "Chamberí",
+    });
     const second = await runIntakeChatTurn({
       messages: [
         {
@@ -353,10 +355,16 @@ describe("readyForApproval gating", () => {
             "Tel Aviv to Madrid, 2027-05-26 to 2027-05-31, give or take a day, 3 couples and 1 friend, boutique hotel, wedding vibe",
         },
         { role: "assistant", content: first.assistantMessage },
-        { role: "user", content: "got it" },
+        {
+          role: "user",
+          content: "Separate boutique rooms are fine, smart saver, wedding is fixed",
+        },
+        { role: "assistant", content: "Ok, I think I've got a good read." },
+        { role: "user", content: "Let's dive in" },
       ],
-      profile: first.profile,
+      profile: juicy,
     });
+    expect(second.readyToBuild).toBe(true);
     expect(second.readyForApproval).toBe(true);
     expect(second.tripBrief).not.toBeNull();
     expect(second.tripBrief?.destination.toLowerCase()).toContain("madrid");

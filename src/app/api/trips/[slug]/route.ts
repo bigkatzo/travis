@@ -42,6 +42,11 @@ type PatchBody = {
   status?: "draft" | "planning" | "booking" | "active" | "archived";
   /** Re-run plan-from-chat with existingPlan to refresh flights/stays. */
   replan?: boolean;
+  /** Client-supplied snapshot after an authenticated plan-from-chat (no replan). */
+  plan?: TripPlanSnapshot["plan"];
+  recommendations?: TripPlanSnapshot["recommendations"];
+  dateMatrix?: TripPlanSnapshot["dateMatrix"];
+  advocacyHighlights?: TripPlanSnapshot["advocacyHighlights"];
 };
 
 function fail(status: number, error: string, extra?: Record<string, unknown>) {
@@ -181,7 +186,21 @@ export async function PATCH(
     }
 
     let planSnapshot: TripPlanSnapshot | undefined;
-    if (body.replan) {
+    if (body.plan && body.recommendations) {
+      planSnapshot = {
+        plan: body.plan,
+        recommendations: body.recommendations,
+        dateMatrix: body.dateMatrix || [],
+        advocacyHighlights: body.advocacyHighlights || [],
+      };
+    } else if (body.replan) {
+      // Replan runs provider search: Captain must be a signed-in user.
+      if (!actor || actor.kind !== "user") {
+        return fail(401, "Sign in to refresh live inventory", {
+          code: "auth_required",
+          requiresAuth: true,
+        });
+      }
       const limited = await enforceIpRateLimit(request, RATE_LIMITS.planFromChat);
       if (limited) return limited;
 
@@ -210,8 +229,10 @@ export async function PATCH(
           tripId: trip.id,
           currency: body.currency ?? trip.currency,
         });
+        // Captain replan is post-login; enable curation browse.
         const result = await runSearchOrchestrator(plan, {
           hideTestInventory: process.env.NODE_ENV === "production",
+          enableCurationBrowse: true,
         });
         planSnapshot = {
           plan: result.plan,

@@ -1,7 +1,7 @@
 /**
  * Hard closing state machine for Travis intake.
  * Savvy trip juice (length, departure, stay dynamic, splurge, rhythm, taste)
- * gates auto-close — never a dry form or micro-logistics loop.
+ * gates auto-close - never a dry form or micro-logistics loop.
  * Zero long em dashes.
  */
 
@@ -16,15 +16,41 @@ export type IntakeChatMessageLike = {
 
 /**
  * Elite travel-advisor juice keys that actually change curation.
- * Ask 2-3 of the highest-signal missing ones per turn — never a 5-bullet form.
+ * Ask 2-3 of the highest-signal missing ones per turn - never a 5-bullet form.
  */
 export type CoreJuiceKey =
   | "length"
   | "departure"
+  | "travelers"
+  | "occasion"
+  | "trip_type"
+  | "goals"
+  | "schedule"
+  | "spending"
+  | "group_dynamics"
   | "stay_dynamic"
   | "splurge_focus"
   | "daily_rhythm"
   | "taste";
+
+/** Soft-propose never fires before this many user turns (no first-message jump). */
+export const SOFT_PROPOSE_MIN_USER_TURNS = 3;
+
+/** Explicit dive-in / build handoff language after the AHA moment. */
+export const DIVE_IN_HANDOFF =
+  /\b(?:let'?s dive in|dive in|build (?:my |the )?(?:[\wÀ-ÿ'&.\-]+\s+){0,4}trip|you take the lead|i(?:'?ve| have) (?:got )?(?:enough|it)|i know (?:exactly )?what you need|ready to build)\b/i;
+
+/** Basics checklist keys the founder requires before build (asked 1–2 at a time). */
+export type BasicsChecklistKey =
+  | "departure"
+  | "travelers"
+  | "length"
+  | "dates"
+  | "occasion"
+  | "trip_type"
+  | "goals"
+  | "schedule"
+  | "spending";
 
 /** Count user turns in the conversation. */
 export function countUserTurns(messages: IntakeChatMessageLike[]): number {
@@ -48,7 +74,7 @@ export function hasRoughDates(profile: TripProfile): boolean {
   );
 }
 
-/** Concrete trip length (nights or start/end) — a bare month label is not enough. */
+/** Concrete trip length (nights or start/end) - a bare month label is not enough. */
 export function hasTripLength(profile: TripProfile): boolean {
   return Boolean(
     (profile.dates.start && profile.dates.end) || profile.dates.nights,
@@ -69,6 +95,33 @@ export function hasStayDynamic(profile: TripProfile): boolean {
   const mix = profile.travelerMix;
   if (!mix) return false;
   return mix.shared > 0 || mix.solos > 0 || mix.couples > 0;
+}
+
+/**
+ * Real group-dynamics understanding: who sleeps how, and whether separate
+ * hotels are OK. Headcount alone is not enough.
+ */
+export function hasGroupDynamics(profile: TripProfile): boolean {
+  if (profile.needsRoomingProbe) return false;
+  const mix = profile.travelerMix;
+  const explicitMix = Boolean(
+    mix && (mix.couples > 0 || mix.solos > 0 || mix.shared > 0),
+  );
+  const stayKnown = Boolean(profile.stayDynamic);
+  const separateKnown = typeof profile.separateHotelsOk === "boolean";
+  // Need rooming shape (mix and/or stay dynamic) plus one-roof vs split signal
+  // when the crew is bigger than a couple.
+  const travelers =
+    mix?.travelerCount ||
+    profile.attendees.travelerCount ||
+    0;
+  if (travelers >= 3) {
+    return (explicitMix || stayKnown) && (stayKnown || separateKnown);
+  }
+  if (travelers === 2) {
+    return explicitMix || stayKnown || Boolean(profile.attendees.couples);
+  }
+  return explicitMix || stayKnown;
 }
 
 export function hasSplurgeFocus(profile: TripProfile): boolean {
@@ -125,6 +178,97 @@ export function hasGroupVibe(profile: TripProfile): boolean {
   return travelers > 0 || vibeSignal;
 }
 
+export function hasTravelerCount(profile: TripProfile): boolean {
+  const count =
+    profile.travelerMix?.travelerCount ||
+    profile.attendees.travelerCount ||
+    (profile.attendees.couples || 0) * 2 +
+      (profile.attendees.solos || 0) +
+      (profile.attendees.shared || 0) ||
+    profile.attendees.adults ||
+    0;
+  return count > 0;
+}
+
+export function hasOccasion(profile: TripProfile): boolean {
+  return Boolean(
+    profile.occasion ||
+      profile.purpose ||
+      profile.archetype,
+  );
+}
+
+export function hasTripType(profile: TripProfile): boolean {
+  return Boolean(
+    profile.archetype ||
+      profile.vibe ||
+      profile.purpose ||
+      profile.audience,
+  );
+}
+
+export function hasGoalsOrConstraints(profile: TripProfile): boolean {
+  return Boolean(
+    profile.mustHaves?.length ||
+      profile.mustNots?.length ||
+      profile.nonNegotiables.length ||
+      profile.userRecommendations.length ||
+      profile.activities.length ||
+      profile.wishList?.some((w) => w.status !== "dropped"),
+  );
+}
+
+export function hasScheduleSignal(profile: TripProfile): boolean {
+  return typeof profile.plannedSchedule?.hasPlans === "boolean";
+}
+
+/**
+ * Schedule satisfied by explicit signal, locked anchors, or a soft estimate
+ * (nothing locked yet after we already asked).
+ */
+export function hasScheduleOrEstimate(
+  profile: TripProfile,
+  messages: IntakeChatMessageLike[] = [],
+): boolean {
+  if (hasScheduleSignal(profile)) return true;
+  if (profile.anchorEvents?.some((a) => a.locked)) return true;
+  // Asked once and still open: treat as estimated "nothing locked" so we never re-ask.
+  if (coreJuiceAskedInChat(messages).schedule) return true;
+  return false;
+}
+
+export function hasSpendingStyle(profile: TripProfile): boolean {
+  return Boolean(
+    profile.spendingStyle ||
+      profile.budget?.tier ||
+      profile.budget?.perPerson ||
+      profile.budget?.total,
+  );
+}
+
+/** Spending satisfied by explicit style or a soft estimate from vibe / splurge. */
+export function hasSpendingOrEstimate(
+  profile: TripProfile,
+  messages: IntakeChatMessageLike[] = [],
+): boolean {
+  if (hasSpendingStyle(profile)) return true;
+  if (profile.splurgeFocus) return true;
+  if (coreJuiceAskedInChat(messages).spending) return true;
+  return false;
+}
+
+/** Goals satisfied by must-haves, taste angle, or already-asked skip. */
+export function hasGoalsOrEstimate(
+  profile: TripProfile,
+  messages: IntakeChatMessageLike[] = [],
+): boolean {
+  if (hasGoalsOrConstraints(profile)) return true;
+  if (hasTasteAngle(profile)) return true;
+  const asked = coreJuiceAskedInChat(messages);
+  if (asked.goals || asked.schedule) return true;
+  return false;
+}
+
 /** Essentials actually required to build a great trip. */
 export function hasCloserEssentials(profile: TripProfile): boolean {
   return (
@@ -135,28 +279,159 @@ export function hasCloserEssentials(profile: TripProfile): boolean {
 }
 
 /**
- * Enough curated juice for a tailored trip:
- * destination + nights/dates + departure (or flexible) + stay dynamic + vibe/spend.
+ * Founder basics checklist (estimates OK). Soft-propose / readyToBuild need these
+ * filled, estimated, or skipped after one ask - never a rigid re-ask loop.
  */
-export function hasEnoughCuratedJuice(profile: TripProfile): boolean {
+export function hasBasicsChecklist(
+  profile: TripProfile,
+  messages: IntakeChatMessageLike[] = [],
+): boolean {
   return (
     hasDestination(profile) &&
-    hasTripLength(profile) &&
     hasDeparture(profile) &&
-    hasStayDynamic(profile) &&
-    (hasSplurgeFocus(profile) || hasTasteAngle(profile))
+    hasTravelerCount(profile) &&
+    hasTripLength(profile) &&
+    hasRoughDates(profile) &&
+    hasOccasion(profile) &&
+    hasTripType(profile) &&
+    hasGoalsOrEstimate(profile, messages) &&
+    hasScheduleOrEstimate(profile, messages) &&
+    hasSpendingOrEstimate(profile, messages)
+  );
+}
+
+/**
+ * Soft-propose path: rich people understanding + destination + rough dates.
+ * Spending / schedule may still be estimated or skipped after one ask.
+ */
+export function hasSoftProposeBasics(
+  profile: TripProfile,
+  messages: IntakeChatMessageLike[] = [],
+): boolean {
+  return (
+    hasCloserEssentials(profile) &&
+    hasGroupDynamics(profile) &&
+    hasDeparture(profile) &&
+    hasTravelerCount(profile) &&
+    (hasOccasion(profile) || hasTripType(profile)) &&
+    hasSpendingOrEstimate(profile, messages) &&
+    hasScheduleOrEstimate(profile, messages)
+  );
+}
+
+/**
+ * Enough curated juice for a tailored trip:
+ * basics checklist + real group dynamics (who / rooming / one roof vs split).
+ * Never treat bare headcount as enough to start curation.
+ */
+export function hasEnoughCuratedJuice(
+  profile: TripProfile,
+  messages: IntakeChatMessageLike[] = [],
+): boolean {
+  return hasBasicsChecklist(profile, messages) && hasGroupDynamics(profile);
+}
+
+/**
+ * Minimum floor before an AHA / trip card: destination, rough dates,
+ * real group understanding, and enough turns. Spending, schedule, and
+ * goals may still be missing or unasked.
+ */
+export function hasAhaFloor(
+  profile: TripProfile,
+  userTurnCount: number,
+): boolean {
+  return (
+    hasDestination(profile) &&
+    hasRoughDates(profile) &&
+    hasGroupDynamics(profile) &&
+    userTurnCount >= SOFT_PROPOSE_MIN_USER_TURNS
+  );
+}
+
+/**
+ * User is still expanding a topic (food, a place, a long dump of wishes).
+ * Do not cut them off with the trip card on that turn.
+ */
+export function signalsExcitedExpansion(text?: string | null): boolean {
+  const t = String(text || "").trim();
+  if (!t) return false;
+  const words = t.split(/\s+/).filter(Boolean);
+  if (words.length >= 32) return true;
+  const enthusiastic =
+    /\b(?:love|obsessed|can'?t wait|cannot wait|dying to|must try|we have to|i(?:'?m| am) into|we(?:'?re| are) into)\b/i.test(
+      t,
+    );
+  const topic =
+    /\b(?:tapas|food|wine|nightlife|museum|hike|beach|restaurant|bar|concert|market|wine bars?)\b/i.test(
+      t,
+    );
+  if (enthusiastic && topic && words.length >= 12) return true;
+  if (words.length >= 20 && (t.match(/,/g) || []).length >= 2) return true;
+  return false;
+}
+
+/** True when a voice reply is a group-specific AHA synthesis, not a follow-up question. */
+export function looksLikeAhaSynthesis(reply?: string | null): boolean {
+  const t = String(reply || "").trim();
+  if (t.length < 40) return false;
+  if (
+    /\?/.test(t) &&
+    !/\b(?:want me to build|shall i build|want me to lock|should i build)\b/i.test(t)
+  ) {
+    return false;
+  }
+  return /\b(?:i know what you need|want me to build|shall i build|should i build|i can (?:definitely )?build|here(?:'?s| is) (?:the|your) trip)\b/i.test(
+    t,
   );
 }
 
 /** Core juice still missing from the profile (priority order). */
-export function missingCoreJuice(profile: TripProfile): CoreJuiceKey[] {
+export function missingCoreJuice(
+  profile: TripProfile,
+  messages: IntakeChatMessageLike[] = [],
+): CoreJuiceKey[] {
   const missing: CoreJuiceKey[] = [];
-  if (!hasTripLength(profile)) missing.push("length");
   if (!hasDeparture(profile)) missing.push("departure");
+  if (!hasTravelerCount(profile)) missing.push("travelers");
+  if (!hasTripLength(profile)) missing.push("length");
+  if (!hasRoughDates(profile)) missing.push("length");
+  if (!hasOccasion(profile)) missing.push("occasion");
+  if (!hasTripType(profile)) missing.push("trip_type");
+  // Collapse goals + schedule: if either is open, prefer one probe.
+  if (!hasGoalsOrEstimate(profile, messages) && !hasScheduleOrEstimate(profile, messages)) {
+    missing.push("goals");
+  } else if (!hasGoalsOrEstimate(profile, messages)) {
+    missing.push("goals");
+  } else if (!hasScheduleOrEstimate(profile, messages)) {
+    missing.push("schedule");
+  }
+  if (!hasSpendingOrEstimate(profile, messages)) missing.push("spending");
+  if (!hasGroupDynamics(profile)) missing.push("group_dynamics");
   if (!hasStayDynamic(profile)) missing.push("stay_dynamic");
-  if (!hasSplurgeFocus(profile)) missing.push("splurge_focus");
+  if (!hasSplurgeFocus(profile) && !hasSpendingOrEstimate(profile, messages)) {
+    missing.push("splurge_focus");
+  }
   if (!hasDailyRhythm(profile)) missing.push("daily_rhythm");
-  if (!hasTasteAngle(profile)) missing.push("taste");
+  if (!hasTasteAngle(profile) && !hasGoalsOrEstimate(profile, messages)) {
+    missing.push("taste");
+  }
+  return [...new Set(missing)];
+}
+
+export function missingBasicsChecklist(
+  profile: TripProfile,
+  messages: IntakeChatMessageLike[] = [],
+): BasicsChecklistKey[] {
+  const missing: BasicsChecklistKey[] = [];
+  if (!hasDeparture(profile)) missing.push("departure");
+  if (!hasTravelerCount(profile)) missing.push("travelers");
+  if (!hasTripLength(profile)) missing.push("length");
+  if (!hasRoughDates(profile)) missing.push("dates");
+  if (!hasOccasion(profile)) missing.push("occasion");
+  if (!hasTripType(profile)) missing.push("trip_type");
+  if (!hasGoalsOrEstimate(profile, messages)) missing.push("goals");
+  if (!hasScheduleOrEstimate(profile, messages)) missing.push("schedule");
+  if (!hasSpendingOrEstimate(profile, messages)) missing.push("spending");
   return missing;
 }
 
@@ -170,11 +445,39 @@ export function coreJuiceAskedInChat(
     .join("\n");
   return {
     length:
-      /\b(?:how long|how many (?:days|nights)|roughly how long|trip length|\d+\s*nights?|long weekend|full week)\b/i.test(
+      /\b(?:how long|how many (?:days|nights)|roughly how long|trip length|\d+\s*nights?|long weekend|full week|which month|rough dates)\b/i.test(
         assistant,
       ),
     departure:
       /\b(?:flying from|fly from|departure(?: (?:city|hub))?|same hub|different cities|where (?:is|are) (?:everyone|you|y'?all) flying|where (?:are )?you (?:all )?coming from|flexible on flights)\b/i.test(
+        assistant,
+      ),
+    travelers:
+      /\b(?:how many (?:of you|people|friends|travelers)|who(?:'?s| is) going|crew size|group size)\b/i.test(
+        assistant,
+      ),
+    occasion:
+      /\b(?:occasion|what(?:'?s| is) (?:the )?trip for|birthday|wedding|bachelor|bachelorette|just because)\b/i.test(
+        assistant,
+      ),
+    trip_type:
+      /\b(?:type of trip|kind of trip|ski trip|beach trip|city break|food trip|party trip)\b/i.test(
+        assistant,
+      ),
+    goals:
+      /\b(?:must[- ]?haves?|must[- ]?dos?|must[- ]?nots?|non[- ]?negotiables?|goals to hit|anything you refuse)\b/i.test(
+        assistant,
+      ),
+    schedule:
+      /\b(?:already (?:booked|planned)|anything locked|concert|work meetings?|fixed dates|on the calendar)\b/i.test(
+        assistant,
+      ),
+    spending:
+      /\b(?:budget af|smart saver|luxury only|spending style|how(?:'?re| are) we spending|cheap stays|splurge only on)\b/i.test(
+        assistant,
+      ),
+    group_dynamics:
+      /\b(?:couples?|singles?|solo rooms?|shar(?:e|ing) rooms?|separate hotels?|one roof|who(?:'?s| is) coming|friends or family|sleeping (?:setup|arrangements?)|own bed)\b/i.test(
         assistant,
       ),
     stay_dynamic:
@@ -205,23 +508,33 @@ export function unaskedMissingCoreJuice(
   messages: IntakeChatMessageLike[] = [],
 ): CoreJuiceKey[] {
   const asked = coreJuiceAskedInChat(messages);
-  return missingCoreJuice(profile).filter((key) => !asked[key]);
+  return missingCoreJuice(profile, messages).filter((key) => !asked[key]);
 }
 
-/** Highest-signal missing juice to ask this turn (cap at 3). */
+/** Highest-signal missing juice to ask this turn (cap at 2 for short texts). */
 export function prioritizeJuiceAsks(
   missing: CoreJuiceKey[],
-  limit = 3,
+  limit = 2,
 ): CoreJuiceKey[] {
+  // People-first: occasion + who/rooming before logistics checklists.
+  // Collapse goals + schedule into one probe slot (prefer goals wording).
+  const collapsed = missing.filter((k) => k !== "schedule" || !missing.includes("goals"));
   const order: CoreJuiceKey[] = [
+    "travelers",
+    "occasion",
+    "group_dynamics",
+    "trip_type",
+    "taste",
+    "goals",
     "length",
     "departure",
+    "spending",
+    "schedule",
     "stay_dynamic",
     "splurge_focus",
     "daily_rhythm",
-    "taste",
   ];
-  return order.filter((k) => missing.includes(k)).slice(0, limit);
+  return order.filter((k) => collapsed.includes(k)).slice(0, limit);
 }
 
 function destinationInsiderHook(profile: TripProfile): string | null {
@@ -250,7 +563,10 @@ function destinationInsiderHook(profile: TripProfile): string | null {
   return null;
 }
 
-/** Sharp insider take + 2-3 highest-signal juice questions in 1-2 punchy sentences. */
+/**
+ * Minimal local fallback when the voice LLM has no reply.
+ * One open people-first question. Never a questionnaire or preset multiple choice.
+ */
 export function buildCoreJuiceAskMessage(
   profile: TripProfile,
   missing: CoreJuiceKey[],
@@ -260,106 +576,45 @@ export function buildCoreJuiceAskMessage(
     profile.destinations[0] ||
     "this trip";
   const place = String(dest).split(",")[0]!.trim();
-  const base =
-    profile.preferredArea ||
-    profile.stayStyle ||
-    null;
-  const hook = destinationInsiderHook(profile);
-  const opinion =
-    hook ||
-    (base
-      ? `I'd lock ${place} around ${base}`
-      : `I'd shape ${place} around a walkable home base with a clear energy arc`);
+  const count =
+    profile.travelerMix?.travelerCount ||
+    profile.attendees.travelerCount ||
+    0;
+  const asks = prioritizeJuiceAsks(missing, 1);
+  const top = asks[0];
 
-  const asks = prioritizeJuiceAsks(missing, 3);
-  const parts: string[] = [];
-
-  for (const key of asks) {
-    switch (key) {
-      case "length":
-        parts.push("how many nights");
-        break;
-      case "departure":
-        parts.push(
-          "whether the crew flies from one hub or different cities",
-        );
-        break;
-      case "stay_dynamic":
-        parts.push(
-          "shared villa under one roof vs separate boutique rooms",
-        );
-        break;
-      case "splurge_focus":
-        parts.push(
-          "whether you splurge on the stay or go big on dinners, beach clubs, or a private boat day",
-        );
-        break;
-      case "daily_rhythm":
-        parts.push(
-          "early-riser mornings vs late-night slow starts",
-        );
-        break;
-      case "taste":
-        parts.push(
-          "sceney rooftops and VIP tables vs local gems and hidden bars, plus any dietary musts",
-        );
-        break;
-      default:
-        break;
+  if (top === "travelers" || top === "occasion") {
+    if (count >= 3) {
+      return `${count} for ${place}, love it. Who's the crew, and what's the trip for?`;
     }
+    return `Love a ${place} run. Who's coming, and what's the occasion?`;
   }
-
-  if (parts.length === 0) {
-    return `${opinion}. Want me to take the lead, or tweak one piece first?`;
+  if (top === "group_dynamics" || top === "stay_dynamic") {
+    return count >= 3
+      ? `I'm guessing a mix for ${place}. How are you sleeping, own rooms or sharing under one roof?`
+      : `I'm guessing one solid base beats hopping hotels. How are you rooming?`;
   }
-  if (parts.length === 1) {
-    return `${opinion}. Quick one: ${parts[0]}?`;
+  if (top === "taste" || top === "goals" || top === "trip_type") {
+    return `What's lighting you up for ${place} right now?`;
   }
-  if (parts.length === 2) {
-    return `${opinion}. Two things that change the curation: ${parts[0]}, and ${parts[1]}?`;
+  if (top === "departure") {
+    return `Where's everyone flying from?`;
   }
-  return `${opinion}. The three calls that actually change the trip: ${parts[0]}, ${parts[1]}, and ${parts[2]}?`;
+  if (top === "length") {
+    return `Roughly how long are you thinking?`;
+  }
+  void destinationInsiderHook(profile);
+  return `What else should I know about this crew before I shape ${place}?`;
 }
 
+/**
+ * Field chips are retired. Mid-conversation chips come from the LLM or geo
+ * departure only. Soft-propose / ready chips live in closerSuggestionChips.
+ */
 export function coreJuiceSuggestionChips(
-  missing: CoreJuiceKey[],
+  _missing: CoreJuiceKey[],
 ): string[] {
-  const asks = prioritizeJuiceAsks(missing, 3);
-  const chips: string[] = [];
-  for (const key of asks) {
-    switch (key) {
-      case "length":
-        chips.push("4 nights", "Long weekend", "About a week");
-        break;
-      case "departure":
-        chips.push("Flying from NYC", "Different cities", "Flights flexible");
-        break;
-      case "stay_dynamic":
-        chips.push("Shared villa with pool", "Separate boutique rooms", "Mix of both");
-        break;
-      case "splurge_focus":
-        chips.push("Splurge on stay", "Go big on dinners", "Private boat day");
-        break;
-      case "daily_rhythm":
-        chips.push("Late-night crew", "Early risers", "One strong anchor/day");
-        break;
-      case "taste":
-        chips.push("Local gems over sceney", "Sceney high-energy", "Kosher needs");
-        break;
-      default:
-        break;
-    }
-  }
-  chips.push("You take the lead", "Build it");
-  const seen = new Set<string>();
-  return chips
-    .filter((c) => {
-      const key = c.toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, 3);
+  return [];
 }
 
 /**
@@ -396,44 +651,181 @@ export function extractPreferredAreaFromText(
   const baseUs = raw.match(
     /\b(?:base us in|stay(?:ing)? in|based in|home base(?: in)?|lock(?: us)? in)\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+(?:&|[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*)){0,4})/i,
   );
-  if (baseUs?.[1]) return cleanAreaLabel(baseUs[1]);
+  if (baseUs?.[1]) {
+    const cleaned = cleanAreaLabel(baseUs[1]);
+    if (cleaned) return cleaned;
+  }
 
   const sounds = raw.match(
     /\b([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+(?:&|[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*)){0,4})\s+sounds right\b/i,
   );
-  if (sounds?.[1]) return cleanAreaLabel(sounds[1]);
+  if (sounds?.[1]) {
+    const cleaned = cleanAreaLabel(sounds[1]);
+    if (cleaned) return cleaned;
+  }
 
   const goWith = raw.match(
     /\b(?:go with|let'?s (?:do|go with|lock)|i'?ll take)\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+(?:&|[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*)){0,4})/i,
   );
-  if (goWith?.[1]) return cleanAreaLabel(goWith[1]);
+  if (goWith?.[1]) {
+    const cleaned = cleanAreaLabel(goWith[1]);
+    if (cleaned) return cleaned;
+  }
 
   // Well-known area names that show up alone or with light confirm language.
+  const preferred = raw.match(
+    /\bpreferred area\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+(?:&|[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*)){0,4})/i,
+  );
+  if (preferred?.[1]) {
+    const cleaned = cleanAreaLabel(preferred[1]);
+    if (cleaned) return cleaned;
+  }
+
   const known =
     raw.match(
-      /\b(Ipanema(?:\s*&\s*Leblon)?|Leblon|Copacabana|Santa Teresa|Lapa|Laureles|El Poblado|Provenza|Downtown Aspen|Ajax(?:\s*\/\s*Aspen Mountain)?|Snowmass|West End|East Aspen|Chiado|Baixa|Pr[ií]ncipe Real)\b/i,
+      /\b(Malasa[nñ]a|Chamber[ií]|Chueca|Retiro|Ipanema(?:\s*&\s*Leblon)?|Leblon|Copacabana|Santa Teresa|Lapa|Laureles|El Poblado|Provenza|Downtown Aspen|Ajax(?:\s*\/\s*Aspen Mountain)?|Snowmass|West End|East Aspen|Chiado|Baixa|Pr[ií]ncipe Real)\b/i,
     )?.[1];
-  if (known && signalsNeighborhoodOrStayConfirm(raw)) {
+  if (known && (signalsNeighborhoodOrStayConfirm(raw) || /\bpreferred area\b/i.test(raw))) {
     return cleanAreaLabel(known);
   }
   return null;
 }
 
-function cleanAreaLabel(label: string): string {
-  return label
+const AREA_STOPWORDS = new Set([
+  "that",
+  "this",
+  "it",
+  "there",
+  "here",
+  "yeah",
+  "yes",
+  "ok",
+  "okay",
+  "sure",
+  "right",
+  "sounds",
+  "maybe",
+  "something",
+  "anything",
+  "nothing",
+  "one",
+  "the",
+  "a",
+  "an",
+  "we",
+  "you",
+  "i",
+  "me",
+  "us",
+  "them",
+  "they",
+  "food",
+  "stay",
+  "hotel",
+  "trip",
+  "wedding",
+]);
+
+/** True when a preferred-area label is a real place, not a pronoun or filler. */
+export function isPlausiblePreferredArea(label?: string | null): boolean {
+  return Boolean(cleanAreaLabel(String(label || "")));
+}
+
+function cleanAreaLabel(label: string): string | null {
+  const cleaned = label
     .trim()
     .replace(/[.,!;:]+$/g, "")
     .replace(/\s+/g, " ");
+  if (!cleaned) return null;
+  if (AREA_STOPWORDS.has(cleaned.toLowerCase())) return null;
+  const first = cleaned.split(/\s+/)[0]?.toLowerCase() || "";
+  if (AREA_STOPWORDS.has(first)) return null;
+  if (cleaned.length < 3) return null;
+  return cleaned;
+}
+
+/** Loose synthesis: names this destination and occasion, and is not a question. */
+export function looksLikeGroupSynthesis(
+  reply: string | null | undefined,
+  profile: { destination?: string; destinations?: string[]; occasion?: string; purpose?: string },
+): boolean {
+  const t = String(reply || "").trim();
+  if (t.length < 60 || /\?/.test(t)) return false;
+  const dest = String(profile.destination || profile.destinations?.[0] || "")
+    .split(",")[0]
+    ?.trim();
+  if (!dest || !new RegExp(`\\b${dest.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(t)) {
+    return false;
+  }
+  const occasion = String(profile.occasion || profile.purpose || "").trim();
+  if (occasion && new RegExp(`\\b${occasion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(t)) {
+    return true;
+  }
+  return /\b(?:wedding|birthday|trip)\b/i.test(t);
+}
+
+/**
+ * True when the traveler stated a stay span, not just a wedding day or month.
+ * Used so extract cannot invent nights or an end date.
+ */
+export function userStatedTripSpan(
+  messages: IntakeChatMessageLike[] = [],
+): boolean {
+  const blob = messages
+    .filter((m) => m.role === "user" && m.content.trim())
+    .map((m) => m.content)
+    .join("\n");
+  if (!blob.trim()) return false;
+  if (/\b\d{1,2}\s*(?:nights?|days?|weeks?)\b/i.test(blob)) return true;
+  if (/\b(?:long weekend|full week|about a week|a week)\b/i.test(blob)) return true;
+  if (
+    /\b(?:fly(?:ing)? in|arriv(?:e|ing)|leav(?:e|ing)|depart(?:ing)?|return(?:ing)?)\b/i.test(
+      blob,
+    )
+  ) {
+    return true;
+  }
+  if (/\b\d{1,2}\s*(?:-|to|through)\s*\d{1,2}\b/i.test(blob)) return true;
+  if (
+    /\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b[\s\S]{0,48}\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(
+      blob,
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Soft propose: enough curated juice to offer the trip card, but user still decides.
+ * Never auto-builds. Neighborhood confirm alone is not enough without juice.
+ */
+export function shouldSoftPropose(input: {
+  profile: TripProfile;
+  userTurnCount: number;
+  userText?: string;
+  refiningAreas?: boolean;
+  messages?: IntakeChatMessageLike[];
+  /** Voice model signaled the AHA moment this turn. */
+  voiceAha?: boolean;
+}): boolean {
+  if (input.refiningAreas) return false;
+  if (signalsExcitedExpansion(input.userText)) return false;
+  // Floor: destination, rough dates, real group understanding, min turns.
+  // Missing spending / schedule / goals must not block AHA.
+  if (!hasAhaFloor(input.profile, input.userTurnCount)) return false;
+  if (input.voiceAha) return true;
+  // Local / heuristic path (no voice aha flag): same floor is enough.
+  return true;
 }
 
 /**
  * Hard close rules:
- * - Lead-take / build chips always close when essentials exist.
- * - Auto-close only when enough curated juice exists (length, departure or flexible,
- *   stay dynamic, vibe/spend) plus neighborhood confirm or hard-cap turn.
- * - Do NOT auto-close on Turn 1/2 just because destination+month+crew exist.
+ * - forceApproval closes when essentials exist (user already saw the brief).
+ * - Lead-take / build chips close only when the basics checklist + group dynamics exist.
+ * - NEVER auto-close on hard-cap or neighborhood confirm alone.
+ * - NEVER close from the first messages without rooming / crew understanding.
  * - Neighborhood refine turns do not close; they re-show a refined area guide first.
- * - Micro-logistics A/B loops stay banned; this is only real trip juice.
  */
 export function shouldForceClose(input: {
   profile: TripProfile;
@@ -443,30 +835,82 @@ export function shouldForceClose(input: {
   refiningAreas?: boolean;
   messages?: IntakeChatMessageLike[];
 }): boolean {
-  if (input.forceApproval) return true;
   if (!hasCloserEssentials(input.profile)) return false;
-  if (signalsTakeTheLead(input.userText || "")) return true;
-  // Let the user refine the map before we slam the close.
-  if (input.refiningAreas) return false;
-
-  // Not enough curated juice yet: keep gathering (unless take-the-lead above).
-  if (!hasEnoughCuratedJuice(input.profile)) {
-    return false;
-  }
-
-  if (input.userTurnCount >= CLOSER_HARD_CAP_TURN) return true;
-
-  if (
-    input.userTurnCount >= 2 &&
-    signalsNeighborhoodOrStayConfirm(input.userText)
-  ) {
-    return true;
+  if (input.forceApproval) return true;
+  if (signalsTakeTheLead(input.userText || "") || userSignalsBuildChip(input.userText || "")) {
+    // After AHA, confirm must proceed with dest + dates + group understanding.
+    // Full basics checklist (spending/schedule/goals) must not block.
+    return (
+      hasDestination(input.profile) &&
+      hasRoughDates(input.profile) &&
+      hasGroupDynamics(input.profile)
+    );
   }
   return false;
 }
 
+/** "Build my Madrid trip" / "Build my Malasaña trip" from the AHA chips. */
+export function userSignalsBuildChip(text: string): boolean {
+  return /\bbuild my .{1,40} trip\b/i.test(text.trim());
+}
+
+/**
+ * AHA moment: synthesize THIS group's trip specifically from what the chat
+ * already knows. Never a generic "good read on this crew" line.
+ */
+export function buildSoftProposeMessage(profile: TripProfile): string {
+  const destRaw =
+    profile.destination ||
+    profile.destinations[0] ||
+    "this trip";
+  const place = String(destRaw).split(",")[0]!.trim();
+  const count =
+    profile.travelerMix?.travelerCount ||
+    profile.attendees.travelerCount ||
+    0;
+  const couples =
+    profile.travelerMix?.couples || profile.attendees.couples || 0;
+  const occasion = String(
+    profile.occasion || profile.purpose || profile.vibe || "",
+  )
+    .replace(/_/g, " ")
+    .trim();
+  const base = preferredBaseLabel(profile);
+  const stay = profile.stayDynamic
+    ? String(profile.stayDynamic).replace(/_/g, " ")
+    : null;
+  const concrete =
+    profile.mustHaves[0] ||
+    profile.userRecommendations[0] ||
+    profile.wishList?.[0]?.title ||
+    profile.activities[0] ||
+    (profile.dietary?.notes ? String(profile.dietary.notes) : null) ||
+    null;
+
+  const whoBits: string[] = [];
+  if (count > 0) whoBits.push(`${count}`);
+  if (couples >= 1) whoBits.push(couples === 1 ? "you plus your partner" : "couples in the mix");
+  else if (count >= 3) whoBits.push("friends");
+  const who = whoBits.length
+    ? whoBits.join(", ")
+    : "this crew";
+
+  const tripBits = [
+    occasion ? `${occasion}` : null,
+    base ? `based around ${base}` : null,
+    stay || null,
+    concrete ? concrete : null,
+  ].filter(Boolean);
+
+  const tripShape = tripBits.length
+    ? tripBits.join(", ")
+    : `a ${place} trip that fits how you travel`;
+
+  return `Okay, I know what you need: ${who} for ${place}, ${tripShape}. Want me to build it?`;
+}
+
 const TAKE_THE_LEAD =
-  /\b(you take the lead|take the lead|build my trip|build it|lock it in|got it,? create|create (?:my )?trip|ship it|do it|let'?s (?:go|build|do it)|perfect,? build)\b/i;
+  /\b(you take the lead|take the lead|build my (?:[\wÀ-ÿ'&.\-]+\s+){0,4}trip|build my trip|build it|lock it in|got it,? create|create (?:my )?trip|ship it|do it|let'?s (?:go|build|do it|dive in)|dive in|perfect,? build|i think i(?:'?ve| have) (?:got )?(?:enough|a good))\b/i;
 
 const MICRO_LOGISTICS_BAN =
   /\b(cab|taxi|uber|lyft|ride[- ]?share|car service|same[- ]night transition|dedicated night|transfer between|lapa vs zona|bloco[- ]to[- ]club)\b/i;
@@ -545,19 +989,11 @@ export function buildCloserMessage(profile: TripProfile): string {
   return `I'll lock ${dest} around ${shape}. ${logistics}`;
 }
 
-/** Chosen neighborhood for chips / brief — never invent areas[0] defaults. */
+/** Chosen neighborhood for chips / brief - never invent areas[0] defaults. */
 export function preferredBaseLabel(profile?: TripProfile | null): string | null {
   if (!profile) return null;
-  if (profile.preferredArea?.trim()) return profile.preferredArea.trim();
-  const stay = String(profile.stayStyle || "").trim();
-  if (
-    stay &&
-    !/^(boutique_hotel|airbnb_villa|resort|hostel|mix|slopeside|Stay TBD)$/i.test(
-      stay,
-    )
-  ) {
-    return stay;
-  }
+  const area = profile.preferredArea?.trim() || "";
+  if (area && isPlausiblePreferredArea(area)) return area;
   return null;
 }
 
@@ -582,38 +1018,39 @@ function compareAreaChip(dest: string, base: string | null): string {
   return "Refine the stay";
 }
 
-/** Contextual chips for the current closer state (not always the same 3). */
+/**
+ * Chips only at real choice moments (AHA / ready to build).
+ * Mid-conversation stays chip-less unless the LLM or geo departure adds one.
+ */
 export function closerSuggestionChips(
   readyToBuild: boolean,
   profile?: TripProfile | null,
+  opts?: { softPropose?: boolean },
 ): string[] {
   const dest =
-    profile?.destination || profile?.destinations?.[0] || "";
+    profile?.orientedCity ||
+    profile?.destination ||
+    profile?.destinations?.[0] ||
+    "";
   const base = preferredBaseLabel(profile);
   const hasOrigin = Boolean(profile?.origin || profile?.origins?.[0]);
 
-  if (readyToBuild) {
+  if (readyToBuild || opts?.softPropose) {
     const buildChip = base
       ? `Build my ${base} trip`
       : dest
         ? `Build my ${dest.split(",")[0]!.trim()} trip`
         : "Build my trip";
     const compareChip = compareAreaChip(dest, base);
+    if (opts?.softPropose) {
+      return ["Let's dive in", buildChip, compareChip];
+    }
     const third = hasOrigin ? "Adjust dates" : "Add departure city";
     return [buildChip, compareChip, third];
   }
 
-  const oriented = Boolean(profile?.orientedCity);
-  if (oriented && dest) {
-    return ["You take the lead", "Build my trip", "Show other areas"];
-  }
-  if (profile && hasCloserEssentials(profile)) {
-    return ["You take the lead", "Build my trip", "Tweak the vibe"];
-  }
-  if (dest) {
-    return ["You take the lead", "Build my trip", "Adjust dates"];
-  }
-  return ["You take the lead", "Open to ideas", "Lock dates"];
+  // Open chat turns: no preset field chips (wedding / ski / budget walls).
+  return [];
 }
 
 /** Drop chips that are questions Travis would ask, or past-year date traps. */
@@ -624,7 +1061,7 @@ export function isBadSuggestionChip(chip: string): boolean {
   if (/^(what|where|when|how|why|which|do you|are you|can you|would you)\b/i.test(t)) {
     return true;
   }
-  // Current date is Dec 2026 — never suggest 2025 (or earlier) Carnival/year chips.
+  // Current date is Dec 2026 - never suggest 2025 (or earlier) Carnival/year chips.
   if (/\b20(0\d|1\d|2[0-5])\b/.test(t)) return true;
   if (/\bGot it\b|\bUnderstood\b/i.test(t)) return true;
   return false;

@@ -393,16 +393,21 @@ export function inferTravelerMixFromText(
   const sharedCountMatch = lower.match(/(\d+)\s+shared\b/);
   if (sharedCountMatch) shared = Number(sharedCountMatch[1]);
 
-  // "with my partner" / "me and my partner" => 1 couple, 2 travelers.
+  // "with my partner / fiancée" => at least 1 couple (keep larger crew headcount).
   if (
-    /\b(?:with my partner|me and my partner|my partner and i|just (?:the )?two of us|as a couple)\b/i.test(
+    /\b(?:with my (?:partner|fianc[eé]e|fiancee|wife|husband|girlfriend|boyfriend)|me and my partner|my partner and i|just (?:the )?two of us|as a couple)\b/i.test(
       lower,
     ) &&
     !couplesMatch
   ) {
     couples = Math.max(couples, 1);
     if (!soloCountMatch) solos = 0;
-    shared = 0;
+    const hint = options.travelerCountHint || prior.travelerCount || 0;
+    if (hint > 2) {
+      shared = Math.max(0, hint - couples * 2 - solos);
+    } else {
+      shared = 0;
+    }
   }
 
   // Named roster overrides counts when present (real names only).

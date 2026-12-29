@@ -85,7 +85,13 @@ function samplePlan(overrides: Partial<TripQueryPlan> = {}): TripQueryPlan {
       checkedBagRequired: false,
       refundablePreference: "prefer",
     },
-    activities: { interests: [], userRecommendations: [], enabled: true },
+    activities: {
+      interests: [],
+      userRecommendations: [],
+      lockedAnchors: [],
+      wishList: [],
+      enabled: true,
+    },
     budget: { ceiling: null, scope: "per_person", includes: ["flights", "stays"] },
     vibe: [],
     providers: {
@@ -286,6 +292,83 @@ describe("recommendationsToExploreItems", () => {
     );
     expect(st.externalId).toBe("hot-1");
     expect((st.metadata.ui as { freeCancel: boolean }).freeCancel).toBe(true);
+  });
+
+  it("persists curated places and friend picks as activity/food explore items", () => {
+    const snapshot: TripPlanSnapshot = {
+      plan: samplePlan(),
+      recommendations: {
+        flights: {
+          best_overall: [],
+          cheapest: [],
+          fastest_nonstop: [],
+          best_refundable_value: [],
+        },
+        stays: {
+          best_overall: [],
+          cheapest: [],
+          best_refundable_value: [],
+        },
+        places: [
+          {
+            placeId: "place-museum",
+            name: "Prado Museum",
+            address: "Madrid",
+            lat: 40.41,
+            lng: -3.69,
+            rating: 4.8,
+            types: ["museum", "tourist_attraction"],
+            source: "google_places",
+            discoveryTier: "iconic",
+          },
+          {
+            placeId: "place-tapas",
+            name: "Casa Lucio",
+            address: "Madrid",
+            lat: 40.41,
+            lng: -3.71,
+            rating: 4.6,
+            types: ["restaurant", "food"],
+            source: "google_places",
+            discoveryTier: "insider",
+          },
+        ],
+        friendPicks: [
+          {
+            placeId: "friend-bar",
+            name: "Del Diego",
+            address: "Madrid",
+            lat: 40.42,
+            lng: -3.7,
+            rating: 4.5,
+            types: ["bar"],
+            source: "friend_rec",
+            discoveryTier: "friend_pick",
+            editorialCue: "friend pick: Del Diego",
+          },
+        ],
+        diningHandoffs: [],
+        perPerson: {
+          cheapestFlight: null,
+          cheapestStay: null,
+          tripEstimate: null,
+        },
+      },
+      dateMatrix: [],
+      advocacyHighlights: [],
+    };
+
+    const items = recommendationsToExploreItems(snapshot);
+    expect(items).toHaveLength(3);
+    expect(items.find((i) => i.title === "Prado Museum")?.category).toBe(
+      "activity",
+    );
+    expect(items.find((i) => i.title === "Casa Lucio")?.category).toBe("food");
+    expect(items.find((i) => i.title === "Del Diego")?.category).toBe("food");
+    expect(
+      (items.find((i) => i.title === "Del Diego")?.metadata.ui as { friendPick?: boolean })
+        .friendPick,
+    ).toBe(true);
   });
 });
 

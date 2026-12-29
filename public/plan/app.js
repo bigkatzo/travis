@@ -6,6 +6,8 @@ import {
   isGuideImportIntent,
   detectGuideTarget,
   scanGuideInput,
+  extractUrls,
+  suggestBadgeFromSource,
   guideBadgeForItem,
   isGuideSourced,
 } from "/plan/guide-import.js";
@@ -3612,31 +3614,156 @@ async function hydrateLiveExplore() {
 /** Swap the Madrid demo catalog for this trip's food and activity explore items. */
 function applyLiveCatalog(json) {
   const place = String(json.trip?.destination || "").split(",")[0].trim();
+  const metaTrip = json.trip?.metadata || {};
   const rows = (category) => (json.exploreItems || [])
-    .filter((item) => item.category === category)
+    .filter((item) => {
+      if (item.category !== category) return false;
+      const meta = item.metadata || {};
+      // Anchors / wish seeds hydrate the Plan calendar, not Explore shortlists.
+      if (meta.locked || meta.kind === "anchor" || meta.kind === "wish") return false;
+      return true;
+    })
     .map((item) => {
       const meta = item.metadata || {};
+      const ui = meta.ui || {};
+      const pin = meta.pin || {};
       const loc = item.location || {};
+      const discoveryTier = ui.discoveryTier || pin.discoveryTier || meta.discoveryTier || null;
+      const editorialCue = ui.editorialCue || pin.editorialCue || meta.editorialCue || "";
+      const source = pin.source || meta.source || item.provider || "curated";
+      const friendPick = Boolean(ui.friendPick || discoveryTier === "friend_pick" || source === "friend_rec");
+      const bookingUrl = ui.bookingUrl || pin.bookingUrl || meta.bookingUrl || "";
+      const bookingChannel = ui.bookingChannel || pin.bookingChannel || meta.bookingChannel || "";
+      const why = editorialCue || ui.note || meta.note || meta.description || "";
+      const fromGuide = Boolean(ui.fromGuide || ui.curatedFromBrowse);
+      const guideBadge = ui.guideBadge || (fromGuide ? (editorialCue || "From guide") : "");
+      const guideSourceUrl = ui.guideSourceUrl || ui.sourceUrl || pin.sourceUrl || "";
+      const curatorName = friendPick
+        ? "Friend pick"
+        : fromGuide
+          ? (guideBadge || editorialCue || "From guide")
+          : discoveryTier === "iconic"
+            ? (editorialCue || "Iconic")
+            : discoveryTier === "insider"
+              ? (editorialCue || "Insider")
+              : (editorialCue || source || "Travis");
+      const curators = [{
+        name: curatorName,
+        label: discoveryTier || source || "",
+        url: guideSourceUrl || bookingUrl || "",
+      }];
       return {
         id: item.id,
         name: item.title,
-        area: loc.area || loc.city || place,
-        tag: meta.tag || (category === "food" ? "Food" : "Activity"),
-        photo: meta.photo || meta.imageUrl || "",
-        note: meta.note || meta.description || "",
-        couple: false,
+        area: loc.area || loc.city || ui.area || place,
+        tag: ui.tag || meta.tag || (friendPick ? "Friend pick" : (category === "food" ? "Food" : "Activity")),
+        photo: ui.photo || meta.photo || meta.imageUrl || pin.photo || "",
+        note: why,
+        order: "",
+        couple: friendPick || fromGuide || discoveryTier === "iconic" || discoveryTier === "insider",
+        discoveryTier,
+        editorialCue,
+        source,
+        friend_pick: friendPick,
+        fromGuide,
+        guideBadge,
+        guideSourceUrl,
+        bookingUrl,
+        bookingChannel,
+        maps: bookingUrl || "",
+        curators,
         ...(typeof loc.lat === "number" && typeof loc.lng === "number" ? { lat: loc.lat, lng: loc.lng } : {}),
       };
     });
-  for (const list of [WEDDING_EVENTS, ACTIVITY_SLOTS, COUPLE_ROUTES, ATTRACTIONS, RECOMMENDATIONS, EXPLORE_ACTIVITIES]) {
+  // Clear Explore lists only. Never wipe locked Plan anchors / wish seeds from WEDDING_EVENTS
+  // until we rehydrate them from this trip's itinerary metadata.
+  for (const list of [ACTIVITY_SLOTS, COUPLE_ROUTES, ATTRACTIONS, RECOMMENDATIONS, EXPLORE_ACTIVITIES]) {
     list.length = 0;
   }
-  RECOMMENDATIONS.push(...rows("food").map((r) => ({ ...r, kind: "eat", curators: [] })));
+  RECOMMENDATIONS.push(...rows("food").map((r) => ({ ...r, kind: "eat" })));
   EXPLORE_ACTIVITIES.push(...rows("activity").map((r) => ({ ...r, section: "entertainment" })));
-  const kept = (state.calEntries || []).filter((e) => !String(e?.id || "").startsWith("cal-seed-"));
+
+  // Locked anchors + wish list from create seed (or explore_items metadata).
+  hydrateLiveAnchorsAndWishes(json, place);
+
+  // Keep locked calendar entries; drop demo dinner seeds only.
+  const kept = (state.calEntries || []).filter((e) => {
+    if (!e) return false;
+    if (e.locked || e.category === "wedding") return true;
+    return !String(e.id || "").startsWith("cal-seed-");
+  });
   if (kept.length !== (state.calEntries || []).length) {
     state.calEntries = kept;
     persistCalendar();
+  }
+}
+
+/** Populate WEDDING_EVENTS (locked chips) + wish-list agenda from live trip metadata. */
+function hydrateLiveAnchorsAndWishes(json, place) {
+  const meta = json.trip?.metadata || {};
+  const slots = Array.isArray(meta.itinerarySlots) ? meta.itinerarySlots : [];
+  const fromExplore = (json.exploreItems || [])
+    .filter((item) => {
+      const m = item.metadata || {};
+      return m.locked || m.kind === "anchor" || m.kind === "wish";
+    })
+    .map((item) => {
+      const m = item.metadata || {};
+      const ui = m.ui || m.itinerary || {};
+      return {
+        id: ui.id || item.externalId || item.id,
+        title: item.title,
+        dayDate: ui.dayDate || (item.location && item.location.dayDate) || undefined,
+        time: ui.time || undefined,
+        location: ui.location || (item.location && item.location.label) || undefined,
+        locked: Boolean(m.locked || m.kind === "anchor"),
+        kind: m.kind === "wish" ? "wish" : "anchor",
+        slotLabel: ui.slotLabel || (m.kind === "wish" ? "Wish list" : "Anchor"),
+        notes: ui.notes || m.notes || "",
+        status: m.status || undefined,
+      };
+    });
+  const combined = [...slots, ...fromExplore];
+  const seen = new Set();
+  const unique = [];
+  for (const s of combined) {
+    const key = String(s.id || s.title || "").toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    unique.push(s);
+  }
+
+  WEDDING_EVENTS.length = 0;
+  for (const s of unique.filter((x) => x.locked || x.kind === "anchor")) {
+    WEDDING_EVENTS.push({
+      id: s.id || ("ev-" + String(s.title || "anchor").toLowerCase().replace(/\s+/g, "-")),
+      date: s.dayDate || s.date || "",
+      title: s.title,
+      start: s.time || "12:00",
+      end: null,
+      place: s.location || place || "",
+      note: s.notes || "Locked anchor",
+      locked: true,
+    });
+  }
+
+  // Wish-list ideas stay visible on the Explore activities agenda.
+  for (const s of unique.filter((x) => x.kind === "wish" && !x.locked)) {
+    EXPLORE_ACTIVITIES.push({
+      id: s.id || ("wish-" + String(s.title || "idea").toLowerCase().replace(/\s+/g, "-")),
+      name: s.title,
+      area: place || "",
+      tag: "Wish list",
+      photo: "",
+      note: s.notes || "On your wish list",
+      section: "entertainment",
+      couple: true,
+      discoveryTier: "friend_pick",
+      editorialCue: "wish list",
+      source: "wish_list",
+      friend_pick: false,
+      curators: [{ name: "Wish list", label: "agenda", url: "" }],
+    });
   }
 }
 
@@ -8128,7 +8255,11 @@ function renderStaysInner() {
 
   const grid = document.getElementById("staysGrid");
   if (!list.length) {
-    grid.innerHTML = `<div class="empty">${state.stayVotedOnly ? "No voted stays match this filter yet." : "No stays match this filter."}<br><button type="button" class="empty-btn" id="resetStayFilters">Show all stays</button></div>`;
+    const liveEmpty = live.enabled && !(STAYS || []).length;
+    grid.innerHTML = liveEmpty
+      ? exploreEmptyCtaHtml("stays", "No stays yet for this trip.")
+      : `<div class="empty">${state.stayVotedOnly ? "No voted stays match this filter yet." : "No stays match this filter."}<br><button type="button" class="empty-btn" id="resetStayFilters">Show all stays</button></div>`;
+    wireExploreEmptyCta(grid);
     document.getElementById("resetStayFilters")?.addEventListener("click", () => {
       state.stayCat = "all"; state.stayVotedOnly = false; state.areas = []; state.mapArea = false;
       document.querySelectorAll("#stayCatPills [data-scat]").forEach(b => b.classList.toggle("active", b.dataset.scat === "all"));
@@ -8176,6 +8307,7 @@ function renderStaysInner() {
             <div class="card-meta-r">${ICON.star}${esc(String(stay.rating).split("/")[0])}</div>
           </div>
           <div class="card-sub">${esc(stay.categoryLabel)} · ${esc(stay.area)} · ${esc(stay.vinuelas)} to venue${statusNote ? ` · <span class="muted">${esc(statusNote)}</span>` : ""}</div>
+          ${stay.whyThisPick || stay.editorialCue || stay.note ? `<div class="card-why muted">${esc(stay.whyThisPick || stay.editorialCue || stay.note)}</div>` : ""}
           ${!dateWin.all ? `<div class="card-dates" data-stay-dates>${esc(stayWindowLine)}</div>` : ""}
           <div class="card-price-line">
             ${priced ? `<div class="price-big">${mainPrice} <span>per person</span></div>
@@ -11119,12 +11251,16 @@ function commitGuideImport(scan) {
   return added;
 }
 
-function replyGuideImport(text) {
+function replyGuideImport(text, liveScan) {
   const target = detectGuideTarget(text);
-  const scan = scanGuideInput(text, { target });
+  // Live trips: use server browse scan. Madrid demo keeps local stubs.
+  const scan = liveScan || scanGuideInput(text, { target });
   if (scan.needsInput) {
     return `<p class="travis-intro">Paste an Instagram, TikTok, blog, or Maps list URL, or a plain list of spots, and I’ll scan it into Activities or Stays.</p>
       <p class="travis-hint">Try: <button type="button" class="travis-chip-inline" data-chip="add these to the list https://www.instagram.com/madridfoodies/">IG · @madridfoodies</button> or <button type="button" class="travis-chip-inline" data-chip="scan this guide and add to activities https://www.eater.com/maps/best-madrid-restaurants-38">Blog · Eater Madrid 38</button></p>`;
+  }
+  if (scan.error && !scan.spots?.length) {
+    return `<p class="travis-intro">${esc(scan.error)}</p>`;
   }
   const added = commitGuideImport(scan);
   if (!added.length) {
@@ -11135,6 +11271,64 @@ function replyGuideImport(text) {
   return `<p class="travis-intro">Added <strong>${added.length}</strong> pick${added.length === 1 ? "" : "s"} to ${where} <span class="travis-guide-pill">${esc(scan.badge || "From guide")}</span></p>
     <div class="travis-prevs">${added.slice(0, 6).map(s => guideSpotPrevHtml(s, scan.target)).join("")}</div>
     <p class="travis-hint">They’re live in Explore now.${filterHint}</p>`;
+}
+
+/** Live-trip guide scan through /api/trips/[slug]/guide-scan. */
+async function scanGuideInputLive(text) {
+  const target = detectGuideTarget(text);
+  const urls = extractUrls(text);
+  const url = urls[0] || "";
+  if (!url) {
+    return { badge: "From guide", target, sourceUrl: "", spots: [], needsInput: true };
+  }
+  if (!live.enabled || !live.slug) {
+    return scanGuideInput(text, { target });
+  }
+  try {
+    const res = await fetch(liveApi("guide-scan"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, target }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.ok) {
+      return {
+        badge: json.badge || suggestBadgeFromSource(url, text),
+        target,
+        sourceUrl: json.sourceUrl || url,
+        spots: [],
+        needsInput: false,
+        error: json.error || "Travis could not read that page.",
+      };
+    }
+    const spots = (json.places || []).map((p, i) => ({
+      name: p.name,
+      area: p.area || "",
+      tag: p.kind === "stay" ? "Stay" : p.kind === "activity" ? "Activity" : "Guide pick",
+      kind: p.kind === "stay" ? "stay" : p.kind === "activity" ? "activity" : "eat",
+      note: p.note || "",
+      guideBadge: json.badge || "From guide",
+      fromGuide: true,
+      guideSourceUrl: json.sourceUrl || url,
+      _seed: i,
+    }));
+    return {
+      badge: json.badge || "From guide",
+      target: target === "stays" ? "stays" : "activities",
+      sourceUrl: json.sourceUrl || url,
+      spots,
+      needsInput: false,
+    };
+  } catch {
+    return {
+      badge: suggestBadgeFromSource(url, text),
+      target,
+      sourceUrl: url,
+      spots: [],
+      needsInput: false,
+      error: "Travis could not reach the scan service.",
+    };
+  }
 }
 
 function travisReply(text) {
@@ -11160,16 +11354,29 @@ function sendTravisMessage(text) {
   if (!msg) return;
   travisStickToBottom = true;
   travisThread.push({ role: "user", text: msg });
-  const willScan = isGuideImportIntent(msg) && !scanGuideInput(msg, { target: detectGuideTarget(msg) }).needsInput;
+  const guideIntent = isGuideImportIntent(msg);
+  const localPreview = guideIntent
+    ? scanGuideInput(msg, { target: detectGuideTarget(msg) })
+    : null;
+  const willScan = guideIntent && localPreview && !localPreview.needsInput;
   if (willScan) {
     travisThread.push({ role: "bot", html: `<p class="travis-scanning"><span class="travis-scan-dot" aria-hidden="true"></span>Travis is scanning your guide…</p>` });
     renderTravisMsgs({ forceScroll: true });
     focusTravisInput();
-    window.setTimeout(() => {
+    const finish = (html) => {
       const last = travisThread[travisThread.length - 1];
-      if (last && last.role === "bot") last.html = travisReply(msg);
+      if (last && last.role === "bot") last.html = html;
       renderTravisMsgs({ forceScroll: true });
       focusTravisInput();
+    };
+    if (live.enabled && live.slug && extractUrls(msg).length) {
+      scanGuideInputLive(msg).then((liveScan) => {
+        finish(replyGuideImport(msg, liveScan));
+      });
+      return;
+    }
+    window.setTimeout(() => {
+      finish(travisReply(msg));
     }, 700);
     return;
   }
@@ -11222,10 +11429,18 @@ function pickVoteAttr(item) {
 function pickCardHtml(item, voteAttr, opts = {}) {
   const myVote = state.profileId ? state.votes[state.profileId]?.[item.id]?.vote : null;
   const guideLabel = guideBadgeForItem(item);
-  const badgeLabel = guideLabel || item.tag || "";
-  const badgeClass = guideLabel ? "pick-card-badge guide" : "pick-card-badge";
-  const meta = [item.area, item.tag].filter(Boolean).join(" · ");
-  const note = item.note || item.order || "";
+  const friendPick = Boolean(item.friend_pick || item.discoveryTier === "friend_pick");
+  const badgeLabel = guideLabel || (friendPick ? "Friend pick" : "") || item.tag || "";
+  const badgeClass = guideLabel || friendPick ? "pick-card-badge guide" : "pick-card-badge";
+  const meta = [item.area, item.tag, item.discoveryTier && item.discoveryTier !== "friend_pick" ? item.discoveryTier : ""]
+    .filter(Boolean)
+    .join(" · ");
+  const note = item.editorialCue || item.note || item.order || "";
+  const bookingUrl = item.bookingUrl || item.maps || "";
+  const bookingLabel = item.bookingChannel
+    ? `Book on ${String(item.bookingChannel).replace(/_/g, " ")}`
+    : "Open booking";
+  const curatorLine = curatorLinks(item);
   const scheduled = findEntryBySource(state.calEntries, item.id);
   const calTitle = scheduled
     ? `Scheduled · ${scheduleBadgeLabel(scheduled)}`
@@ -11257,12 +11472,69 @@ function pickCardHtml(item, voteAttr, opts = {}) {
             <div class="pick-card-title">${esc(item.name)}</div>
             ${meta || dateChip ? `<div class="pick-card-meta">${[meta, dateChip].filter(Boolean).join(" · ")}</div>` : ""}
             ${note ? `<div class="pick-card-note">${esc(note)}</div>` : ""}
+            ${curatorLine ? `<div class="rec-src">${curatorLine}</div>` : ""}
+            ${bookingUrl ? `<a class="pick-card-book" href="${esc(bookingUrl)}" target="_blank" rel="noopener" data-stop-prop>${esc(bookingLabel)} ↗</a>` : ""}
           </div>
           <button type="button" class="${calClass}" ${calAttr} title="${esc(calTitle)}" aria-label="${esc(calTitle)}">${ICON.calendar}</button>
         </div>
         ${voteButtons(item.id, myVote, attr)}
       </div>
     </article>`;
+}
+
+/** Minimal empty Explore state with a Travis CTA to rebuild that section. */
+function exploreEmptyCtaHtml(section, message) {
+  const label =
+    section === "stays" ? "Rebuild stays" :
+    section === "food" ? "Rebuild food" :
+    section === "flights" ? "Rebuild flights" :
+    "Ask Travis to refresh";
+  return (
+    `<div class="empty explore-empty-cta" data-explore-empty="${esc(section)}">` +
+      `<div>${esc(message || "Nothing here yet.")}</div>` +
+      `<p class="muted" style="margin:8px 0 12px">Travis can rebuild this from live search.</p>` +
+      `<button type="button" class="empty-btn" data-travis-rebuild="${esc(section)}">${esc(label)}</button>` +
+    `</div>`
+  );
+}
+
+async function requestExploreRebuild(section) {
+  if (!live.enabled || !live.slug) {
+    showToast("Open a live trip to rebuild Explore");
+    return;
+  }
+  showToast("Travis is refreshing " + (section || "Explore") + "…");
+  try {
+    const res = await fetch(`/api/trips/${encodeURIComponent(live.slug)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ replan: true }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      showToast(json?.error || "Could not rebuild right now");
+      return;
+    }
+    await hydrateLiveExplore();
+    try { renderExplore(); } catch { /* tab may not be active */ }
+    try { renderStays(); } catch { /* ok */ }
+    try { renderExploreActivities(); } catch { /* ok */ }
+    try { renderPlan(); } catch { /* ok */ }
+    showToast("Explore refreshed");
+  } catch {
+    showToast("Rebuild failed. Try again in a bit.");
+  }
+}
+
+function wireExploreEmptyCta(root) {
+  if (!root) return;
+  root.querySelectorAll("[data-travis-rebuild]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      void requestExploreRebuild(btn.dataset.travisRebuild || "all");
+    });
+  });
 }
 
 function wirePickCalendarActions(root) {
@@ -11381,8 +11653,11 @@ function renderExploreActivities() {
     const total = activitySectionCount("all");
     if (meta) meta.textContent = `${total} picks · grouped by type`;
     list.classList.add("pick-list--grouped");
-    list.innerHTML = (outsideNote || "") + (total ? renderActGroupedAll() : '<div class="empty">No activities yet.</div>');
+    list.innerHTML = (outsideNote || "") + (total
+      ? renderActGroupedAll()
+      : exploreEmptyCtaHtml("activities", "No activities yet for this trip."));
     wireDatesFlexNote(list);
+    wireExploreEmptyCta(list);
     wireExploreActList(list);
     return;
   }
@@ -11395,11 +11670,15 @@ function renderExploreActivities() {
       ? `${items.length} food & drink pick${items.length === 1 ? "" : "s"}`
       : `${items.length} ${label.toLowerCase()} pick${items.length === 1 ? "" : "s"}`;
   }
+  const emptySection = live.enabled && !items.length && !outside
+    ? exploreEmptyCtaHtml(section === "food" ? "food" : "activities", `No ${label.toLowerCase()} yet for this trip.`)
+    : `<div class="empty">No ${esc(label.toLowerCase())} picks yet.${outside ? `<br><button type="button" class="empty-btn" data-reset-explore-dates>Show all dates</button>` : ""}</div>`;
   list.innerHTML = (outsideNote || "") + (
     items.map((item, idx) => pickCardHtml(item, null, { eager: idx < 2 })).join("")
-    || `<div class="empty">No ${esc(label.toLowerCase())} picks yet.${outside ? `<br><button type="button" class="empty-btn" data-reset-explore-dates>Show all dates</button>` : ""}</div>`
+    || emptySection
   );
   wireDatesFlexNote(list);
+  wireExploreEmptyCta(list);
   wireExploreActList(list);
 }
 function renderExplore() {

@@ -2,11 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmptyTripProfile } from "@/lib/ai/trip-profile";
 import {
   PENDING_CREATE_DRAFT_KEY,
+  PENDING_CREATE_DRAFT_TTL_MS,
   buildPendingCreateDraft,
   clearPendingCreateDraft,
   consumePendingCreateDraft,
   createAuthHref,
+  isPendingCreateDraftFresh,
   loadPendingCreateDraft,
+  peekPendingCreateDraft,
   savePendingCreateDraft,
 } from "./pending-draft";
 
@@ -73,6 +76,91 @@ describe("pending create draft persistence + resume", () => {
     expect(loaded?.messages[0]?.content).toContain("Madrid");
   });
 
+  it("peek keeps storage so a quit-before-login return can resume without fetches", () => {
+    const profile = createEmptyTripProfile();
+    profile.destination = "Madrid";
+    savePendingCreateDraft(
+      buildPendingCreateDraft({
+        messages: [
+          { role: "user", content: "7 of us Madrid wedding" },
+          { role: "assistant", content: "Okay, I know what you need: wedding in Madrid. Want me to build it?" },
+        ],
+        profile,
+        brief: {
+          title: "Madrid wedding",
+          route: "TLV → MAD",
+          datesLabel: "Late May 2027",
+          flexibilityLabel: "±2 days",
+          travelersLabel: "7 travelers",
+          roomsLabel: "shared villa",
+          vibePurpose: "wedding",
+          stayStyle: "villa",
+          budgetCurrency: "USD",
+          activities: ["tapas"],
+          origin: "Tel Aviv",
+          destination: "Madrid",
+          travelerCount: 7,
+          couples: 1,
+          solos: 0,
+          flexibilityDays: 2,
+          currency: "USD",
+          summary: "Madrid wedding for 7",
+          profile,
+        },
+        resumeAction: "continue_chat",
+        captainName: "Arik",
+        reachedBrief: true,
+      }),
+    );
+
+    const first = peekPendingCreateDraft();
+    expect(first?.draft.brief?.destination).toBe("Madrid");
+    expect(first?.draft.messages).toHaveLength(2);
+    expect(first?.draft.profile.destination).toBe("Madrid");
+    expect(first?.shouldCreateTrip).toBe(false);
+    expect(first?.draft.reachedBrief).toBe(true);
+
+    // Peek must not clear — a second visit still finds the draft.
+    const second = peekPendingCreateDraft();
+    expect(second?.draft.messages[0]?.content).toContain("Madrid");
+    expect(window.localStorage.getItem(PENDING_CREATE_DRAFT_KEY)).toBeTruthy();
+  });
+
+  it("expires stale drafts after the TTL and clears storage", () => {
+    const now = Date.now();
+    savePendingCreateDraft(
+      buildPendingCreateDraft({
+        messages: [{ role: "user", content: "old ski trip" }],
+        resumeAction: "continue_chat",
+        savedAt: now - PENDING_CREATE_DRAFT_TTL_MS - 1_000,
+      }),
+    );
+
+    expect(
+      isPendingCreateDraftFresh(
+        { savedAt: now - PENDING_CREATE_DRAFT_TTL_MS - 1_000 },
+        now,
+      ),
+    ).toBe(false);
+    expect(loadPendingCreateDraft(now)).toBeNull();
+    expect(peekPendingCreateDraft(now)).toBeNull();
+    expect(window.sessionStorage.getItem(PENDING_CREATE_DRAFT_KEY)).toBeNull();
+    expect(window.localStorage.getItem(PENDING_CREATE_DRAFT_KEY)).toBeNull();
+  });
+
+  it("keeps a fresh draft inside the TTL window", () => {
+    const now = Date.now();
+    savePendingCreateDraft(
+      buildPendingCreateDraft({
+        messages: [{ role: "user", content: "fresh madrid" }],
+        resumeAction: "continue_chat",
+        savedAt: now - 60_000,
+      }),
+    );
+    expect(isPendingCreateDraftFresh({ savedAt: now - 60_000 }, now)).toBe(true);
+    expect(loadPendingCreateDraft(now)?.messages[0]?.content).toBe("fresh madrid");
+  });
+
   it("consumePendingCreateDraft clears storage and flags create resume", () => {
     savePendingCreateDraft(
       buildPendingCreateDraft({
@@ -89,6 +177,40 @@ describe("pending create draft persistence + resume", () => {
     expect(loadPendingCreateDraft()).toBeNull();
     expect(window.sessionStorage.getItem(PENDING_CREATE_DRAFT_KEY)).toBeNull();
     expect(window.localStorage.getItem(PENDING_CREATE_DRAFT_KEY)).toBeNull();
+  });
+
+  it("keeps a brief without reachedBrief so resume can stay in chat", () => {
+    savePendingCreateDraft(
+      buildPendingCreateDraft({
+        messages: [{ role: "user", content: "still chatting" }],
+        brief: {
+          title: "Madrid wedding",
+          route: "TLV → MAD",
+          datesLabel: "Late May 2027",
+          flexibilityLabel: "±2 days",
+          travelersLabel: "7 travelers",
+          roomsLabel: "shared villa",
+          vibePurpose: "wedding",
+          stayStyle: "villa",
+          budgetCurrency: "USD",
+          activities: ["tapas"],
+          origin: "Tel Aviv",
+          destination: "Madrid",
+          travelerCount: 7,
+          couples: 1,
+          solos: 0,
+          flexibilityDays: 2,
+          currency: "USD",
+          summary: "Madrid wedding for 7",
+          profile: createEmptyTripProfile(),
+        },
+        resumeAction: "continue_chat",
+      }),
+    );
+    const mid = peekPendingCreateDraft();
+    expect(mid?.draft.brief?.destination).toBe("Madrid");
+    expect(mid?.draft.reachedBrief).toBeUndefined();
+    expect(mid?.shouldCreateTrip).toBe(false);
   });
 
   it("clearPendingCreateDraft is idempotent", () => {

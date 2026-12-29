@@ -2,7 +2,12 @@
  * Map plan-from-chat ranked recommendations into Postgres explore_items rows
  * and back into Explore UI shapes (FLIGHTS / STAYS compatible).
  */
-import type { AdvocacyHighlight, DateMatrixRow, TripQueryPlan } from "@/lib/ai/trip-planner";
+import type {
+  AdvocacyHighlight,
+  DateMatrixRow,
+  RankedStayOption,
+  TripQueryPlan,
+} from "@/lib/ai/trip-planner";
 import type { OrchestratorRecommendations } from "@/lib/ai/search-orchestrator";
 import type { NormalizedFlightOffer } from "@/lib/providers/duffel";
 import type { NormalizedStayOption } from "@/lib/providers/nuitee";
@@ -26,6 +31,19 @@ export type ExploreItemInsert = {
   location?: Record<string, unknown> | null;
   metadata: Record<string, unknown>;
 };
+
+/** Intake-seeded anchors / wish-list items must survive plan hydration. */
+export function isItinerarySeedExploreItem(item: {
+  provider?: string | null;
+  metadata?: Record<string, unknown> | null;
+}): boolean {
+  if (item.provider === "intake") return true;
+  const meta = item.metadata || {};
+  if (meta.itinerary && typeof meta.itinerary === "object") return true;
+  if (meta.kind === "anchor" || meta.kind === "wish") return true;
+  if (meta.locked === true) return true;
+  return false;
+}
 
 export type TripPlanSnapshot = {
   plan: TripQueryPlan;
@@ -139,7 +157,7 @@ function flightUiShape(
 }
 
 function stayUiShape(
-  stay: NormalizedStayOption,
+  stay: RankedStayOption | NormalizedStayOption,
   plan: TripQueryPlan,
   buckets: StayBucketKey[],
 ): Record<string, unknown> {
@@ -159,6 +177,10 @@ function stayUiShape(
 
   const nightly =
     cheapest != null ? Math.round((cheapest / nights) * 100) / 100 : null;
+  const whyThisPick =
+    "whyThisPick" in stay && typeof stay.whyThisPick === "string"
+      ? stay.whyThisPick
+      : null;
 
   return {
     id: `stay-${stay.hotelId}`,
@@ -183,6 +205,9 @@ function stayUiShape(
     freeCancel: hasRfn,
     refundableDelta: stay.refundableDelta,
     confirmed: false,
+    whyThisPick,
+    note: whyThisPick,
+    editorialCue: whyThisPick,
     buckets,
     rankBadges: buckets.map((b) => {
       if (b === "best_overall") return "Best";
@@ -218,12 +243,16 @@ export function recommendationsToExploreItems(
   addFlight("best_refundable_value", recommendations.flights.best_refundable_value);
 
   const stayBuckets: Record<string, StayBucketKey[]> = {};
-  const stayOffers: Record<string, NormalizedStayOption> = {};
+  const stayOffers: Record<string, RankedStayOption> = {};
 
-  const addStay = (bucket: StayBucketKey, stays: NormalizedStayOption[]) => {
+  const addStay = (bucket: StayBucketKey, stays: RankedStayOption[]) => {
     for (const stay of stays) {
       if (!stay?.hotelId) continue;
-      stayOffers[stay.hotelId] = stay;
+      const prevStay = stayOffers[stay.hotelId];
+      stayOffers[stay.hotelId] = {
+        ...stay,
+        whyThisPick: stay.whyThisPick || prevStay?.whyThisPick,
+      };
       const prev = stayBuckets[stay.hotelId] || [];
       if (!prev.includes(bucket)) prev.push(bucket);
       stayBuckets[stay.hotelId] = prev;
@@ -235,6 +264,95 @@ export function recommendationsToExploreItems(
   addStay("best_refundable_value", recommendations.stays.best_refundable_value);
 
   const items: ExploreItemInsert[] = [];
+
+  const placeCategory = (types: string[] | undefined): "activity" | "food" => {
+    const hay = (types || []).join(" ").toLowerCase();
+    if (
+      /restaurant|cafe|coffee|bar|bakery|food|meal|dining|night_club|wine|brewery/.test(
+        hay,
+      )
+    ) {
+      return "food";
+    }
+    return "activity";
+  };
+
+  const seenPlaces = new Set<string>();
+  const addPlacePin = (
+    pin: {
+      placeId?: string;
+      name?: string;
+      address?: string | null;
+      lat?: number | null;
+      lng?: number | null;
+      rating?: number | null;
+      types?: string[];
+      source?: string;
+      discoveryTier?: string;
+      editorialCue?: string;
+      sourceUrl?: string;
+      curatedFromBrowse?: boolean;
+      consensusScore?: number;
+      bookingUrl?: string;
+      bookingChannel?: string;
+    },
+    kind: "place" | "friend_pick",
+  ) => {
+    const externalId =
+      pin.placeId ||
+      `place:${(pin.name || "place").toLowerCase().replace(/\s+/g, "-")}`;
+    if (!pin.name || seenPlaces.has(externalId)) return;
+    seenPlaces.add(externalId);
+    const category = placeCategory(pin.types);
+    // Curated badge / guide provider only when a real browsed citation backs it.
+    const curated = Boolean(pin.curatedFromBrowse && pin.sourceUrl);
+    items.push({
+      category,
+      provider: pin.source === "google_places"
+        ? "google_places"
+        : curated
+          ? "curated"
+          : pin.source === "engine"
+            ? "google_places"
+            : "curated",
+      externalId,
+      title: pin.name,
+      priceMinor: null,
+      currency: plan.currency || "USD",
+      cancellationPolicy: null,
+      location: {
+        lat: pin.lat ?? null,
+        lng: pin.lng ?? null,
+        address: pin.address ?? null,
+      },
+      metadata: {
+        buckets: kind === "friend_pick"
+          ? ["friend_pick"]
+          : curated
+            ? ["curated"]
+            : ["places"],
+        pin,
+        ui: {
+          id: externalId,
+          name: pin.name,
+          category,
+          rating: pin.rating ?? null,
+          discoveryTier: pin.discoveryTier || null,
+          editorialCue: curated ? pin.editorialCue || null : pin.editorialCue || null,
+          sourceUrl: curated ? pin.sourceUrl || null : null,
+          curatedFromBrowse: curated,
+          consensusScore: pin.consensusScore ?? null,
+          bookingUrl: pin.bookingUrl || null,
+          bookingChannel: pin.bookingChannel || null,
+          friendPick: kind === "friend_pick",
+          // Guide badge only for real browse citations (or friend picks).
+          fromGuide: curated,
+          guideBadge: curated ? pin.editorialCue || "From guide" : null,
+          guideSourceUrl: curated ? pin.sourceUrl || null : null,
+        },
+      },
+    });
+  };
 
   for (const [id, offer] of Object.entries(flightOffers)) {
     const buckets = flightBuckets[id] || [];
@@ -302,7 +420,32 @@ export function recommendationsToExploreItems(
     });
   }
 
+  for (const pin of recommendations.friendPicks || []) {
+    addPlacePin(pin, "friend_pick");
+  }
+  for (const pin of recommendations.places || []) {
+    addPlacePin(pin, "place");
+  }
+
   return items;
+}
+
+/**
+ * C3: Explore sections are never blank without an explicit Travis rebuild CTA.
+ * Returns per-section state for create / hydrate tests and UI wiring.
+ */
+export function exploreSectionPresence(input: {
+  stays?: number;
+  food?: number;
+  activities?: number;
+  flights?: number;
+}): Record<"stays" | "food" | "activities" | "flights", "ready" | "empty_cta"> {
+  return {
+    stays: (input.stays || 0) > 0 ? "ready" : "empty_cta",
+    food: (input.food || 0) > 0 ? "ready" : "empty_cta",
+    activities: (input.activities || 0) > 0 ? "ready" : "empty_cta",
+    flights: (input.flights || 0) > 0 ? "ready" : "empty_cta",
+  };
 }
 
 /** Trip-level metadata saved next to the explore_items. */

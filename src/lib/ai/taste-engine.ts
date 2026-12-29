@@ -734,28 +734,29 @@ export function buildCuratedPlaceQueries(input: {
     dietBits.push("gluten-free restaurant");
   }
 
-  // Iconic / editorial
+  // Iconic / editorial search queries only. Do not attach guide brand cues
+  // here; curated badges require a real fetched source citation.
   queries.push({
     q: `${city} Michelin Bib Gourmand restaurants`,
     tag: "iconic",
-    editorialCue: "Michelin / Bib Gourmand",
+    editorialCue: "dining shortlist",
   });
   queries.push({
     q: `${city} Infatuation or Eater recommended restaurants`,
     tag: "iconic",
-    editorialCue: "Infatuation / Eater",
+    editorialCue: "dining shortlist",
   });
 
   // Insider / neighborhood
   queries.push({
     q: `${city} neighborhood hidden cocktail bars locals`,
     tag: "insider",
-    editorialCue: "neighborhood tastemaker",
+    editorialCue: "neighborhood pick",
   });
   queries.push({
     q: `${city} Le Fooding or local guide restaurants`,
     tag: "insider",
-    editorialCue: "Le Fooding / local guide",
+    editorialCue: "local dining",
   });
 
   for (const bit of dietBits.slice(0, 2)) {
@@ -800,7 +801,7 @@ export function buildCuratedPlaceQueries(input: {
     queries.push({
       q: `${city} World's 50 Best or 50 Best Discovery restaurants`,
       tag: "iconic",
-      editorialCue: "World's 50 Best",
+      editorialCue: "dining shortlist",
     });
     queries.push({
       q: `${city} specialty neighborhood dining markets`,
@@ -923,7 +924,8 @@ export function buildSourceAwarePlaceQueries(input: {
     .map((s) => ({
       q: `${city} ${s.name} recommended restaurants`,
       tag: s.scope === "global" ? ("iconic" as const) : ("insider" as const),
-      editorialCue: s.name,
+      // Search hint only; curated badge needs a real browsed citation.
+      editorialCue: "dining shortlist",
     }));
   return [...base, ...extras].slice(0, 8);
 }

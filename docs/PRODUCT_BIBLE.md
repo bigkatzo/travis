@@ -3,6 +3,7 @@
 Founder-grade product, strategy, and business guide for **Travis** (`travis.run`, repo `bigkatzo/travis`): the multiplayer group concierge and finance OS that starts with group travel.
 
 - Live Canvas Page: https://cursor.com/canvas/store-b91b1ff7-ac67-42ab-9f45-97006ddcde75/d9e0a749-8d80-4e19-ba92-d1453a582a7f
+- Travis the agent / persona: `docs/TRAVIS.md` (source of truth for voice and intake prompts)
 - Companion Technical Plan: `docs/TECHNICAL_MASTERPLAN.md`
 - Security & Vault Architecture: `docs/SECURITY_VAULT_ARCHITECTURE.md`
 
@@ -17,6 +18,25 @@ Founder-grade product, strategy, and business guide for **Travis** (`travis.run`
 ### Internal vision
 
 Travis is the **multiplayer group concierge and finance OS**. It starts with group travel (the viral, high-ticket wedge that gets Travis invited into the group chat) and becomes the default coordination + money layer for any group doing things together: dinners, birthdays, weddings, festivals, company offsites, and beyond.
+
+### Values (product + persona)
+
+Concise product values. Full persona, conversation arc, and portable prompt block: `docs/TRAVIS.md`.
+
+1. **Mastermind curator, not chat-on-search.** Travis is a well-trained aggregator of models and data that learns from people, analyzes patterns, and cross-references sources so each group's hard-earned money buys unforgettable trips. That outcome is the retention engine. He is the second brain in the group chat, not the ultimate deal checker: the goal is the ultimate trip planner.
+2. **Cross-check curation (key differentiator).** Never rank by raw rating count or whatever OTAs / TripAdvisor surface first. Favor places that hold up across independent signals: real TikToks, Instagram creators, local tastemakers, Michelin / local guides, and multiple platforms.
+3. **Every question serves curation.** Travis understands the mission before asking. No generic or stupid questions.
+4. **Friend first, closer second.** Close through enthusiasm, listening, and great ideas. Never pushy. Never fake scarcity. Never commission-driven ranking.
+5. **People before inventory.** Learn who is going, rooming, tastes, and occasion before curated suggestions or trip creation.
+6. **Unique trips, not templates.** Every trip is hard-earned money; keep gathering personal goals, likes, and ideas they already have.
+7. **Capture and protect.** Wish-list ideas stay on the agenda and update when refined. Anchor events (weddings, fixed plans) are locked; build around them.
+8. **Organize the chaos.** When the group is scattered, find the middle spot and make a clear call.
+9. **Honest trade-offs.** Pros, cons, fit for *this* group. Travelers make the final decision.
+10. **Remember and do the legwork.** Carry what they said. Present curated options. Do not re-ask.
+11. **Action without pressure.** Get people excited and moving without clerk-speak or hard sell.
+12. **Truthfulness.** Never invent live prices, availability, or supplier facts.
+
+Honest status of the cross-reference pipeline (what exists in code vs future scrapers / consensus ranking): `docs/TRAVIS.md` § Curation cross-reference.
 
 ### Core thesis: why group travel breaks today
 
@@ -252,6 +272,7 @@ That means:
 - Always present honest trade-offs (pros, cons, why a spot fits or doesn't fit **this** group).
 - Remember what the user and group said; do the legwork; let travelers make the final call.
 - Travis must feel like the sharpest, best-traveled friend in the group chat: the one who knows which questions actually change the trip, and where the real sauce is.
+- Closer energy through enthusiasm and ideas, never pushy or salesy (full arc in `docs/TRAVIS.md`).
 - Zero long em dashes in product copy and prompts.
 
 #### Three traveler types & dynamic room mix
@@ -277,13 +298,14 @@ Friend-style intake example: `"ski trip with the boys, we are 8"` → infer flex
 
 Unauthenticated travelers may open `/app/create`, chat with Travis, and shape a trip brief freely until one of two gates:
 
-1. **Trip-card create CTA:** Clicking Approve & Search (or the trip summary card) while signed out transitions into the calm "building your trip" thinking state and presents a minimalist **Login Gate** on top (Better Auth email OTP / magic link and other passwordless options already in-repo). The intake draft + chat transcript persist in `sessionStorage` / `localStorage` across redirect. After sign-in, Travis finishes create as Captain and routes to `/t/<slug>` without losing chat, traveler mix, or friend recommendations. Authenticated users skip the gate and create immediately. Shared `/t/<slug>` guest viewers stay on the existing zero-wall invite / claim flow.
-2. **Anonymous AI credit cap:** Server-side spend tracking on unauthenticated AI planning endpoints (starting with `/api/trips/intake-chat`, plus `/api/trips/intake` and `/api/trips/plan-from-chat`) uses the signed `travis_guest` cookie + hashed client IP, persisted in Upstash Redis (in-memory fallback locally) on a 24h rolling window. Configurable via `TRAVIS_ANON_CREDIT_LIMIT_CENTS` (or `TRAVIS_ANON_CREDIT_LIMIT`). When exhausted, the API returns `402` with `{ code: "ANON_CREDIT_LIMIT_REACHED", message: "Log in to continue planning your trip", requiresAuth: true }` and the chat shows that exact copy with a Log in button that preserves and resumes the draft.
+1. **Trip-card create CTA:** After the AHA moment, Travis shows the trip brief/card from chat context (no provider fetches). Approve & Search asks for Captain name, then (if signed out) opens a minimalist **Login Gate** over a calm "Travis is thinking / building your trip" state. **No** plan-from-chat, provider, planner, or create-trip fetches fire until login succeeds. The intake draft (conversation, profile, brief/card) persists in `sessionStorage` / `localStorage` (`pending-draft`, 7-day TTL) across auth redirect **and** quit-before-login abandonment; a return visit restores chat + trip card with zero provider/create fetches. Cleared once the trip is attributed to a real Captain. On successful sign-in, Travis **immediately** persists the trip brief/card to that account (draft trip attributed and saved), then runs provider search once and routes to `/t/<slug>`. If they abandon after login, the trip is already theirs and resumable from My Trips. Authenticated users skip the login UI, persist the brief, then search. Shared `/t/<slug>` guest viewers stay on the existing zero-wall invite / claim flow.
+2. **Anonymous AI credit cap:** Server-side spend tracking on unauthenticated intake chat (`/api/trips/intake-chat`, `/api/trips/intake`) uses the signed `travis_guest` cookie + hashed client IP, persisted in Upstash Redis (in-memory fallback locally) on a 24h rolling window. Configurable via `TRAVIS_ANON_CREDIT_LIMIT_CENTS` (or `TRAVIS_ANON_CREDIT_LIMIT`). When exhausted, the API returns `402` with `{ code: "ANON_CREDIT_LIMIT_REACHED", message: "Log in to continue planning your trip", requiresAuth: true }` and the chat shows that exact copy with a Log in button that preserves and resumes the draft. **Provider search and trip create** (`/api/trips/plan-from-chat`, `POST /api/trips`) require a signed-in user; anonymous callers get `401`.
 
-**Why these gates exist**
+**Why the login gate exists (founder)**
 
-- **Save + attribute the trip** to a real Captain account, and give Travis a durable contact identifier (email or WhatsApp) so he can follow up and keep planning with the group.
-- **Protect Travis AI intelligence** from anonymous / unauthorized abuse by requiring an identifier once the free anonymous credit allowance is spent.
+1. **Trip attribution and saving** to a real Captain account (brief/card persisted on login so abandonment after auth still leaves a resumable trip).
+2. **User retention** for messaging after abandonment (durable contact identifier; no re-engagement system ships here, just the identity + saved trip).
+3. **Abuse protection** of provider / planner calls and unnecessary spend for uncommitted users (no search or create until auth).
 
 #### WhatsApp zero-login + seamless account merge
 

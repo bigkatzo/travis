@@ -505,10 +505,47 @@ export type RankedFlightBuckets = {
   best_refundable_value: NormalizedFlightOffer[];
 };
 
+/** Ranked stay with a short "why this pick" from real ranking signals. */
+export type RankedStayOption = NormalizedStayOption & {
+  whyThisPick?: string;
+};
+
 export type RankedStayBuckets = {
-  best_overall: NormalizedStayOption[];
-  cheapest: NormalizedStayOption[];
-  best_refundable_value: NormalizedStayOption[];
+  best_overall: RankedStayOption[];
+  cheapest: RankedStayOption[];
+  best_refundable_value: RankedStayOption[];
+};
+
+/** Real signals used to rank stays. No invented metrics. */
+export type StayRankContext = {
+  preferredNeighborhoods?: string[];
+  preferredAreaLabel?: string;
+  /** Coordinates for preferred area / venue / anchor events. */
+  locationAnchors?: Array<{
+    label?: string;
+    latitude: number;
+    longitude: number;
+  }>;
+  /** Trip center from destination or average of pins. */
+  tripCenter?: { latitude: number; longitude: number } | null;
+  userRecommendations?: string[];
+  /** Stay names from real browsed editorial sources (not invented). */
+  curatedStayNames?: string[];
+  /** Curated stays with real source name/URL for whyThisPick. */
+  curatedStays?: Array<{
+    name: string;
+    sourceName: string;
+    sourceUrl?: string;
+  }>;
+  /** Archetype id (friends_weekend, bachelor_bachelorette, …). */
+  archetype?: string;
+  /** Free-text stay strategy from the archetype playbook. */
+  stayStrategy?: string;
+  roomsNeeded?: number;
+  travelers?: number;
+  couples?: number;
+  stayDynamic?: string;
+  refundablePreference?: "required" | "prefer" | "any";
 };
 
 function flightTotal(offer: NormalizedFlightOffer): number {
@@ -554,13 +591,305 @@ function stayFlexScore(stay: NormalizedStayOption): number {
   return 0.3;
 }
 
-function stayQualityScore(stay: NormalizedStayOption): number {
+/**
+ * Weak tie-break only: provider guest rating + stars must never dominate.
+ * Kept as a tiny nudge when curation/location/price already agree.
+ */
+function stayRatingTieBreak(stay: NormalizedStayOption): number {
   const rating = typeof stay.rating === "number" ? stay.rating / 10 : 0.5;
   const stars =
     typeof stay.starRating === "number" && stay.starRating > 0
       ? stay.starRating / 5
       : 0.5;
-  return rating * 0.7 + stars * 0.3;
+  return rating * 0.6 + stars * 0.4;
+}
+
+function haversineKm(
+  a: { latitude: number; longitude: number },
+  b: { latitude: number; longitude: number },
+): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(b.latitude - a.latitude);
+  const dLon = toRad(b.longitude - a.longitude);
+  const lat1 = toRad(a.latitude);
+  const lat2 = toRad(b.latitude);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function stayHaystack(stay: NormalizedStayOption): string {
+  return [stay.name, stay.address, stay.city]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
+
+function normalizeStayMatchKey(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\b(hotel|hotels|the|a|an|and|&|spa|resort)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function stayNameMatchScore(
+  stay: NormalizedStayOption,
+  names: string[] = [],
+  reasonPrefix: string,
+): { score: number; reason?: string } {
+  if (!names.length) return { score: 0 };
+  const hay = normalizeStayMatchKey(stayHaystack(stay));
+  const stayName = normalizeStayMatchKey(stay.name || "");
+  for (const rec of names) {
+    const needle = normalizeStayMatchKey(rec);
+    if (!needle) continue;
+    if (
+      hay.includes(needle) ||
+      needle.includes(stayName) ||
+      (stayName.length >= 6 && needle.includes(stayName.slice(0, 10)))
+    ) {
+      return { score: 1, reason: `${reasonPrefix}: ${rec.trim()}` };
+    }
+  }
+  return { score: 0 };
+}
+
+function stayFriendPickScore(
+  stay: NormalizedStayOption,
+  recs: string[] = [],
+): { score: number; reason?: string } {
+  return stayNameMatchScore(stay, recs, "friend pick");
+}
+
+function stayCuratedScore(
+  stay: NormalizedStayOption,
+  context: StayRankContext,
+): { score: number; reason?: string } {
+  const cited = context.curatedStays || [];
+  if (cited.length) {
+    const hay = normalizeStayMatchKey(stayHaystack(stay));
+    const stayName = normalizeStayMatchKey(stay.name || "");
+    for (const row of cited) {
+      const needle = normalizeStayMatchKey(row.name);
+      if (!needle) continue;
+      if (
+        hay.includes(needle) ||
+        needle.includes(stayName) ||
+        (stayName.length >= 6 && needle.includes(stayName.slice(0, 10)))
+      ) {
+        return {
+          score: 1,
+          reason: row.sourceName || "guide",
+        };
+      }
+    }
+    return { score: 0 };
+  }
+  return stayNameMatchScore(stay, context.curatedStayNames || [], "guide");
+}
+
+function stayPreferredAreaScore(
+  stay: NormalizedStayOption,
+  ctx: StayRankContext,
+): { score: number; reason?: string } {
+  const labels = [
+    ctx.preferredAreaLabel,
+    ...(ctx.preferredNeighborhoods || []),
+  ]
+    .map((s) => String(s || "").trim())
+    .filter(Boolean);
+  if (!labels.length) return { score: 0 };
+  const hay = stayHaystack(stay);
+  for (const label of labels) {
+    if (hay.includes(label.toLowerCase())) {
+      return { score: 1, reason: `in ${label}` };
+    }
+  }
+  return { score: 0 };
+}
+
+/**
+ * Neighborhood fit from real coordinates: distance to preferred area /
+ * anchor events / trip center. No hardcoded constant.
+ */
+function stayLocationScore(
+  stay: NormalizedStayOption,
+  ctx: StayRankContext,
+): { score: number; reason?: string; km?: number } {
+  if (
+    typeof stay.latitude !== "number" ||
+    typeof stay.longitude !== "number" ||
+    !Number.isFinite(stay.latitude) ||
+    !Number.isFinite(stay.longitude)
+  ) {
+    return { score: 0.35 };
+  }
+  const points: Array<{ label?: string; latitude: number; longitude: number }> =
+    [...(ctx.locationAnchors || [])];
+  if (
+    ctx.tripCenter &&
+    Number.isFinite(ctx.tripCenter.latitude) &&
+    Number.isFinite(ctx.tripCenter.longitude)
+  ) {
+    points.push({
+      label: "trip center",
+      latitude: ctx.tripCenter.latitude,
+      longitude: ctx.tripCenter.longitude,
+    });
+  }
+  if (!points.length) return { score: 0.45 };
+
+  let bestKm = Number.POSITIVE_INFINITY;
+  let bestLabel = "";
+  for (const p of points) {
+    const km = haversineKm(
+      { latitude: stay.latitude, longitude: stay.longitude },
+      p,
+    );
+    if (km < bestKm) {
+      bestKm = km;
+      bestLabel = p.label || "";
+    }
+  }
+  // ~1km => 0.75, ~3km => 0.5, far => approaches 0.
+  const score = 1 / (1 + bestKm / 3);
+  let reason: string | undefined;
+  if (Number.isFinite(bestKm)) {
+    if (bestLabel === "trip center") {
+      reason = bestKm < 5 ? "near the trip center" : "closer to the trip center";
+    } else if (bestLabel) {
+      reason = bestKm < 8 ? `near ${bestLabel}` : `closer to ${bestLabel}`;
+    } else if (bestKm < 5) {
+      reason = "near the group base";
+    }
+  }
+  return { score, reason, km: bestKm };
+}
+
+function stayArchetypeFit(
+  stay: NormalizedStayOption,
+  ctx: StayRankContext,
+): { score: number; reason?: string } {
+  const hay = stayHaystack(stay);
+  const strategy = String(ctx.stayStrategy || "").toLowerCase();
+  const archetype = String(ctx.archetype || "").toLowerCase();
+  const dynamic = String(ctx.stayDynamic || "").toLowerCase();
+
+  const looksVilla = /villa|house|chalet|apartment|apart\.|entire|home|residence/.test(
+    hay,
+  );
+  const looksBoutique = /boutique|design|suite|adults.?only|ryokan/.test(hay);
+  const looksHostel = /hostel|dorm|backpack/.test(hay);
+  const looksHotel = /hotel|resort|inn|lodge/.test(hay);
+  const looksSki = /ski|chalet|lodge|slopeside|mountain/.test(hay);
+
+  if (
+    (archetype.includes("bachelor") ||
+      archetype.includes("friends") ||
+      dynamic.includes("villa") ||
+      /villa|shared|common space|one roof/.test(strategy)) &&
+    looksVilla
+  ) {
+    return { score: 1, reason: "shared villa fit for the crew" };
+  }
+  if (
+    (archetype.includes("honeymoon") ||
+      archetype.includes("romance") ||
+      /boutique|suite|quiet|adults/.test(strategy)) &&
+    looksBoutique
+  ) {
+    return { score: 1, reason: "boutique/privacy fit" };
+  }
+  if (
+    (archetype.includes("ski") || /ski|slopeside|chalet/.test(strategy)) &&
+    looksSki
+  ) {
+    return { score: 1, reason: "ski-base fit" };
+  }
+  if (
+    (archetype.includes("party") || archetype.includes("nightlife")) &&
+    (looksVilla || /centro|downtown|night|scene/.test(hay))
+  ) {
+    return { score: 0.8, reason: "near the night energy" };
+  }
+  if (
+    (archetype.includes("family") || /family|connecting|suite/.test(strategy)) &&
+    (looksHotel || /suite|family|apartment/.test(hay))
+  ) {
+    return { score: 0.8, reason: "family rooming fit" };
+  }
+  if (looksHostel && (archetype.includes("honeymoon") || archetype.includes("family"))) {
+    return { score: 0, reason: undefined };
+  }
+  if (looksBoutique || looksVilla) return { score: 0.45 };
+  if (looksHotel) return { score: 0.4 };
+  return { score: 0.35 };
+}
+
+function stayRoomingFit(
+  stay: NormalizedStayOption,
+  ctx: StayRankContext,
+): { score: number; reason?: string } {
+  const rooms = Math.max(1, ctx.roomsNeeded || 1);
+  const travelers = Math.max(1, ctx.travelers || 1);
+  const couples = Math.max(0, ctx.couples || 0);
+  const hay = stayHaystack(stay);
+  const looksMulti =
+    /villa|house|apartment|apart\.|residence|entire|3.?bed|4.?bed|5.?bed|multi/.test(
+      hay,
+    );
+  const looksPrivateRoom = /suite|double|king|private room|boutique/.test(hay);
+
+  if (rooms >= 3 || travelers >= 6) {
+    if (looksMulti) {
+      return { score: 1, reason: `fits ${rooms} rooms / group base` };
+    }
+    return { score: 0.35 };
+  }
+  if (couples >= 2 && looksMulti) {
+    return { score: 0.9, reason: "private rooms for couples" };
+  }
+  if (couples >= 1 && looksPrivateRoom) {
+    return { score: 0.7, reason: "couple rooming fit" };
+  }
+  if (rooms === 1 && looksPrivateRoom) return { score: 0.65 };
+  return { score: 0.4 };
+}
+
+function stayFlexFit(
+  stay: NormalizedStayOption,
+  preference: StayRankContext["refundablePreference"] = "prefer",
+): { score: number; reason?: string } {
+  const base = stayFlexScore(stay);
+  const hasRfn = stay.rates.some(
+    (r) => r.cancellationPolicies.refundableTag === "RFN",
+  );
+  if (preference === "required") {
+    return hasRfn
+      ? { score: 1, reason: "refundable rate" }
+      : { score: 0 };
+  }
+  if (preference === "prefer" && hasRfn) {
+    return { score: Math.max(base, 0.85), reason: "flexible cancel" };
+  }
+  return { score: base, reason: hasRfn ? "flexible cancel" : undefined };
+}
+
+function buildStayWhy(signals: Array<{ weight: number; reason?: string }>): string {
+  const ranked = signals
+    .filter((s) => s.reason && s.weight > 0.15)
+    .sort((a, b) => b.weight - a.weight)
+    .slice(0, 2)
+    .map((s) => s.reason!);
+  if (!ranked.length) return "solid group fit on price and place";
+  if (ranked.length === 1) return ranked[0]!;
+  return `${ranked[0]}; ${ranked[1]}`;
 }
 
 export function rankFlightOffers(
@@ -638,7 +967,15 @@ export function rankFlightOffers(
   return { best_overall, cheapest, fastest_nonstop, best_refundable_value };
 }
 
-export function rankStayOptions(stays: NormalizedStayOption[]): RankedStayBuckets {
+/**
+ * Rank stays for THIS group. Provider guest rating / stars are a weak tie-break
+ * only. Location comes from real coordinates vs preferred area / anchors /
+ * trip center. Friend picks, archetype stay strategy, rooming, and flex boost.
+ */
+export function rankStayOptions(
+  stays: NormalizedStayOption[],
+  context: StayRankContext = {},
+): RankedStayBuckets {
   const pool = stays.filter((s) => s.hotelId && stayCheapestTotal(s) < Infinity);
   if (pool.length === 0) {
     return { best_overall: [], cheapest: [], best_refundable_value: [] };
@@ -652,21 +989,56 @@ export function rankStayOptions(stays: NormalizedStayOption[]): RankedStayBucket
   const scored = pool.map((stay) => {
     const price = stayCheapestTotal(stay);
     const priceScore = 1 - (price - minPrice) / priceRange;
-    const quality = stayQualityScore(stay);
-    const flex = stayFlexScore(stay);
-    const location = 0.7;
+    const friend = stayFriendPickScore(stay, context.userRecommendations);
+    const curated = stayCuratedScore(stay, context);
+    const areaName = stayPreferredAreaScore(stay, context);
+    const location = stayLocationScore(stay, context);
+    const archetype = stayArchetypeFit(stay, context);
+    const rooming = stayRoomingFit(stay, context);
+    const flex = stayFlexFit(stay, context.refundablePreference);
+    // Weak tie-break only (~3% of overall).
+    const ratingTie = stayRatingTieBreak(stay);
+
+    const curationFit =
+      0.35 * friend.score +
+      0.25 * curated.score +
+      0.2 * areaName.score +
+      0.12 * archetype.score +
+      0.08 * rooming.score;
+
     const overall =
-      0.4 * priceScore + 0.25 * quality + 0.2 * location + 0.15 * flex;
-    return { stay, overall, price };
+      0.3 * priceScore +
+      0.27 * location.score +
+      0.25 * curationFit +
+      0.15 * flex.score +
+      0.03 * ratingTie;
+
+    const whyThisPick = buildStayWhy([
+      { weight: friend.score * 1.2, reason: friend.reason },
+      { weight: curated.score * 1.15, reason: curated.reason },
+      { weight: areaName.score * 1.0, reason: areaName.reason },
+      { weight: location.score * 0.9, reason: location.reason },
+      { weight: archetype.score * 0.85, reason: archetype.reason },
+      { weight: rooming.score * 0.8, reason: rooming.reason },
+      { weight: flex.score * 0.7, reason: flex.reason },
+    ]);
+
+    const ranked: RankedStayOption = { ...stay, whyThisPick };
+    return { stay: ranked, overall, price, ratingTie };
   });
 
   const best_overall = [...scored]
-    .sort((a, b) => b.overall - a.overall)
+    .sort(
+      (a, b) =>
+        b.overall - a.overall ||
+        b.ratingTie - a.ratingTie ||
+        a.price - b.price,
+    )
     .slice(0, 3)
     .map((s) => s.stay);
 
   const cheapest = [...scored]
-    .sort((a, b) => a.price - b.price)
+    .sort((a, b) => a.price - b.price || b.overall - a.overall)
     .slice(0, 3)
     .map((s) => s.stay);
 
@@ -674,7 +1046,7 @@ export function rankStayOptions(stays: NormalizedStayOption[]): RankedStayBucket
     s.stay.rates.some((r) => r.cancellationPolicies.refundableTag === "RFN"),
   );
   const best_refundable_value = [...refundable]
-    .sort((a, b) => a.price - b.price)
+    .sort((a, b) => a.price - b.price || b.overall - a.overall)
     .slice(0, 3)
     .map((s) => s.stay);
 
@@ -876,7 +1248,19 @@ export function applyPlanPatch(
   if (changes.stays) next.stays = { ...next.stays, ...changes.stays };
   if (changes.flights) next.flights = { ...next.flights, ...changes.flights };
   if (changes.activities) {
+    const priorAnchors = next.activities.lockedAnchors || [];
     next.activities = { ...next.activities, ...changes.activities };
+    // C10: Travis / planner refuses to overwrite locked anchors.
+    if (priorAnchors.length) {
+      const incoming = next.activities.lockedAnchors || [];
+      const byKey = new Map<string, (typeof priorAnchors)[number]>();
+      for (const a of [...priorAnchors, ...incoming]) {
+        if (!a?.locked) continue;
+        const key = `${(a.title || "").toLowerCase()}|${a.date || ""}|${a.time || ""}`;
+        byKey.set(key, { ...a, locked: true as const });
+      }
+      next.activities.lockedAnchors = [...byKey.values()];
+    }
   }
   if (changes.budget) next.budget = { ...next.budget, ...changes.budget };
 
@@ -962,6 +1346,11 @@ export function draftToPartialPlan(
     activities: {
       interests: draft.vibe,
       userRecommendations: draft.userRecommendations || [],
+      lockedAnchors: (draft.lockedAnchors || []).map((a) => ({
+        ...a,
+        locked: true as const,
+      })),
+      wishList: draft.wishList || [],
       enabled: true,
     },
     budget: {
@@ -1012,12 +1401,17 @@ export async function parseTripDraftFromChat(
       models: [...modelsForRole("planner")],
       timeoutMs: timeoutForRole("planner"),
     });
-    const missing = missingDraftFields(result.object);
+    const normalized = coerceFlexibleOriginDraft(result.object, message);
+    const missing = missingDraftFields(normalized, {
+      originOptional:
+        messageSignalsFlexibleFlights(message) ||
+        isUnresolvedOriginRaw(normalized.originRaw),
+    });
     if (missing.length) {
       throw new TripDraftIncompleteError(missing);
     }
     const draft = sanitizePartyAssumptions(
-      guardDraftDates(result.object, today),
+      guardDraftDates(normalized, today),
       message,
     );
     return {
@@ -1127,14 +1521,49 @@ export async function parsePlanPatchFromChat(input: {
   }
 }
 
-function missingDraftFields(draft: {
-  originRaw?: string;
-  destinationRaw?: string;
-  anchorDepart?: string;
-  anchorReturn?: string;
-}): string[] {
+/** Placeholder origins that must never be geocoded to a random business. */
+export function isUnresolvedOriginRaw(raw: string | null | undefined): boolean {
+  const value = (raw || "").trim();
+  if (!value) return true;
+  return /^(flexible|flexible departure|origin tbd|tbd|unknown|n\/?a|none|unspecified|anywhere)$/i.test(
+    value,
+  );
+}
+
+export function messageSignalsFlexibleFlights(message: string): boolean {
+  return /\bflights?\s+flexible\b|\bflexible\s+(?:on\s+)?flights?\b|\borigin tbd\b|\bflexible departure\b/i.test(
+    message,
+  );
+}
+
+/** Keep flexible / unknown origins as Flexible so resolveLocation is skipped. */
+export function coerceFlexibleOriginDraft<T extends { originRaw?: string }>(
+  draft: T,
+  message: string,
+): T {
+  const flexible =
+    messageSignalsFlexibleFlights(message) ||
+    isUnresolvedOriginRaw(draft.originRaw);
+  if (!flexible) return draft;
+  if (!isUnresolvedOriginRaw(draft.originRaw) && draft.originRaw?.trim()) {
+    return draft;
+  }
+  return { ...draft, originRaw: "Flexible" };
+}
+
+function missingDraftFields(
+  draft: {
+    originRaw?: string;
+    destinationRaw?: string;
+    anchorDepart?: string;
+    anchorReturn?: string;
+  },
+  options?: { originOptional?: boolean },
+): string[] {
   const missing: string[] = [];
-  if (!draft.originRaw?.trim()) missing.push("origin");
+  if (!options?.originOptional && !draft.originRaw?.trim()) {
+    missing.push("origin");
+  }
   if (!draft.destinationRaw?.trim()) missing.push("destination");
   if (!draft.anchorDepart || !IsoDate.safeParse(draft.anchorDepart).success) {
     missing.push("dates");
@@ -1159,15 +1588,30 @@ export function heuristicDraftFromMessage(
   const lower = message.toLowerCase();
   const today = options.today ?? todayUtcIso();
   const dateMatches = message.match(/\d{4}-\d{2}-\d{2}/g) ?? [];
+  const placeName =
+    "([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24}(?:\\s+(?:de|del|da|do|di|van|von|the|[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24})){0,4})";
   const toMatch = message.match(
-    /\b([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24})?)\s+to\s+([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24})?)\b/,
+    new RegExp(`\\b${placeName}\\s+to\\s+${placeName}\\b`),
+  );
+  const tripToMatch = message.match(
+    new RegExp(`\\btrip to\\s+${placeName}\\b`, "i"),
   );
   const skipPlace =
-    /^(We|I|You|They|Want|Need|Family|Trip|Bachelor|Friends|Wedding|Somewhere|Europe|Plan)$/i;
-  const originRaw =
+    /^(We|I|You|They|Want|Need|Family|Trip|Bachelor|Friends|Wedding|Somewhere|Europe|Plan|Origin|Flexible|Flights?)$/i;
+  const flightsFlexible =
+    /\bflights?\s+flexible\b|\bflexible\s+(?:on\s+)?flights?\b|\borigin tbd\b|\bflexible departure\b/i.test(
+      message,
+    );
+  let originRaw =
     toMatch && !skipPlace.test(toMatch[1]!.trim()) ? toMatch[1]!.trim() : "";
-  const destinationRaw =
+  if (/^(Origin TBD|Flexible departure|Flexible)$/i.test(originRaw)) {
+    originRaw = "";
+  }
+  let destinationRaw =
     toMatch && !skipPlace.test(toMatch[2]!.trim()) ? toMatch[2]!.trim() : "";
+  if (!destinationRaw && tripToMatch?.[1]) {
+    destinationRaw = tripToMatch[1].trim();
+  }
 
   const couplesMatch = lower.match(/(\d+)\s+couples?/);
   const solosMatch = lower.match(/(\d+)\s+solos?\b/);
@@ -1243,26 +1687,46 @@ export function heuristicDraftFromMessage(
     ret = guarded.end;
   }
 
-  const missing = missingDraftFields({
-    originRaw,
-    destinationRaw,
-    anchorDepart: depart,
-    anchorReturn: ret,
-  });
+  const missing = missingDraftFields(
+    {
+      originRaw,
+      destinationRaw,
+      anchorDepart: depart,
+      anchorReturn: ret,
+    },
+    { originOptional: flightsFlexible },
+  );
   if (missing.length) {
     throw new TripDraftIncompleteError(missing);
   }
 
   const safeTravelers = travelers > 0 ? travelers : 2;
   const friendRecs = extractUserRecommendations(message);
+  const lockedAnchors = parseLockedAnchorsFromMessage(message);
+  const wishList = parseWishListFromMessage(message);
+  const preferredArea = parsePreferredAreaFromMessage(message);
+  const vibe: string[] = [];
+  if (/walkable/i.test(message)) vibe.push("walkable");
+  if (/\bwedding\b/i.test(message)) vibe.push("wedding");
+  if (/shared\s+villa|villa under one roof|one roof|group villa/i.test(message)) {
+    vibe.push("shared_villa");
+  }
+  if (/smart saver|budget|midrange|luxury/i.test(message)) {
+    const spend = message.match(/\b(smart saver|budget|midrange|luxury)\b/i)?.[1];
+    if (spend) vibe.push(spend.toLowerCase());
+  }
 
   const resolvedSolos =
     couples > 0 || shared > 0
       ? solos
       : solos || (safeTravelers > 0 ? safeTravelers : 0);
 
+  // Soft placeholder so TripQueryPlan still has an origin object; flights stay skipped
+  // until a real hub is known (resolveLocation will return low confidence / no IATA).
+  const resolvedOrigin = originRaw || (flightsFlexible ? "Flexible" : "");
+
   return TripQueryDraftSchema.parse({
-    originRaw,
+    originRaw: resolvedOrigin,
     destinationRaw,
     anchorDepart: depart,
     anchorReturn: ret,
@@ -1275,10 +1739,87 @@ export function heuristicDraftFromMessage(
     refundablePreference: /free cancellation|refundable/i.test(message)
       ? "prefer"
       : "prefer",
-    vibe: /walkable/i.test(message) ? ["walkable"] : [],
+    neighborhoods: preferredArea ? [preferredArea] : [],
+    vibe,
     userRecommendations: friendRecs,
+    lockedAnchors,
+    wishList,
     clarifyingQuestion: null,
   });
+}
+
+/** Parse "preferred area Malasaña" / "around Chamberí" from search messages. */
+function parsePreferredAreaFromMessage(message: string): string | null {
+  const preferred = message.match(
+    /\bpreferred area\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+(?:&|[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*)){0,4})/i,
+  );
+  if (preferred?.[1]) {
+    return preferred[1].trim().replace(/[.,!;:]+$/g, "");
+  }
+  const around = message.match(
+    /\b(?:around|near|based in|base in|stay(?:ing)? in)\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+(?:&|[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*)){0,3})/i,
+  );
+  if (around?.[1]) {
+    const label = around[1].trim().replace(/[.,!;:]+$/g, "");
+    // Skip date-ish / generic tokens.
+    if (!/^(May|June|July|Tel|late|USD|EUR|the)\b/i.test(label)) return label;
+  }
+  return null;
+}
+
+/** Parse "locked anchors: Ceremony (2027-06-15 16:00) at Venue; …" from search messages. */
+function parseLockedAnchorsFromMessage(message: string): Array<{
+  title: string;
+  date?: string;
+  time?: string;
+  location?: string;
+  locked: true;
+}> {
+  const block = message.match(
+    /locked anchors?:\s*([^]+?)(?=(?:wish list:|,?\s*(?:USD|EUR|GBP|MXN)\b)|$)/i,
+  );
+  if (!block?.[1]) return [];
+  return block[1]
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const date = part.match(/\b(20\d{2}-\d{2}-\d{2})\b/)?.[1];
+      const time = part.match(
+        /\b(20\d{2}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})\b/,
+      )?.[2];
+      const location = part.match(/\bat\s+(.+?)(?:\s*[;,]|$)/i)?.[1]?.trim();
+      const title = part
+        .replace(/\([^)]*\)/g, "")
+        .replace(/\bat\s+.+$/i, "")
+        .replace(/^,+|,+$/g, "")
+        .trim();
+      if (!title) return null;
+      return {
+        title,
+        date,
+        time,
+        location,
+        locked: true as const,
+      };
+    })
+    .filter((a): a is NonNullable<typeof a> => Boolean(a));
+}
+
+/** Parse "wish list: salsa class; day trip" from search messages. */
+function parseWishListFromMessage(message: string): Array<{
+  title: string;
+  status: "open";
+}> {
+  const block = message.match(
+    /wish list:\s*([^]+?)(?=(?:locked anchors?:|,?\s*(?:USD|EUR|GBP|MXN)\b)|$)/i,
+  );
+  if (!block?.[1]) return [];
+  return block[1]
+    .split(";")
+    .map((part) => part.trim().replace(/^,+|,+$/g, ""))
+    .filter((title) => title.length >= 3)
+    .map((title) => ({ title, status: "open" as const }));
 }
 
 export function heuristicPatchFromMessage(

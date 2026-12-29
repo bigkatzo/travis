@@ -8,10 +8,7 @@ import {
   TripQueryPlanSchema,
   type TripQueryPlan,
 } from "@/lib/ai/trip-planner";
-import {
-  enforceAnonAiCredit,
-  finalizeAnonAiCredit,
-} from "@/lib/security/anon-credits";
+import { getAuth, isAuthConfigured } from "@/lib/auth";
 import { enforceIpRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 
 const HEADERS = { "Cache-Control": "no-store" };
@@ -29,6 +26,8 @@ type Body = {
 /**
  * POST /api/trips/plan-from-chat
  * Parse or patch a TripQueryPlan, fan out provider search, return ranked results.
+ * Signed-in only: blocks anonymous provider spend for uncommitted users.
+ * Curation browse runs here (post-login); pre-login intake never calls this.
  */
 export async function POST(req: Request) {
   await connection();
@@ -36,8 +35,24 @@ export async function POST(req: Request) {
   const limited = await enforceIpRateLimit(req, RATE_LIMITS.planFromChat);
   if (limited) return limited;
 
-  const creditGuard = await enforceAnonAiCredit(req, "plan-from-chat", HEADERS);
-  if (!creditGuard.ok) return creditGuard.response;
+  if (!isAuthConfigured()) {
+    return NextResponse.json(
+      { ok: false, error: "Auth is not configured", code: "auth_required", requiresAuth: true },
+      { status: 503, headers: HEADERS },
+    );
+  }
+  const session = await getAuth().api.getSession({ headers: req.headers });
+  if (!session?.user?.id) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Sign in to search and create your trip",
+        code: "auth_required",
+        requiresAuth: true,
+      },
+      { status: 401, headers: HEADERS },
+    );
+  }
 
   let body: Body;
   try {
@@ -77,16 +92,18 @@ export async function POST(req: Request) {
       tier: body.tier,
     });
 
+    // Auth already required above; browse is safe to enable.
     const result = await runSearchOrchestrator(plan, {
       hideTestInventory:
         body.hideTestInventory ?? process.env.NODE_ENV === "production",
+      enableCurationBrowse: true,
     });
 
-    return finalizeAnonAiCredit({
-      guard: creditGuard,
-      endpoint: "plan-from-chat",
-      costMicrocents: meta.costMicrocents ?? 0,
-      body: {
+    const browseCost = result.browse?.costMicrocents ?? 0;
+    const totalCost = (meta.costMicrocents ?? 0) + browseCost;
+
+    return NextResponse.json(
+      {
         ok: true,
         plan: result.plan,
         recommendations: result.recommendations,
@@ -94,6 +111,7 @@ export async function POST(req: Request) {
         advocacyHighlights: result.advocacyHighlights,
         providerStatus: result.providerStatus,
         flightHubNote: result.recommendations.flightHubNote,
+        browse: result.browse,
         meta: {
           usedLlm: meta.usedLlm,
           tier: meta.tier,
@@ -103,11 +121,12 @@ export async function POST(req: Request) {
           attempts: meta.attempts,
           aiGatewayConfigured: meta.aiGatewayConfigured,
           fallbackReason: meta.fallbackReason,
-          costMicrocents: meta.costMicrocents ?? 0,
+          costMicrocents: totalCost,
+          browseCostMicrocents: browseCost,
         },
       },
-      headers: HEADERS,
-    });
+      { status: 200, headers: HEADERS },
+    );
   } catch (error) {
     if (error instanceof TripDraftIncompleteError) {
       return NextResponse.json(

@@ -69,9 +69,50 @@ export type DailyRhythm =
 
 export type DateFlexibility = "strict" | "plus_minus_1" | "plus_minus_2" | "plus_minus_3" | "open";
 
+/** Traveler spending posture (basics checklist). */
+export type SpendingStyle =
+  | "budget_af"
+  | "smart_saver"
+  | "luxury_only"
+  | string;
+
 export type TripDietary = {
   profiles: DietaryProfile[];
   mixedGroup: boolean;
+  notes?: string;
+};
+
+/** Fixed schedule / already-booked anchors (concert, wedding, work). */
+export type PlannedSchedule = {
+  hasPlans: boolean;
+  /** Short note: business meetings, concert, wedding ceremony, etc. */
+  notes?: string;
+};
+
+/**
+ * User-mentioned ideas to keep on the agenda (not forgotten).
+ * Status tracks refine / keep / drop across turns.
+ */
+export type WishListItem = {
+  id: string;
+  title: string;
+  notes?: string;
+  status: "open" | "kept" | "changed" | "dropped";
+};
+
+/**
+ * Untouchable itinerary anchors (wedding ceremony, rehearsal, concert).
+ * Planner builds around these; never over them.
+ */
+export type AnchorEvent = {
+  id: string;
+  title: string;
+  /** YYYY-MM-DD when known. */
+  date?: string;
+  /** Clock label or free text (e.g. 16:00, evening). */
+  time?: string;
+  location?: string;
+  locked: true;
   notes?: string;
 };
 
@@ -80,6 +121,8 @@ export type TripProfile = {
   vibe?: TripVibe | string;
   /** Savvy-friend trip archetype from the taste engine. */
   archetype?: TripArchetype;
+  /** Occasion in plain words (wedding, birthday, boys trip, just because). */
+  occasion?: string;
   /** Dietary needs, including explicit mixed_group conflicts. */
   dietary?: TripDietary;
   /** Iconic vs insider discovery preference. */
@@ -125,12 +168,22 @@ export type TripProfile = {
     scope?: "per_person" | "total";
     currency?: string;
   };
+  /**
+   * Spending style basics: budget af / smart saver who splurges on worthy moments /
+   * luxury only. Complements budget.tier + splurgeFocus.
+   */
+  spendingStyle?: SpendingStyle;
   stayStyle?: StayStylePreference | string;
   /**
    * Group stay dynamic: shared villa/house with pool vs separate boutique rooms.
    * Distinct from stayStyle (property type) — this is the social/privacy model.
    */
   stayDynamic?: StayDynamic | string;
+  /**
+   * True when the crew is fine splitting across separate hotels / buildings.
+   * False when they want everyone under one roof (or undecided when unset).
+   */
+  separateHotelsOk?: boolean;
   /** Where the group wants to splurge vs save (stay, dining, experiences, nightlife). */
   splurgeFocus?: SplurgeFocus | string;
   /** Daily energy arc: early risers, late nights, packed days, one strong anchor. */
@@ -140,7 +193,25 @@ export type TripProfile = {
    * Counts as acknowledged departure juice without a specific hub.
    */
   originFlexible?: boolean;
+  /** Must-haves / goals to hit (can overlap nonNegotiables). */
+  mustHaves: string[];
+  /** Hard avoids / must-nots. */
+  mustNots: string[];
   nonNegotiables: string[];
+  /**
+   * Anything already on the calendar: yes/no + what (business, concert, event).
+   */
+  plannedSchedule?: PlannedSchedule;
+  /**
+   * Ideas the traveler already has in mind. Captured into the trip agenda and
+   * updated (kept / changed / dropped) rather than forgotten.
+   */
+  wishList: WishListItem[];
+  /**
+   * Fixed anchor events (wedding ceremony, rehearsal). Always locked.
+   * Suggestions and day flow build around these, never over them.
+   */
+  anchorEvents: AnchorEvent[];
   /**
    * Bring-your-own friend recommendations ("my friend told me to go to Compa Chava").
    * Always researched and floated to the top; never blocked if off-engine.
@@ -198,7 +269,11 @@ export const EMPTY_TRIP_PROFILE: TripProfile = {
   origins: [],
   destinations: [],
   dates: {},
+  mustHaves: [],
+  mustNots: [],
   nonNegotiables: [],
+  wishList: [],
+  anchorEvents: [],
   userRecommendations: [],
 };
 
@@ -209,7 +284,11 @@ export function createEmptyTripProfile(): TripProfile {
     origins: [],
     destinations: [],
     dates: {},
+    mustHaves: [],
+    mustNots: [],
     nonNegotiables: [],
+    wishList: [],
+    anchorEvents: [],
     userRecommendations: [],
   };
 }
@@ -300,6 +379,74 @@ export function extractUserRecommendations(text: string): string[] {
   return found;
 }
 
+function slugProfileId(prefix: string, title: string): string {
+  const base = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 48);
+  return `${prefix}:${base || "item"}`;
+}
+
+/** Merge wish-list items by title; status updates instead of dropping. */
+export function mergeWishList(
+  base: WishListItem[] = [],
+  patch: WishListItem[] = [],
+): WishListItem[] {
+  const byKey = new Map<string, WishListItem>();
+  for (const item of base) {
+    byKey.set(item.title.trim().toLowerCase(), { ...item });
+  }
+  for (const item of patch) {
+    const key = item.title.trim().toLowerCase();
+    if (!key) continue;
+    const prior = byKey.get(key);
+    if (prior) {
+      byKey.set(key, {
+        ...prior,
+        ...item,
+        id: prior.id || item.id,
+        status: item.status || prior.status || "changed",
+        notes: item.notes?.trim() || prior.notes,
+      });
+    } else {
+      byKey.set(key, {
+        id: item.id || slugProfileId("wish", item.title),
+        title: item.title.trim(),
+        notes: item.notes?.trim() || undefined,
+        status: item.status || "open",
+      });
+    }
+  }
+  return [...byKey.values()];
+}
+
+/** Merge anchor events by title; locked always stays true. */
+export function mergeAnchorEvents(
+  base: AnchorEvent[] = [],
+  patch: AnchorEvent[] = [],
+): AnchorEvent[] {
+  const byKey = new Map<string, AnchorEvent>();
+  for (const item of base) {
+    byKey.set(item.title.trim().toLowerCase(), { ...item, locked: true });
+  }
+  for (const item of patch) {
+    const key = item.title.trim().toLowerCase();
+    if (!key) continue;
+    const prior = byKey.get(key);
+    byKey.set(key, {
+      id: prior?.id || item.id || slugProfileId("anchor", item.title),
+      title: item.title.trim(),
+      date: item.date || prior?.date,
+      time: item.time || prior?.time,
+      location: item.location?.trim() || prior?.location,
+      notes: item.notes?.trim() || prior?.notes,
+      locked: true,
+    });
+  }
+  return [...byKey.values()];
+}
+
 /** Shallow merge with list concatenation for activities / destinations / etc. */
 export function mergeTripProfile(
   base: TripProfile,
@@ -320,12 +467,24 @@ export function mergeTripProfile(
     nonNegotiables: patch.nonNegotiables
       ? unique([...(base.nonNegotiables || []), ...patch.nonNegotiables])
       : base.nonNegotiables || [],
+    mustHaves: patch.mustHaves
+      ? unique([...(base.mustHaves || []), ...patch.mustHaves])
+      : base.mustHaves || [],
+    mustNots: patch.mustNots
+      ? unique([...(base.mustNots || []), ...patch.mustNots])
+      : base.mustNots || [],
     userRecommendations: patch.userRecommendations
       ? unique([
           ...(base.userRecommendations || []),
           ...patch.userRecommendations,
         ])
       : base.userRecommendations || [],
+    wishList: patch.wishList
+      ? mergeWishList(base.wishList || [], patch.wishList)
+      : base.wishList || [],
+    anchorEvents: patch.anchorEvents
+      ? mergeAnchorEvents(base.anchorEvents || [], patch.anchorEvents)
+      : base.anchorEvents || [],
     attendees: {
       ...base.attendees,
       ...patch.attendees,
@@ -343,6 +502,18 @@ export function mergeTripProfile(
       typeof patch.needsRoomingProbe === "boolean"
         ? patch.needsRoomingProbe
         : base.needsRoomingProbe,
+    plannedSchedule: patch.plannedSchedule
+      ? {
+          hasPlans: Boolean(patch.plannedSchedule.hasPlans),
+          notes:
+            patch.plannedSchedule.notes?.trim() ||
+            base.plannedSchedule?.notes,
+        }
+      : base.plannedSchedule,
+    separateHotelsOk:
+      typeof patch.separateHotelsOk === "boolean"
+        ? patch.separateHotelsOk
+        : base.separateHotelsOk,
     dates: {
       ...base.dates,
       ...patch.dates,
@@ -402,7 +573,7 @@ export function isSearchReady(profile: TripProfile): boolean {
 }
 
 const APPROVAL_SIGNAL =
-  /\b(got it|love it|let'?s do it|create it|perfect|sounds good|lock it in|approve|yes,? (?:that'?s|looks) (?:great|perfect|good)|ready|ship it|do it|you take the lead|take the lead|build my trip|build it|let'?s build)\b/i;
+  /\b(got it|love it|let'?s do it|create it|perfect|sounds good|lock it in|approve|yes,? (?:that'?s|looks) (?:great|perfect|good)|ready|ship it|do it|you take the lead|take the lead|build my (?:[\wÀ-ÿ'&.\-]+\s+){0,4}trip|build my trip|build it|let'?s build|let'?s dive in|dive in)\b/i;
 
 export function userSignalsApproval(text: string): boolean {
   return APPROVAL_SIGNAL.test(text.trim());
@@ -587,7 +758,7 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
       : friendsSignal && travelerCount > 1
         ? `${travelerCount} friends`
         : `${travelerCount} travelers`;
-  const roomsLabel =
+  let roomsLabel =
     mix.roomsLabel && mix.roomsLabel !== "Rooms TBD"
       ? mix.roomsLabel
       : couples > 0 || solos > 0
@@ -597,6 +768,18 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
         : rooms === 1
           ? "1 room"
           : `${rooms} rooms (confirm sharing)`;
+  // Group dynamics: one shared stay vs OK to split hotels.
+  if (
+    profile.stayDynamic === "shared_villa" ||
+    profile.separateHotelsOk === false
+  ) {
+    roomsLabel =
+      couples || solos || shared
+        ? `1 shared stay · ${roomsLabel}`
+        : `1 shared stay · ${travelerCount} travelers`;
+  } else if (profile.separateHotelsOk === true && rooms > 1) {
+    roomsLabel = `${roomsLabel} · separate hotels OK`;
+  }
 
   const stayDynamic = profile.stayDynamic
     ? String(profile.stayDynamic).replace(/_/g, " ")
@@ -665,9 +848,18 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
 
 /** Natural-language search message for plan-from-chat from an approved brief. */
 export function tripBriefToSearchMessage(brief: TripBrief): string {
-  const bits: string[] = [
-    `${brief.origin} to ${brief.destination}`,
-  ];
+  const origin = String(brief.origin || "").trim();
+  const destination = String(brief.destination || "").trim();
+  const originFlexible =
+    brief.profile.originFlexible ||
+    !origin ||
+    /^origin tbd$/i.test(origin) ||
+    /^flexible departure$/i.test(origin);
+  // Never emit "Origin TBD to Rio de Janeiro" — the heuristic "A to B" parser
+  // truncates multi-word destinations (Rio de Janeiro → Rio) and invents a fake hub.
+  const bits: string[] = originFlexible
+    ? [`trip to ${destination}`, "flights flexible"]
+    : [`${origin} to ${destination}`];
   if (brief.startDate && brief.endDate) {
     bits.push(`${brief.startDate} to ${brief.endDate}`);
   } else if (brief.datesLabel && brief.datesLabel !== "Dates TBD") {
@@ -723,14 +915,58 @@ export function tripBriefToSearchMessage(brief: TripBrief): string {
     bits.push(`${brief.profile.discoveryStyle} discovery`);
   }
   if (brief.profile.stayStyle) bits.push(String(brief.profile.stayStyle).replace(/_/g, " "));
+  if (brief.profile.stayDynamic) {
+    bits.push(String(brief.profile.stayDynamic).replace(/_/g, " "));
+  }
+  if (brief.profile.separateHotelsOk === true) {
+    bits.push("separate hotels ok");
+  } else if (brief.profile.separateHotelsOk === false) {
+    bits.push("everyone under one roof");
+  }
+  if (brief.roomsLabel && brief.roomsLabel !== "Rooms TBD") {
+    bits.push(brief.roomsLabel);
+  }
+  if (brief.profile.spendingStyle) {
+    bits.push(String(brief.profile.spendingStyle).replace(/_/g, " "));
+  }
   if (brief.profile.vibe) bits.push(String(brief.profile.vibe).replace(/_/g, " "));
   if (brief.activities.length) bits.push(brief.activities.join(", "));
+  if (brief.profile.mustHaves?.length) {
+    bits.push(`must-haves: ${brief.profile.mustHaves.join(", ")}`);
+  }
+  if (brief.profile.mustNots?.length) {
+    bits.push(`avoid: ${brief.profile.mustNots.join(", ")}`);
+  }
   if (brief.profile.nonNegotiables.length) {
     bits.push(brief.profile.nonNegotiables.join(", "));
   }
   if (brief.profile.userRecommendations?.length) {
     bits.push(
       `must include friend picks: ${brief.profile.userRecommendations.join(", ")}`,
+    );
+  }
+  const lockedAnchors = (brief.profile.anchorEvents || []).filter(
+    (a) => a.locked,
+  );
+  if (lockedAnchors.length) {
+    bits.push(
+      `locked anchors: ${lockedAnchors
+        .map((a) => {
+          const when = [a.date, a.time].filter(Boolean).join(" ");
+          const where = a.location ? ` at ${a.location}` : "";
+          return when
+            ? `${a.title} (${when})${where}`
+            : `${a.title}${where}`;
+        })
+        .join("; ")}`,
+    );
+  }
+  const activeWishes = (brief.profile.wishList || []).filter(
+    (w) => w.status !== "dropped",
+  );
+  if (activeWishes.length) {
+    bits.push(
+      `wish list: ${activeWishes.map((w) => w.title).join("; ")}`,
     );
   }
   if (brief.currency) bits.push(brief.currency);
