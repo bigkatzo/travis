@@ -52,11 +52,12 @@ const HOTEL_PRIORITY = ["conde_nast_traveler", "monocle"] as const;
 
 const ACTIVITY_PRIORITY = ["lonely_planet", "timeout", "conde_nast_traveler"] as const;
 
-/** Synthetic activity guide when not already in the library. */
+/** Synthetic hotel/activity guides when the ranked library omits them. */
 function syntheticSource(
-  id: "timeout" | "lonely_planet",
+  id: "timeout" | "lonely_planet" | "conde_nast_traveler" | "monocle",
   destination: string,
 ): RankedCurationSource {
+  const city = destination.split(",")[0]?.trim() || destination;
   if (id === "lonely_planet") {
     return {
       id: "lonely_planet",
@@ -64,7 +65,7 @@ function syntheticSource(
       url: "https://www.lonelyplanet.com",
       scope: "global",
       countries: [],
-      cities: [destination.split(",")[0]?.trim() || destination],
+      cities: [city],
       categories: ["insider_gems"],
       archetypes: [],
       trustSignal: "Destination overview for sights and neighborhood context.",
@@ -72,18 +73,48 @@ function syntheticSource(
       matchReasons: ["activity guide slot"],
     };
   }
+  if (id === "timeout") {
+    return {
+      id: "timeout",
+      name: "Time Out",
+      url: "https://www.timeout.com",
+      scope: "global",
+      countries: [],
+      cities: [city],
+      categories: ["insider_gems"],
+      archetypes: [],
+      trustSignal: "City things-to-do desk with local editors.",
+      score: 8,
+      matchReasons: ["activity guide slot"],
+    };
+  }
+  if (id === "monocle") {
+    return {
+      id: "monocle",
+      name: "Monocle",
+      url: "https://monocle.com",
+      scope: "global",
+      countries: [],
+      cities: [city],
+      categories: ["design_hotels"],
+      archetypes: [],
+      trustSignal: "Design-forward city guides with hotel picks.",
+      score: 8,
+      matchReasons: ["hotel guide slot"],
+    };
+  }
   return {
-    id: "timeout",
-    name: "Time Out",
-    url: "https://www.timeout.com",
+    id: "conde_nast_traveler",
+    name: "Condé Nast Traveler",
+    url: "https://www.cntraveler.com",
     scope: "global",
     countries: [],
-    cities: [destination.split(",")[0]?.trim() || destination],
-    categories: ["insider_gems"],
+    cities: [city],
+    categories: ["design_hotels"],
     archetypes: [],
-    trustSignal: "City things-to-do desk with local editors.",
-    score: 8,
-    matchReasons: ["activity guide slot"],
+    trustSignal: "Editor hotel and things-to-do galleries by city.",
+    score: 9,
+    matchReasons: ["hotel guide slot"],
   };
 }
 
@@ -343,16 +374,24 @@ function pickSourcesForTrip(input: {
   };
 
   // Reserve one hotel, one activity, one food so no category is crowded out.
+  // Hotel/activity sources are injected even when the ranked library omits them
+  // (e.g. friends_weekend ranks food guides first and drops Condé Nast).
   let hotelOk = false;
   for (const id of HOTEL_PRIORITY) {
-    if (push(byId(id), "hotel")) {
+    const source =
+      byId(id) ||
+      (id === "conde_nast_traveler" || id === "monocle"
+        ? syntheticSource(id, input.destination)
+        : undefined);
+    if (push(source, "hotel")) {
       hotelOk = true;
       break;
     }
   }
   if (!hotelOk) {
     push(
-      ranked.find((s) => s.categories.includes("design_hotels")),
+      ranked.find((s) => s.categories.includes("design_hotels")) ||
+        syntheticSource("conde_nast_traveler", input.destination),
       "hotel",
     );
   }
@@ -362,7 +401,10 @@ function pickSourcesForTrip(input: {
     const source =
       id === "timeout" || id === "lonely_planet"
         ? byId(id) || syntheticSource(id, input.destination)
-        : byId(id);
+        : byId(id) ||
+          (id === "conde_nast_traveler"
+            ? syntheticSource(id, input.destination)
+            : undefined);
     if (push(source, "activity")) {
       activityOk = true;
       break;
@@ -370,7 +412,8 @@ function pickSourcesForTrip(input: {
   }
   if (!activityOk) {
     push(
-      ranked.find((s) => s.categories.includes("insider_gems")),
+      ranked.find((s) => s.categories.includes("insider_gems")) ||
+        syntheticSource("lonely_planet", input.destination),
       "activity",
     );
   }
@@ -399,7 +442,12 @@ function pickSourcesForTrip(input: {
 
   const fillHotel = () => {
     for (const id of HOTEL_PRIORITY) {
-      if (push(byId(id), "hotel")) return;
+      const source =
+        byId(id) ||
+        (id === "conde_nast_traveler" || id === "monocle"
+          ? syntheticSource(id, input.destination)
+          : undefined);
+      if (push(source, "hotel")) return;
     }
   };
   const fillActivity = () => {
@@ -407,7 +455,10 @@ function pickSourcesForTrip(input: {
       const source =
         id === "timeout" || id === "lonely_planet"
           ? byId(id) || syntheticSource(id, input.destination)
-          : byId(id);
+          : byId(id) ||
+            (id === "conde_nast_traveler"
+              ? syntheticSource(id, input.destination)
+              : undefined);
       if (push(source, "activity")) return;
     }
   };

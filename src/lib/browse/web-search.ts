@@ -96,6 +96,10 @@ export function isDestinationGuidePage(
   }
   // Bare domain roots are never destination pages.
   if (path === "/" || path === "") return false;
+  // City-vs-city / comparison listicles are not destination venue guides.
+  if (/\/versus[-/]|-versus-|\/vs[-/]|-vs-/i.test(path)) return false;
+  // Commercial booking subdomains are not editorial guides.
+  if (/^activities\./i.test(parsed.hostname)) return false;
   // National ceremony / awards pages without the city in the URL are out.
   if (/michelin\.com/i.test(parsed.hostname) && !urlHasCity) return false;
   // Time Out / Conde Nast / Monocle / Eater / Infatuation: city must appear in URL.
@@ -104,6 +108,17 @@ export function isDestinationGuidePage(
   return (
     pageMentionsDestination({ url, title, snippet }, destination) || urlHasCity
   );
+}
+
+/** True when hit host is the editorial apex (www OK), not a booking subdomain. */
+export function isSourceEditorialHost(
+  hitHost: string,
+  sourceHostName: string,
+): boolean {
+  const h = hitHost.replace(/^www\./, "").toLowerCase();
+  const s = sourceHostName.replace(/^www\./, "").toLowerCase();
+  if (!h || !s) return false;
+  return h === s;
 }
 
 function toHit(url: string, title: string, snippet?: string): WebSearchHit | null {
@@ -332,7 +347,9 @@ export async function searchCurationPages(input: {
     };
   }
 
-  if (!isAiGatewayConfigured()) {
+  // Prefer known destination URLs. Gateway search is only for sources without
+  // reliable candidates (cheaper, fewer bad commercial/comparison hits).
+  if (candidates.length > 0 || !isAiGatewayConfigured()) {
     return {
       hits: candidates.slice(0, input.maxResults ?? 3),
       costMicrocents: 0,
@@ -357,7 +374,7 @@ export async function searchCurationPages(input: {
       prompt: [
         "Search for editorial guide pages that list real venues for this destination.",
         "Prefer pages on the named source domain.",
-        "Skip homepages and global ranking lists.",
+        "Skip homepages, booking subdomains, and global ranking lists.",
         `Query: ${query}`,
         host ? `Prefer site: ${host}` : "",
       ]
@@ -381,9 +398,9 @@ export async function searchCurationPages(input: {
       },
     );
 
-    // Only on-domain + destination-relevant hits count for this source.
+    // Only editorial apex host + destination-relevant hits count for this source.
     const onDomain = rawHits.filter((h) => {
-      if (host && h.host !== host && !h.host.endsWith(`.${host}`)) return false;
+      if (host && !isSourceEditorialHost(h.host, host)) return false;
       return isDestinationGuidePage(
         h.url,
         input.destination,
@@ -392,36 +409,16 @@ export async function searchCurationPages(input: {
       );
     });
 
-    const merged: WebSearchHit[] = [];
-    const seen = new Set<string>();
-    for (const hit of [...onDomain, ...candidates]) {
-      const key = hit.url.toLowerCase();
-      if (seen.has(key)) continue;
-      if (
-        !isDestinationGuidePage(
-          hit.url,
-          input.destination,
-          hit.title,
-          hit.snippet,
-        )
-      ) {
-        continue;
-      }
-      seen.add(key);
-      merged.push(hit);
-      if (merged.length >= (input.maxResults ?? 3)) break;
-    }
-
     return {
-      hits: merged,
+      hits: onDomain.slice(0, input.maxResults ?? 3),
       costMicrocents,
       via: "gateway_deepseek",
     };
   } catch (error) {
     return {
-      hits: candidates.slice(0, input.maxResults ?? 3),
+      hits: [],
       costMicrocents: 0,
-      via: "candidates_only",
+      via: "none",
       error: sanitizeErrorMessage(error),
     };
   }

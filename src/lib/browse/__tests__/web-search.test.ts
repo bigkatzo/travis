@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   candidateUrlsForSource,
   isDestinationGuidePage,
+  isSourceEditorialHost,
   socialBrowseCapability,
 } from "@/lib/browse/web-search";
 import type { RankedCurationSource } from "@/lib/ai/curation-sources";
@@ -112,6 +113,26 @@ describe("isDestinationGuidePage", () => {
         "Madrid",
       ),
     ).toBe(true);
+    expect(
+      isDestinationGuidePage(
+        "https://www.lonelyplanet.com/articles/barcelona-versus-madrid",
+        "Madrid",
+      ),
+    ).toBe(false);
+    expect(
+      isDestinationGuidePage(
+        "https://activities.timeout.com/madrid-l46/city-pass",
+        "Madrid",
+      ),
+    ).toBe(false);
+  });
+
+  it("accepts only the editorial apex host", () => {
+    expect(isSourceEditorialHost("timeout.com", "timeout.com")).toBe(true);
+    expect(isSourceEditorialHost("www.timeout.com", "timeout.com")).toBe(true);
+    expect(isSourceEditorialHost("activities.timeout.com", "timeout.com")).toBe(
+      false,
+    );
   });
 });
 

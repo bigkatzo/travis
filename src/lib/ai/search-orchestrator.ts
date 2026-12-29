@@ -1370,6 +1370,7 @@ export async function runSearchOrchestrator(
           attempts: browsePayload.attempts.map((a) => ({
             sourceId: a.sourceId,
             sourceName: a.sourceName,
+            slot: a.slot,
             attemptedUrls: a.attemptedUrls,
             placesFound: a.placesFound,
             note: a.note,

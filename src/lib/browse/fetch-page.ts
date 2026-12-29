@@ -261,7 +261,17 @@ export async function fetchBrowsePage(
     }
 
     const body = await readBodyCapped(response, BROWSE_MAX_BYTES);
-    if (body.truncated && body.bytes > BROWSE_MAX_BYTES) {
+    // Prefer truncated HTML over failing the page; large guides still have
+    // usable venue lists in the first chunk / __NEXT_DATA__.
+    const nextDataNames = extractNamesFromNextData(body.text);
+    const text = htmlToReadableText(body.text);
+    const title = extractHtmlTitle(body.text);
+    if (
+      body.truncated &&
+      body.bytes > BROWSE_MAX_BYTES &&
+      !text &&
+      !nextDataNames.length
+    ) {
       return {
         url,
         finalUrl,
@@ -273,10 +283,6 @@ export async function fetchBrowsePage(
         latencyMs: Date.now() - started,
       };
     }
-
-    const nextDataNames = extractNamesFromNextData(body.text);
-    const text = htmlToReadableText(body.text);
-    const title = extractHtmlTitle(body.text);
 
     if (!text && !nextDataNames.length) {
       if (isFirecrawlConfigured()) {
