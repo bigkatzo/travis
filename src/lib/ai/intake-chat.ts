@@ -25,6 +25,7 @@ import {
   hasEnoughCuratedJuice,
   hasGroupDynamics,
   looksLikeAhaSynthesis,
+  looksLikeGroupSynthesis,
   isBadSuggestionChip,
   missingCoreJuice,
   prioritizeJuiceAsks,
@@ -102,10 +103,48 @@ export { extractUserRecommendations };
 export function sanitizeLiveIntakeProfile(
   profile: TripProfile,
   messages: IntakeChatMessageLike[],
+  prior?: TripProfile,
 ): TripProfile {
   let next = profile;
   if (next.preferredArea && !isPlausiblePreferredArea(next.preferredArea)) {
     next = { ...next, preferredArea: "" };
+  }
+  const userDates = messages
+    .filter((m) => m.role === "user")
+    .map((m) => m.content)
+    .join("\n");
+  const mentionedDays = new Set<number>();
+  for (const match of userDates.matchAll(
+    /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?\b/gi,
+  )) {
+    mentionedDays.add(Number(match[1]));
+  }
+  for (const match of userDates.matchAll(/\b(\d{1,2})(?:st|nd|rd|th)\b/gi)) {
+    mentionedDays.add(Number(match[1]));
+  }
+  for (const match of userDates.matchAll(/\bthe\s+(\d{1,2})\b/gi)) {
+    mentionedDays.add(Number(match[1]));
+  }
+  const startDay = next.dates.start ? Number(next.dates.start.slice(8, 10)) : NaN;
+  if (
+    mentionedDays.size > 0 &&
+    Number.isFinite(startDay) &&
+    !mentionedDays.has(startDay)
+  ) {
+    const priorDay = prior?.dates.start
+      ? Number(prior.dates.start.slice(8, 10))
+      : NaN;
+    const priorStartOk =
+      Boolean(prior?.dates.start) &&
+      Number.isFinite(priorDay) &&
+      mentionedDays.has(priorDay);
+    next = {
+      ...next,
+      dates: {
+        ...next.dates,
+        start: priorStartOk ? prior?.dates.start : undefined,
+      },
+    };
   }
   if (
     !userStatedTripSpan(messages) &&
@@ -2480,7 +2519,9 @@ function applyHardClose(input: {
       input.request.messages,
     );
     const llmReply = input.assistantMessage?.trim() || "";
-    const synthesisReady = looksLikeAhaSynthesis(llmReply);
+    const synthesisReady =
+      looksLikeAhaSynthesis(llmReply) ||
+      (voiceAha && looksLikeGroupSynthesis(llmReply, input.profile));
 
     // Trip card only when the voice reply is an actual AHA synthesis.
     // A voice aha flag alone is not enough. Never a follow-up question.
@@ -2588,6 +2629,7 @@ async function localTurn(
   let profile = sanitizeLiveIntakeProfile(
     mergeTripProfile(prior, patch),
     request.messages,
+    prior,
   );
   const missing = missingSearchFields(profile);
   const userTurnCount = countUserTurns(request.messages);
@@ -3347,6 +3389,7 @@ async function runParallelIntakeRoles(
   let profile = sanitizeLiveIntakeProfile(
     mergeTripProfile(prior, patch),
     request.messages,
+    prior,
   );
   patch = {
     ...patch,
