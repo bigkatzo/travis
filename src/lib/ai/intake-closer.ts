@@ -214,7 +214,7 @@ export function hasGoalsOrConstraints(profile: TripProfile): boolean {
       profile.nonNegotiables.length ||
       profile.userRecommendations.length ||
       profile.activities.length ||
-      profile.preferredArea,
+      profile.wishList?.some((w) => w.status !== "dropped"),
   );
 }
 
@@ -227,8 +227,7 @@ export function hasSpendingStyle(profile: TripProfile): boolean {
     profile.spendingStyle ||
       profile.budget?.tier ||
       profile.budget?.perPerson ||
-      profile.budget?.total ||
-      profile.splurgeFocus,
+      profile.budget?.total,
   );
 }
 
@@ -665,7 +664,7 @@ export function shouldSoftPropose(input: {
 /**
  * Hard close rules:
  * - forceApproval closes when essentials exist (user already saw the brief).
- * - Lead-take / build chips close only when essentials + group dynamics exist.
+ * - Lead-take / build chips close only when the basics checklist + group dynamics exist.
  * - NEVER auto-close on hard-cap or neighborhood confirm alone.
  * - NEVER close from the first messages without rooming / crew understanding.
  * - Neighborhood refine turns do not close; they re-show a refined area guide first.
@@ -681,8 +680,8 @@ export function shouldForceClose(input: {
   if (!hasCloserEssentials(input.profile)) return false;
   if (input.forceApproval) return true;
   if (signalsTakeTheLead(input.userText || "")) {
-    // User is in control, but still need real crew/rooming understanding.
-    return hasGroupDynamics(input.profile);
+    // User is in control, but still need basics + real crew/rooming understanding.
+    return hasEnoughCuratedJuice(input.profile);
   }
   return false;
 }

@@ -623,13 +623,42 @@ export async function runSearchOrchestrator(
       throw new Error("Google Maps not configured");
     }
     const queries = buildPlacesSearchQueries(plan);
-    const primary =
-      queries[0]?.q ||
-      `${plan.destination.label} Michelin Bib Gourmand restaurants`;
-    const places = await searchPlaces({ q: primary });
-    const tag = queries[0]?.tag;
-    const cue = queries[0]?.editorialCue;
-    return places.map((p) => {
+    const city = plan.destination.label || plan.destination.raw || "destination";
+    // First query is dining. Also search attractions so Explore activities are not empty.
+    const selected = [
+      queries[0] || {
+        q: `${city} Michelin Bib Gourmand restaurants`,
+        tag: "iconic" as const,
+        editorialCue: "Michelin / Bib Gourmand",
+      },
+      {
+        q: `${city} top attractions museums things to do`,
+        tag: "iconic" as const,
+        editorialCue: "destination activities",
+      },
+    ];
+    const batches = await Promise.all(
+      selected.map(async (query) => {
+        const places = await searchPlaces({ q: query.q });
+        return places.map((p) => ({ place: p, query }));
+      }),
+    );
+    const seen = new Set<string>();
+    const places: Array<{
+      place: (typeof batches)[number][number]["place"];
+      query: (typeof selected)[number];
+    }> = [];
+    for (const batch of batches) {
+      for (const row of batch) {
+        const key = row.place.placeId || row.place.name;
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        places.push(row);
+      }
+    }
+    return places.map(({ place: p, query }) => {
+      const tag = query.tag;
+      const cue = query.editorialCue;
       const links = getDiningBookingLinks(p.name, cityLabel, countryCode);
       const primaryLink = links[0];
       const handoff = buildCuratedPickHandoff({

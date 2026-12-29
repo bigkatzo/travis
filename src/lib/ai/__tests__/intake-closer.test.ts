@@ -90,8 +90,10 @@ describe("intake closer state machine", () => {
       origin: "New York",
       stayDynamic: "shared_villa",
       separateHotelsOk: false,
+      spendingStyle: "smart_saver",
       splurgeFocus: "nightlife",
       plannedSchedule: { hasPlans: false },
+      mustHaves: ["one big night out"],
       preferredArea: "Ipanema",
       travelerMix: computeTravelerMix({ shared: 7, travelerCount: 7 }),
     });
@@ -176,6 +178,22 @@ describe("intake closer state machine", () => {
         userTurnCount: 2,
         userText: "Let's dive in",
       }),
+    ).toBe(false);
+
+    const ready = mergeTripProfile(withPeople, {
+      origin: "New York",
+      occasion: "carnival",
+      vibe: "nightlife",
+      spendingStyle: "smart_saver",
+      plannedSchedule: { hasPlans: false },
+      mustHaves: ["blocos"],
+    });
+    expect(
+      shouldForceClose({
+        profile: ready,
+        userTurnCount: 2,
+        userText: "Let's dive in",
+      }),
     ).toBe(true);
   });
 
@@ -214,9 +232,12 @@ describe("intake closer state machine", () => {
       stayDynamic: "shared_villa",
       separateHotelsOk: false,
       origin: "New York",
+      spendingStyle: "smart_saver",
       splurgeFocus: "nightlife",
       plannedSchedule: { hasPlans: false },
+      mustHaves: ["blocos"],
       preferredArea: "Ipanema",
+      occasion: "carnival",
       travelerMix: computeTravelerMix({ shared: 7, travelerCount: 7 }),
     });
     const closed = await runIntakeChatTurn({
@@ -309,8 +330,10 @@ describe("intake closer state machine", () => {
       origin: "New York",
       stayDynamic: "shared_villa",
       separateHotelsOk: false,
+      spendingStyle: "smart_saver",
       splurgeFocus: "nightlife",
       plannedSchedule: { hasPlans: false },
+      mustHaves: ["blocos"],
       preferredArea: "Ipanema",
       travelerMix: computeTravelerMix({ shared: 7, travelerCount: 7 }),
     });
