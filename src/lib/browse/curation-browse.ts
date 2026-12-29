@@ -128,7 +128,7 @@ function browseCacheKey(input: {
   return normalizeCacheKey([
     "browse",
     "curation",
-    "v2",
+    "v3",
     input.destination,
     input.country,
     input.archetype,
