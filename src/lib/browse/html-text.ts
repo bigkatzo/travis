@@ -37,11 +37,14 @@ export function extractNamesFromNextData(html: string): string[] {
     const push = (name: unknown) => {
       if (typeof name !== "string") return;
       const cleaned = name.trim();
-      if (cleaned.length < 2 || cleaned.length > 80) return;
+      if (cleaned.length < 3 || cleaned.length > 70) return;
+      // Photo captions and article titles are sentences / end with punctuation.
+      if (/[.!?]$/.test(cleaned)) return;
+      if (/\b(best|restaurants in|updated|according to)\b/i.test(cleaned)) return;
       const key = cleaned.toLowerCase();
       if (seen.has(key)) return;
       if (
-        /^(eater|cookie|privacy|subscribe|facebook|twitter|instagram|youtube|coverage|authors?|best |the \d+|updated|dining out)$/i.test(
+        /^(eater|cookie|privacy|subscribe|facebook|twitter|instagram|youtube|coverage|authors?|best |the \d+|updated|dining out|infatuation)$/i.test(
           cleaned,
         )
       ) {
@@ -59,19 +62,15 @@ export function extractNamesFromNextData(html: string): string[] {
       }
       const obj = node as Record<string, unknown>;
       const pathHint = path.toLowerCase();
-      if (
-        pathHint.includes("mappoint") ||
-        pathHint.includes("venue") ||
-        pathHint.includes("restaurant") ||
-        pathHint.includes("place") ||
-        pathHint.includes("card")
-      ) {
+      // Only take explicit venue / map-point names, not every "name" under cards.
+      const venuePath =
+        /(^|\.)(mappoints|venues|restaurants|places)(\.|$)/.test(pathHint) ||
+        /(^|\.)venue(\.|$)/.test(pathHint);
+      if (venuePath) {
         push(obj.name);
-        push(obj.title);
-        push(obj.hed);
-      }
-      if (obj.venue && typeof obj.venue === "object") {
-        push((obj.venue as Record<string, unknown>).name);
+        if (obj.venue && typeof obj.venue === "object") {
+          push((obj.venue as Record<string, unknown>).name);
+        }
       }
       for (const [key, value] of Object.entries(obj)) {
         walk(value, `${path}.${key}`);
@@ -112,9 +111,23 @@ export function extractHtmlTitle(html: string): string | undefined {
   return title || undefined;
 }
 
+const CHROME_NAMES =
+  /^(home|menu|search|login|sign up|subscribe|cookie|privacy|terms|share|follow|read more|external link|all coverage|aviso legal|app icon|at home|bar|restaurant|restaurants|hotels?|best |updated|dining out|travel guides|contact|about|newsletter|instagram|facebook|twitter|youtube|madrid|spain|barcelona|valencia|seville|sevilla|bilbao|paris|london|tokyo|mexico|italy|japan|portugal|france|asturias|ávila|avila|badajoz|cordoba|córdoba)$/i;
+
+/** Pull names from the VENUES: block stamped by fetchBrowsePage. */
+export function venuesBlockNames(text: string): string[] {
+  const match = String(text || "").match(/^VENUES:\n([\s\S]*?)(?:\n\n|$)/);
+  if (!match?.[1]) return [];
+  return match[1]
+    .split("\n")
+    .map((line) => line.replace(/^[-*•]\s+/, "").trim())
+    .filter((name) => name.length >= 2);
+}
+
 /**
  * Heuristic place-name harvest from readable text / JSON names.
  * Conservative: Title Case-ish tokens, skip nav chrome.
+ * When a VENUES block or nextDataNames exists, use only those.
  */
 export function heuristicPlaceNames(input: {
   text?: string;
@@ -127,13 +140,11 @@ export function heuristicPlaceNames(input: {
 
   const push = (raw: string) => {
     const name = raw.replace(/\s+/g, " ").trim();
-    if (name.length < 2 || name.length > 70) return;
+    if (name.length < 3 || name.length > 70) return;
     if (/https?:\/\//i.test(name)) return;
-    if (
-      /^(home|menu|search|login|sign up|subscribe|cookie|privacy|terms|share|follow|read more|external link|all coverage)$/i.test(
-        name,
-      )
-    ) {
+    if (CHROME_NAMES.test(name)) return;
+    // Single generic tokens are almost never a real venue citation.
+    if (!/\s/.test(name) && /^(the|and|new|best|top|map|guide|list)$/i.test(name)) {
       return;
     }
     const key = name.toLowerCase();
@@ -142,21 +153,13 @@ export function heuristicPlaceNames(input: {
     out.push(name);
   };
 
-  for (const name of input.nextDataNames || []) push(name);
-
-  const text = input.text || "";
-  const lines = text.split("\n").slice(0, 400);
-  for (const line of lines) {
-    const cleaned = line.replace(/^[-*•]\s+/, "").trim();
-    if (
-      /^[A-ZÁÉÍÓÚÑÜ][\wÀ-ÿ'&.\-]*(?:\s+(?:&|and|de|del|la|el|los|las|da|do|di|le|les|the)?\s*[A-ZÁÉÍÓÚÑÜ0-9][\wÀ-ÿ'&.\-]*){0,5}$/u.test(
-        cleaned,
-      )
-    ) {
-      push(cleaned);
-    }
-    if (out.length >= limit) break;
-  }
-
+  // Prefer structured venue lists. Loose Title-Case harvesting from arbitrary
+  // HTML is too noisy (nav cities, legal links) and is not used as a source of
+  // curated badges on its own.
+  const structured = [
+    ...(input.nextDataNames || []),
+    ...venuesBlockNames(input.text || ""),
+  ];
+  for (const name of structured) push(name);
   return out.slice(0, limit);
 }

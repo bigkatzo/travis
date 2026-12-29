@@ -36,19 +36,23 @@ export const BROWSE_LIMITS = {
   wallClockMs: 25_000,
 } as const;
 
-/** Prefer sources that often return public HTML for plain fetch. */
-const FETCHABLE_SOURCE_IDS = new Set([
+/**
+ * Prefer sources that often return public HTML with real venue lists.
+ * Eater / Infatuation first: structured map/list pages extract cleanly.
+ */
+const FETCHABLE_SOURCE_PRIORITY = [
   "eater",
   "infatuation",
   "conde_nast_traveler",
   "happycow",
   "tapas_magazine",
+  "michelin",
   "guia_repsol",
   "macarfi",
-  "michelin",
   "monocle",
   "worlds_50_best",
-]);
+] as const;
+const FETCHABLE_SOURCE_IDS = new Set<string>(FETCHABLE_SOURCE_PRIORITY);
 
 function browseCacheKey(input: {
   destination: string;
@@ -238,7 +242,9 @@ export async function browseCurationForTrip(input: {
   const ranked = getCurationSourcesForTrip(lookup)
     // Prefer editorial over social unless social is actually capable.
     .filter((s) => !isSocialSource(s) || social.capable);
-  const preferred = ranked.filter((s) => FETCHABLE_SOURCE_IDS.has(s.id));
+  const preferred = FETCHABLE_SOURCE_PRIORITY
+    .map((id) => ranked.find((s) => s.id === id))
+    .filter((s): s is (typeof ranked)[number] => Boolean(s));
   const rest = ranked.filter((s) => !FETCHABLE_SOURCE_IDS.has(s.id));
   const sources = [...preferred, ...rest].slice(0, BROWSE_LIMITS.maxSources);
 

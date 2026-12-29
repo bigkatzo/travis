@@ -80,6 +80,7 @@ export async function extractPlacesFromPage(input: {
     text: page.text,
     limit: 40,
   });
+  const hasStructuredVenues = /^VENUES:\n/m.test(page.text || "");
 
   let llmPlaces: Array<{
     name: string;
@@ -93,7 +94,9 @@ export async function extractPlacesFromPage(input: {
     input.useLlm !== false &&
     isAiGatewayConfigured() &&
     // Skip LLM when we already have a solid embedded list (e.g. Eater mapPoints).
-    heuristic.length < 8;
+    !hasStructuredVenues &&
+    heuristic.length === 0 &&
+    (page.text?.length || 0) > 1200;
 
   if (shouldLlm) {
     try {

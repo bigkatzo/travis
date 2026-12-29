@@ -72,7 +72,8 @@ export function candidateUrlsForSource(
       break;
     case "worlds_50_best":
       urls.push(
-        `https://www.theworlds50best.com/discovery/Filters?destination=${encoded}`,
+        `https://www.theworlds50best.com/discovery/`,
+        `https://www.theworlds50best.com/list/1-50`,
         source.url,
       );
       break;

@@ -46,11 +46,25 @@ describe("extractNamesFromNextData", () => {
 });
 
 describe("heuristicPlaceNames", () => {
-  it("keeps Title Case venue lines", () => {
+  it("prefers VENUES block over loose chrome lines", () => {
     const names = heuristicPlaceNames({
-      text: "DiverXO\nSacha\nclick here\nCasa Pei",
-      nextDataNames: ["Tripea"],
+      text: "VENUES:\n- DiverXO\n- Sacha\n- Casa Pei\n\nAviso Legal\nMadrid\nAsturias",
     });
-    expect(names).toEqual(expect.arrayContaining(["Tripea", "DiverXO", "Sacha", "Casa Pei"]));
+    expect(names).toEqual(expect.arrayContaining(["DiverXO", "Sacha", "Casa Pei"]));
+    expect(names).not.toEqual(expect.arrayContaining(["Aviso Legal", "Madrid", "Asturias"]));
+  });
+
+  it("uses nextDataNames and ignores loose chrome text", () => {
+    const names = heuristicPlaceNames({
+      text: "Aviso Legal\nMadrid\nAsturias",
+      nextDataNames: ["Tripea", "DiverXO"],
+    });
+    expect(names).toEqual(["Tripea", "DiverXO"]);
+  });
+
+  it("returns empty when there is no structured venue list", () => {
+    expect(
+      heuristicPlaceNames({ text: "Aviso Legal\nMadrid\nBest Restaurants" }),
+    ).toEqual([]);
   });
 });
