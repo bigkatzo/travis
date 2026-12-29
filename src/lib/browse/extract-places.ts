@@ -153,6 +153,25 @@ export function focusHeuristicNames(input: {
     out.push(line);
     if (out.length >= limit) break;
   }
+
+  // Prose landmarks (CNT things-to-do embeds names in sentences).
+  // Require a place-type word plus at least one proper noun (not bare "Plaza").
+  if (focus === "activities" && out.length < 4) {
+    const prose =
+      /\b((?:Plaza|Puerta|Mercado|Museo|Palacio|Parque|Temple|Templo|Catedral|Iglesia|Jardín|Jardin)\s+(?:(?:de|del|de\s+la|de\s+los|de\s+las|Mayor|Real|Royal)\s+)?[A-ZÁÉÍÓÚÑ][\wÁÉÍÓÚÑáéíóúñ'’-]+(?:\s+(?:de|del|de\s+la|de\s+los|de\s+las|[A-ZÁÉÍÓÚÑ][\wÁÉÍÓÚÑáéíóúñ'’-]+)){0,3})/g;
+    for (const match of input.text.matchAll(prose)) {
+      let name = normalizePlaceName(match[1] || "").replace(/\s+de$/i, "");
+      if (!name || name.length < 8 || name.length > 50) continue;
+      if (/garden route|south africa|best in travel/i.test(name)) continue;
+      const tokens = name.split(/\s+/).filter(Boolean);
+      if (tokens.length < 2 || tokens.length > 5) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(name);
+      if (out.length >= Math.min(limit, 12)) break;
+    }
+  }
   return out;
 }
 
