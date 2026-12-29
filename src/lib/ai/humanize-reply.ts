@@ -60,22 +60,13 @@ function capSentences(text: string, max: number): string {
   const parts = sentenceParts(text);
   if (parts.length <= max) return text.trim();
 
-  const kept = parts.slice(0, max);
-  const dropped = parts.slice(max);
-  const followUp = [...dropped]
-    .reverse()
-    .find((s) => /\?$/.test(s) || AHA_OFFER.test(s));
-  if (followUp && !kept.some((s) => s === followUp)) {
-    // Replace the last kept non-question with the follow-up when needed.
-    const lastQuestionIdx = [...kept]
-      .map((s, i) => (/\?$/.test(s) || AHA_OFFER.test(s) ? i : -1))
-      .filter((i) => i >= 0)
-      .pop();
-    if (lastQuestionIdx == null) {
-      kept[kept.length - 1] = followUp;
-    }
-  }
-  return kept.join(" ").trim();
+  const followUp =
+    [...parts].reverse().find((s) => /\?$/.test(s) || AHA_OFFER.test(s)) ||
+    null;
+  const body = parts.filter((s) => s !== followUp);
+  const keptBody = body.slice(0, Math.max(1, followUp ? max - 1 : max));
+  if (followUp) return [...keptBody, followUp].join(" ").trim();
+  return keptBody.join(" ").trim();
 }
 
 function recapitalize(text: string): string {

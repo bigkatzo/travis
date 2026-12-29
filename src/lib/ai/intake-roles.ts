@@ -29,8 +29,11 @@ import {
   TRAVIS_TRUTHFULNESS_RULES,
 } from "@/lib/ai/prompts";
 import {
+  countUserTurns,
+  hasAhaFloor,
   hasTripLength,
   missingCoreJuice,
+  signalsExcitedExpansion,
   userStatedTripSpan,
 } from "@/lib/ai/intake-closer";
 import { stripEmDashes } from "@/lib/ai/text-sanitize";
@@ -250,8 +253,9 @@ How to converse:
 
 AHA (set aha=true only when ready):
 - Floor: destination + rough dates + trip span + real group understanding, and they are not still excitedly expanding a topic. Missing spend / schedule / goals must not block aha.
+- When the user JSON has ahaReady=true, this IS the AHA turn: set aha=true. Do not ask another probe. Write your take + offer.
 - REPLY is your confident take, not a recap: the trip shape you'd build (base, rhythm, one or two specific ideas tied to what they said), then the offer ("Want me to build it?"). Keep ready=false until they confirm.
-- If aha=false, REPLY is a normal follow-up. Never put a synthesis over the trip card on an ordinary question turn.
+- If aha=false / ahaReady=false, REPLY is a normal follow-up that ends with one question. Never put a synthesis over the trip card on an ordinary question turn.
 - ready=true ONLY when they say build it / you take the lead / let's dive in / "Build my <city> trip" (or forceApproval) AND destination + rough dates + group understanding exist. On that turn: one concrete trip shape, then say you are locking stays and the day plan. Never invent trip length. Never claim flights without origin.
 
 Example exchanges (shape only, not scripts; do not copy cities):
@@ -440,12 +444,25 @@ export async function runVoiceRole(input: {
     input.gatheringGoals || missingCoreJuice(input.prior, input.messages);
   const needsTripSpan =
     !hasTripLength(input.prior) && !userStatedTripSpan(input.messages);
+  const lastUser =
+    [...input.messages].reverse().find((m) => m.role === "user")?.content || "";
+  const ahaReady =
+    hasAhaFloor(
+      input.prior,
+      countUserTurns(input.messages),
+      input.messages,
+    ) && !signalsExcitedExpansion(lastUser);
   const prompt = JSON.stringify({
     conversation: conversationBlob(input.messages),
     /** Background goals still unknown. Not a script or chip wall. */
     gatheringGoals,
     /** True when only an event day / month is known: propose a natural stay span before AHA. */
     needsTripSpan,
+    /**
+     * When true, this turn should be the AHA: set aha=true and write your take + offer.
+     * Do not ask another probe. Missing spend/schedule/goals must not block.
+     */
+    ahaReady,
     known: knownVoiceProfile(input.prior, input.extractHint),
   });
 
