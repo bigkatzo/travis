@@ -42,7 +42,9 @@ import {
 } from "@/lib/providers/flight-hubs";
 import { lookupLocalIataPlace } from "@/lib/providers/place-aliases";
 import {
+  geocode,
   isGoogleMapsConfigured,
+  isMapboxConfigured,
   searchPlaces,
   type NormalizedPlacePin,
 } from "@/lib/providers/maps";
@@ -201,6 +203,75 @@ export function buildActivitySearchQueries(plan: TripQueryPlan): CuratedQuery[] 
     });
   }
   return queries.slice(0, 4);
+}
+
+/**
+ * Fill missing trip-center / preferred-area coords from real signals only:
+ * stay inventory centroid + geocoded preferred neighborhoods.
+ */
+export async function enrichStayRankContext(
+  base: StayRankContext,
+  plan: TripQueryPlan,
+  stays: Array<{ latitude?: number | null; longitude?: number | null }>,
+): Promise<StayRankContext> {
+  const next: StayRankContext = {
+    ...base,
+    locationAnchors: [...(base.locationAnchors || [])],
+  };
+
+  if (!next.tripCenter) {
+    const pts = stays.filter(
+      (s) =>
+        typeof s.latitude === "number" &&
+        typeof s.longitude === "number" &&
+        Number.isFinite(s.latitude) &&
+        Number.isFinite(s.longitude),
+    ) as Array<{ latitude: number; longitude: number }>;
+    if (pts.length >= 2) {
+      next.tripCenter = {
+        latitude: pts.reduce((sum, p) => sum + p.latitude, 0) / pts.length,
+        longitude: pts.reduce((sum, p) => sum + p.longitude, 0) / pts.length,
+      };
+    } else if (pts.length === 1) {
+      next.tripCenter = {
+        latitude: pts[0]!.latitude,
+        longitude: pts[0]!.longitude,
+      };
+    }
+  }
+
+  const city = plan.destination.label || plan.destination.raw || "";
+  const labels = [
+    ...(next.preferredNeighborhoods || []),
+    next.preferredAreaLabel,
+  ]
+    .map((s) => String(s || "").trim())
+    .filter(Boolean);
+  const canGeocode = isGoogleMapsConfigured() || isMapboxConfigured();
+  if (canGeocode && labels.length && city) {
+    for (const label of labels.slice(0, 2)) {
+      const already = (next.locationAnchors || []).some(
+        (a) => a.label?.toLowerCase() === label.toLowerCase(),
+      );
+      if (already) continue;
+      try {
+        const hits = await geocode({ address: `${label}, ${city}` });
+        const hit = hits.find(
+          (h) => typeof h.lat === "number" && typeof h.lng === "number",
+        );
+        if (hit && typeof hit.lat === "number" && typeof hit.lng === "number") {
+          next.locationAnchors = [
+            ...(next.locationAnchors || []),
+            { label, latitude: hit.lat, longitude: hit.lng },
+          ];
+        }
+      } catch {
+        // Geocode optional; ranking still works on other signals.
+      }
+    }
+  }
+
+  return next;
 }
 
 export function buildStayRankContext(plan: TripQueryPlan): StayRankContext {
@@ -922,7 +993,12 @@ export async function runSearchOrchestrator(
     hideTestInventory: options.hideTestInventory,
     maxConnections: plan.flights.maxConnections,
   });
-  const stayBuckets = rankStayOptions(anchorStays, buildStayRankContext(plan));
+  const stayRankContext = await enrichStayRankContext(
+    buildStayRankContext(plan),
+    plan,
+    anchorStays,
+  );
+  const stayBuckets = rankStayOptions(anchorStays, stayRankContext);
 
   const dateMatrix = buildDateSavingsMatrix({
     matrix: plan.dates.matrix,
