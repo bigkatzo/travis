@@ -19,6 +19,8 @@ import {
   countUserTurns,
   enforceFirstPersonVoice,
   extractPreferredAreaFromText,
+  isPlausiblePreferredArea,
+  userStatedTripSpan,
   hasCloserEssentials,
   hasEnoughCuratedJuice,
   hasGroupDynamics,
@@ -95,6 +97,31 @@ import {
 import { z } from "zod";
 
 export { extractUserRecommendations };
+
+/** Drop invented nights/end and pronoun "areas" the traveler never chose. */
+export function sanitizeLiveIntakeProfile(
+  profile: TripProfile,
+  messages: IntakeChatMessageLike[],
+): TripProfile {
+  let next = profile;
+  if (next.preferredArea && !isPlausiblePreferredArea(next.preferredArea)) {
+    next = { ...next, preferredArea: "" };
+  }
+  if (
+    !userStatedTripSpan(messages) &&
+    (next.dates.nights || (next.dates.start && next.dates.end))
+  ) {
+    next = {
+      ...next,
+      dates: {
+        ...next.dates,
+        end: undefined,
+        nights: undefined,
+      },
+    };
+  }
+  return next;
+}
 
 /**
  * NS-4: never paste brochure overview into chat. Cap to one short reaction
@@ -1283,9 +1310,14 @@ export function extractProfilePatchFromText(
       patch.dates = {
         ...(patch.dates || prior.dates || {}),
         start: fuzzy.start,
-        end: fuzzy.end,
         label: fuzzy.label,
-        nights: nightCountForFuzzy || prior.dates.nights || 4,
+        // Bare month is not a stay length. Keep end/nights only when stated.
+        ...(nightCountForFuzzy || prior.dates.nights
+          ? {
+              end: fuzzy.end,
+              nights: nightCountForFuzzy || prior.dates.nights,
+            }
+          : {}),
       };
     }
   }
@@ -2557,7 +2589,10 @@ async function localTurn(
 ): Promise<IntakeChatResponse> {
   const last = lastUserMessage(request.messages);
   const patch = extractProfilePatchFromText(last, prior);
-  let profile = mergeTripProfile(prior, patch);
+  let profile = sanitizeLiveIntakeProfile(
+    mergeTripProfile(prior, patch),
+    request.messages,
+  );
   const missing = missingSearchFields(profile);
   const userTurnCount = countUserTurns(request.messages);
 
@@ -3303,13 +3338,25 @@ async function runParallelIntakeRoles(
         /\bbase us in\b/i.test(last))
         ? voiceResult.object.areaFocus
         : null;
-    const preferred = fromText || fromFocus || null;
+    const preferredRaw = fromText || fromFocus || null;
+    const preferred =
+      preferredRaw && isPlausiblePreferredArea(preferredRaw)
+        ? preferredRaw
+        : null;
     if (preferred) {
       patch = { ...patch, preferredArea: preferred };
     }
   }
 
-  let profile = mergeTripProfile(prior, patch);
+  let profile = sanitizeLiveIntakeProfile(
+    mergeTripProfile(prior, patch),
+    request.messages,
+  );
+  patch = {
+    ...patch,
+    dates: profile.dates,
+    preferredArea: profile.preferredArea,
+  };
   // Never clobber previously extracted couples on later turns.
   if (
     (prior.attendees?.couples || 0) > 0 &&

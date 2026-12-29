@@ -651,23 +651,35 @@ export function extractPreferredAreaFromText(
   const baseUs = raw.match(
     /\b(?:base us in|stay(?:ing)? in|based in|home base(?: in)?|lock(?: us)? in)\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+(?:&|[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*)){0,4})/i,
   );
-  if (baseUs?.[1]) return cleanAreaLabel(baseUs[1]);
+  if (baseUs?.[1]) {
+    const cleaned = cleanAreaLabel(baseUs[1]);
+    if (cleaned) return cleaned;
+  }
 
   const sounds = raw.match(
     /\b([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+(?:&|[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*)){0,4})\s+sounds right\b/i,
   );
-  if (sounds?.[1]) return cleanAreaLabel(sounds[1]);
+  if (sounds?.[1]) {
+    const cleaned = cleanAreaLabel(sounds[1]);
+    if (cleaned) return cleaned;
+  }
 
   const goWith = raw.match(
     /\b(?:go with|let'?s (?:do|go with|lock)|i'?ll take)\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+(?:&|[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*)){0,4})/i,
   );
-  if (goWith?.[1]) return cleanAreaLabel(goWith[1]);
+  if (goWith?.[1]) {
+    const cleaned = cleanAreaLabel(goWith[1]);
+    if (cleaned) return cleaned;
+  }
 
   // Well-known area names that show up alone or with light confirm language.
   const preferred = raw.match(
     /\bpreferred area\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+(?:&|[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*)){0,4})/i,
   );
-  if (preferred?.[1]) return cleanAreaLabel(preferred[1]);
+  if (preferred?.[1]) {
+    const cleaned = cleanAreaLabel(preferred[1]);
+    if (cleaned) return cleaned;
+  }
 
   const known =
     raw.match(
@@ -679,11 +691,87 @@ export function extractPreferredAreaFromText(
   return null;
 }
 
-function cleanAreaLabel(label: string): string {
-  return label
+const AREA_STOPWORDS = new Set([
+  "that",
+  "this",
+  "it",
+  "there",
+  "here",
+  "yeah",
+  "yes",
+  "ok",
+  "okay",
+  "sure",
+  "right",
+  "sounds",
+  "maybe",
+  "something",
+  "anything",
+  "nothing",
+  "one",
+  "the",
+  "a",
+  "an",
+  "we",
+  "you",
+  "i",
+  "me",
+  "us",
+  "them",
+  "they",
+  "food",
+  "stay",
+  "hotel",
+  "trip",
+  "wedding",
+]);
+
+/** True when a preferred-area label is a real place, not a pronoun or filler. */
+export function isPlausiblePreferredArea(label?: string | null): boolean {
+  return Boolean(cleanAreaLabel(String(label || "")));
+}
+
+function cleanAreaLabel(label: string): string | null {
+  const cleaned = label
     .trim()
     .replace(/[.,!;:]+$/g, "")
     .replace(/\s+/g, " ");
+  if (!cleaned) return null;
+  if (AREA_STOPWORDS.has(cleaned.toLowerCase())) return null;
+  if (cleaned.length < 3) return null;
+  return cleaned;
+}
+
+/**
+ * True when the traveler stated a stay span, not just a wedding day or month.
+ * Used so extract cannot invent nights or an end date.
+ */
+export function userStatedTripSpan(
+  messages: IntakeChatMessageLike[] = [],
+): boolean {
+  const blob = messages
+    .filter((m) => m.role === "user" && m.content.trim())
+    .map((m) => m.content)
+    .join("\n");
+  if (!blob.trim()) return false;
+  if (/\b\d{1,2}\s*(?:nights?|days?|weeks?)\b/i.test(blob)) return true;
+  if (/\b(?:long weekend|full week|about a week|a week)\b/i.test(blob)) return true;
+  if (
+    /\b(?:fly(?:ing)? in|arriv(?:e|ing)|leav(?:e|ing)|depart(?:ing)?|return(?:ing)?)\b/i.test(
+      blob,
+    )
+  ) {
+    return true;
+  }
+  if (/\b\d{1,2}\s*(?:-|to|through)\s*\d{1,2}\b/i.test(blob)) return true;
+  if (
+    /\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b[\s\S]{0,48}\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(
+      blob,
+    )
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /**

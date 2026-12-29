@@ -8,15 +8,21 @@ import {
   hasCloserEssentials,
   hasEnoughCuratedJuice,
   hasSoftProposeBasics,
+  extractPreferredAreaFromText,
   hasTripLength,
+  isPlausiblePreferredArea,
   missingCoreJuice,
+  userStatedTripSpan,
   shouldForceClose,
   shouldSoftPropose,
   signalsExcitedExpansion,
   signalsTakeTheLead,
   unaskedMissingCoreJuice,
 } from "@/lib/ai/intake-closer";
-import { capAreaGuideOverview } from "@/lib/ai/intake-chat";
+import {
+  capAreaGuideOverview,
+  sanitizeLiveIntakeProfile,
+} from "@/lib/ai/intake-chat";
 import {
   runIntakeChatTurn,
   signalsExplicitRoomingChange,
@@ -264,6 +270,29 @@ describe("intake closer state machine", () => {
       }),
     ).toBe(true);
     expect(signalsTakeTheLead("Build my Madrid trip")).toBe(true);
+  });
+
+  it("does not treat 'that sounds right' as a neighborhood", () => {
+    expect(extractPreferredAreaFromText("Yeah, that sounds right.")).toBeNull();
+    expect(isPlausiblePreferredArea("that")).toBe(false);
+    expect(extractPreferredAreaFromText("Ipanema sounds right")).toBe("Ipanema");
+    const cleaned = sanitizeLiveIntakeProfile(
+      mergeTripProfile(createEmptyTripProfile(), {
+        destination: "Madrid",
+        preferredArea: "that",
+        dates: { start: "2027-05-28", end: "2027-05-30", nights: 2, label: "May 2027" },
+      }),
+      [{ role: "user", content: "Wedding is Friday the 28th." }],
+    );
+    expect(cleaned.preferredArea).toBe("");
+    expect(cleaned.dates.end).toBeUndefined();
+    expect(cleaned.dates.nights).toBeUndefined();
+    expect(cleaned.dates.start).toBe("2027-05-28");
+    expect(
+      userStatedTripSpan([
+        { role: "user", content: "We fly in Thursday and leave Monday." },
+      ]),
+    ).toBe(true);
   });
 
   it("returns no field chips mid-conversation (LLM / geo only)", () => {

@@ -35,6 +35,8 @@ describe("intake extract date + recommendation fixes", () => {
     );
     expect(patch.dates?.start).toBeTruthy();
     expect(patch.dates?.label).toMatch(/2027|February/i);
+    expect(patch.dates?.nights).toBeUndefined();
+    expect(patch.dates?.end).toBeUndefined();
   });
 
   it("never coerces recommendation objects into [object Object]", () => {
