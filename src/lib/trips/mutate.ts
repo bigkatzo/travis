@@ -6,7 +6,9 @@ import type { TravisDb } from "@/db";
 import { schema } from "@/db";
 import type { TripQueryPlan } from "@/lib/ai/trip-planner";
 import {
+  isItinerarySeedExploreItem,
   recommendationsToExploreItems,
+  type ExploreItemInsert,
   type TripPlanSnapshot,
 } from "@/lib/trips/explore-persist";
 import { resolveTripBySlugOrId } from "@/lib/trips/access";
@@ -132,13 +134,64 @@ export async function updateTripAsCaptain(
   return updated ?? existing;
 }
 
+function exploreInsertFromRow(row: {
+  category: string;
+  provider: string | null;
+  externalId: string | null;
+  title: string;
+  priceMinor: number | null;
+  currency: string | null;
+  cancellationPolicy: unknown;
+  location: unknown;
+  metadata: unknown;
+}): ExploreItemInsert {
+  const category =
+    row.category === "flight" ||
+    row.category === "stay" ||
+    row.category === "food"
+      ? row.category
+      : "activity";
+  return {
+    category,
+    provider: row.provider,
+    externalId: row.externalId,
+    title: row.title,
+    priceMinor: row.priceMinor,
+    currency: row.currency,
+    cancellationPolicy:
+      row.cancellationPolicy && typeof row.cancellationPolicy === "object"
+        ? (row.cancellationPolicy as Record<string, unknown>)
+        : null,
+    location:
+      row.location && typeof row.location === "object"
+        ? (row.location as Record<string, unknown>)
+        : null,
+    metadata:
+      row.metadata && typeof row.metadata === "object"
+        ? (row.metadata as Record<string, unknown>)
+        : {},
+  };
+}
+
 async function replaceExploreFromPlan(
   db: TravisDb,
   tripId: string,
   captainMemberId: string,
   snapshot: TripPlanSnapshot,
 ) {
-  const items = recommendationsToExploreItems(snapshot);
+  const existing = await db
+    .select()
+    .from(schema.exploreItems)
+    .where(eq(schema.exploreItems.tripId, tripId));
+  const kept = existing
+    .filter((row) =>
+      isItinerarySeedExploreItem({
+        provider: row.provider,
+        metadata: (row.metadata || {}) as Record<string, unknown>,
+      }),
+    )
+    .map(exploreInsertFromRow);
+  const items = [...kept, ...recommendationsToExploreItems(snapshot)];
   await db.delete(schema.exploreItems).where(eq(schema.exploreItems.tripId, tripId));
   if (!items.length) return;
   await db.insert(schema.exploreItems).values(

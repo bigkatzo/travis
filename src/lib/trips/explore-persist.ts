@@ -32,6 +32,19 @@ export type ExploreItemInsert = {
   metadata: Record<string, unknown>;
 };
 
+/** Intake-seeded anchors / wish-list items must survive plan hydration. */
+export function isItinerarySeedExploreItem(item: {
+  provider?: string | null;
+  metadata?: Record<string, unknown> | null;
+}): boolean {
+  if (item.provider === "intake") return true;
+  const meta = item.metadata || {};
+  if (meta.itinerary && typeof meta.itinerary === "object") return true;
+  if (meta.kind === "anchor" || meta.kind === "wish") return true;
+  if (meta.locked === true) return true;
+  return false;
+}
+
 export type TripPlanSnapshot = {
   plan: TripQueryPlan;
   recommendations: OrchestratorRecommendations;

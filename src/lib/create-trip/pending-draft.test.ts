@@ -107,8 +107,9 @@ describe("pending create draft persistence + resume", () => {
           summary: "Madrid wedding for 7",
           profile,
         },
-        resumeAction: "create_trip",
+        resumeAction: "continue_chat",
         captainName: "Arik",
+        reachedBrief: true,
       }),
     );
 
@@ -116,7 +117,8 @@ describe("pending create draft persistence + resume", () => {
     expect(first?.draft.brief?.destination).toBe("Madrid");
     expect(first?.draft.messages).toHaveLength(2);
     expect(first?.draft.profile.destination).toBe("Madrid");
-    expect(first?.shouldCreateTrip).toBe(true);
+    expect(first?.shouldCreateTrip).toBe(false);
+    expect(first?.draft.reachedBrief).toBe(true);
 
     // Peek must not clear — a second visit still finds the draft.
     const second = peekPendingCreateDraft();
@@ -175,6 +177,40 @@ describe("pending create draft persistence + resume", () => {
     expect(loadPendingCreateDraft()).toBeNull();
     expect(window.sessionStorage.getItem(PENDING_CREATE_DRAFT_KEY)).toBeNull();
     expect(window.localStorage.getItem(PENDING_CREATE_DRAFT_KEY)).toBeNull();
+  });
+
+  it("keeps a brief without reachedBrief so resume can stay in chat", () => {
+    savePendingCreateDraft(
+      buildPendingCreateDraft({
+        messages: [{ role: "user", content: "still chatting" }],
+        brief: {
+          title: "Madrid wedding",
+          route: "TLV → MAD",
+          datesLabel: "Late May 2027",
+          flexibilityLabel: "±2 days",
+          travelersLabel: "7 travelers",
+          roomsLabel: "shared villa",
+          vibePurpose: "wedding",
+          stayStyle: "villa",
+          budgetCurrency: "USD",
+          activities: ["tapas"],
+          origin: "Tel Aviv",
+          destination: "Madrid",
+          travelerCount: 7,
+          couples: 1,
+          solos: 0,
+          flexibilityDays: 2,
+          currency: "USD",
+          summary: "Madrid wedding for 7",
+          profile: createEmptyTripProfile(),
+        },
+        resumeAction: "continue_chat",
+      }),
+    );
+    const mid = peekPendingCreateDraft();
+    expect(mid?.draft.brief?.destination).toBe("Madrid");
+    expect(mid?.draft.reachedBrief).toBeUndefined();
+    expect(mid?.shouldCreateTrip).toBe(false);
   });
 
   it("clearPendingCreateDraft is idempotent", () => {

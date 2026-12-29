@@ -38,6 +38,8 @@ export type PendingCreateDraft = {
   captainName?: string;
   /** What to do after a successful sign-in. */
   resumeAction: PendingCreateResumeAction;
+  /** True only after the traveler actually saw the trip card (AHA). */
+  reachedBrief?: boolean;
 };
 
 function canUseDomStorage(): boolean {
@@ -98,6 +100,7 @@ export function buildPendingCreateDraft(input: {
   chipSuggestions?: string[];
   captainName?: string;
   resumeAction: PendingCreateResumeAction;
+  reachedBrief?: boolean;
   savedAt?: number;
 }): PendingCreateDraft {
   const captainName = input.captainName?.trim();
@@ -117,6 +120,7 @@ export function buildPendingCreateDraft(input: {
       : {}),
     ...(captainName ? { captainName } : {}),
     resumeAction: input.resumeAction,
+    ...(input.reachedBrief ? { reachedBrief: true } : {}),
   };
 }
 

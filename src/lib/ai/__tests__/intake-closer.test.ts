@@ -12,6 +12,7 @@ import {
   missingCoreJuice,
   shouldForceClose,
   shouldSoftPropose,
+  signalsExcitedExpansion,
   signalsTakeTheLead,
   unaskedMissingCoreJuice,
 } from "@/lib/ai/intake-closer";
@@ -208,6 +209,63 @@ describe("intake closer state machine", () => {
     ).toBe(false);
   });
 
+  it("reaches AHA without banned spending/schedule phrases; confirm then builds", () => {
+    const profile = mergeTripProfile(createEmptyTripProfile(), {
+      destination: "Madrid",
+      destinations: ["Madrid"],
+      origin: "Tel Aviv",
+      dates: { start: "2027-05-24", end: "2027-05-31", nights: 7, label: "May 2027" },
+      attendees: { travelerCount: 7, couples: 1, childrenAges: [] },
+      occasion: "wedding",
+      purpose: "wedding",
+      stayDynamic: "shared_villa",
+      preferredArea: "Malasaña",
+      travelerMix: computeTravelerMix({ couples: 1, shared: 5, travelerCount: 7 }),
+    });
+    const natural = [
+      { role: "user" as const, content: "madrid for a wedding, 7 of us" },
+      {
+        role: "assistant" as const,
+        content: "Seven for a Madrid wedding, love it. Who's coming with you?",
+      },
+      {
+        role: "user" as const,
+        content: "Me and my fiancée plus friends. We're obsessed with tapas.",
+      },
+    ];
+    expect(
+      shouldSoftPropose({
+        profile,
+        userTurnCount: 3,
+        userText: "Couples want their own rooms, shared villa near Malasaña",
+        messages: natural,
+        voiceAha: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldSoftPropose({
+        profile,
+        userTurnCount: 3,
+        userText:
+          "We're obsessed with tapas and little wine bars, we have to do a crawl through Malasaña and try every vermouth spot we can find",
+        messages: natural,
+        voiceAha: true,
+      }),
+    ).toBe(false);
+    expect(signalsExcitedExpansion(
+      "We're obsessed with tapas and little wine bars, we have to do a crawl through Malasaña and try every vermouth spot we can find",
+    )).toBe(true);
+    expect(
+      shouldForceClose({
+        profile,
+        userTurnCount: 4,
+        userText: "Build my Madrid trip",
+        messages: natural,
+      }),
+    ).toBe(true);
+    expect(signalsTakeTheLead("Build my Madrid trip")).toBe(true);
+  });
+
   it("returns no field chips mid-conversation (LLM / geo only)", () => {
     expect(coreJuiceSuggestionChips(["taste"])).toEqual([]);
     expect(coreJuiceSuggestionChips(["goals"])).toEqual([]);
@@ -274,7 +332,7 @@ describe("intake closer state machine", () => {
         userTurnCount: 2,
         userText: "Let's dive in",
       }),
-    ).toBe(false);
+    ).toBe(true);
 
     const ready = mergeTripProfile(withPeople, {
       origin: "New York",

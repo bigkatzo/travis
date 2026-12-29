@@ -38,7 +38,7 @@ export const SOFT_PROPOSE_MIN_USER_TURNS = 3;
 
 /** Explicit dive-in / build handoff language after the AHA moment. */
 export const DIVE_IN_HANDOFF =
-  /\b(?:let'?s dive in|dive in|build (?:my |the )?trip|you take the lead|i(?:'?ve| have) (?:got )?(?:enough|it)|i know (?:exactly )?what you need|ready to build)\b/i;
+  /\b(?:let'?s dive in|dive in|build (?:my |the )?(?:[\wÀ-ÿ'&.\-]+\s+){0,4}trip|you take the lead|i(?:'?ve| have) (?:got )?(?:enough|it)|i know (?:exactly )?what you need|ready to build)\b/i;
 
 /** Basics checklist keys the founder requires before build (asked 1–2 at a time). */
 export type BasicsChecklistKey =
@@ -329,6 +329,60 @@ export function hasEnoughCuratedJuice(
   messages: IntakeChatMessageLike[] = [],
 ): boolean {
   return hasBasicsChecklist(profile, messages) && hasGroupDynamics(profile);
+}
+
+/**
+ * Minimum floor before an AHA / trip card: destination, rough dates,
+ * real group understanding, and enough turns. Spending, schedule, and
+ * goals may still be missing or unasked.
+ */
+export function hasAhaFloor(
+  profile: TripProfile,
+  userTurnCount: number,
+): boolean {
+  return (
+    hasDestination(profile) &&
+    hasRoughDates(profile) &&
+    hasGroupDynamics(profile) &&
+    userTurnCount >= SOFT_PROPOSE_MIN_USER_TURNS
+  );
+}
+
+/**
+ * User is still expanding a topic (food, a place, a long dump of wishes).
+ * Do not cut them off with the trip card on that turn.
+ */
+export function signalsExcitedExpansion(text?: string | null): boolean {
+  const t = String(text || "").trim();
+  if (!t) return false;
+  const words = t.split(/\s+/).filter(Boolean);
+  if (words.length >= 32) return true;
+  const enthusiastic =
+    /\b(?:love|obsessed|can'?t wait|cannot wait|dying to|must try|we have to|i(?:'?m| am) into|we(?:'?re| are) into)\b/i.test(
+      t,
+    );
+  const topic =
+    /\b(?:tapas|food|wine|nightlife|museum|hike|beach|restaurant|bar|concert|market|wine bars?)\b/i.test(
+      t,
+    );
+  if (enthusiastic && topic && words.length >= 12) return true;
+  if (words.length >= 20 && (t.match(/,/g) || []).length >= 2) return true;
+  return false;
+}
+
+/** True when a voice reply is a group-specific AHA synthesis, not a follow-up question. */
+export function looksLikeAhaSynthesis(reply?: string | null): boolean {
+  const t = String(reply || "").trim();
+  if (t.length < 20) return false;
+  if (
+    /\?/.test(t) &&
+    !/\b(?:want me to build|shall i build|want me to lock|should i build)\b/i.test(t)
+  ) {
+    return false;
+  }
+  return /\b(?:i know what you need|want me to build|here(?:'?s| is) (?:the|your) trip|based around|food-led|shared villa)\b/i.test(
+    t,
+  );
 }
 
 /** Core juice still missing from the profile (priority order). */
@@ -642,15 +696,17 @@ export function shouldSoftPropose(input: {
   userText?: string;
   refiningAreas?: boolean;
   messages?: IntakeChatMessageLike[];
+  /** Voice model signaled the AHA moment this turn. */
+  voiceAha?: boolean;
 }): boolean {
-  if (!hasCloserEssentials(input.profile)) return false;
   if (input.refiningAreas) return false;
-  // Never soft-propose from the first couple of messages - gather real context first.
-  if (input.userTurnCount < SOFT_PROPOSE_MIN_USER_TURNS) return false;
-  const messages = input.messages || [];
-  if (hasEnoughCuratedJuice(input.profile, messages)) return true;
-  // Soft path: people understanding + dest/dates even if spending/schedule estimated.
-  return hasSoftProposeBasics(input.profile, messages);
+  if (signalsExcitedExpansion(input.userText)) return false;
+  // Floor: destination, rough dates, real group understanding, min turns.
+  // Missing spending / schedule / goals must not block AHA.
+  if (!hasAhaFloor(input.profile, input.userTurnCount)) return false;
+  if (input.voiceAha) return true;
+  // Local / heuristic path (no voice aha flag): same floor is enough.
+  return true;
 }
 
 /**
@@ -671,11 +727,21 @@ export function shouldForceClose(input: {
 }): boolean {
   if (!hasCloserEssentials(input.profile)) return false;
   if (input.forceApproval) return true;
-  if (signalsTakeTheLead(input.userText || "")) {
-    // User is in control, but still need basics + real crew/rooming understanding.
-    return hasEnoughCuratedJuice(input.profile, input.messages || []);
+  if (signalsTakeTheLead(input.userText || "") || userSignalsBuildChip(input.userText || "")) {
+    // After AHA, confirm must proceed with dest + dates + group understanding.
+    // Full basics checklist (spending/schedule/goals) must not block.
+    return (
+      hasDestination(input.profile) &&
+      hasRoughDates(input.profile) &&
+      hasGroupDynamics(input.profile)
+    );
   }
   return false;
+}
+
+/** "Build my Madrid trip" / "Build my Malasaña trip" from the AHA chips. */
+export function userSignalsBuildChip(text: string): boolean {
+  return /\bbuild my .{1,40} trip\b/i.test(text.trim());
 }
 
 /**
@@ -734,7 +800,7 @@ export function buildSoftProposeMessage(profile: TripProfile): string {
 }
 
 const TAKE_THE_LEAD =
-  /\b(you take the lead|take the lead|build my trip|build it|lock it in|got it,? create|create (?:my )?trip|ship it|do it|let'?s (?:go|build|do it|dive in)|dive in|perfect,? build|i think i(?:'?ve| have) (?:got )?(?:enough|a good))\b/i;
+  /\b(you take the lead|take the lead|build my (?:[\wÀ-ÿ'&.\-]+\s+){0,4}trip|build my trip|build it|lock it in|got it,? create|create (?:my )?trip|ship it|do it|let'?s (?:go|build|do it|dive in)|dive in|perfect,? build|i think i(?:'?ve| have) (?:got )?(?:enough|a good))\b/i;
 
 const MICRO_LOGISTICS_BAN =
   /\b(cab|taxi|uber|lyft|ride[- ]?share|car service|same[- ]night transition|dedicated night|transfer between|lapa vs zona|bloco[- ]to[- ]club)\b/i;

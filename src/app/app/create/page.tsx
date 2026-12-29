@@ -110,6 +110,7 @@ export default function CreateTripPage() {
   const draftUiRestored = useRef(false);
   const authResumeHandled = useRef(false);
   const createInFlight = useRef(false);
+  const savedTripSlug = useRef<string | null>(null);
   const turnInFlight = useRef(false);
   const failedTurn = useRef<{
     messages: TravisChatThreadMessage[];
@@ -142,7 +143,7 @@ export default function CreateTripPage() {
   /** Name first, then login (if needed), then create. Never skip the trip gate. */
   function enterTripGate(activeBrief: TripBrief) {
     setBrief(activeBrief);
-    persistDraft("create_trip", { brief: activeBrief });
+    persistDraft("create_trip", { brief: activeBrief, reachedBrief: true });
     // Always ask for Captain name once per create flow (session name only prefills).
     if (!captainName.trim()) {
       setBeat(0);
@@ -180,6 +181,7 @@ export default function CreateTripPage() {
       profile?: TripProfile;
       brief?: TripBrief | null;
       captainName?: string;
+      reachedBrief?: boolean;
     },
   ) {
     savePendingCreateDraft(
@@ -191,6 +193,11 @@ export default function CreateTripPage() {
         chipSuggestions,
         captainName: overrides?.captainName ?? captainName,
         resumeAction,
+        reachedBrief:
+          overrides?.reachedBrief ??
+          (step === "brief" ||
+            step === "name_gate" ||
+            step === "login_gate"),
       }),
     );
   }
@@ -251,11 +258,12 @@ export default function CreateTripPage() {
       }
 
       // Cache conversation + profile/brief so a quit before login can resume.
-      // Cleared only after the trip is attributed; no provider fetches here.
-      persistDraft(showBrief ? "create_trip" : "continue_chat", {
+      // resumeAction stays continue_chat until the traveler approves the card.
+      persistDraft("continue_chat", {
         messages: [...nextMessages, assistantMsg],
         profile: turn.profile,
-        brief: turn.tripBrief ?? null,
+        brief: showBrief ? turn.tripBrief ?? null : null,
+        reachedBrief: showBrief,
       });
     } catch (err) {
       console.error("[create] intake turn failed:", err);
@@ -359,6 +367,7 @@ export default function CreateTripPage() {
       persistDraft("create_trip", {
         brief: activeBrief,
         captainName: displayName,
+        reachedBrief: true,
       });
       setBeat(0);
       setStep("login_gate");
@@ -382,63 +391,69 @@ export default function CreateTripPage() {
         destination.split(",")[0]!.trim() ||
         "Trip";
 
-      // 1) Persist brief/card to the real Captain account immediately (no providers).
-      const briefRes = await fetch("/api/trips", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title,
-          name: title,
-          destination,
-          startDate: activeBrief.startDate || null,
-          endDate: activeBrief.endDate || null,
-          currency: activeBrief.currency || "USD",
-          travelers: activeBrief.travelerCount || 1,
-          displayName,
-          status: "draft",
-          metadata: {
-            intakeProfile: activeBrief.profile,
-            tripBrief: activeBrief,
-            itinerarySlots: itinerarySeed.slots,
-            travelerCount: activeBrief.travelerCount,
-            source: "intake-chat",
-            captainName: displayName,
-            briefOnly: true,
-          },
-          exploreItems: itinerarySeed.exploreItems,
-        }),
-      });
-      const briefJson = (await briefRes.json().catch(() => ({}))) as {
-        ok?: boolean;
-        trip?: { id?: string; slug?: string; shareCode?: string };
-        shareCode?: string;
-        error?: string;
-        requiresAuth?: boolean;
-        code?: string;
-      };
-
-      if (briefRes.status === 401 || briefJson.requiresAuth) {
-        persistDraft("create_trip", {
-          brief: activeBrief,
-          captainName: displayName,
+      let slug = savedTripSlug.current;
+      if (!slug) {
+        // 1) Persist brief/card to the real Captain account immediately (no providers).
+        const briefRes = await fetch("/api/trips", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            name: title,
+            destination,
+            startDate: activeBrief.startDate || null,
+            endDate: activeBrief.endDate || null,
+            currency: activeBrief.currency || "USD",
+            travelers: activeBrief.travelerCount || 1,
+            displayName,
+            status: "draft",
+            metadata: {
+              intakeProfile: activeBrief.profile,
+              tripBrief: activeBrief,
+              itinerarySlots: itinerarySeed.slots,
+              travelerCount: activeBrief.travelerCount,
+              source: "intake-chat",
+              captainName: displayName,
+              briefOnly: true,
+            },
+            exploreItems: itinerarySeed.exploreItems,
+          }),
         });
-        setBeat(0);
-        setStep("login_gate");
-        return;
+        const briefJson = (await briefRes.json().catch(() => ({}))) as {
+          ok?: boolean;
+          trip?: { id?: string; slug?: string; shareCode?: string };
+          shareCode?: string;
+          error?: string;
+          requiresAuth?: boolean;
+          code?: string;
+        };
+
+        if (briefRes.status === 401 || briefJson.requiresAuth) {
+          persistDraft("create_trip", {
+            brief: activeBrief,
+            captainName: displayName,
+            reachedBrief: true,
+          });
+          setBeat(0);
+          setStep("login_gate");
+          return;
+        }
+
+        if (!briefRes.ok || !briefJson.ok || !briefJson.trip) {
+          throw new Error(briefJson.error || "Could not save your trip yet.");
+        }
+
+        slug =
+          briefJson.shareCode ||
+          briefJson.trip.shareCode ||
+          briefJson.trip.slug ||
+          null;
+        if (!slug) throw new Error("Trip saved but missing share code.");
+        savedTripSlug.current = slug;
+
+        // Brief is attributed; clear pending draft so abandon still leaves My Trips.
+        clearPendingCreateDraft();
       }
-
-      if (!briefRes.ok || !briefJson.ok || !briefJson.trip) {
-        throw new Error(briefJson.error || "Could not save your trip yet.");
-      }
-
-      const slug =
-        briefJson.shareCode ||
-        briefJson.trip.shareCode ||
-        briefJson.trip.slug;
-      if (!slug) throw new Error("Trip saved but missing share code.");
-
-      // Brief is attributed; clear pending draft so abandon still leaves My Trips.
-      clearPendingCreateDraft();
 
       // 2) Provider search only after auth + brief persist.
       const searchMessage = tripBriefToSearchMessage(activeBrief);
@@ -460,25 +475,40 @@ export default function CreateTripPage() {
       };
 
       if (planRes.status === 401 || planJson.requiresAuth) {
+        persistDraft("create_trip", {
+          brief: activeBrief,
+          captainName: displayName,
+          reachedBrief: true,
+        });
         setBeat(0);
         setStep("login_gate");
         return;
       }
 
-      if (
-        planRes.status === 402 ||
-        planRes.status === 429 ||
-        planJson.code === ANON_CREDIT_LIMIT_CODE
-      ) {
+      if (planRes.status === 429) {
+        throw new Error(
+          planJson.error ||
+            planJson.message ||
+            "Search is rate limited. Try again in a moment.",
+        );
+      }
+
+      if (planRes.status === 402 || planJson.code === ANON_CREDIT_LIMIT_CODE) {
         setCreditGated(true);
         setStep("login_gate");
         return;
       }
 
       if (!planRes.ok || !planJson.ok || !planJson.plan || !planJson.recommendations) {
-        // Brief trip already exists; open it even if search failed.
-        window.location.assign(`/t/${encodeURIComponent(slug)}`);
-        return;
+        const missing = Array.isArray(planJson.missingFields)
+          ? planJson.missingFields.join(", ")
+          : "";
+        throw new Error(
+          planJson.error ||
+            (missing
+              ? `Still need: ${missing}`
+              : "Travis could not search that trip yet."),
+        );
       }
 
       const snapshot: TripPlanSnapshot = {
@@ -490,7 +520,7 @@ export default function CreateTripPage() {
       const { plan } = snapshot;
 
       // 3) Hydrate the saved trip with live inventory (single search pass).
-      await fetch(`/api/trips/${encodeURIComponent(slug)}`, {
+      const patchRes = await fetch(`/api/trips/${encodeURIComponent(slug)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -506,7 +536,16 @@ export default function CreateTripPage() {
           dateMatrix: snapshot.dateMatrix,
           advocacyHighlights: snapshot.advocacyHighlights,
         }),
-      }).catch(() => null);
+      });
+      const patchJson = (await patchRes.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!patchRes.ok || patchJson.ok === false) {
+        throw new Error(
+          patchJson.error || "Could not load live inventory onto your trip.",
+        );
+      }
 
       window.location.assign(`/t/${encodeURIComponent(slug)}`);
     } catch (err) {
@@ -557,7 +596,7 @@ export default function CreateTripPage() {
       if (!resume) return;
       draftUiRestored.current = true;
       applyDraftToUi(resume.draft);
-      if (resume.draft.brief) {
+      if (resume.draft.reachedBrief && resume.draft.brief) {
         setStep("brief");
       } else if (resume.draft.messages.length > 0) {
         setStep("chat");
@@ -587,7 +626,7 @@ export default function CreateTripPage() {
       return;
     }
 
-    if (resume.draft.brief) {
+    if (resume.draft.reachedBrief && resume.draft.brief) {
       setStep("brief");
     } else if (resume.draft.messages.length > 0) {
       setStep("chat");
@@ -772,7 +811,10 @@ export default function CreateTripPage() {
             initialName={captainName || sessionNamePrefill()}
             onSubmit={(name) => {
               setCaptainName(name);
-              persistDraft("create_trip", { captainName: name });
+              persistDraft("create_trip", {
+                captainName: name,
+                reachedBrief: true,
+              });
               if (!isAuthenticated) {
                 setBeat(0);
                 setStep("login_gate");
@@ -804,7 +846,10 @@ export default function CreateTripPage() {
                 setStep("name_gate");
                 return;
               }
-              persistDraft("create_trip", { captainName: name });
+              persistDraft("create_trip", {
+                captainName: name,
+                reachedBrief: true,
+              });
               // Fetches start only now (brief persist, then one provider search).
               void finishCreateTrip(brief, name);
             }}

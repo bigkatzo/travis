@@ -22,6 +22,7 @@ import {
   hasCloserEssentials,
   hasEnoughCuratedJuice,
   hasGroupDynamics,
+  looksLikeAhaSynthesis,
   isBadSuggestionChip,
   missingCoreJuice,
   prioritizeJuiceAsks,
@@ -2400,6 +2401,7 @@ function applyHardClose(input: {
   last: string;
   assistantMessage?: string;
   suggestions?: string[];
+  voiceAha?: boolean;
 }): {
   readyToBuild: boolean;
   readyForApproval: boolean;
@@ -2428,6 +2430,7 @@ function applyHardClose(input: {
     (Boolean(input.request.forceApproval) &&
       hasCloserEssentials(input.profile));
 
+  const voiceAha = Boolean(input.voiceAha);
   const softPropose =
     !readyToBuild &&
     shouldSoftPropose({
@@ -2436,6 +2439,7 @@ function applyHardClose(input: {
       userText: input.last,
       refiningAreas: refiningAreas && !takeLead,
       messages: input.request.messages,
+      voiceAha,
     });
 
   if (!readyToBuild) {
@@ -2444,11 +2448,17 @@ function applyHardClose(input: {
       input.request.messages,
     );
     const llmReply = input.assistantMessage?.trim() || "";
-
-    if (softPropose) {
-      // Prefer the voice LLM's own AHA synthesis when it already landed.
-      const propose =
+    const synthesisReady =
+      looksLikeAhaSynthesis(llmReply) ||
+      (voiceAha &&
         llmReply.length > 20 &&
+        !/\?\s*$/.test(llmReply));
+
+    // Trip card only when we have an actual AHA synthesis.
+    // Voice aha + floor, or local synthesis after the floor. Never a follow-up question.
+    if (softPropose && (synthesisReady || !input.assistantMessage)) {
+      const propose =
+        synthesisReady &&
         !/budget-af|smart saver|luxury only|flying from nyc|ski weekend/i.test(
           llmReply,
         )
@@ -3247,7 +3257,11 @@ async function runParallelIntakeRoles(
     }),
     runVoiceRole({
       messages: request.messages,
-      prior,
+      prior: mergeTripProfile(prior, localEarly),
+      gatheringGoals: missingCoreJuice(
+        mergeTripProfile(prior, localEarly),
+        request.messages,
+      ),
       deadlineAt,
     }),
     shapingPromise,
@@ -3429,6 +3443,7 @@ async function runParallelIntakeRoles(
     last,
     assistantMessage: voice?.reply,
     suggestions: voice?.suggestions,
+    voiceAha: Boolean(voice?.aha),
   });
   profile = closed.profile;
   patch = closed.patch;
