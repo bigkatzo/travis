@@ -72,6 +72,17 @@ describe("TripQueryDraft / TripQueryPlan validation", () => {
     expect(plan.dates.matrix.length).toBeLessThanOrEqual(5);
     expect(plan.party.rooms.length).toBe(5);
   });
+
+  it("parses preferred area, wedding vibe, and villa stay into the draft", () => {
+    const draft = heuristicDraftFromMessage(
+      "7 friends from Tel Aviv to Madrid for a wedding late May 2027, 2027-05-24 to 2027-05-31, shared villa, preferred area Malasaña, locked anchors: Wedding ceremony (2027-05-30 18:30) at Castillo; wish list: flamenco show; tapas crawl, USD",
+    );
+    expect(draft.neighborhoods?.[0]?.toLowerCase()).toMatch(/malasa/);
+    expect(draft.vibe.join(" ").toLowerCase()).toMatch(/wedding/);
+    expect(draft.vibe.join(" ").toLowerCase()).toMatch(/villa/);
+    expect(draft.lockedAnchors?.[0]?.title).toMatch(/Wedding/i);
+    expect(draft.wishList?.some((w) => /flamenco/i.test(w.title))).toBe(true);
+  });
 });
 
 describe("expandDateMatrix", () => {

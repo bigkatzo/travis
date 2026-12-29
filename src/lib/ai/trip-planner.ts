@@ -700,12 +700,16 @@ function stayLocationScore(
   }
   // ~1km => 0.75, ~3km => 0.5, far => approaches 0.
   const score = 1 / (1 + bestKm / 3);
-  const reason =
-    bestLabel && bestKm < 8
-      ? bestLabel === "trip center"
-        ? "near the trip center"
-        : `near ${bestLabel}`
-      : undefined;
+  let reason: string | undefined;
+  if (Number.isFinite(bestKm)) {
+    if (bestLabel === "trip center") {
+      reason = bestKm < 5 ? "near the trip center" : "closer to the trip center";
+    } else if (bestLabel) {
+      reason = bestKm < 8 ? `near ${bestLabel}` : `closer to ${bestLabel}`;
+    } else if (bestKm < 5) {
+      reason = "near the group base";
+    }
+  }
   return { score, reason, km: bestKm };
 }
 
@@ -1638,6 +1642,17 @@ export function heuristicDraftFromMessage(
   const friendRecs = extractUserRecommendations(message);
   const lockedAnchors = parseLockedAnchorsFromMessage(message);
   const wishList = parseWishListFromMessage(message);
+  const preferredArea = parsePreferredAreaFromMessage(message);
+  const vibe: string[] = [];
+  if (/walkable/i.test(message)) vibe.push("walkable");
+  if (/\bwedding\b/i.test(message)) vibe.push("wedding");
+  if (/shared\s+villa|villa under one roof|one roof|group villa/i.test(message)) {
+    vibe.push("shared_villa");
+  }
+  if (/smart saver|budget|midrange|luxury/i.test(message)) {
+    const spend = message.match(/\b(smart saver|budget|midrange|luxury)\b/i)?.[1];
+    if (spend) vibe.push(spend.toLowerCase());
+  }
 
   const resolvedSolos =
     couples > 0 || shared > 0
@@ -1662,12 +1677,32 @@ export function heuristicDraftFromMessage(
     refundablePreference: /free cancellation|refundable/i.test(message)
       ? "prefer"
       : "prefer",
-    vibe: /walkable/i.test(message) ? ["walkable"] : [],
+    neighborhoods: preferredArea ? [preferredArea] : [],
+    vibe,
     userRecommendations: friendRecs,
     lockedAnchors,
     wishList,
     clarifyingQuestion: null,
   });
+}
+
+/** Parse "preferred area Malasaña" / "around Chamberí" from search messages. */
+function parsePreferredAreaFromMessage(message: string): string | null {
+  const preferred = message.match(
+    /\bpreferred area\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+(?:&|[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*)){0,4})/i,
+  );
+  if (preferred?.[1]) {
+    return preferred[1].trim().replace(/[.,!;:]+$/g, "");
+  }
+  const around = message.match(
+    /\b(?:around|near|based in|base in|stay(?:ing)? in)\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+(?:&|[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*)){0,3})/i,
+  );
+  if (around?.[1]) {
+    const label = around[1].trim().replace(/[.,!;:]+$/g, "");
+    // Skip date-ish / generic tokens.
+    if (!/^(May|June|July|Tel|late|USD|EUR|the)\b/i.test(label)) return label;
+  }
+  return null;
 }
 
 /** Parse "locked anchors: Ceremony (2027-06-15 16:00) at Venue; …" from search messages. */

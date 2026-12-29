@@ -222,18 +222,35 @@ export function buildStayRankContext(plan: TripQueryPlan): StayRankContext {
       latitude: a.latitude,
       longitude: a.longitude,
     }));
-  for (const anchor of plan.activities?.lockedAnchors || []) {
-    // Anchors without coords still feed preferred-area text via title/location.
-    void anchor;
-  }
+  const lockedLabels = (plan.activities?.lockedAnchors || [])
+    .map((a) => a.location || a.title)
+    .map((s) => String(s || "").trim())
+    .filter(Boolean);
+  const preferredNeighborhoods = [
+    ...(plan.stays.neighborhoods || []),
+    ...lockedLabels.filter((label) =>
+      /malasa|chamber|chueca|retiro|salon|centro|ipanema|leblon|poblado|chiado/i.test(
+        label,
+      ),
+    ),
+  ];
+  const hay = [...(plan.vibe || []), ...(plan.activities?.interests || [])]
+    .join(" ")
+    .toLowerCase();
+  const stayDynamic = /shared[_\s-]?villa|villa|one roof|under one roof/.test(hay)
+    ? "shared_villa"
+    : /boutique|private rooms?/.test(hay)
+      ? "boutique_rooms"
+      : undefined;
   return {
-    preferredNeighborhoods: plan.stays.neighborhoods || [],
-    preferredAreaLabel: plan.stays.neighborhoods?.[0],
+    preferredNeighborhoods,
+    preferredAreaLabel: preferredNeighborhoods[0],
     locationAnchors,
     tripCenter,
     userRecommendations: plan.activities?.userRecommendations || [],
     archetype,
     stayStrategy: playbook?.stayStrategy,
+    stayDynamic,
     roomsNeeded: plan.party.rooms?.length || 1,
     travelers: plan.party.travelers,
     couples: plan.party.couples,
@@ -242,7 +259,11 @@ export function buildStayRankContext(plan: TripQueryPlan): StayRankContext {
 }
 
 function inferArchetypeFromPlan(plan: TripQueryPlan): TripArchetype | undefined {
-  const hay = [...(plan.vibe || []), ...(plan.activities?.interests || [])]
+  const hay = [
+    ...(plan.vibe || []),
+    ...(plan.activities?.interests || []),
+    ...(plan.activities?.lockedAnchors || []).map((a) => a.title),
+  ]
     .join(" ")
     .toLowerCase();
   if (/ski|apres|powder/.test(hay)) return "ski";
@@ -253,6 +274,9 @@ function inferArchetypeFromPlan(plan: TripQueryPlan): TripArchetype | undefined 
   if (/hike|adventure|trek|surf/.test(hay)) return "adventure";
   if (/food|culinary|wine|design|museum/.test(hay)) return "food_culture";
   if (/solo/.test(hay)) return "solo";
+  // Wedding guest crews usually want friends-weekend / couples lodging, not honeymoon.
+  if (/wedding/.test(hay) && (plan.party.couples || 0) >= 1) return "friends_couples";
+  if (/wedding/.test(hay) && (plan.party.travelers || 0) >= 3) return "friends_weekend";
   if ((plan.party.couples || 0) >= 2) return "friends_couples";
   if ((plan.party.travelers || 0) >= 3) return "friends_weekend";
   return undefined;

@@ -714,11 +714,16 @@ export function extractPreferredAreaFromText(
   if (goWith?.[1]) return cleanAreaLabel(goWith[1]);
 
   // Well-known area names that show up alone or with light confirm language.
+  const preferred = raw.match(
+    /\bpreferred area\s+([A-ZÀ-Ü][\wÀ-ÿ'&.\-]*(?:\s+(?:&|[A-ZÀ-Ü0-9][\wÀ-ÿ'&.\-]*)){0,4})/i,
+  );
+  if (preferred?.[1]) return cleanAreaLabel(preferred[1]);
+
   const known =
     raw.match(
-      /\b(Ipanema(?:\s*&\s*Leblon)?|Leblon|Copacabana|Santa Teresa|Lapa|Laureles|El Poblado|Provenza|Downtown Aspen|Ajax(?:\s*\/\s*Aspen Mountain)?|Snowmass|West End|East Aspen|Chiado|Baixa|Pr[ií]ncipe Real)\b/i,
+      /\b(Malasa[nñ]a|Chamber[ií]|Chueca|Retiro|Ipanema(?:\s*&\s*Leblon)?|Leblon|Copacabana|Santa Teresa|Lapa|Laureles|El Poblado|Provenza|Downtown Aspen|Ajax(?:\s*\/\s*Aspen Mountain)?|Snowmass|West End|East Aspen|Chiado|Baixa|Pr[ií]ncipe Real)\b/i,
     )?.[1];
-  if (known && signalsNeighborhoodOrStayConfirm(raw)) {
+  if (known && (signalsNeighborhoodOrStayConfirm(raw) || /\bpreferred area\b/i.test(raw))) {
     return cleanAreaLabel(known);
   }
   return null;
