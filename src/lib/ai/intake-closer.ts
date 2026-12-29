@@ -373,14 +373,14 @@ export function signalsExcitedExpansion(text?: string | null): boolean {
 /** True when a voice reply is a group-specific AHA synthesis, not a follow-up question. */
 export function looksLikeAhaSynthesis(reply?: string | null): boolean {
   const t = String(reply || "").trim();
-  if (t.length < 20) return false;
+  if (t.length < 40) return false;
   if (
     /\?/.test(t) &&
     !/\b(?:want me to build|shall i build|want me to lock|should i build)\b/i.test(t)
   ) {
     return false;
   }
-  return /\b(?:i know what you need|want me to build|here(?:'?s| is) (?:the|your) trip|based around|food-led|shared villa)\b/i.test(
+  return /\b(?:i know what you need|want me to build|shall i build|should i build|i can (?:definitely )?build|here(?:'?s| is) (?:the|your) trip)\b/i.test(
     t,
   );
 }

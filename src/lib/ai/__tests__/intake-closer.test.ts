@@ -12,6 +12,7 @@ import {
   extractPreferredAreaFromText,
   hasTripLength,
   isPlausiblePreferredArea,
+  looksLikeAhaSynthesis,
   missingCoreJuice,
   userStatedTripSpan,
   shouldForceClose,
@@ -304,6 +305,24 @@ describe("intake closer state machine", () => {
     expect(closerSuggestionChips(false, madridStay, { softPropose: true })).toEqual(
       ["Let's dive in", "Build my Madrid trip", "Refine the stay"],
     );
+  });
+
+  it("treats only a real build offer as an AHA synthesis", () => {
+    expect(
+      looksLikeAhaSynthesis(
+        "I love that: food as the anchor. I'll make sure those tapas crawls and long Sunday lunches are epic.",
+      ),
+    ).toBe(false);
+    expect(
+      looksLikeAhaSynthesis(
+        "Okay, I know what you need: seven for Madrid, wedding with you and Maya, food-led long weekend. Want me to build it?",
+      ),
+    ).toBe(true);
+    expect(
+      looksLikeAhaSynthesis(
+        "Thursday to Monday in Madrid around the wedding. I can definitely build this.",
+      ),
+    ).toBe(true);
   });
 
   it("returns no field chips mid-conversation (LLM / geo only)", () => {

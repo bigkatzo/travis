@@ -2480,14 +2480,10 @@ function applyHardClose(input: {
       input.request.messages,
     );
     const llmReply = input.assistantMessage?.trim() || "";
-    const synthesisReady =
-      looksLikeAhaSynthesis(llmReply) ||
-      (voiceAha &&
-        llmReply.length > 20 &&
-        !/\?\s*$/.test(llmReply));
+    const synthesisReady = looksLikeAhaSynthesis(llmReply);
 
-    // Trip card only when we have an actual AHA synthesis.
-    // Voice aha + floor, or local synthesis after the floor. Never a follow-up question.
+    // Trip card only when the voice reply is an actual AHA synthesis.
+    // A voice aha flag alone is not enough. Never a follow-up question.
     if (softPropose && (synthesisReady || !input.assistantMessage)) {
       const propose =
         synthesisReady &&
