@@ -16,13 +16,13 @@ import {
   buildCoreJuiceAskMessage,
   buildSoftProposeMessage,
   closerSuggestionChips,
-  coreJuiceSuggestionChips,
   countUserTurns,
   enforceFirstPersonVoice,
   extractPreferredAreaFromText,
   hasCloserEssentials,
   hasEnoughCuratedJuice,
   hasGroupDynamics,
+  looksLikeAhaSynthesis,
   isBadSuggestionChip,
   missingCoreJuice,
   prioritizeJuiceAsks,
@@ -2401,6 +2401,7 @@ function applyHardClose(input: {
   last: string;
   assistantMessage?: string;
   suggestions?: string[];
+  voiceAha?: boolean;
 }): {
   readyToBuild: boolean;
   readyForApproval: boolean;
@@ -2429,6 +2430,7 @@ function applyHardClose(input: {
     (Boolean(input.request.forceApproval) &&
       hasCloserEssentials(input.profile));
 
+  const voiceAha = Boolean(input.voiceAha);
   const softPropose =
     !readyToBuild &&
     shouldSoftPropose({
@@ -2437,6 +2439,7 @@ function applyHardClose(input: {
       userText: input.last,
       refiningAreas: refiningAreas && !takeLead,
       messages: input.request.messages,
+      voiceAha,
     });
 
   if (!readyToBuild) {
@@ -2444,19 +2447,21 @@ function applyHardClose(input: {
       input.profile,
       input.request.messages,
     );
-    // Even if they try to rush ("build it"), keep digging into people first.
-    const askJuice =
-      hasCloserEssentials(input.profile) &&
-      (!hasEnoughCuratedJuice(input.profile, input.request.messages) ||
-        !hasGroupDynamics(input.profile)) &&
-      juiceMissing.length > 0;
+    const llmReply = input.assistantMessage?.trim() || "";
+    const synthesisReady =
+      looksLikeAhaSynthesis(llmReply) ||
+      (voiceAha &&
+        llmReply.length > 20 &&
+        !/\?\s*$/.test(llmReply));
 
-    if (softPropose) {
-      const llmReply = input.assistantMessage?.trim();
+    // Trip card only when we have an actual AHA synthesis.
+    // Voice aha + floor, or local synthesis after the floor. Never a follow-up question.
+    if (softPropose && (synthesisReady || !input.assistantMessage)) {
       const propose =
-        llmReply &&
-        /dive in|good read|build|tweak|trip card|lock/i.test(llmReply) &&
-        llmReply.length > 12
+        synthesisReady &&
+        !/budget-af|smart saver|luxury only|flying from nyc|ski weekend/i.test(
+          llmReply,
+        )
           ? llmReply
           : buildSoftProposeMessage(input.profile);
       return {
@@ -2473,19 +2478,22 @@ function applyHardClose(input: {
       };
     }
 
+    // Voice LLM drives the turn. Never replace it with canned juice templates.
+    // Local fallback only when there is no model reply.
+    const fallbackAsk =
+      juiceMissing.length > 0
+        ? buildCoreJuiceAskMessage(input.profile, juiceMissing)
+        : "What else should I know about this crew?";
     return {
       readyToBuild: false,
       readyForApproval: false,
       assistantMessage: humanizeTravisReply(
-        askJuice
-          ? buildCoreJuiceAskMessage(input.profile, juiceMissing)
-          : input.assistantMessage ||
-              "What else should I lock before I build this?",
+        llmReply.length > 8 ? llmReply : fallbackAsk,
       ),
       suggestions: sanitizeSuggestionChips(
-        askJuice
-          ? coreJuiceSuggestionChips(juiceMissing)
-          : input.suggestions || closerSuggestionChips(false),
+        input.suggestions?.length
+          ? input.suggestions
+          : closerSuggestionChips(false, input.profile),
         input.profile,
       ),
       tripBrief: hasCloserEssentials(input.profile)
@@ -2800,30 +2808,32 @@ function extractJsonObject(text: string): unknown | null {
 
 function buildIntakePrompt(request: IntakeChatRequest, prior: TripProfile): string {
   const userTurnCount = countUserTurns(request.messages);
+  const gatheringGoals = missingCoreJuice(prior, request.messages);
   return JSON.stringify({
     messages: request.messages,
     profile: prior,
     forceApproval: Boolean(request.forceApproval),
     userTurnCount,
+    /** Background goals to learn eventually. NOT a script or questionnaire. */
+    gatheringGoals,
     notes: [
-      "Great conversationalist + closer: react (hype/opinion), listen, INFER from archetypes, ask warm curious follow-ups that open people up. Never a checklist. Never pushy. Never just say yes and move on.",
-      "Style: 'Seven, love it. Who's the crew? Bachelor party, birthday, just the boys?' Dig into people/occasion/tastes before logistics. Soft assumptions they can correct.",
-      "HARD BAN: Understood / Got it / Noted / Sounds great / immediately brings X to mind / is an incredible experience / classic Carnival night / vibrant / diverse experiences / offers something for everyone / whether you're looking for. Never echo the user.",
-      "Carnival in February with the boys => Rio. Ski season, wedding logistics: lock facts into concrete dates and places without stiff filler.",
-      "HARD BAN micro-logistics A-or-B: never ask cabs vs car service, same-night transitions vs dedicated nights, or Lapa vs Zona Sul as a binary.",
-      "Required before curated suggestions: basics + real people/group understanding (who, occasion, rooming). Never jump from first messages into planning.",
-      `Soft-propose only after enough juice and >=3 user turns (current userTurnCount=${userTurnCount}). readyToBuild only on explicit confirm + people understanding.`,
-      "When juice is ready, soft-propose with 'Ok, I think I've got a good read… Let's dive in' energy; readyToBuild stays false until they confirm.",
+      "You drive the conversation like a person. Extract everything the latest user message already implies. NEVER re-ask known facts.",
+      "gatheringGoals are background context only: learn them naturally over turns. Do NOT dump them as a form, chip wall, or Budget-af / Smart saver / Luxury only script.",
+      "Pick up the user's actual words. Ask ONE natural follow-up. If they get excited about a topic (food, nightlife, a place), go deeper on THAT before moving on.",
+      "Move to the next missing goal only when the current topic is covered or they give a short answer / change subject.",
+      "Style: 'Seven, love it. Who's the crew?' Dig into people before logistics. Soft assumptions they can correct.",
+      "HARD BAN: Understood / Got it / Noted / Sounds great / immediately brings X to mind / is an incredible experience / vibrant / diverse experiences / offers something for everyone / whether you're looking for. Never echo the user.",
+      "HARD BAN canned field questions and preset chips: Budget af / Smart saver / Luxury only, Flying from NYC, Ski weekend, Wedding is fixed, generic adventure-or-chill when they already named a vibe.",
+      "HARD BAN micro-logistics A-or-B: never ask cabs vs car service, same-night transitions, or Lapa vs Zona Sul as a binary.",
+      "AHA moment: once the profile is rich (people + dynamics + basics filled or reasonably inferred), synthesize THIS group specifically (who they are, the trip you have in mind, 1-2 concrete details only this chat would know). Offer to build. No generic 'good read on this crew' line. readyToBuild stays false until they confirm.",
+      `Soft-propose only after enough understanding and >=3 user turns (current userTurnCount=${userTurnCount}). Missing logistics alone must never force a form question.`,
+      "If they want you to take the lead, fill soft assumptions and offer the trip card. Still wait for explicit confirm before readyToBuild.",
       "areaGuide for ANY city: 3-4 areas with real lat/lng, vibe, bestFor, stayStyle, photoQuery, plus whatsappPollOptions. Re-show a refined areaGuide when they ask to adjust neighborhoods.",
       "Yearless months must become dates.label with year (February 2027), never bare February.",
-      "NEVER re-ask for destination/group/vibe they already gave.",
-      "Never repeat a question the user skipped or moved past; advance with a soft assumption or close only when juice is ready.",
-      "Keep replies to 1 to 2 short sentences. One or two questions max. Zero long em dashes.",
-      "Return exactly 3 short chips. Prefer Let's dive in / You take the lead / Build my trip only once people understanding exists.",
-      "Once a destination is known, never return Lisbon / Mexico City / somewhere warm chips.",
-      "Never invent couples from a headcount. Never resolve yearless months into past dates.",
-      "Lock friend-named places into userRecommendations; never drop them.",
-      "Zero fake scarcity. Warm curiosity that opens people up is the close. No help-desk filler. No bro-y slang.",
+      "Keep replies to 1 to 2 short sentences. One question max unless a second pulls several facts at once. Zero long em dashes.",
+      "Suggestion chips ONLY when they speed a real binary/ternary choice. Open questions return []. At the AHA moment prefer Let's dive in / Build my trip. Mid-chat often returns zero chips. Geo departure chip is fine when offered by the client.",
+      "Never invent couples from a headcount. Lock friend-named places into userRecommendations.",
+      "Zero fake scarcity. Warm curiosity is the close. No help-desk filler. No bro-y slang.",
     ],
   });
 }
@@ -3247,7 +3257,11 @@ async function runParallelIntakeRoles(
     }),
     runVoiceRole({
       messages: request.messages,
-      prior,
+      prior: mergeTripProfile(prior, localEarly),
+      gatheringGoals: missingCoreJuice(
+        mergeTripProfile(prior, localEarly),
+        request.messages,
+      ),
       deadlineAt,
     }),
     shapingPromise,
@@ -3429,6 +3443,7 @@ async function runParallelIntakeRoles(
     last,
     assistantMessage: voice?.reply,
     suggestions: voice?.suggestions,
+    voiceAha: Boolean(voice?.aha),
   });
   profile = closed.profile;
   patch = closed.patch;

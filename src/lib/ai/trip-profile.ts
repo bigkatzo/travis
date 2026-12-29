@@ -573,7 +573,7 @@ export function isSearchReady(profile: TripProfile): boolean {
 }
 
 const APPROVAL_SIGNAL =
-  /\b(got it|love it|let'?s do it|create it|perfect|sounds good|lock it in|approve|yes,? (?:that'?s|looks) (?:great|perfect|good)|ready|ship it|do it|you take the lead|take the lead|build my trip|build it|let'?s build|let'?s dive in|dive in)\b/i;
+  /\b(got it|love it|let'?s do it|create it|perfect|sounds good|lock it in|approve|yes,? (?:that'?s|looks) (?:great|perfect|good)|ready|ship it|do it|you take the lead|take the lead|build my (?:[\wÀ-ÿ'&.\-]+\s+){0,4}trip|build my trip|build it|let'?s build|let'?s dive in|dive in)\b/i;
 
 export function userSignalsApproval(text: string): boolean {
   return APPROVAL_SIGNAL.test(text.trim());

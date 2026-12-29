@@ -4,9 +4,6 @@ import { isDatabaseConfigured, requireDb } from "@/db";
 import { getAuth, isAuthConfigured } from "@/lib/auth";
 import {
   GUEST_COOKIE_NAME,
-  GUEST_SESSION_TTL_SECONDS,
-  guestCookieOptions,
-  resolveGuestIdentity,
   verifyGuestIdentity,
 } from "@/lib/guest-session";
 import { withRateLimit } from "@/lib/cache/redis";
@@ -132,7 +129,8 @@ export async function GET(request: NextRequest) {
 
 /**
  * POST /api/trips
- * Creates a Postgres trip + captain membership (auth user or travis_guest).
+ * Creates a Postgres trip + captain membership.
+ * Signed-in only: attributes the trip to a real Captain (no anonymous create).
  */
 export async function POST(request: NextRequest) {
   await connection();
@@ -154,33 +152,23 @@ export async function POST(request: NextRequest) {
     return fail(400, "Invalid JSON body");
   }
 
-  const { userId, userName, rawGuest } = await resolveActor(request);
+  const { userId, userName } = await resolveActor(request);
+  if (!userId) {
+    return fail(401, "Sign in to create your trip", {
+      code: "auth_required",
+      requiresAuth: true,
+    });
+  }
   const displayName =
     body.displayName?.trim() ||
     userName ||
-    undefined;
+    "Captain";
 
-  let setGuestCookie: string | null = null;
-  let actor:
-    | { kind: "user"; userId: string; displayName: string }
-    | { kind: "guest"; guestId: string; displayName: string };
-
-  if (userId) {
-    actor = {
-      kind: "user",
-      userId,
-      displayName: displayName || "Captain",
-    };
-  } else {
-    const resolved = resolveGuestIdentity(rawGuest, displayName);
-    // Refresh cookie on create so TTL extends and display name sticks.
-    setGuestCookie = resolved.cookieValue;
-    actor = {
-      kind: "guest",
-      guestId: resolved.identity.guestId,
-      displayName: displayName || resolved.identity.displayName || "Guest",
-    };
-  }
+  const actor: { kind: "user"; userId: string; displayName: string } = {
+    kind: "user",
+    userId,
+    displayName,
+  };
 
   const exploreItems = normalizeExploreItemsBody(
     body.exploreItems ?? body.explore_items,
@@ -252,7 +240,7 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const response = NextResponse.json(
+    return NextResponse.json(
       {
         ok: true,
         configured: true,
@@ -280,15 +268,6 @@ export async function POST(request: NextRequest) {
       },
       { status: 201, headers: HEADERS },
     );
-
-    if (setGuestCookie) {
-      response.cookies.set(
-        GUEST_COOKIE_NAME,
-        setGuestCookie,
-        guestCookieOptions(GUEST_SESSION_TTL_SECONDS),
-      );
-    }
-    return response;
   } catch (error) {
     console.error("[travis/trips/create]", error);
     const message =

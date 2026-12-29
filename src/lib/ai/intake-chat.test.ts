@@ -186,7 +186,7 @@ describe("Tulum with the friends intake turn", () => {
     );
   });
 
-  it("switches chips by beat after vibe is known", async () => {
+  it("drops destination chip walls after vibe is known", async () => {
     const first = await runIntakeChatTurn({
       messages: [{ role: "user", content: "Tulum with the friends" }],
     });
@@ -199,19 +199,12 @@ describe("Tulum with the friends intake turn", () => {
       profile: first.profile,
     });
     expect(second.profile.vibe).toBeTruthy();
-    expect(second.suggestions).toHaveLength(3);
+    // Mid-conversation: no destination walls; chips only for real choices or [].
     expect(second.suggestions.join(" ")).not.toMatch(
       /Lisbon|Mexico City|somewhere warm/i,
     );
-    // "Quiet villa week" fills nights → closer essentials → juice beat
-    // (departure / stay dynamic / headcount) instead of generic dest chips.
-    expect(
-      second.suggestions.some((s) =>
-        /friends|couples|weekend|days|month|just us|flying|cities|flexible|nights|villa|boutique|splurge|late-night|early/i.test(
-          s,
-        ),
-      ),
-    ).toBe(true);
+    expect(second.suggestions.length).toBeLessThanOrEqual(3);
+    expect(second.readyToBuild).toBe(false);
   });
 
   it("includes Mexico City on Tulum origin chips", () => {

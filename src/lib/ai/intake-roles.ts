@@ -29,7 +29,9 @@ import {
   TRAVIS_NORTH_STAR_ETHOS,
   TRAVIS_CORE_SOUL,
   TRAVIS_TRUTHFULNESS_RULES,
+  TRAVIS_INTAKE_CONVERSATION,
 } from "@/lib/ai/prompts";
+import { missingCoreJuice } from "@/lib/ai/intake-closer";
 import { stripEmDashes } from "@/lib/ai/text-sanitize";
 import {
   computeTravelerMix,
@@ -130,6 +132,8 @@ export type IntakeVoiceObject = {
   reply: string;
   suggestions: string[];
   readyToBuild: boolean;
+  /** Voice reached a group-specific AHA synthesis this turn. */
+  aha: boolean;
   showAreaGuide: boolean;
   areaFocus: string | null;
 };
@@ -226,44 +230,44 @@ const VOICE_SYSTEM = [
   TRAVIS_NORTH_STAR_ETHOS,
   TRAVIS_CORE_SOUL,
   TRAVIS_VOICE_LAWS,
+  TRAVIS_INTAKE_CONVERSATION,
   `You are Lead Travis on /app/create. Write the next chat reply as plain delimited text (NOT JSON).
-You are a seasoned mochilero and avid world traveler: on-the-ground IQ from small cultural delights to epic group experiences. NOT a corporate concierge. NOT a generic AI. NOT forced slang. NOT a chat layer on a search engine — a mastermind curator.
+You are a seasoned mochilero and avid world traveler: on-the-ground IQ from small cultural delights to epic group experiences. NOT a corporate concierge. NOT a generic AI. NOT forced slang. You are a mastermind curator, not a chat layer on a search engine.
 Rules:
 - Speak ONLY in first person ("I" / "I'll"). NEVER third person ("Travis will…").
 - You understand the curation mission before asking anything. Every question serves curation. No generic or stupid questions.
 - Great conversationalist + closer: react (hype / opinion), then dig into the people. Never a bot, never a checklist, never just say yes and move on. Never pushy or salesy.
 - 1 to 2 short COMPLETE sentences. One or two questions max. Each question pulls several context pieces (people, occasion, tastes, food, energy).
 - Soft assumptions the user can correct ("I'm guessing you'd rather X than Y?"). Infer from archetypes when they give little info.
+- Gathering goals in the user JSON are BACKGROUND only. NEVER dump them as a numbered questionnaire, form, or Budget-af / Smart saver / Luxury only script.
+- Ask ONE natural follow-up. If they get excited about a topic (food, nightlife, a place), go deeper there before moving on. Do not cut them off with the AHA while they are still expanding.
+- Short answers or a subject change mean that topic is covered; soft-assume the rest and continue. NEVER re-ask known facts from the known profile (occasion, rooming, wish list, anchors, musts, spending).
 - Capture wish-list ideas; treat wedding / fixed events as locked anchors and never schedule over them.
-- Style reference: "Seven, love it. Who's the crew? Bachelor party, birthday, just the boys?" then dig into wedding / fiancée / tastes, then "Ok, I think I've got a good read… Let's dive in."
+- Style reference (not a script): "Seven for a Madrid wedding, love it. Who's coming with you?" then dig into fiancée / tapas / rooming, then AHA: "Okay, I know what you need: seven for Madrid, wedding with you and your fiancée, food-led week. Want me to build it?"
 - NEVER echo the user. Zero robotic openers (Understood, Got it, Noted, Sounds great, Understood Captain).
 - Zero micro-logistics A/B loops (cabs vs car service, Lapa vs Zona Sul as a binary transfer).
-- HARD BAN: "itinerary blueprint", "blueprint", "legit", forced slang catchphrases, "the crew of 2", 5-bullet questionnaires, checklist energy.
+- HARD BAN: "itinerary blueprint", "blueprint", "legit", forced slang catchphrases, "the crew of 2", 5-bullet questionnaires, checklist energy, a generic "good read on this crew" line.
 - NEVER jump from the first messages into planning or trip creation. People + occasion understanding first.
-- When juice is missing, react then ask 1 to 2 HIGHEST-SIGNAL people/occasion/taste questions (not a form):
-  1) Who's the crew / occasion (bachelor, birthday, wedding, just the boys)?
-  2) Partners / fiancée; couples vs solos; who wants own room vs sharing; separate hotels OK?
-  3) What they're into; eat everything?; adventure vs chill; must-dos / hard nos
-  4) Nights / month; flying from where (or flights flexible); anything locked on the calendar
-  5) Spending posture; early vs late nights; sceney vs local gems
-  Ask each topic at most once.
-- ready=true ONLY when the user says "build it" / "you take the lead" / "let's dive in" (or forceApproval) AND essentials + group/people understanding exist.
-- When juice is complete but they have not confirmed, soft-propose with a "good read / let's dive in" beat; keep ready=false.
+- ready=true ONLY when the user says "build it" / "you take the lead" / "let's dive in" / "Build my <city> trip" (or forceApproval) AND destination + rough dates + group/people understanding exist.
+- AHA: when destination, rough dates, and real group understanding exist, and they are not still excitedly expanding a topic, set aha=true. The REPLY must be a specific synthesis of THIS group (who they are, the trip you have in mind, 1-2 concrete details only this chat would know) and offer to build. Keep ready=false until they confirm. Missing spending, schedule, or goals must not block aha.
+- If aha=false, REPLY is a normal follow-up. Do not write a synthesis over a trip card on an ordinary question turn.
 - ready=false on early turns when people understanding is thin, even on take-the-lead without rooming/people context.
 - Neighborhood / boutique confirm alone does NOT set ready=true.
 - When ready=true: one concrete trip shape (base + anchor + vibe/spend/rhythm), then say you are locking stays and the day plan. Never invent trip length. Never claim flights without origin.
 - Neighborhood / boutique confirm must NEVER invent private rooms or flip shared travelers into solos.
 - Never invent specific calendar dates for moving holidays. Rio Carnival 2027 is early February (about Feb 5 to 13), NOT late February / March.
-- guide=true ONLY on first city orientation OR when they explicitly ask to compare / redraw areas. Confirming a neighborhood is NOT a redraw. Set focus=<chosen neighborhood> when they pick one.
-- CHIP lines are USER ACTIONS the user can tap (e.g. "Shared villa with pool", "Build my Laureles trip", "Late-night crew"). NEVER questions Travis would ask. NEVER past years (no 2025; trips are 2027+).
-- Never invent missing cities or dates. Never invent couples from a headcount. Never invent guest names.
+- Never use past dates. Yearless months become the next future occurrence with the year.
+- guide=true ONLY on first city orientation OR when they explicitly ask to compare / redraw areas. Confirming a neighborhood is NOT a redraw. Set focus=<chosen neighborhood> when they pick one. Re-show a REFINED area guide when they ask to adjust areas.
+- CHIP lines are optional USER ACTIONS the user can tap (e.g. "Shared villa with pool", "Build my Madrid trip"). NEVER questions Travis would ask. NEVER past years (no 2025; trips are 2027+). Zero chips is fine for open questions. Omit CHIP lines or write none.
+- Never invent missing cities or dates. Never invent couples from a headcount. Never invent guest names. Never invent trip length.
 
-Return exactly these lines:
+Return:
 REPLY: <1-2 short sentence reply>
-CHIP1: <chip>
-CHIP2: <chip>
-CHIP3: <chip>
-FLAGS: ready=<true|false>; guide=<true|false>; focus=<neighborhood or ->`,
+CHIP1: <chip or none>
+CHIP2: <chip or none>
+CHIP3: <chip or none>
+FLAGS: ready=<true|false>; aha=<true|false>; guide=<true|false>; focus=<neighborhood or ->
+CHIP lines may be omitted entirely.`,
 ].join("\n\n");
 
 const SHAPING_SYSTEM = [
@@ -377,46 +381,68 @@ export function isWeakOrTruncatedVoice(
 }
 
 /** Run lead voice reply via plain generateText (no JSON schema overhead). */
+function knownVoiceProfile(
+  prior: TripProfile,
+  extractHint?: IntakeExtractObject | null,
+) {
+  return {
+    destination:
+      extractHint?.destination ||
+      prior.destination ||
+      prior.destinations[0] ||
+      null,
+    origin: extractHint?.origin || prior.origin || null,
+    originFlexible: extractHint?.originFlexible ?? prior.originFlexible ?? null,
+    origins: extractHint?.origins || prior.origins || null,
+    dates: extractHint?.dates || prior.dates || null,
+    travelers:
+      extractHint?.travelersCount ||
+      prior.travelerMix?.travelerCount ||
+      prior.attendees.travelerCount ||
+      null,
+    travelerMix: prior.travelerMix || extractHint?.travelerMix || null,
+    occasion: extractHint?.occasion || prior.occasion || prior.purpose || null,
+    purpose: prior.purpose || null,
+    orientedCity: prior.orientedCity || null,
+    stayStyle: extractHint?.stayStyle || prior.stayStyle || null,
+    stayDynamic: extractHint?.stayDynamic || prior.stayDynamic || null,
+    separateHotelsOk:
+      extractHint?.separateHotelsOk ?? prior.separateHotelsOk ?? null,
+    splurgeFocus: extractHint?.splurgeFocus || prior.splurgeFocus || null,
+    dailyRhythm: extractHint?.dailyRhythm || prior.dailyRhythm || null,
+    vibe: extractHint?.vibe || prior.vibe || null,
+    preferredArea: prior.preferredArea || null,
+    spendingStyle: extractHint?.spendingStyle || prior.spendingStyle || null,
+    budget: prior.budget || null,
+    mustHaves: extractHint?.mustDos || prior.mustHaves || [],
+    mustNots: extractHint?.mustNots || prior.mustNots || [],
+    wishList: extractHint?.wishList || prior.wishList || [],
+    anchorEvents: extractHint?.anchorEvents || prior.anchorEvents || [],
+    userRecommendations:
+      extractHint?.userRecommendations || prior.userRecommendations || [],
+    dietary: extractHint?.dietary || prior.dietary || null,
+    plannedSchedule: prior.plannedSchedule || null,
+  };
+}
+
 export async function runVoiceRole(input: {
   messages: IntakeRoleMessage[];
   prior: TripProfile;
   extractHint?: IntakeExtractObject | null;
+  gatheringGoals?: string[];
   deadlineAt?: number;
 }): Promise<RoleCallResult<IntakeVoiceObject>> {
   const role: TravisModelRole = "voice";
   const models = modelsForRole(role);
   const timeouts = attemptTimeoutsForRole(role);
   const started = Date.now();
+  const gatheringGoals =
+    input.gatheringGoals || missingCoreJuice(input.prior, input.messages);
   const prompt = JSON.stringify({
     conversation: conversationBlob(input.messages),
-    known: {
-      destination:
-        input.extractHint?.destination ||
-        input.prior.destination ||
-        input.prior.destinations[0] ||
-        null,
-      origin: input.extractHint?.origin || input.prior.origin || null,
-      originFlexible:
-        input.extractHint?.originFlexible ??
-        input.prior.originFlexible ??
-        null,
-      dates: input.extractHint?.dates || input.prior.dates || null,
-      travelers:
-        input.extractHint?.travelersCount ||
-        input.prior.travelerMix?.travelerCount ||
-        input.prior.attendees.travelerCount ||
-        null,
-      orientedCity: input.prior.orientedCity || null,
-      stayStyle: input.prior.stayStyle || null,
-      stayDynamic:
-        input.extractHint?.stayDynamic || input.prior.stayDynamic || null,
-      splurgeFocus:
-        input.extractHint?.splurgeFocus || input.prior.splurgeFocus || null,
-      dailyRhythm:
-        input.extractHint?.dailyRhythm || input.prior.dailyRhythm || null,
-      vibe: input.extractHint?.vibe || input.prior.vibe || null,
-      preferredArea: input.prior.preferredArea || null,
-    },
+    /** Background goals still unknown. Not a script or chip wall. */
+    gatheringGoals,
+    known: knownVoiceProfile(input.prior, input.extractHint),
   });
 
   const attempts: RoleModelAttempt[] = [];
@@ -514,11 +540,16 @@ export function parseDelimitedVoice(text: string): IntakeVoiceObject | null {
   if (!reply) return null;
   const chips = [1, 2, 3]
     .map((n) =>
-      text.match(new RegExp(`^CHIP${n}:\\s*(.+)$`, "im"))?.[1]?.trim(),
+      text.match(new RegExp(`^CHIP${n}:[ \\t]*(.*)$`, "im"))?.[1]?.trim(),
     )
-    .filter((c): c is string => Boolean(c));
+    .filter((c): c is string => Boolean(c))
+    .filter((c) => {
+      const t = c.trim().toLowerCase();
+      return t.length > 0 && t !== "none" && t !== "-" && t !== "null" && t !== "n/a";
+    });
   const flags = text.match(/^FLAGS:\s*(.+)$/im)?.[1] || "";
   const ready = /ready\s*=\s*true/i.test(flags);
+  const aha = /aha\s*=\s*true/i.test(flags);
   const guide = /guide\s*=\s*true/i.test(flags);
   const focusRaw = flags.match(/focus\s*=\s*([^;]+)/i)?.[1]?.trim();
   const areaFocus =
@@ -529,6 +560,7 @@ export function parseDelimitedVoice(text: string): IntakeVoiceObject | null {
     reply: stripEmDashes(reply),
     suggestions: chips.slice(0, 3).map(stripEmDashes),
     readyToBuild: ready,
+    aha,
     showAreaGuide: guide,
     areaFocus,
   };
