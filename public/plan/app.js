@@ -11916,6 +11916,7 @@ function applyTripChrome() {
   setText("splashTagline", splashCfg.tagline);
 
   const hasVideo = Boolean(splashCfg.video);
+  document.documentElement.toggleAttribute("data-live-splash", !splashCfg.video && Boolean(splashCfg.poster));
   const wireMedia = (el) => {
     if (!el) return;
     if (hasVideo && el.tagName === "VIDEO") {

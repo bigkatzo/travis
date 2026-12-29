@@ -21,6 +21,12 @@ import {
   guestCookieOptions,
 } from "@/lib/guest-session";
 import { claimGuestTrips } from "@/lib/trips/join-claim";
+import {
+  RESUME_COOKIE,
+  loadDraftForEmail,
+  resumeCookieOptions,
+  signResumeCookie,
+} from "@/lib/create-trip/intake-draft-store";
 
 function requestOrigin(request: NextRequest): string {
   return resolveAuthOrigin(
@@ -174,7 +180,7 @@ export async function POST(request: NextRequest) {
     return errorRedirect(request, verified.reason);
   }
 
-  const { email, otp, next } = verified.payload;
+  const { email, otp, next, draftId } = verified.payload;
   const origin = requestOrigin(request);
   const destination = safeNextPath(next);
 
@@ -205,6 +211,17 @@ export async function POST(request: NextRequest) {
     } catch {
       /* claim is best-effort; session still lands */
     }
+  }
+
+  // Resume the intake draft captured with this exact sign-in code, if any.
+  try {
+    if (draftId && (await loadDraftForEmail(draftId, email))) {
+      response.cookies.set(RESUME_COOKIE, signResumeCookie(draftId), resumeCookieOptions);
+    } else {
+      response.cookies.set(RESUME_COOKIE, "", { path: "/", maxAge: 0 });
+    }
+  } catch {
+    /* resume is best-effort; sign-in still lands */
   }
 
   response.headers.set("Cache-Control", "no-store");

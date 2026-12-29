@@ -7,6 +7,7 @@
 import {
   parseAreaGuide,
   resolveAreaGuideForTurn,
+  shouldShowAreaGuide,
   signalsAreaGuideRefine,
   signalsExplicitAreaGuideRequest,
   type AreaGuideWithPhotos,
@@ -3392,8 +3393,13 @@ async function runParallelIntakeRoles(
     localEarly.destinations?.[0] ||
     "";
   const alreadyOriented = Boolean(prior.orientedCity);
-  const earlyRefine =
-    signalsExplicitAreaGuideRequest(last) || signalsAreaGuideRefine(last);
+  const earlyRefine = alreadyOriented
+    ? shouldShowAreaGuide({
+        destination: earlyDest || prior.orientedCity,
+        orientedCity: prior.orientedCity,
+        userText: last,
+      })
+    : signalsExplicitAreaGuideRequest(last) || signalsAreaGuideRefine(last);
   const wantEarlyShape =
     Boolean(earlyDest) &&
     remainingLlmBudgetMs(startedAt) > 500 &&
@@ -3419,6 +3425,7 @@ async function runParallelIntakeRoles(
     }),
     runVoiceRole({
       messages: request.messages,
+      originHintCity: request.originHintCity,
       prior: mergeTripProfile(prior, localEarly),
       gatheringGoals: missingCoreJuice(
         mergeTripProfile(prior, localEarly),

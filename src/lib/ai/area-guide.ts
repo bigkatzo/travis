@@ -467,18 +467,27 @@ export function shouldShowAreaGuide(input: {
   const dest = input.destination?.trim();
   if (!dest && !input.hasLlmGuide) return false;
 
-  if (signalsAreaGuideRefine(input.userText)) return true;
-  if (input.hasLlmGuide && !sameCityKey(input.orientedCity, dest || input.orientedCity)) {
-    return true;
+  // Once a guide was shown, only an explicit question about areas brings it back.
+  if (input.orientedCity) {
+    return (
+      signalsExplicitAreaGuideRequest(input.userText) ||
+      asksAboutAreas(input.userText)
+    );
   }
-  if (input.hasLlmGuide && signalsAreaGuideRefine(input.userText)) return true;
 
-  // First show for this city (curated or LLM).
-  if (!input.orientedCity) return Boolean(dest || input.hasLlmGuide);
-  if (dest && !sameCityKey(input.orientedCity, dest)) return true;
+  if (signalsAreaGuideRefine(input.userText)) return true;
+  return Boolean(dest || input.hasLlmGuide);
+}
 
-  // LLM refinement payload for the same city: allow when refine signaled only.
-  return false;
+function asksAboutAreas(text?: string | null): boolean {
+  const t = String(text || "").trim();
+  if (!t) return false;
+  return (
+    /\b(?:which|what|where|show|compare|recommend|suggest|other|different|best)\b[^.!?]*\b(?:areas?|neighbou?rhoods?|districts?|barrios?|parts? of town)\b/i.test(t) ||
+    /\bwhere (?:should|to|would|could) (?:we |i |you )?stay\b/i.test(t) ||
+    /\bcloser to\b/i.test(t) ||
+    /\b(?:what about|instead of|how about)\s+(?:staying in\s+)?[A-ZÀ-Þ][a-zà-ÿ]+/.test(t)
+  );
 }
 
 export function buildStaticMapProxyUrl(guide: AreaGuide): string | null {

@@ -92,7 +92,21 @@ function AuthInner() {
       } catch {
         /* claim is best-effort; trip seats stay claimable later */
       }
-      router.push(next);
+      // If this code was requested with an intake draft (possibly on another
+      // device), bind this browser so /app/create resumes that chat.
+      let boundDraft = false;
+      try {
+        const claimRes = await fetch("/api/trips/intake-draft/claim", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ otp: code }),
+        });
+        const claimJson = claimRes.ok ? await claimRes.json().catch(() => null) : null;
+        boundDraft = Boolean(claimJson?.bound);
+      } catch {
+        /* no draft to resume */
+      }
+      router.push(boundDraft ? "/app/create" : next);
       router.refresh();
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Could not verify code.");

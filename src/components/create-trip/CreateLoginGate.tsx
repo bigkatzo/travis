@@ -69,9 +69,12 @@ export function CreateLoginGate({
     try {
       rememberAuthNext("/app/create");
       const pending = peekPendingCreateDraft();
+      let sendError: string | null = null;
       if (pending?.draft) {
+        // Capture the draft together with the code request so the code and
+        // confirm link carry it to whichever device signs in.
         const name = resolvedName();
-        await fetch("/api/trips/intake-draft", {
+        const res = await fetch("/api/trips/intake-draft", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -81,14 +84,22 @@ export function CreateLoginGate({
               ...(name ? { captainName: name } : {}),
             },
           }),
-        }).catch(() => {});
+        }).catch(() => null);
+        if (!res || !res.ok) {
+          const json = res ? await res.json().catch(() => null) : null;
+          sendError = json?.error || "Could not send code. Try again.";
+        }
+      } else {
+        const result = await authClient.emailOtp.sendVerificationOtp({
+          email: trimmed,
+          type: "sign-in",
+        });
+        if (result.error) {
+          sendError = result.error.message || "Could not send code. Try again.";
+        }
       }
-      const result = await authClient.emailOtp.sendVerificationOtp({
-        email: trimmed,
-        type: "sign-in",
-      });
-      if (result.error) {
-        setNote(result.error.message || "Could not send code. Try again.");
+      if (sendError) {
+        setNote(sendError);
         return;
       }
       setEmail(trimmed);
@@ -130,6 +141,16 @@ export function CreateLoginGate({
         await fetch("/api/trips/claim", { method: "POST" });
       } catch {
         /* best-effort claim */
+      }
+      // Bind this browser to the draft captured with the code just used.
+      try {
+        await fetch("/api/trips/intake-draft/claim", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ otp: code }),
+        });
+      } catch {
+        /* local draft still resumes on this device */
       }
       // Persist create_trip draft + queue BEFORE refreshing session, so the
       // parent auth effect can start create once isAuthenticated flips.

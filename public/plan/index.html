@@ -5794,12 +5794,19 @@
       width: 100%; height: 100%;
       object-fit: cover; object-position: center 42%;
     }
+    html[data-live-splash] .splash-stage::after {
+      content: "";
+      position: absolute; top: 0; left: 0; right: 0;
+      height: 42%;
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.28) 55%, rgba(0, 0, 0, 0));
+      pointer-events: none;
+    }
     .splash-title {
       position: absolute; z-index: 2;
       left: 0; right: 0; top: 4.5%;
       text-align: center; color: var(--splash-title-color, #F4FBF7);
       pointer-events: none;
-      text-shadow: 0 2px 16px rgba(255, 220, 160, 0.7);
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75), 0 2px 16px rgba(0, 0, 0, 0.6);
       padding: 0 16px;
     }
     .splash-badge {
@@ -5833,7 +5840,7 @@
       font-weight: 600;
       letter-spacing: 0.02em;
       opacity: 0;
-      color: color-mix(in srgb, var(--splash-title-color, #1a120c) 72%, transparent);
+      color: var(--splash-title-color, #F4FBF7);
       animation: splashKicker 1s cubic-bezier(.2,.8,.2,1) 0.85s forwards;
     }
     /* Minimal Travis mark + tap cue — stays quiet so trip art remains the star */

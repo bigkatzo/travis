@@ -80,6 +80,18 @@ function createAuth(db: TravisDb, secret: string) {
         allowedAttempts: 3,
         storeOTP: "hashed",
         sendVerificationOTP: async ({ email, otp, type }, ctx) => {
+          // Bind a pending intake draft (captured with this send) to this exact code.
+          let draftId: string | null = null;
+          if (type === "sign-in") {
+            try {
+              const { bindPendingDraftToOtp } = await import(
+                "@/lib/create-trip/intake-draft-store"
+              );
+              draftId = await bindPendingDraftToOtp(email, otp);
+            } catch {
+              draftId = null;
+            }
+          }
           const next =
             type === "sign-in"
               ? safeNextPath(ctx?.getCookie?.(AUTH_NEXT_COOKIE) ?? null)
@@ -91,6 +103,7 @@ function createAuth(db: TravisDb, secret: string) {
                   otp,
                   next,
                   expiresInSeconds: OTP_EXPIRES_SECONDS,
+                  draftId,
                   origin: resolveAuthOrigin(
                     typeof ctx?.context?.baseURL === "string"
                       ? ctx.context.baseURL

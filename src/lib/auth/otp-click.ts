@@ -20,6 +20,8 @@ export type OtpClickPayload = {
   next: string;
   /** Unix seconds */
   exp: number;
+  /** Intake draft captured with this sign-in code, if any. */
+  draftId?: string;
 };
 
 function getSigningKey(): Buffer | null {
@@ -79,6 +81,12 @@ function isOtpClickPayload(value: unknown): value is OtpClickPayload {
   if (typeof body.otp !== "string" || !/^\d{6}$/.test(body.otp)) return false;
   if (typeof body.next !== "string") return false;
   if (typeof body.exp !== "number" || !Number.isFinite(body.exp)) return false;
+  if (
+    body.draftId !== undefined &&
+    (typeof body.draftId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.draftId))
+  ) {
+    return false;
+  }
   return true;
 }
 
@@ -99,6 +107,7 @@ export function signOtpClickToken(input: {
   next?: string | null;
   expiresInSeconds?: number;
   nowSeconds?: number;
+  draftId?: string | null;
 }): string {
   const key = requireSigningKey();
   const now = input.nowSeconds ?? Math.floor(Date.now() / 1000);
@@ -109,6 +118,9 @@ export function signOtpClickToken(input: {
     otp: input.otp.trim(),
     next: safeNextPath(input.next),
     exp: now + ttl,
+    ...(input.draftId && /^[0-9a-f-]{36}$/i.test(input.draftId)
+      ? { draftId: input.draftId }
+      : {}),
   };
   return encodeSigned(body, key);
 }
@@ -145,6 +157,7 @@ export function buildOtpClickUrl(input: {
   next?: string | null;
   expiresInSeconds?: number;
   origin?: string | null;
+  draftId?: string | null;
 }): string {
   const token = signOtpClickToken(input);
   const origin = resolveAuthOrigin(input.origin);

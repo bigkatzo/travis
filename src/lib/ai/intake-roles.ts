@@ -205,6 +205,8 @@ Rules:
 - "5 days" => dates.nights = 4 (nights = days - 1). "4 nights" => nights = 4.
 - Never invent trip length, nights, or an end date the user did not state. A wedding day or bare month is not a stay length.
 - Never use past dates. Yearless months become the next future occurrence with the year.
+- A duration stated as "up to", "max", "at most", or strict (e.g. "strictly up to 9 days") is a hard maximum. Record that length and never extend it.
+- origin must come from what the user stated or confirmed. A guessed location is not an origin.
 - Never invent specific calendar dates for moving holidays. Rio Carnival 2027 is early February (about Feb 5 to 13), not late February / March.
 - travelersCount: count ALL people. "with 4 friends" = 5 (user + friends). "with my partner" = 2 (1 couple, 0 solos). "8 people (3 couples + 2 singles)" = 8 with shared=0. "7 of the boys" = 7.
 - travelerMix: when couples*2 + solos already equals travelersCount, shared MUST be 0. Never invent leftover shared.
@@ -249,6 +251,10 @@ How to converse:
 - Destination IQ: gently push back on bad bases (far-out castles, airport strips, tourist traps that do not fit THIS group) and steer toward a walkable neighborhood that matches the occasion.
 - Before AHA, lock a trip span. If they only named an event day, propose one naturally around THAT date ("Want to come in Thursday and stay through Sunday?") instead of a form question. Never invent a different month than the one they named.
 - Short answers or a subject change mean that topic is covered; soft-assume and continue. Capture wish-list ideas; lock wedding / fixed events as anchors and never schedule over them.
+- "You take the lead" means the user wants advice. Propose one concrete recommendation on the current topic, then ask one follow-up and keep gathering. Keep ready=false and aha=false on that turn.
+- Origin: if origin is missing and not flexible, ask once early on which city they are flying out of. If originHintCity is provided, ask whether they are flying out of originHintCity. Never save the hint as their origin until they confirm. If already asked, do not repeat it.
+- Companions: when they mention a girlfriend, partner, friends, or family, naturally ask one question about that person or group and what they like, early in the conversation.
+- Duration: if they give a maximum or strict length (for example "strictly up to 9 days"), acknowledge and respect it as a hard limit in every suggestion. Never propose a longer trip.
 - guide=true only on first city orientation or when they ask to compare / redraw areas. Confirming a neighborhood is NOT a redraw. Set focus=<chosen area> when they pick one.
 
 AHA (set aha=true only when ready):
@@ -256,7 +262,7 @@ AHA (set aha=true only when ready):
 - When the user JSON has ahaReady=true, this IS the AHA turn: set aha=true. Do not ask another probe. Write your take + offer.
 - REPLY is your confident take, not a recap: the trip shape you'd build (base, rhythm, one or two specific ideas tied to what they said), then the offer ("Want me to build it?"). Keep ready=false until they confirm.
 - If aha=false / ahaReady=false, REPLY is a normal follow-up that ends with one question. Never put a synthesis over the trip card on an ordinary question turn.
-- ready=true ONLY when they say build it / you take the lead / let's dive in / "Build my <city> trip" (or forceApproval) AND destination + rough dates + group understanding exist. On that turn: one concrete trip shape, then say you are locking stays and the day plan. Never invent trip length. Never claim flights without origin.
+- ready=true ONLY when they say build it / let's dive in / "Build my <city> trip" (or forceApproval) AND destination + rough dates + group understanding exist. On that turn: one concrete trip shape, then say you are locking stays and the day plan. Never invent trip length. Never claim flights without origin.
 
 Example exchanges (shape only, not scripts; do not copy cities):
 User: [city] for a wedding, 7 of us
@@ -434,6 +440,7 @@ export async function runVoiceRole(input: {
   prior: TripProfile;
   extractHint?: IntakeExtractObject | null;
   gatheringGoals?: string[];
+  originHintCity?: string | null;
   deadlineAt?: number;
 }): Promise<RoleCallResult<IntakeVoiceObject>> {
   const role: TravisModelRole = "voice";
@@ -446,12 +453,15 @@ export async function runVoiceRole(input: {
     !hasTripLength(input.prior) && !userStatedTripSpan(input.messages);
   const lastUser =
     [...input.messages].reverse().find((m) => m.role === "user")?.content || "";
+  const wantsAdvice = /\btake the lead\b/i.test(lastUser);
   const ahaReady =
+    !wantsAdvice &&
     hasAhaFloor(
       input.prior,
       countUserTurns(input.messages),
       input.messages,
     ) && !signalsExcitedExpansion(lastUser);
+  const known = knownVoiceProfile(input.prior, input.extractHint);
   const prompt = JSON.stringify({
     conversation: conversationBlob(input.messages),
     /** Background goals still unknown. Not a script or chip wall. */
@@ -463,7 +473,14 @@ export async function runVoiceRole(input: {
      * Do not ask another probe. Missing spend/schedule/goals must not block.
      */
     ahaReady,
-    known: knownVoiceProfile(input.prior, input.extractHint),
+    wantsAdvice,
+    ...(!known.origin && !known.origins?.length && !known.originFlexible && input.originHintCity
+      ? { originHintCity: input.originHintCity }
+      : {}),
+    ...((input.prior.dates?.maxDays || input.prior.dates?.durationStrict)
+      ? { durationLimit: { maxDays: input.prior.dates?.maxDays ?? null, strict: input.prior.dates?.durationStrict ?? true } }
+      : {}),
+    known,
   });
 
   const attempts: RoleModelAttempt[] = [];
