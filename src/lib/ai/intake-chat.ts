@@ -2960,7 +2960,7 @@ function buildIntakePrompt(request: IntakeChatRequest, prior: TripProfile): stri
     userTurnCount,
     /** Background goals to learn eventually. NOT a script or questionnaire. */
     gatheringGoals,
-    ...(request.originHintCity && !hasDeparture(prior)
+    ...(request.originHintCity && !(prior.origin || prior.origins?.[0] || prior.originFlexible)
       ? { originHintCity: request.originHintCity }
       : {}),
     notes: [

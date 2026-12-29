@@ -1,3 +1,4 @@
+import { inferTripCurrencies } from "@/lib/fx-currencies";
 import { connection } from "next/server";
 import { type NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, requireDb } from "@/db";
@@ -35,6 +36,7 @@ type PatchBody = {
   endDate?: string | null;
   travelers?: number;
   currency?: string;
+  metadata?: Record<string, unknown>;
   vibe?: string | null;
   notes?: string | null;
   guestRoster?: unknown;

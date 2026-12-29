@@ -601,7 +601,7 @@ function travelAnchorEntries() {
         end: outEnd,
         durationMin: outDuration,
         title: "Outbound · " + (f.airline || "Flight"),
-        place: "TLV → MAD",
+        place: `${activeFlightRoute().origin} → ${activeFlightRoute().dest}`,
         notes: [f.outDep && f.outArr ? f.outDep + "-" + f.outArr : "", tag].filter(Boolean).join(" · "),
         category: "travel",
         sourceId: "sys-flight-out-" + f.id,
@@ -619,7 +619,7 @@ function travelAnchorEntries() {
         end: retEnd,
         durationMin: retDuration,
         title: "Return · " + (f.airline || "Flight"),
-        place: "MAD → TLV",
+        place: `${activeFlightRoute().dest} → ${activeFlightRoute().origin}`,
         notes: [f.retDep && f.retArr ? f.retDep + "-" + f.retArr : "", f.retDateNote || "", tag].filter(Boolean).join(" · "),
         category: "travel",
         sourceId: "sys-flight-ret-" + f.id,
@@ -3844,6 +3844,15 @@ function isBootingLiveTrip() {
  * Wipe Rafa & Maia / Madrid seed chrome before hydrate finishes so a Rio (etc.)
  * trip never flashes the wedding splash while /api/trips loads.
  */
+function activeFlightRoute() {
+  if (live.enabled) {
+    const plan = LIVE_EXPLORE?.trip?.metadata?.plan;
+    const origin = plan?.origin?.duffel?.iataCode || "";
+    const dest = plan?.destination?.duffel?.iataCode || "";
+    return { origin: origin || "Origin", dest: dest || "Dest" };
+  }
+  return { origin: "TLV", dest: "MAD" };
+}
 function primeLiveTripSplashFromBoot() {
   if (!isBootingLiveTrip()) return;
   const code = embeddedLiveSlug() || activeShareCode();
@@ -3873,6 +3882,12 @@ function primeLiveTripSplashFromBoot() {
     }
   } catch { /* keep neutral travis splash */ }
 
+  // Clear Madrid demo seed inventory immediately so a live trip never flashes or leaks demo items.
+  FLIGHTS = [];
+  STAYS = [];
+  for (const list of [ACTIVITY_SLOTS, COUPLE_ROUTES, ATTRACTIONS, RECOMMENDATIONS, EXPLORE_ACTIVITIES]) {
+    list.length = 0;
+  }
   // Drop Madrid seed identity until hydrate fills real trip fields.
   TRIP.name = name;
   TRIP.location = location || "Trip";
@@ -3958,11 +3973,13 @@ function dateSavingsHtml() {
     .slice(0, 5)
     .map((r) => {
       const save =
-        typeof r.savingsVsAnchor === "number" && r.savingsVsAnchor < 0
-          ? `<span class="dsm-save">Save ${fmt(Math.abs(r.savingsVsAnchor))}</span>`
-          : r.isAnchor
-            ? `<span class="dsm-anchor">Anchor</span>`
-            : "";
+        r.isAnchor
+          ? `<span class="dsm-anchor">Anchor</span>`
+          : typeof r.savingsVsAnchor === "number" && r.savingsVsAnchor > 0.5
+            ? `<span class="dsm-save">Save ${fmt(r.savingsVsAnchor)}</span>`
+            : typeof r.savingsVsAnchor === "number" && r.savingsVsAnchor < -0.5
+              ? `<span class="dsm-more">+${fmt(Math.abs(r.savingsVsAnchor))}</span>`
+              : "";
       const total =
         typeof r.tripTotal === "number"
           ? fmt(r.tripTotal)
@@ -4145,7 +4162,7 @@ const state = {
 };
 
 function syncGuideStays() {
-  const base = LIVE_EXPLORE ? (LIVE_EXPLORE.stays || []) : BASE_STAYS;
+  const base = (live.enabled || isBootingLiveTrip()) ? (LIVE_EXPLORE?.stays || []) : BASE_STAYS;
   STAYS = base.concat((state.guideImports && state.guideImports.stays) || []);
 }
 
@@ -6474,7 +6491,7 @@ function choicesCardModel(itemId, entry) {
     const f = getFlight(itemId);
     if (f) {
       title = f.airline + " · " + f.dates;
-      meta = (f.stops === 0 ? "Nonstop" : "1 stop via " + f.hub) + " · TLV↔MAD";
+      meta = (f.stops === 0 ? "Nonstop" : "1 stop via " + f.hub) + ` · ${activeFlightRoute().origin}↔${activeFlightRoute().dest}`;
       priceHtml = '<div class="ch-price">' + fmt(f.ppUsd) + ' <span style="font-weight:600;color:var(--muted);font-size:12px">pp</span></div>';
       open = () => openFlightSheet(f.id);
     } else {
@@ -7266,7 +7283,7 @@ function sheetFootCtaFlight(f) {
   if (book) return book;
   const d = flightDatesIso(f);
   if (!d) return "";
-  const gq = `Flights from TLV to MAD on ${d.out} through ${d.ret}`;
+  const gq = `Flights from ${activeFlightRoute().origin} to ${activeFlightRoute().dest} on ${d.out} through ${d.ret}`;
   const google = `https://www.google.com/travel/flights?q=${encodeURIComponent(gq)}&hl=en&curr=USD`;
   return '<a class="sheet-foot-cta" href="' + esc(google) + '" target="_blank" rel="noopener noreferrer" data-engine-link>Google Flights <span aria-hidden="true">↗</span></a>';
 }
@@ -8137,6 +8154,16 @@ function renderFlights() {
 
   const wrap = document.getElementById("flightsList");
   if (!list.length) {
+    if (live.enabled && FLIGHTS.length === 0) {
+      const hasOrigin = Boolean(
+        LIVE_EXPLORE?.trip?.metadata?.origin ||
+          LIVE_EXPLORE?.trip?.metadata?.plan?.origin?.duffel?.iataCode,
+      );
+      wrap.innerHTML = hasOrigin
+        ? '<div class="empty">No live flights were returned for this route yet.</div>'
+        : '<div class="empty">No departure city set yet. Tell Travis where you are flying from to fetch live flights.</div>';
+      return;
+    }
     const dateMsg = hasActiveDateFilter()
       ? `No flights match these dates.<br><button type="button" class="empty-btn" id="resetFltDates">Show all dates</button>`
       : (state.fltVotedOnly ? "No voted flights match this filter yet." : "No flights match this filter.");
@@ -9115,7 +9142,7 @@ function renderFinalSchedule(r2Flight, r2Stay) {
           <div class="sched-card">
             <div class="sched-card-k">Locked flight · ${r2Flight.locked.ppl}/${groupSize()} agreed</div>
             <div class="sched-card-n">${esc(f.airline)} · ${esc(f.dates)}</div>
-            <div class="sched-card-s">${f.stops === 0 ? "Nonstop" : "via " + esc(f.hub)} · TLV ${esc(f.outDep)} → MAD ${esc(f.outArr)} / MAD ${esc(f.retDep)} → TLV ${esc(f.retArr)}</div>
+            <div class="sched-card-s">${f.stops === 0 ? "Nonstop" : "via " + esc(f.hub)} · ${esc(activeFlightRoute().origin)} ${esc(f.outDep)} → ${esc(activeFlightRoute().dest)} ${esc(f.outArr)} / ${esc(activeFlightRoute().dest)} ${esc(f.retDep)} → ${esc(activeFlightRoute().origin)} ${esc(f.retArr)}</div>
             <div class="sched-card-s"><strong>${fmt(f.ppUsd)} per person</strong></div>
           </div>
         ` : ""}
@@ -11025,7 +11052,7 @@ function flightPrevHtml(f) {
     jumpAttr: `data-jump-flight="${esc(f.id)}"`,
     kicker: f.airline,
     tag,
-    sub: `TLV ⇄ MAD · ${f.dates}`,
+    sub: `${activeFlightRoute().origin} ⇄ ${activeFlightRoute().dest} · ${f.dates}`,
     priceHtml: fmtPrice(f.ppUsd),
   });
 }
@@ -13161,7 +13188,7 @@ function openFlightSheet(flightId) {
   if (!f) return;
   const t = getTally(f.id);
   const content = prepDetailSheet();
-  const ORIGIN = "TLV", DEST = "MAD";
+  const { origin: ORIGIN, dest: DEST } = activeFlightRoute();
   const hub = f.stops > 0 ? (f.hub || "FCO") : null;
   const leg = (label, from, dep, to, arr, dur, stops, stopHub) => `
     <div class="sheet-sec" style="margin-top:10px">
@@ -13879,11 +13906,11 @@ function flightDatesIso(f) {
 function flightEngineLinks(f) {
   const d = flightDatesIso(f);
   if (!d) return "";
-  const gq = `Flights from TLV to MAD on ${d.out} through ${d.ret}`;
+  const gq = `Flights from ${activeFlightRoute().origin} to ${activeFlightRoute().dest} on ${d.out} through ${d.ret}`;
   const google = `https://www.google.com/travel/flights?q=${encodeURIComponent(gq)}&hl=en&curr=USD`;
   const fmtD = s => new Date(s + "T12:00:00Z").toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" });
   return `<div class="f-engines" data-stop-prop>
-    <div class="f-engines-lbl">Cheapest fares · TLV ⇄ MAD · ${fmtD(d.out)} – ${fmtD(d.ret)}</div>
+    <div class="f-engines-lbl">Cheapest fares · ${esc(activeFlightRoute().origin)} ⇄ ${esc(activeFlightRoute().dest)} · ${fmtD(d.out)} – ${fmtD(d.ret)}</div>
     <div class="f-engines-row"><a class="f-engine" href="${esc(google)}" target="_blank" rel="noopener noreferrer" data-engine-link>Google Flights <span aria-hidden="true">↗</span></a></div>
   </div>`;
 }

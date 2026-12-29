@@ -1,3 +1,4 @@
+import { originHintFromHeaders, originHintFromTimezone } from "@/lib/geo/request-origin-hint";
 import { connection } from "next/server";
 import { NextResponse } from "next/server";
 import { AiGatewayAuthError, type IntelligenceTier } from "@/lib/ai/gateway";
@@ -18,6 +19,7 @@ type Body = {
   existingPlan?: TripQueryPlan;
   tripId?: string;
   currency?: string;
+  clientTimeZone?: string;
   hideTestInventory?: boolean;
   /** Optional explicit intelligence tier. Defaults to structured, auto-escalates to deep. */
   tier?: IntelligenceTier;
@@ -96,7 +98,7 @@ export async function POST(req: Request) {
     const rawOrigin = String(plan.origin?.raw || "").trim();
     if (!rawOrigin || /^flexible/i.test(rawOrigin)) {
       const hint =
-        originHintFromHeaders(request.headers) ||
+        originHintFromHeaders(req.headers) ||
         originHintFromTimezone(body.clientTimeZone);
       if (hint?.city) {
         plan.origin = {
