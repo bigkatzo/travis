@@ -50,10 +50,28 @@ const FOOD_PRIORITY = [
 
 const HOTEL_PRIORITY = ["conde_nast_traveler", "monocle"] as const;
 
-const ACTIVITY_PRIORITY = ["timeout", "monocle"] as const;
+const ACTIVITY_PRIORITY = ["lonely_planet", "timeout", "conde_nast_traveler"] as const;
 
-/** Synthetic Time Out source when not already in the library. */
-function timeoutSource(destination: string): RankedCurationSource {
+/** Synthetic activity guide when not already in the library. */
+function syntheticSource(
+  id: "timeout" | "lonely_planet",
+  destination: string,
+): RankedCurationSource {
+  if (id === "lonely_planet") {
+    return {
+      id: "lonely_planet",
+      name: "Lonely Planet",
+      url: "https://www.lonelyplanet.com",
+      scope: "global",
+      countries: [],
+      cities: [destination.split(",")[0]?.trim() || destination],
+      categories: ["insider_gems"],
+      archetypes: [],
+      trustSignal: "Destination overview for sights and neighborhood context.",
+      score: 8,
+      matchReasons: ["activity guide slot"],
+    };
+  }
   return {
     id: "timeout",
     name: "Time Out",
@@ -158,6 +176,7 @@ function focusForSource(
 async function browseOneSource(input: {
   source: RankedCurationSource;
   destination: string;
+  country?: string;
   deadlineAt: number;
   slot: "hotel" | "activity" | "food" | "mixed";
   profileHints: string[];
@@ -166,7 +185,7 @@ async function browseOneSource(input: {
   places: BrowseExtractedPlace[];
   costMicrocents: number;
 }> {
-  const { source, destination, deadlineAt, slot, profileHints } = input;
+  const { source, destination, country, deadlineAt, slot, profileHints } = input;
 
   if (isSocialSource(source)) {
     const social = socialBrowseCapability();
@@ -208,6 +227,7 @@ async function browseOneSource(input: {
     maxResults: 3,
     focus,
     profileHints,
+    country,
     deadlineAt,
   });
   const urls = search.hits
@@ -310,8 +330,10 @@ function pickSourcesForTrip(input: {
     source: RankedCurationSource | undefined,
     slot: "hotel" | "activity" | "food" | "mixed",
   ) => {
-    if (!source || used.has(source.id)) return;
-    used.add(source.id);
+    // Allow the same source once per slot (e.g. Conde Nast hotels + things to do).
+    const key = `${source?.id || ""}:${slot}`;
+    if (!source || used.has(key)) return;
+    used.add(key);
     picks.push({ source, slot });
   };
 
@@ -323,8 +345,8 @@ function pickSourcesForTrip(input: {
   }
 
   for (const id of ACTIVITY_PRIORITY) {
-    if (id === "timeout") {
-      push(byId("timeout") || timeoutSource(input.destination), "activity");
+    if (id === "timeout" || id === "lonely_planet") {
+      push(byId(id) || syntheticSource(id, input.destination), "activity");
     } else {
       push(byId(id), "activity");
     }
@@ -434,6 +456,7 @@ export async function browseCurationForTrip(input: {
       browseOneSource({
         source,
         destination,
+        country: input.country,
         deadlineAt,
         slot,
         profileHints: hints,
@@ -473,8 +496,12 @@ export async function browseCurationForTrip(input: {
   );
   const activityRead = attempts.some(
     (a) =>
-      (a.sourceId === "timeout" || a.sourceId === "monocle") &&
-      a.pages.some((p) => p.status === "ok"),
+      (a.sourceId === "timeout" ||
+        a.sourceId === "lonely_planet" ||
+        a.sourceId === "conde_nast_traveler" ||
+        a.sourceId === "monocle") &&
+      a.pages.some((p) => p.status === "ok") &&
+      a.attemptedUrls.some((u) => /thing|do|attraction|destination|travel/i.test(u)),
   );
   if (!hotelRead) notes.push("No hotel-focused guide page was readable.");
   if (!activityRead) notes.push("No activity-focused guide page was readable.");

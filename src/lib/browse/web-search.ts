@@ -125,10 +125,21 @@ function toHit(url: string, title: string, snippet?: string): WebSearchHit | nul
 export function candidateUrlsForSource(
   source: RankedCurationSource,
   destination: string,
+  opts?: { focus?: "hotels" | "food" | "activities" | "mixed"; country?: string },
 ): string[] {
   const city = destination.split(",")[0]?.trim() || destination;
   const slug = citySlug(city);
   const encoded = encodeURIComponent(city);
+  const countrySlug = opts?.country
+    ? citySlug(
+        opts.country.length === 2
+          ? ({ ES: "spain", FR: "france", IT: "italy", PT: "portugal", MX: "mexico", US: "usa", GB: "england" } as Record<string, string>)[
+              opts.country.toUpperCase()
+            ] || opts.country
+          : opts.country,
+      )
+    : "";
+  const focus = opts?.focus || "mixed";
   const urls: string[] = [];
 
   switch (source.id) {
@@ -154,20 +165,38 @@ export function candidateUrlsForSource(
       );
       break;
     case "conde_nast_traveler":
-      urls.push(
-        `https://www.cntraveler.com/gallery/best-hotels-in-${slug}`,
-        `https://www.cntraveler.com/gallery/best-restaurants-in-${slug}`,
-      );
+      if (focus === "hotels" || focus === "mixed") {
+        urls.push(
+          `https://www.cntraveler.com/gallery/the-best-hotels-in-${slug}`,
+          `https://www.cntraveler.com/gallery/best-hotels-in-${slug}`,
+        );
+      }
+      if (focus === "activities" || focus === "mixed") {
+        urls.push(
+          `https://www.cntraveler.com/story/best-things-to-do-in-${slug}`,
+        );
+      }
       break;
     case "monocle":
       urls.push(`https://monocle.com/travel/${slug}/`);
       break;
     case "timeout":
-      urls.push(
-        `https://www.timeout.com/${slug}`,
-        `https://www.timeout.com/${slug}/things-to-do`,
-        `https://www.timeout.com/${slug}/travel`,
-      );
+      if (focus === "hotels") {
+        urls.push(`https://www.timeout.com/${slug}/hotels`);
+      } else {
+        urls.push(
+          `https://www.timeout.com/${slug}`,
+          `https://www.timeout.com/${slug}/things-to-do`,
+        );
+      }
+      break;
+    case "lonely_planet":
+      if (countrySlug) {
+        urls.push(
+          `https://www.lonelyplanet.com/destinations/${countrySlug}/${slug}`,
+        );
+      }
+      urls.push(`https://www.lonelyplanet.com/destinations/${slug}`);
       break;
     case "guia_repsol":
       urls.push(`https://www.guiarepsol.com/es/buscar/?q=${encoded}`);
@@ -280,12 +309,16 @@ export async function searchCurationPages(input: {
   maxResults?: number;
   focus?: "hotels" | "food" | "activities" | "mixed";
   profileHints?: string[];
+  country?: string;
   /** Absolute deadline; search aborts when passed. */
   deadlineAt?: number;
 }): Promise<WebSearchResult> {
-  const candidates = candidateUrlsForSource(input.source, input.destination).map(
-    (url) => toHit(url, input.source.name)!,
-  ).filter(Boolean);
+  const candidates = candidateUrlsForSource(input.source, input.destination, {
+    focus: input.focus,
+    country: input.country,
+  })
+    .map((url) => toHit(url, input.source.name)!)
+    .filter(Boolean);
 
   const remainingMs = input.deadlineAt
     ? Math.max(0, input.deadlineAt - Date.now())
