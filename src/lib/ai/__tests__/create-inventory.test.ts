@@ -5,7 +5,11 @@ import {
   mergeTripProfile,
   tripBriefToSearchMessage,
 } from "@/lib/ai/trip-profile";
-import { heuristicDraftFromMessage } from "@/lib/ai/trip-planner";
+import {
+  coerceFlexibleOriginDraft,
+  heuristicDraftFromMessage,
+  isUnresolvedOriginRaw,
+} from "@/lib/ai/trip-planner";
 import {
   exploreItemsToLivePayload,
   recommendationsToExploreItems,
@@ -121,6 +125,17 @@ describe("new trip inventory: stays, activities, flights", () => {
     expect(draft.originRaw).toMatch(/flexible/i);
     expect(draft.anchorDepart).toBe("2027-02-10");
     expect(draft.anchorReturn).toBe("2027-02-15");
+  });
+
+  it("does not geocode LLM placeholder origins like Unknown on flexible-flight trips", () => {
+    expect(isUnresolvedOriginRaw("Unknown")).toBe(true);
+    expect(isUnresolvedOriginRaw("Flexible")).toBe(true);
+    expect(isUnresolvedOriginRaw("Tel Aviv")).toBe(false);
+    const coerced = coerceFlexibleOriginDraft(
+      { originRaw: "Unknown", destinationRaw: "Rio de Janeiro" },
+      "trip to Rio de Janeiro, flights flexible, 2027-02-10 to 2027-02-15",
+    );
+    expect(coerced.originRaw).toBe("Flexible");
   });
 
   it("maps search stays, flights, dining, and attractions into Explore", () => {

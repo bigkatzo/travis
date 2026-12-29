@@ -13,6 +13,7 @@ import {
 import {
   applyPlanPatch,
   draftToPartialPlan,
+  isUnresolvedOriginRaw,
   parsePlanPatchFromChat,
   parseTripDraftFromChat,
   TripQueryPlanSchema,
@@ -210,9 +211,7 @@ export async function planFromChat(input: {
   const partial = draftToPartialPlan(parsed.draft, tripId);
   if (input.currency) partial.currency = input.currency.toUpperCase();
 
-  const flexibleOrigin = /^(flexible|origin tbd|flexible departure)$/i.test(
-    partial.originRaw.trim(),
-  );
+  const flexibleOrigin = isUnresolvedOriginRaw(partial.originRaw);
   const [origin, destination] = await Promise.all([
     flexibleOrigin
       ? Promise.resolve({

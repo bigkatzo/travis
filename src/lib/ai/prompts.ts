@@ -226,6 +226,7 @@ export function buildPlanDraftSystemPrompt(
     `Parse the traveler message into a structured trip draft.
 - Never invent IATA codes, hotel IDs, or prices.
 - Fill raw place names only (originRaw, destinationRaw).
+- If flights are flexible or origin is unknown, set originRaw to Flexible. Never write Unknown, TBD, or invent a departure city.
 - Cap flexibilityDays at 0-3. Prefer +/- 1 day when they say "give or take a day".
 - Infer couples and solos ONLY from phrases like "3 couples and 2 friends". Never invent couples from "6 of us" or "with the friends".
 - Prefer travelerMix { couples, solos, shared } and guestRoster names when present.

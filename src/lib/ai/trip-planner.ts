@@ -1017,12 +1017,17 @@ export async function parseTripDraftFromChat(
       models: [...modelsForRole("planner")],
       timeoutMs: timeoutForRole("planner"),
     });
-    const missing = missingDraftFields(result.object);
+    const normalized = coerceFlexibleOriginDraft(result.object, message);
+    const missing = missingDraftFields(normalized, {
+      originOptional:
+        messageSignalsFlexibleFlights(message) ||
+        isUnresolvedOriginRaw(normalized.originRaw),
+    });
     if (missing.length) {
       throw new TripDraftIncompleteError(missing);
     }
     const draft = sanitizePartyAssumptions(
-      guardDraftDates(result.object, today),
+      guardDraftDates(normalized, today),
       message,
     );
     return {
@@ -1130,6 +1135,36 @@ export async function parsePlanPatchFromChat(input: {
       costMicrocents: 0,
     };
   }
+}
+
+/** Placeholder origins that must never be geocoded to a random business. */
+export function isUnresolvedOriginRaw(raw: string | null | undefined): boolean {
+  const value = (raw || "").trim();
+  if (!value) return true;
+  return /^(flexible|flexible departure|origin tbd|tbd|unknown|n\/?a|none|unspecified|anywhere)$/i.test(
+    value,
+  );
+}
+
+export function messageSignalsFlexibleFlights(message: string): boolean {
+  return /\bflights?\s+flexible\b|\bflexible\s+(?:on\s+)?flights?\b|\borigin tbd\b|\bflexible departure\b/i.test(
+    message,
+  );
+}
+
+/** Keep flexible / unknown origins as Flexible so resolveLocation is skipped. */
+export function coerceFlexibleOriginDraft<T extends { originRaw?: string }>(
+  draft: T,
+  message: string,
+): T {
+  const flexible =
+    messageSignalsFlexibleFlights(message) ||
+    isUnresolvedOriginRaw(draft.originRaw);
+  if (!flexible) return draft;
+  if (!isUnresolvedOriginRaw(draft.originRaw) && draft.originRaw?.trim()) {
+    return draft;
+  }
+  return { ...draft, originRaw: "Flexible" };
 }
 
 function missingDraftFields(
