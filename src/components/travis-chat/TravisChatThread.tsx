@@ -77,27 +77,50 @@ export function TravisChatThread({
     return () => el.removeEventListener("scroll", onScroll);
   }, []);
 
+  const prevDraftingRef = useRef(drafting);
+
   useEffect(() => {
     const el = listRef.current;
     if (!el) return;
-    const grew = messages.length >= lastMsgCountRef.current;
+    const grew = messages.length > lastMsgCountRef.current;
+    const startedDrafting = drafting && !prevDraftingRef.current;
     lastMsgCountRef.current = messages.length;
-    const force =
-      grew || drafting || Boolean(activeWidget) || stickToBottomRef.current;
-    if (!force) return;
-    stickToBottomRef.current = true;
+    prevDraftingRef.current = drafting;
+
+    if (!grew && !startedDrafting && !activeWidget) return;
+
     const reduce =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const behavior: ScrollBehavior = reduce ? "auto" : "smooth";
+
+    const newest = grew ? messages[messages.length - 1] : null;
+    if (newest && newest.role === "assistant") {
+      // Pin to the start of the new assistant reply so the user reads top-down
+      // instead of jumping past the text into an inline card.
+      const target = el.querySelector<HTMLElement>(
+        `[data-chat-msg-idx="${messages.length - 1}"]`,
+      );
+      if (target) {
+        stickToBottomRef.current = false;
+        const top = Math.max(0, target.offsetTop - 8);
+        try {
+          el.scrollTo({ top, behavior });
+        } catch {
+          el.scrollTop = top;
+        }
+        return;
+      }
+    }
+
+    if (!grew && !startedDrafting && !stickToBottomRef.current) return;
+    stickToBottomRef.current = true;
     try {
-      el.scrollTo({
-        top: el.scrollHeight,
-        behavior: reduce ? "auto" : "smooth",
-      });
+      el.scrollTo({ top: el.scrollHeight, behavior });
     } catch {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages, activeWidget, drafting, footer]);
+  }, [messages.length, activeWidget, drafting]);
 
   return (
     <div className={`flex min-h-0 flex-1 flex-col ${className}`}>
@@ -107,19 +130,23 @@ export function TravisChatThread({
         style={{ WebkitOverflowScrolling: "touch" }}
       >
         {messages.map((m, i) => (
-          <TravisChatBubble
+          <div
             key={m.id || `${m.role}-${i}-${m.content.slice(0, 24)}`}
-            role={m.role}
-            content={m.content}
-            expression={m.role === "assistant" ? "celebrating" : undefined}
-            paced={
-              m.role === "assistant" &&
-              i === messages.length - 1 &&
-              !drafting
-            }
+            data-chat-msg-idx={i}
           >
-            {m.role === "assistant" ? m.inlineCard : null}
-          </TravisChatBubble>
+            <TravisChatBubble
+              role={m.role}
+              content={m.content}
+              expression={m.role === "assistant" ? "celebrating" : undefined}
+              paced={
+                m.role === "assistant" &&
+                i === messages.length - 1 &&
+                !drafting
+              }
+            >
+              {m.role === "assistant" ? m.inlineCard : null}
+            </TravisChatBubble>
+          </div>
         ))}
 
         {drafting ? (

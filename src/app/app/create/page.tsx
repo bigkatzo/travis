@@ -220,6 +220,8 @@ export default function CreateTripPage() {
       messages?: TravisChatThreadMessage[];
       profile?: TripProfile;
       brief?: TripBrief | null;
+      composer?: string;
+      chipSuggestions?: string[];
       captainName?: string;
       reachedBrief?: boolean;
     },
@@ -229,8 +231,8 @@ export default function CreateTripPage() {
         messages: overrides?.messages ?? messages,
         profile: overrides?.profile ?? profile,
         brief: overrides?.brief !== undefined ? overrides.brief : brief,
-        composer,
-        chipSuggestions,
+        composer: overrides?.composer !== undefined ? overrides.composer : "",
+        chipSuggestions: overrides?.chipSuggestions ?? chipSuggestions,
         captainName: overrides?.captainName ?? captainName,
         resumeAction,
         reachedBrief:
@@ -642,7 +644,12 @@ export default function CreateTripPage() {
     );
     setProfile(draft.profile);
     setBrief(draft.brief);
-    setComposer(draft.composer || "");
+    const lastUser = [...draft.messages].reverse().find((m) => m.role === "user");
+    const restoredComposer =
+      draft.composer && draft.composer.trim() !== (lastUser?.content || "").trim()
+        ? draft.composer
+        : "";
+    setComposer(restoredComposer);
     setChipSuggestions(draft.chipSuggestions || []);
     if (draft.captainName) setCaptainName(draft.captainName);
     setCreditGated(false);

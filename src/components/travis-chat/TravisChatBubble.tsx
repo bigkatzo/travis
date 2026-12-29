@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Travis } from "@/components/travis/Travis";
 import type { TravisExpression } from "@/lib/types";
 import {
@@ -41,13 +41,17 @@ export function TravisChatBubble({
     );
   }
 
-  const bubbles = paced ? splitIntoChatBubbles(content) : [content];
-  const delays = paced ? computeBubbleDelays(bubbles) : bubbles.map(() => 0);
+  const { bubbles, delays, contentKey } = useMemo(() => {
+    const b = paced ? splitIntoChatBubbles(content) : [content];
+    const d = paced ? computeBubbleDelays(b) : b.map(() => 0);
+    return { bubbles: b, delays: d, contentKey: `${paced ? "p" : "s"}:${content}` };
+  }, [content, paced]);
 
   return (
     <AssistantBubbles
       bubbles={bubbles}
       delays={delays}
+      contentKey={contentKey}
       expression={expression}
       showAvatar={showAvatar}
     >
@@ -59,12 +63,14 @@ export function TravisChatBubble({
 function AssistantBubbles({
   bubbles,
   delays,
+  contentKey,
   expression,
   showAvatar,
   children,
 }: {
   bubbles: string[];
   delays: number[];
+  contentKey: string;
   expression: TravisExpression;
   showAvatar: boolean;
   children?: ReactNode;
@@ -93,7 +99,8 @@ function AssistantBubbles({
     return () => {
       for (const t of timers) window.clearTimeout(t);
     };
-  }, [bubbles, delays]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contentKey]);
 
   const shown = bubbles.slice(0, Math.max(1, visibleCount));
 

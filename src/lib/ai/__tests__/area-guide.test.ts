@@ -161,6 +161,22 @@ describe("areaGuide schema", () => {
         "mostly beach and good food, maybe some nightlife",
       ),
     ).toBe(false);
+
+    // Japan destination with orientedCity "Tokyo" must NOT repeat on unrelated turns.
+    expect(
+      shouldShowAreaGuide({
+        destination: "Japan",
+        orientedCity: "Tokyo",
+        userText: "what about 9 days max, strict on dates",
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowAreaGuide({
+        destination: "Japan",
+        orientedCity: "Tokyo",
+        userText: "how about cherry blossoms and massages with my girlfriend",
+      }),
+    ).toBe(false);
   });
 
   it("refines curated Rio guide toward nightlife or Santa Teresa", () => {

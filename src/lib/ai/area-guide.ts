@@ -387,7 +387,7 @@ export function areaGuideKeyForDestination(destination?: string | null): string 
   if (/rio|carnival|brasil|brazil/.test(d)) return "rio";
   if (/lisbon|lisboa/.test(d)) return "lisbon";
   if (/madrid/.test(d)) return "madrid";
-  if (/tokyo|shinjuku|shibuya/.test(d)) return "tokyo";
+  if (/japan|tokyo|shinjuku|shibuya/.test(d)) return "tokyo";
   if (/aspen|snowmass/.test(d)) return "aspen";
   return null;
 }
@@ -412,10 +412,21 @@ export function signalsAreaGuideRefine(text?: string | null): boolean {
     /\b(?:sounds right|keep it|love (?:it|that)|that works|works for me|perfect|yes|yeah|yep|solid|let'?s (?:do|go with|lock)|go with|i'?ll take)\b/i.test(
       t,
     );
-  const explicitRedraw =
-    /\b(?:show me (?:how )?the areas|how the areas work|compare (?:the )?neighborhoods|show (?:me )?(?:a )?map|other areas|redraw|closer to|near(?:er)?(?:\s+to)?|quieter|louder|somewhere (?:else|quieter|livelier)|more (?:central|chill|party)|less touristy|what about|instead of|not that|how about)\b/i.test(
+  const explicitAreaCue =
+    /\b(?:show me (?:how )?the areas|how the areas work|compare (?:the )?neighborhoods|show (?:me )?(?:a )?map|other areas|redraw|area guide|different (?:area|neighborhood)|somewhere (?:else|quieter|livelier)|closer to|near(?:er)?(?:\s+to)?|quieter|louder|more (?:central|chill|party)|less touristy)\b/i.test(
       t,
     );
+  const mentionsPlaceOrStay =
+    /\b(?:area|areas|neighborhood|neighborhoods|district|base|stay|staying|hotel|part of town|central|walkable|quiet|lively|touristy|beach|downtown|old town|shibuya|shinjuku|asakusa|ginza|kyoto|osaka)\b/i.test(
+      t,
+    );
+  const namesProperPlaceAfterCue =
+    /\b(?:what about|instead of|how about)\s+(?:staying in\s+)?[A-ZÀ-Þ][a-zà-ÿ]+/.test(t);
+  const softAreaAdjust =
+    (mentionsPlaceOrStay &&
+      /\b(?:what about|instead of|not that|how about)\b/i.test(t)) ||
+    namesProperPlaceAfterCue;
+  const explicitRedraw = explicitAreaCue || softAreaAdjust;
 
   if (confirming && !explicitRedraw) return false;
   if (explicitRedraw) return true;
