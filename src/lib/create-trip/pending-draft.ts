@@ -1,15 +1,22 @@
 /**
- * Persist / resume the unauthenticated Create Trip intake draft across auth
- * redirects (email OTP / magic link / OAuth return to /app/create).
+ * Persist / resume the unauthenticated Create Trip intake draft.
+ *
+ * Covers:
+ * - Auth redirects (email OTP / magic link / OAuth return to /app/create)
+ * - Abandonment before login: return visitors resume chat + trip card
  *
  * Prefer sessionStorage for the active tab; mirror to localStorage so a magic
- * link opened in a new tab can still resume.
+ * link or a later browser visit can still resume. Cleared after the trip is
+ * attributed to a real Captain. Stale drafts expire after PENDING_CREATE_DRAFT_TTL_MS.
  */
 
 import type { TripBrief, TripProfile } from "@/lib/ai/trip-profile";
 import { createEmptyTripProfile } from "@/lib/ai/trip-profile";
 
 export const PENDING_CREATE_DRAFT_KEY = "travis:create:pending-draft:v1";
+
+/** Seven days: long enough to return from a tab close, short enough to drop stale plans. */
+export const PENDING_CREATE_DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type PendingCreateResumeAction = "create_trip" | "continue_chat";
 
@@ -52,6 +59,15 @@ function isValidDraft(raw: unknown): raw is PendingCreateDraft {
     return false;
   }
   return true;
+}
+
+/** True when savedAt is within the TTL window. */
+export function isPendingCreateDraftFresh(
+  draft: Pick<PendingCreateDraft, "savedAt">,
+  now = Date.now(),
+): boolean {
+  if (!Number.isFinite(draft.savedAt) || draft.savedAt <= 0) return false;
+  return now - draft.savedAt <= PENDING_CREATE_DRAFT_TTL_MS;
 }
 
 function readFrom(storage: Storage, key: string): PendingCreateDraft | null {
@@ -121,20 +137,31 @@ export function savePendingCreateDraft(draft: PendingCreateDraft): void {
 }
 
 /**
- * Load the newest valid draft from sessionStorage, then localStorage.
- * Returns null when nothing usable is stored.
+ * Load the newest fresh draft from sessionStorage, then localStorage.
+ * Drops and clears stale drafts. Returns null when nothing usable is stored.
  */
-export function loadPendingCreateDraft(): PendingCreateDraft | null {
+export function loadPendingCreateDraft(now = Date.now()): PendingCreateDraft | null {
   if (!canUseDomStorage()) return null;
   const fromSession = readFrom(window.sessionStorage, PENDING_CREATE_DRAFT_KEY);
   const fromLocal = readFrom(window.localStorage, PENDING_CREATE_DRAFT_KEY);
-  if (fromSession && fromLocal) {
-    return fromSession.savedAt >= fromLocal.savedAt ? fromSession : fromLocal;
+
+  const candidates = [fromSession, fromLocal].filter(
+    (d): d is PendingCreateDraft => Boolean(d),
+  );
+  if (candidates.length === 0) return null;
+
+  const newest = candidates.reduce((a, b) =>
+    a.savedAt >= b.savedAt ? a : b,
+  );
+
+  if (!isPendingCreateDraftFresh(newest, now)) {
+    clearPendingCreateDraft();
+    return null;
   }
-  return fromSession || fromLocal;
+  return newest;
 }
 
-/** Clear both storages after a successful resume (or explicit discard). */
+/** Clear both storages after a successful create (or explicit discard / expiry). */
 export function clearPendingCreateDraft(): void {
   if (!canUseDomStorage()) return;
   try {
@@ -158,18 +185,30 @@ export type PendingCreateResume = {
 };
 
 /**
- * Consume a stored draft once after sign-in.
- * Clears storage so a later revisit does not auto-replay create.
+ * Peek a stored draft without clearing (browser return / tab reopen before login).
+ * Never implies provider/create fetches — callers must only restore UI when unsigned-in.
  */
-export function consumePendingCreateDraft(): PendingCreateResume | null {
-  const draft = loadPendingCreateDraft();
+export function peekPendingCreateDraft(now = Date.now()): PendingCreateResume | null {
+  const draft = loadPendingCreateDraft(now);
   if (!draft) return null;
-  clearPendingCreateDraft();
+  // Empty drafts are not worth restoring.
+  if (draft.messages.length === 0 && !draft.brief) return null;
   return {
     draft,
     shouldCreateTrip: draft.resumeAction === "create_trip",
     shouldContinueChat: draft.resumeAction === "continue_chat",
   };
+}
+
+/**
+ * Consume a stored draft once after sign-in.
+ * Clears storage so a later revisit does not auto-replay create.
+ */
+export function consumePendingCreateDraft(now = Date.now()): PendingCreateResume | null {
+  const resume = peekPendingCreateDraft(now);
+  if (!resume) return null;
+  clearPendingCreateDraft();
+  return resume;
 }
 
 /** Auth redirect that returns to create with an optional resume hint. */

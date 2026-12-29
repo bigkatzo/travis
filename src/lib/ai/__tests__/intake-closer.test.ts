@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CLOSER_HARD_CAP_TURN,
   buildCoreJuiceAskMessage,
+  buildSoftProposeMessage,
   coreJuiceSuggestionChips,
   countUserTurns,
   hasCloserEssentials,
@@ -207,10 +208,31 @@ describe("intake closer state machine", () => {
     ).toBe(false);
   });
 
-  it("returns chip-less turns for open taste/goals questions", () => {
+  it("returns no field chips mid-conversation (LLM / geo only)", () => {
     expect(coreJuiceSuggestionChips(["taste"])).toEqual([]);
     expect(coreJuiceSuggestionChips(["goals"])).toEqual([]);
-    expect(coreJuiceSuggestionChips(["spending"]).length).toBeGreaterThan(0);
+    expect(coreJuiceSuggestionChips(["spending"])).toEqual([]);
+    expect(coreJuiceSuggestionChips(["group_dynamics"])).toEqual([]);
+  });
+
+  it("synthesizes a specific AHA soft-propose, not a generic good-read", () => {
+    const profile = mergeTripProfile(createEmptyTripProfile(), {
+      destination: "Madrid",
+      destinations: ["Madrid"],
+      occasion: "wedding",
+      purpose: "wedding",
+      preferredArea: "Malasaña",
+      stayDynamic: "shared_villa",
+      attendees: { travelerCount: 7, couples: 1, childrenAges: [] },
+      travelerMix: computeTravelerMix({ couples: 1, shared: 5, travelerCount: 7 }),
+      mustHaves: ["tapas crawl"],
+    });
+    const msg = buildSoftProposeMessage(profile);
+    expect(msg.toLowerCase()).toMatch(/madrid/);
+    expect(msg.toLowerCase()).toMatch(/wedding|malasaña|malasana|villa|tapas|partner|7/);
+    expect(msg.toLowerCase()).not.toMatch(/good read/);
+    expect(msg).toMatch(/\?/);
+    expect(msg).not.toContain("\u2014");
   });
 
   it("caps area-guide overview to a short Travis reaction", () => {
@@ -428,8 +450,9 @@ describe("intake closer state machine", () => {
     expect(proposed.readyForApproval).toBe(true);
     expect(proposed.tripBrief).not.toBeNull();
     expect(proposed.assistantMessage.toLowerCase()).toMatch(
-      /dive in|good read|build|tweak|trip card|lock/,
+      /dive in|build|want me|i know what you need|tweak|trip card|lock/,
     );
+    expect(proposed.assistantMessage.toLowerCase()).not.toMatch(/good read/);
 
     const closed = await runIntakeChatTurn({
       messages: [

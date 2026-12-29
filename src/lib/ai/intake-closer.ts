@@ -36,9 +36,9 @@ export type CoreJuiceKey =
 /** Soft-propose never fires before this many user turns (no first-message jump). */
 export const SOFT_PROPOSE_MIN_USER_TURNS = 3;
 
-/** Explicit "I have a good read / let's dive in" handoff language. */
+/** Explicit dive-in / build handoff language after the AHA moment. */
 export const DIVE_IN_HANDOFF =
-  /\b(?:let'?s dive in|dive in|i(?:'?ve| have) (?:got )?a good (?:read|idea)|good read on (?:you|the (?:crew|group))|i think i(?:'?ve| have) (?:got )?(?:enough|a good))\b/i;
+  /\b(?:let'?s dive in|dive in|build (?:my |the )?trip|you take the lead|i(?:'?ve| have) (?:got )?(?:enough|it)|i know (?:exactly )?what you need|ready to build)\b/i;
 
 /** Basics checklist keys the founder requires before build (asked 1–2 at a time). */
 export type BasicsChecklistKey =
@@ -510,8 +510,8 @@ function destinationInsiderHook(profile: TripProfile): string | null {
 }
 
 /**
- * Conversationalist next ask: react + soft assume + 1–2 people-first questions.
- * Never checklist energy. Each question pulls several context pieces.
+ * Minimal local fallback when the voice LLM has no reply.
+ * One open people-first question. Never a questionnaire or preset multiple choice.
  */
 export function buildCoreJuiceAskMessage(
   profile: TripProfile,
@@ -526,145 +526,41 @@ export function buildCoreJuiceAskMessage(
     profile.travelerMix?.travelerCount ||
     profile.attendees.travelerCount ||
     0;
-  const hook = destinationInsiderHook(profile);
-  const asks = prioritizeJuiceAsks(missing, 2);
+  const asks = prioritizeJuiceAsks(missing, 1);
+  const top = asks[0];
 
-  // People-first openers when occasion / crew / rooming are still open.
-  if (asks.includes("occasion") || asks.includes("travelers")) {
+  if (top === "travelers" || top === "occasion") {
     if (count >= 3) {
-      return `${count}, love it for ${place}. Who's the crew? Bachelor party, birthday, just friends?`;
+      return `${count} for ${place}, love it. Who's the crew, and what's the trip for?`;
     }
-    if (count === 2) {
-      return `Two for ${place} - nice. Couple trip, or friends sharing the adventure?`;
-    }
-    return `Love a ${place} run. Who's coming with you, and what's the occasion?`;
+    return `Love a ${place} run. Who's coming, and what's the occasion?`;
   }
-
-  if (asks.includes("group_dynamics") || asks.includes("stay_dynamic")) {
-    if (count >= 3) {
-      return `I'm guessing a mix of couples and friends for ${place}. Who wants their own room vs sharing, and are separate hotels fine?`;
-    }
-    return `I'm guessing you'd rather one solid base than hopping hotels. Couples sharing, anyone wanting a solo room?`;
+  if (top === "group_dynamics" || top === "stay_dynamic") {
+    return count >= 3
+      ? `I'm guessing a mix for ${place}. How are you sleeping, own rooms or sharing under one roof?`
+      : `I'm guessing one solid base beats hopping hotels. How are you rooming?`;
   }
-
-  if (asks.includes("taste") || asks.includes("goals") || asks.includes("trip_type")) {
-    return `Nice. What are you into - adventure or more chill? You eat everything, or any hard nos? Anything already locked on the calendar?`;
+  if (top === "taste" || top === "goals" || top === "trip_type") {
+    return `What's lighting you up for ${place} right now?`;
   }
-
-  const react =
-    hook ||
-    (profile.preferredArea
-      ? `${place} around ${profile.preferredArea} is a strong shape`
-      : `I'm getting a clearer read on ${place}`);
-
-  const parts: string[] = [];
-  for (const key of asks) {
-    switch (key) {
-      case "length":
-        parts.push("how many nights / which month");
-        break;
-      case "departure":
-        parts.push("where you're flying from");
-        break;
-      case "schedule":
-        parts.push("anything already locked on the calendar");
-        break;
-      case "spending":
-      case "splurge_focus":
-        parts.push("budget-af, smart saver, or luxury only");
-        break;
-      case "daily_rhythm":
-        parts.push("early mornings or late-night slow starts");
-        break;
-      default:
-        break;
-    }
+  if (top === "departure") {
+    return `Where's everyone flying from?`;
   }
-
-  if (parts.length === 0) {
-    return `Ok, I think I've got a good read on this crew. Want to dive in, or tweak one piece first?`;
+  if (top === "length") {
+    return `Roughly how long are you thinking?`;
   }
-  if (parts.length === 1) {
-    return `${react}. ${parts[0].charAt(0).toUpperCase()}${parts[0].slice(1)}?`;
-  }
-  return `${react}. ${parts[0].charAt(0).toUpperCase()}${parts[0].slice(1)}, and ${parts[1]}?`;
+  void destinationInsiderHook(profile);
+  return `What else should I know about this crew before I shape ${place}?`;
 }
 
 /**
- * Chips only when they speed a real choice (binary / ternary).
- * Open questions (taste, goals, open crew lore) return [] so the turn stays chip-less.
+ * Field chips are retired. Mid-conversation chips come from the LLM or geo
+ * departure only. Soft-propose / ready chips live in closerSuggestionChips.
  */
 export function coreJuiceSuggestionChips(
-  missing: CoreJuiceKey[],
+  _missing: CoreJuiceKey[],
 ): string[] {
-  const asks = prioritizeJuiceAsks(missing, 2);
-  // Open-ended probes: no chip wall.
-  if (
-    asks.some((k) => k === "taste" || k === "goals" || k === "daily_rhythm") &&
-    !asks.some((k) =>
-      ["length", "departure", "occasion", "trip_type", "spending", "schedule", "stay_dynamic"].includes(
-        k,
-      ),
-    )
-  ) {
-    return [];
-  }
-  const chips: string[] = [];
-  for (const key of asks) {
-    switch (key) {
-      case "length":
-        chips.push("4 nights", "Long weekend", "About a week");
-        break;
-      case "departure":
-        chips.push("Flying from NYC", "Different cities", "Flights flexible");
-        break;
-      case "travelers":
-        chips.push("Just us 2", "4 friends", "About 6–8");
-        break;
-      case "occasion":
-        chips.push("Friend's wedding", "Birthday trip", "Just the boys");
-        break;
-      case "trip_type":
-        chips.push("Beach reset", "City food trip", "Ski weekend");
-        break;
-      case "goals":
-        // Open question - no chips.
-        break;
-      case "schedule":
-        chips.push("Nothing locked yet", "Wedding is fixed", "Concert already booked");
-        break;
-      case "spending":
-        chips.push("Budget af", "Smart saver", "Luxury only");
-        break;
-      case "group_dynamics":
-        chips.push("Mostly couples", "Friends sharing rooms", "Going with my fiancée");
-        break;
-      case "stay_dynamic":
-        chips.push("Shared villa with pool", "Separate boutique rooms", "Mix of both");
-        break;
-      case "splurge_focus":
-        chips.push("Splurge on stay", "Go big on dinners", "Private boat day");
-        break;
-      case "daily_rhythm":
-        // Open rhythm question - no chips.
-        break;
-      case "taste":
-        // Open taste question - no chips.
-        break;
-      default:
-        break;
-    }
-  }
-  if (!chips.length) return [];
-  const seen = new Set<string>();
-  return chips
-    .filter((c) => {
-      const key = c.toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, 3);
+  return [];
 }
 
 /**
@@ -782,24 +678,59 @@ export function shouldForceClose(input: {
   return false;
 }
 
-/** Short offer when juice is ready but the traveler has not confirmed build yet. */
+/**
+ * AHA moment: synthesize THIS group's trip specifically from what the chat
+ * already knows. Never a generic "good read on this crew" line.
+ */
 export function buildSoftProposeMessage(profile: TripProfile): string {
-  const dest =
+  const destRaw =
     profile.destination ||
     profile.destinations[0] ||
     "this trip";
-  const base =
-    preferredBaseLabel(profile) ||
-    profile.stayStyle ||
-    null;
+  const place = String(destRaw).split(",")[0]!.trim();
+  const count =
+    profile.travelerMix?.travelerCount ||
+    profile.attendees.travelerCount ||
+    0;
+  const couples =
+    profile.travelerMix?.couples || profile.attendees.couples || 0;
+  const occasion = String(
+    profile.occasion || profile.purpose || profile.vibe || "",
+  )
+    .replace(/_/g, " ")
+    .trim();
+  const base = preferredBaseLabel(profile);
   const stay = profile.stayDynamic
     ? String(profile.stayDynamic).replace(/_/g, " ")
     : null;
-  const shape = [base, stay].filter(Boolean).join(", ");
-  if (shape) {
-    return `Ok, I think I've got a good read on this crew for ${dest} around ${shape}. Let's dive in, or tweak one piece first?`;
-  }
-  return `Ok, I think I've got a good read on this crew for ${dest}. Let's dive in, or tweak one piece first?`;
+  const concrete =
+    profile.mustHaves[0] ||
+    profile.userRecommendations[0] ||
+    profile.wishList?.[0]?.title ||
+    profile.activities[0] ||
+    (profile.dietary?.notes ? String(profile.dietary.notes) : null) ||
+    null;
+
+  const whoBits: string[] = [];
+  if (count > 0) whoBits.push(`${count}`);
+  if (couples >= 1) whoBits.push(couples === 1 ? "you plus your partner" : "couples in the mix");
+  else if (count >= 3) whoBits.push("friends");
+  const who = whoBits.length
+    ? whoBits.join(", ")
+    : "this crew";
+
+  const tripBits = [
+    occasion ? `${occasion}` : null,
+    base ? `based around ${base}` : null,
+    stay || null,
+    concrete ? concrete : null,
+  ].filter(Boolean);
+
+  const tripShape = tripBits.length
+    ? tripBits.join(", ")
+    : `a ${place} trip that fits how you travel`;
+
+  return `Okay, I know what you need: ${who} for ${place}, ${tripShape}. Want me to build it?`;
 }
 
 const TAKE_THE_LEAD =
@@ -919,7 +850,10 @@ function compareAreaChip(dest: string, base: string | null): string {
   return "Refine the stay";
 }
 
-/** Contextual chips for the current closer state (not always the same 3). */
+/**
+ * Chips only at real choice moments (AHA / ready to build).
+ * Mid-conversation stays chip-less unless the LLM or geo departure adds one.
+ */
 export function closerSuggestionChips(
   readyToBuild: boolean,
   profile?: TripProfile | null,
@@ -944,17 +878,8 @@ export function closerSuggestionChips(
     return [buildChip, compareChip, third];
   }
 
-  const oriented = Boolean(profile?.orientedCity);
-  if (oriented && dest) {
-    return ["Let's dive in", "Show other areas", "Tweak the vibe"];
-  }
-  if (profile && hasCloserEssentials(profile)) {
-    return ["Let's dive in", "Friends sharing rooms", "Tweak the vibe"];
-  }
-  if (dest) {
-    return ["Friend's wedding", "Just the boys", "Birthday trip"];
-  }
-  return ["Just the boys", "Open to ideas", "Lock dates"];
+  // Open chat turns: no preset field chips (wedding / ski / budget walls).
+  return [];
 }
 
 /** Drop chips that are questions Travis would ask, or past-year date traps. */
