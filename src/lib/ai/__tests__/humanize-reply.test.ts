@@ -20,6 +20,39 @@ describe("humanizeTravisReply", () => {
     ).not.toMatch(/^Got it/i);
   });
 
+  it("drops Got that / I hear you loud and clear / Captain! anywhere and recapitalizes", () => {
+    expect(humanizeTravisReply("Got that. Who's coming with you?")).toMatch(
+      /^Who'?s coming/i,
+    );
+    const loud = humanizeTravisReply(
+      "I hear you loud and clear: a wedding for you and Maya. Want me to build it?",
+    );
+    expect(loud).not.toMatch(/I hear you loud and clear/i);
+    expect(loud).toMatch(/Want me to build/i);
+    expect(loud.charAt(0)).toMatch(/[A-Z]/);
+    expect(humanizeTravisReply("Captain! I'd lock Malasaña.")).toMatch(
+      /^I'?d lock/i,
+    );
+  });
+
+  it("keeps the follow-up question when trimming a long reply", () => {
+    const out = humanizeTravisReply(
+      "Love that food energy for this crew and the whole wedding week vibe around Madrid. Old-school taverns where locals stand at the bar, or something like a long lunch with a natural wine person pouring?",
+    );
+    expect(out).toMatch(/\?$/);
+    expect(out.toLowerCase()).toMatch(/taverns|wine|lunch/);
+  });
+
+  it("gives AHA replies a little more room for take plus offer", () => {
+    const out = humanizeTravisReply(
+      "I'd base you in Malasaña, walkable nights, food-led rhythm with a tapas crawl and one long Sunday lunch. Seven around the wedding with you and Maya. Want me to build it?",
+    );
+    expect(out).toMatch(/Want me to build/i);
+    expect(out.toLowerCase()).toMatch(/malasaña|tapas|base/);
+    const sentences = out.split(/(?<=[.!?])\s+/).filter(Boolean);
+    expect(sentences.length).toBeLessThanOrEqual(3);
+  });
+
   it("caps long robotic walls to about 2 sentences", () => {
     const out = humanizeTravisReply(
       "Understood. Rio is an incredible experience that offers something for everyone. I'd lock Ipanema for beach clubs. Then we can talk flights. Then dinner spots. Then day trips.",

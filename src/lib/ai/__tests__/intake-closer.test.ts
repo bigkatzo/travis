@@ -13,6 +13,7 @@ import {
   hasTripLength,
   isPlausiblePreferredArea,
   looksLikeAhaSynthesis,
+  looksLikeGroupSynthesis,
   missingCoreJuice,
   userStatedTripSpan,
   shouldForceClose,
@@ -124,6 +125,7 @@ describe("intake closer state machine", () => {
         profile: juicy,
         userTurnCount: 2,
         userText: "Ipanema sounds right, keep it boutique",
+        voiceAha: true,
       }),
     ).toBe(false);
     expect(
@@ -131,14 +133,27 @@ describe("intake closer state machine", () => {
         profile: juicy,
         userTurnCount: 3,
         userText: "Ipanema sounds right, keep it boutique",
+        voiceAha: true,
       }),
     ).toBe(true);
-    // Hard cap with juice still only soft-proposes.
+    expect(
+      shouldSoftPropose({
+        profile: juicy,
+        userTurnCount: 3,
+        userText: "Ipanema sounds right, keep it boutique",
+        voiceAha: false,
+      }),
+    ).toBe(false);
+    // Hard cap with juice still only soft-proposes when voice flagged aha.
     expect(
       shouldForceClose({ profile: juicy, userTurnCount: CLOSER_HARD_CAP_TURN }),
     ).toBe(false);
     expect(
-      shouldSoftPropose({ profile: juicy, userTurnCount: CLOSER_HARD_CAP_TURN }),
+      shouldSoftPropose({
+        profile: juicy,
+        userTurnCount: CLOSER_HARD_CAP_TURN,
+        voiceAha: true,
+      }),
     ).toBe(true);
 
     // Bare month without nights is not trip length yet.
@@ -205,6 +220,7 @@ describe("intake closer state machine", () => {
         profile,
         userTurnCount: 3,
         messages: askedSpendSchedule,
+        voiceAha: true,
       }),
     ).toBe(true);
     expect(
@@ -234,17 +250,21 @@ describe("intake closer state machine", () => {
       { role: "user" as const, content: "madrid for a wedding, 7 of us" },
       {
         role: "assistant" as const,
-        content: "Seven for a Madrid wedding, love it. Who's coming with you?",
+        content: "Seven for a wedding, love it. Who's coming with you?",
       },
       {
         role: "user" as const,
         content: "Me and my fiancée plus friends. We're obsessed with tapas.",
       },
+      {
+        role: "user" as const,
+        content: "Want to come in Thursday and stay through Sunday? Yes.",
+      },
     ];
     expect(
       shouldSoftPropose({
         profile,
-        userTurnCount: 3,
+        userTurnCount: 4,
         userText: "Couples want their own rooms, shared villa near Malasaña",
         messages: natural,
         voiceAha: true,
@@ -253,7 +273,16 @@ describe("intake closer state machine", () => {
     expect(
       shouldSoftPropose({
         profile,
-        userTurnCount: 3,
+        userTurnCount: 4,
+        userText: "Couples want their own rooms, shared villa near Malasaña",
+        messages: natural,
+        voiceAha: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldSoftPropose({
+        profile,
+        userTurnCount: 4,
         userText:
           "We're obsessed with tapas and little wine bars, we have to do a crawl through Malasaña and try every vermouth spot we can find",
         messages: natural,
@@ -263,10 +292,30 @@ describe("intake closer state machine", () => {
     expect(signalsExcitedExpansion(
       "We're obsessed with tapas and little wine bars, we have to do a crawl through Malasaña and try every vermouth spot we can find",
     )).toBe(true);
+    const singleDate = mergeTripProfile(createEmptyTripProfile(), {
+      destination: "Madrid",
+      destinations: ["Madrid"],
+      dates: { start: "2027-05-28", label: "May 2027" },
+      attendees: { travelerCount: 7, couples: 1, childrenAges: [] },
+      occasion: "wedding",
+      travelerMix: computeTravelerMix({ couples: 1, shared: 5, travelerCount: 7 }),
+    });
+    expect(
+      shouldSoftPropose({
+        profile: singleDate,
+        userTurnCount: 4,
+        userText: "Yeah build it",
+        messages: [
+          { role: "user", content: "madrid for a wedding, 7 of us" },
+          { role: "user", content: "Wedding is Friday May 28." },
+        ],
+        voiceAha: true,
+      }),
+    ).toBe(false);
     expect(
       shouldForceClose({
         profile,
-        userTurnCount: 4,
+        userTurnCount: 5,
         userText: "Build my Madrid trip",
         messages: natural,
       }),
@@ -336,7 +385,17 @@ describe("intake closer state machine", () => {
     ).toBe(false);
     expect(
       looksLikeAhaSynthesis(
+        "I hear you loud and clear: a wedding for you and Maya in Madrid. This trip will be special.",
+      ),
+    ).toBe(false);
+    expect(
+      looksLikeAhaSynthesis(
         "Okay, I know what you need: seven for Madrid, wedding with you and Maya, food-led long weekend. Want me to build it?",
+      ),
+    ).toBe(true);
+    expect(
+      looksLikeAhaSynthesis(
+        "I'd base you in Malasaña for a food-led long weekend around the wedding. Want me to build it?",
       ),
     ).toBe(true);
     expect(
@@ -344,6 +403,12 @@ describe("intake closer state machine", () => {
         "Thursday to Monday in Madrid around the wedding. I can definitely build this.",
       ),
     ).toBe(true);
+    expect(
+      looksLikeGroupSynthesis(
+        "A Madrid trip for the wedding sounds great.",
+        { destination: "Madrid", occasion: "wedding" },
+      ),
+    ).toBe(false);
   });
 
   it("returns no field chips mid-conversation (LLM / geo only)", () => {
@@ -571,12 +636,13 @@ describe("intake closer state machine", () => {
       preferredArea: "Ipanema",
       travelerMix: computeTravelerMix({ shared: 7, travelerCount: 7 }),
     });
+    // Local heuristic path has no voice aha flag: stay in chat (no auto trip card).
     const proposed = await runIntakeChatTurn({
       messages: [
         { role: "user", content: "7 boys rio carnival february" },
         { role: "assistant", content: turn.assistantMessage },
         { role: "user", content: "just the boys sharing" },
-        { role: "assistant", content: "Nice — one roof then?" },
+        { role: "assistant", content: "Nice, one roof then?" },
         {
           role: "user",
           content: "NYC hub, shared villa, go big on nightlife",
@@ -585,12 +651,7 @@ describe("intake closer state machine", () => {
       profile: juicy,
     });
     expect(proposed.readyToBuild).toBe(false);
-    expect(proposed.readyForApproval).toBe(true);
-    expect(proposed.tripBrief).not.toBeNull();
-    expect(proposed.assistantMessage.toLowerCase()).toMatch(
-      /dive in|build|want me|i know what you need|tweak|trip card|lock/,
-    );
-    expect(proposed.assistantMessage.toLowerCase()).not.toMatch(/good read/);
+    expect(proposed.readyForApproval).toBe(false);
 
     const closed = await runIntakeChatTurn({
       messages: [

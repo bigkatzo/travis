@@ -339,10 +339,14 @@ export function hasEnoughCuratedJuice(
 export function hasAhaFloor(
   profile: TripProfile,
   userTurnCount: number,
+  messages: IntakeChatMessageLike[] = [],
 ): boolean {
+  const hasSpan =
+    hasTripLength(profile) || userStatedTripSpan(messages);
   return (
     hasDestination(profile) &&
     hasRoughDates(profile) &&
+    hasSpan &&
     hasGroupDynamics(profile) &&
     userTurnCount >= SOFT_PROPOSE_MIN_USER_TURNS
   );
@@ -370,19 +374,35 @@ export function signalsExcitedExpansion(text?: string | null): boolean {
   return false;
 }
 
-/** True when a voice reply is a group-specific AHA synthesis, not a follow-up question. */
+/** True when a voice reply is a group-specific AHA synthesis with a build offer. */
 export function looksLikeAhaSynthesis(reply?: string | null): boolean {
   const t = String(reply || "").trim();
   if (t.length < 40) return false;
+  // Pure echo / recap with no Travis take or offer is not an AHA.
+  if (
+    /^(?:i hear you|got it|got that|sounds (?:right|good)|that (?:sounds|works))/i.test(
+      t,
+    )
+  ) {
+    return false;
+  }
+  const hasOffer =
+    /\b(?:want me to build|shall i build|want me to lock|should i build|i can (?:definitely )?build|here(?:'?s| is) (?:the|your) trip)\b/i.test(
+      t,
+    );
+  if (!hasOffer) return false;
   if (
     /\?/.test(t) &&
     !/\b(?:want me to build|shall i build|want me to lock|should i build)\b/i.test(t)
   ) {
     return false;
   }
-  return /\b(?:i know what you need|want me to build|shall i build|should i build|i can (?:definitely )?build|here(?:'?s| is) (?:the|your) trip)\b/i.test(
-    t,
-  );
+  // Prefer a Travis take (base / rhythm / concrete idea), not a bare recap.
+  const hasTake =
+    /\b(?:i(?:'?d| would) (?:base|lock|build|keep|put|lean)|based (?:around|in)|i know what you need|food-led|walkable|long weekend|rhythm)\b/i.test(
+      t,
+    ) || t.length >= 70;
+  return hasTake;
 }
 
 /** Core juice still missing from the profile (priority order). */
@@ -744,24 +764,16 @@ function cleanAreaLabel(label: string): string | null {
   return cleaned;
 }
 
-/** Loose synthesis: names this destination and occasion, and is not a question. */
+/**
+ * Group synthesis with a real build proposal.
+ * Naming the city + "trip" alone is not enough (that was auto-AHA on echoes).
+ */
 export function looksLikeGroupSynthesis(
   reply: string | null | undefined,
   profile: { destination?: string; destinations?: string[]; occasion?: string; purpose?: string },
 ): boolean {
-  const t = String(reply || "").trim();
-  if (t.length < 60 || /\?/.test(t)) return false;
-  const dest = String(profile.destination || profile.destinations?.[0] || "")
-    .split(",")[0]
-    ?.trim();
-  if (!dest || !new RegExp(`\\b${dest.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(t)) {
-    return false;
-  }
-  const occasion = String(profile.occasion || profile.purpose || "").trim();
-  if (occasion && new RegExp(`\\b${occasion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(t)) {
-    return true;
-  }
-  return /\b(?:wedding|birthday|trip)\b/i.test(t);
+  void profile;
+  return looksLikeAhaSynthesis(reply);
 }
 
 /**
@@ -811,12 +823,20 @@ export function shouldSoftPropose(input: {
 }): boolean {
   if (input.refiningAreas) return false;
   if (signalsExcitedExpansion(input.userText)) return false;
-  // Floor: destination, rough dates, real group understanding, min turns.
+  // Floor: destination, rough dates, trip span, real group understanding, min turns.
   // Missing spending / schedule / goals must not block AHA.
-  if (!hasAhaFloor(input.profile, input.userTurnCount)) return false;
-  if (input.voiceAha) return true;
-  // Local / heuristic path (no voice aha flag): same floor is enough.
-  return true;
+  if (
+    !hasAhaFloor(
+      input.profile,
+      input.userTurnCount,
+      input.messages || [],
+    )
+  ) {
+    return false;
+  }
+  // Card only when the voice model flagged aha (or local fallback has no voice).
+  // Never auto-AHA on an echo / city+"trip" heuristic alone.
+  return Boolean(input.voiceAha);
 }
 
 /**
@@ -906,7 +926,22 @@ export function buildSoftProposeMessage(profile: TripProfile): string {
     ? tripBits.join(", ")
     : `a ${place} trip that fits how you travel`;
 
-  return `Okay, I know what you need: ${who} for ${place}, ${tripShape}. Want me to build it?`;
+  const nights = profile.dates.nights;
+  const span =
+    nights && nights >= 2
+      ? `${nights}-night`
+      : profile.dates.start && profile.dates.end
+        ? "dated"
+        : null;
+  const take = [
+    base ? `I'd base you around ${base}` : `I'd keep you walkable in ${place}`,
+    span ? `for a ${span} stretch` : null,
+    concrete ? `with ${concrete} in the mix` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  return `${take}. ${who} for ${place}${occasion ? `, ${occasion}` : ""}: ${tripShape}. Want me to build it?`;
 }
 
 const TAKE_THE_LEAD =

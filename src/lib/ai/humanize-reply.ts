@@ -9,7 +9,16 @@ import { stripEmDashes } from "@/lib/ai/text-sanitize";
 import { enforceFirstPersonVoice } from "@/lib/ai/intake-closer";
 
 const ROBOTIC_OPENERS =
-  /^(Got it|Understood|Noted|Sounds great|Great choice|Absolutely|Certainly|Of course|Sure thing|Perfect|Awesome|Fantastic|Amazing|Wonderful|Excellent|Alright|Okay|OK)[,:!.]?\s+/i;
+  /^(Got it|Got that|Understood|Noted|Sounds great|Great choice|Absolutely|Certainly|Of course|Sure thing|Perfect|Awesome|Fantastic|Amazing|Wonderful|Excellent|Alright|Okay|OK|Captain)[,:!.]?\s+/i;
+
+/** Filler to drop anywhere in the reply (not only openers). */
+const INLINE_FILLERS: RegExp[] = [
+  /\bI hear you loud and clear[,:!]?\s*/gi,
+  /\bGot that[,:!.]?\s*/gi,
+  /\bGot it[,:!.]?\s*/gi,
+  /\bUnderstood(?:\s+Captain)?[,:!.]?\s*/gi,
+  /\bCaptain!\s*/gi,
+];
 
 const AI_FILLER_PHRASES: RegExp[] = [
   /\bimmediately brings\b[^.?!]*[.?!]?\s*/gi,
@@ -25,6 +34,100 @@ const AI_FILLER_PHRASES: RegExp[] = [
 
 const MAX_SENTENCES = 2;
 const MAX_CHARS = 220;
+/** AHA / build-offer replies need a little more room for take + offer. */
+const AHA_MAX_SENTENCES = 3;
+const AHA_MAX_CHARS = 340;
+
+const AHA_OFFER =
+  /\b(?:want me to build|shall i build|should i build|i can (?:definitely )?build|want me to lock|let'?s dive in)\b/i;
+
+function looksLikeAhaReply(text: string): boolean {
+  return AHA_OFFER.test(text) || /\bi know what you need\b/i.test(text);
+}
+
+function sentenceParts(text: string): string[] {
+  return text
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Cap sentence count but prefer keeping a trailing follow-up question
+ * (or AHA offer) when trimming would drop it.
+ */
+function capSentences(text: string, max: number): string {
+  const parts = sentenceParts(text);
+  if (parts.length <= max) return text.trim();
+
+  const kept = parts.slice(0, max);
+  const dropped = parts.slice(max);
+  const followUp = [...dropped]
+    .reverse()
+    .find((s) => /\?$/.test(s) || AHA_OFFER.test(s));
+  if (followUp && !kept.some((s) => s === followUp)) {
+    // Replace the last kept non-question with the follow-up when needed.
+    const lastQuestionIdx = [...kept]
+      .map((s, i) => (/\?$/.test(s) || AHA_OFFER.test(s) ? i : -1))
+      .filter((i) => i >= 0)
+      .pop();
+    if (lastQuestionIdx == null) {
+      kept[kept.length - 1] = followUp;
+    }
+  }
+  return kept.join(" ").trim();
+}
+
+function recapitalize(text: string): string {
+  const t = text.trim();
+  if (!t) return t;
+  // Lowercase letter after strip means the opener ate the capital.
+  return t.replace(/^[a-z]/, (ch) => ch.toUpperCase());
+}
+
+function stripAiFillers(text: string): string {
+  let out = text.replace(ROBOTIC_OPENERS, "");
+  for (const re of INLINE_FILLERS) {
+    out = out.replace(re, "");
+  }
+  for (const re of AI_FILLER_PHRASES) {
+    out = out.replace(re, "");
+  }
+  return recapitalize(out.replace(/\s{2,}/g, " ").trim());
+}
+
+function trimToCharBudget(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const parts = sentenceParts(text);
+  if (parts.length === 0) return text.slice(0, maxChars).trim();
+
+  // Prefer keeping a trailing question / AHA offer inside the budget.
+  const followUp = [...parts]
+    .reverse()
+    .find((s) => /\?$/.test(s) || AHA_OFFER.test(s));
+  const body = parts.filter((s) => s !== followUp);
+  if (followUp) {
+    const room = maxChars - followUp.length - 1;
+    if (room > 40) {
+      let head = "";
+      for (const s of body) {
+        const next = head ? `${head} ${s}` : s;
+        if (next.length > room) break;
+        head = next;
+      }
+      if (head) return `${head} ${followUp}`.trim();
+      return followUp;
+    }
+  }
+
+  const cut = text.slice(0, maxChars);
+  const lastStop = Math.max(
+    cut.lastIndexOf("."),
+    cut.lastIndexOf("?"),
+    cut.lastIndexOf("!"),
+  );
+  return (lastStop > 40 ? cut.slice(0, lastStop + 1) : cut).trim();
+}
 
 /** Split into short friend-texting bubbles (1–3). */
 export function splitIntoChatBubbles(
@@ -36,10 +139,7 @@ export function splitIntoChatBubbles(
   const cleaned = String(text || "").trim();
   if (!cleaned) return [];
 
-  const sentences = cleaned
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const sentences = sentenceParts(cleaned);
 
   if (sentences.length <= 1 && cleaned.length <= maxChars) {
     return [cleaned];
@@ -81,23 +181,6 @@ export function computeBubbleDelays(bubbles: string[]): number[] {
   });
 }
 
-function capSentences(text: string, max = MAX_SENTENCES): string {
-  const parts = text
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (parts.length <= max) return text.trim();
-  return parts.slice(0, max).join(" ").trim();
-}
-
-function stripAiFillers(text: string): string {
-  let out = text.replace(ROBOTIC_OPENERS, "");
-  for (const re of AI_FILLER_PHRASES) {
-    out = out.replace(re, "");
-  }
-  return out.replace(/\s{2,}/g, " ").trim();
-}
-
 /**
  * Full humanize pass for a Travis assistant reply.
  * Returns a single joined string (bubbles joined with \n\n for optional UI split).
@@ -117,17 +200,14 @@ export function humanizeTravisReply(raw: string): string {
   let out = stripEmDashes(typed);
   out = enforceFirstPersonVoice(out);
   out = stripAiFillers(out);
-  out = capSentences(out, MAX_SENTENCES);
 
-  if (out.length > MAX_CHARS) {
-    const cut = out.slice(0, MAX_CHARS);
-    const lastStop = Math.max(
-      cut.lastIndexOf("."),
-      cut.lastIndexOf("?"),
-      cut.lastIndexOf("!"),
-    );
-    out = (lastStop > 40 ? cut.slice(0, lastStop + 1) : cut).trim();
-  }
+  const aha = looksLikeAhaReply(out);
+  const maxSentences = aha ? AHA_MAX_SENTENCES : MAX_SENTENCES;
+  const maxChars = aha ? AHA_MAX_CHARS : MAX_CHARS;
+
+  out = capSentences(out, maxSentences);
+  out = trimToCharBudget(out, maxChars);
+  out = recapitalize(out);
 
   // Prefer space-separated sentences over wall-of-text; keep as one bubble string.
   return out.replace(/\n{3,}/g, "\n\n").trim();
