@@ -197,7 +197,9 @@ describe("new trip inventory: stays, activities, flights", () => {
             types: ["restaurant", "food"],
             source: "editorial",
             discoveryTier: "insider",
-            editorialCue: "Michelin / Bib Gourmand",
+            editorialCue: "Eater",
+            sourceUrl: "https://www.eater.com/maps/best-madrid-restaurants-38",
+            curatedFromBrowse: true,
             bookingUrl: "https://www.opentable.com/",
             bookingChannel: "opentable",
           },
@@ -258,7 +260,10 @@ describe("new trip inventory: stays, activities, flights", () => {
     const food = items.find((i) => i.title === "Casa Lucio");
     const foodUi = (food?.metadata as { ui?: Record<string, unknown> })?.ui;
     expect(foodUi?.discoveryTier).toBe("insider");
-    expect(foodUi?.editorialCue).toMatch(/Michelin/i);
+    expect(foodUi?.editorialCue).toMatch(/Eater/i);
+    expect(foodUi?.curatedFromBrowse).toBe(true);
+    expect(foodUi?.sourceUrl).toMatch(/eater\.com/);
+    expect(foodUi?.fromGuide).toBe(true);
     expect(foodUi?.bookingUrl).toBeTruthy();
 
     const presence = exploreSectionPresence({

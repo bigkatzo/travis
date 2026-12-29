@@ -210,8 +210,10 @@ export async function PATCH(
           tripId: trip.id,
           currency: body.currency ?? trip.currency,
         });
+        // Captain replan is post-login; enable curation browse.
         const result = await runSearchOrchestrator(plan, {
           hideTestInventory: process.env.NODE_ENV === "production",
+          enableCurationBrowse: true,
         });
         planSnapshot = {
           plan: result.plan,

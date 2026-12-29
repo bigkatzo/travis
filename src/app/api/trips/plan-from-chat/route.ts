@@ -8,6 +8,7 @@ import {
   TripQueryPlanSchema,
   type TripQueryPlan,
 } from "@/lib/ai/trip-planner";
+import { getAuth, isAuthConfigured } from "@/lib/auth";
 import {
   enforceAnonAiCredit,
   finalizeAnonAiCredit,
@@ -69,6 +70,17 @@ export async function POST(req: Request) {
       TripQueryPlanSchema.parse(body.existingPlan);
     }
 
+    // Browse only after login. Pre-login / anon credit paths make zero browse calls.
+    let enableCurationBrowse = false;
+    if (isAuthConfigured()) {
+      try {
+        const session = await getAuth().api.getSession({ headers: req.headers });
+        enableCurationBrowse = Boolean(session?.user?.id);
+      } catch {
+        enableCurationBrowse = false;
+      }
+    }
+
     const { plan, meta } = await planFromChat({
       message,
       existingPlan: body.existingPlan,
@@ -80,12 +92,16 @@ export async function POST(req: Request) {
     const result = await runSearchOrchestrator(plan, {
       hideTestInventory:
         body.hideTestInventory ?? process.env.NODE_ENV === "production",
+      enableCurationBrowse,
     });
+
+    const browseCost = result.browse?.costMicrocents ?? 0;
+    const totalCost = (meta.costMicrocents ?? 0) + browseCost;
 
     return finalizeAnonAiCredit({
       guard: creditGuard,
       endpoint: "plan-from-chat",
-      costMicrocents: meta.costMicrocents ?? 0,
+      costMicrocents: totalCost,
       body: {
         ok: true,
         plan: result.plan,
@@ -94,6 +110,7 @@ export async function POST(req: Request) {
         advocacyHighlights: result.advocacyHighlights,
         providerStatus: result.providerStatus,
         flightHubNote: result.recommendations.flightHubNote,
+        browse: result.browse,
         meta: {
           usedLlm: meta.usedLlm,
           tier: meta.tier,
@@ -103,7 +120,8 @@ export async function POST(req: Request) {
           attempts: meta.attempts,
           aiGatewayConfigured: meta.aiGatewayConfigured,
           fallbackReason: meta.fallbackReason,
-          costMicrocents: meta.costMicrocents ?? 0,
+          costMicrocents: totalCost,
+          browseCostMicrocents: browseCost,
         },
       },
       headers: HEADERS,

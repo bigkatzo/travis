@@ -31,6 +31,13 @@ import {
   type TripArchetype,
 } from "@/lib/ai/taste-engine";
 import {
+  browseCurationForTrip,
+  curatedFoodAndActivityNames,
+  curatedStayNames,
+  type BrowseExtractedPlace,
+  type CurationBrowseResult,
+} from "@/lib/browse";
+import {
   isDuffelConfigured,
   searchDuffelPlaces,
   searchFlights,
@@ -50,6 +57,7 @@ import {
 } from "@/lib/providers/maps";
 import {
   isNuiteeConfigured,
+  listHotelCatalog,
   searchNuiteePlaces,
   searchStays,
   type NormalizedStayOption,
@@ -62,6 +70,11 @@ import type { ResolvedPlace } from "@/lib/ai/schemas";
 export type CuratedPlacePin = Omit<NormalizedPlacePin, "source"> & {
   discoveryTag?: DiscoveryTag;
   editorialCue?: string;
+  /** Exact editorial page URL when a real browse citation exists. */
+  sourceUrl?: string;
+  /** True only when a fetched guide page named this place. */
+  curatedFromBrowse?: boolean;
+  consensusScore?: number;
   source:
     | "google_places"
     | "stay"
@@ -129,7 +142,8 @@ export function buildActivitySearchQueries(plan: TripQueryPlan): CuratedQuery[] 
     queries.push({
       q: `${city} ${s.name} experiences day trips`,
       tag: s.scope === "global" ? "iconic" : "insider",
-      editorialCue: s.name,
+      // Search hint only; curated badges need a real browsed citation.
+      editorialCue: "local experiences",
     });
   }
 
@@ -531,6 +545,25 @@ export type OrchestratorRecommendations = {
   };
 };
 
+export type OrchestratorBrowseMeta = {
+  enabled: boolean;
+  cached?: boolean;
+  latencyMs?: number;
+  costMicrocents?: number;
+  placesFound?: number;
+  notes?: string[];
+  /** URLs actually read (status ok). */
+  urlsRead?: string[];
+  /** URLs attempted but blocked / unsafe / empty. */
+  urlsBlocked?: Array<{ url: string; status: string; error?: string }>;
+  places?: Array<{
+    name: string;
+    kind: string;
+    consensusScore: number;
+    sourceUrls: string[];
+  }>;
+};
+
 export type OrchestratorResult = {
   plan: TripQueryPlan;
   recommendations: OrchestratorRecommendations;
@@ -541,6 +574,7 @@ export type OrchestratorResult = {
   staysByDate: Record<string, NormalizedStayOption[]>;
   /** Aggregated Nuitee + Travala stays (provider-tagged StayOption). */
   stayOptionsByDate: Record<string, StayOption[]>;
+  browse?: OrchestratorBrowseMeta;
 };
 
 export async function resolveLocation(
@@ -702,11 +736,199 @@ async function settledUnit<T>(
   }
 }
 
+/**
+ * Resolve browsed food/activity names through Google Places.
+ * Editorial cue / sourceUrl only when a real citation exists.
+ */
+export async function resolveBrowsedPlaces(input: {
+  places: BrowseExtractedPlace[];
+  destination: string;
+  country?: string;
+}): Promise<CuratedPlacePin[]> {
+  const city = input.destination;
+  const country = input.country;
+  const ranked = curatedFoodAndActivityNames(input.places);
+  const out: CuratedPlacePin[] = [];
+
+  for (const place of ranked.slice(0, 12)) {
+    const citation = place.citations[0];
+    const sourceUrl = citation?.sourceUrl;
+    const cue =
+      place.consensusScore > 1
+        ? `${citation?.sourceName || "guide"} +${place.consensusScore - 1}`
+        : citation?.sourceName || "guide";
+    const discoveryTier: "iconic" | "insider" =
+      place.consensusScore >= 2 ? "iconic" : "insider";
+
+    if (isGoogleMapsConfigured()) {
+      try {
+        const hits = await searchPlaces({ q: `${place.name} ${city}`.trim() });
+        const hit = hits[0];
+        if (hit) {
+          const links = getDiningBookingLinks(hit.name, city, country);
+          const handoff = buildCuratedPickHandoff({
+            name: hit.name,
+            city,
+            country,
+            bookableInEngine: false,
+            source: "editorial",
+            discoveryTier,
+            preferChannel: links[0]?.channel,
+            officialSiteUrl: sourceUrl,
+          });
+          out.push({
+            ...hit,
+            discoveryTag: discoveryTier === "iconic" ? "iconic" : "insider",
+            editorialCue: cue,
+            sourceUrl,
+            curatedFromBrowse: true,
+            consensusScore: place.consensusScore,
+            source: "editorial",
+            discoveryTier,
+            bookingChannel: handoff.bookingChannel,
+            bookingUrl: handoff.bookingUrl,
+            bookableInEngine: false,
+            handoff,
+          });
+          continue;
+        }
+      } catch {
+        // Fall through to synthetic card.
+      }
+    }
+
+    const handoff = buildCuratedPickHandoff({
+      name: place.name,
+      city,
+      country,
+      bookableInEngine: false,
+      source: "editorial",
+      discoveryTier,
+      officialSiteUrl: sourceUrl,
+    });
+    out.push({
+      placeId: `browse:${place.name.toLowerCase().replace(/\s+/g, "-")}`,
+      name: place.name,
+      address: place.area || city || null,
+      lat: null,
+      lng: null,
+      rating: null,
+      types:
+        place.kind === "activity"
+          ? ["point_of_interest"]
+          : ["restaurant", "food"],
+      source: "editorial",
+      discoveryTag: discoveryTier === "iconic" ? "iconic" : "insider",
+      discoveryTier,
+      editorialCue: cue,
+      sourceUrl,
+      curatedFromBrowse: true,
+      consensusScore: place.consensusScore,
+      bookingChannel: handoff.bookingChannel,
+      bookingUrl: handoff.bookingUrl,
+      bookableInEngine: false,
+      handoff,
+    });
+  }
+
+  return out;
+}
+
+/** Match curated stay names to Nuitee catalog hotelIds. */
+export async function matchCuratedStayHotelIds(input: {
+  stayNames: string[];
+  placeId?: string | null;
+  cityName?: string;
+  countryCode?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}): Promise<string[]> {
+  if (!input.stayNames.length || !isNuiteeConfigured()) return [];
+  try {
+    const catalog = await listHotelCatalog({
+      placeId: input.placeId ?? undefined,
+      cityName: input.placeId ? undefined : input.cityName,
+      countryCode: input.countryCode ?? undefined,
+      latitude: input.latitude ?? undefined,
+      longitude: input.longitude ?? undefined,
+      limit: 80,
+    });
+    const ids: string[] = [];
+    for (const name of input.stayNames) {
+      const needle = name.toLowerCase();
+      const hit = catalog.find((h) => {
+        const hay = `${h.name || ""} ${h.address || ""}`.toLowerCase();
+        return (
+          hay.includes(needle) ||
+          needle.includes((h.name || "").toLowerCase().slice(0, 14))
+        );
+      });
+      if (hit?.id && !ids.includes(hit.id)) ids.push(hit.id);
+    }
+    return ids.slice(0, 12);
+  } catch {
+    return [];
+  }
+}
+
+function browseMetaFromResult(
+  enabled: boolean,
+  browse: CurationBrowseResult | null,
+): OrchestratorBrowseMeta {
+  if (!enabled) return { enabled: false };
+  if (!browse) {
+    return { enabled: true, placesFound: 0, notes: ["Browse unavailable."] };
+  }
+  const urlsRead: string[] = [];
+  const urlsBlocked: Array<{ url: string; status: string; error?: string }> = [];
+  for (const attempt of browse.attempts) {
+    for (const page of attempt.pages) {
+      if (page.status === "ok") {
+        urlsRead.push(page.finalUrl || page.url);
+      } else {
+        urlsBlocked.push({
+          url: page.url,
+          status: page.status,
+          error: page.error,
+        });
+      }
+    }
+    if (!attempt.pages.length && attempt.note) {
+      urlsBlocked.push({
+        url: attempt.attemptedUrls[0] || attempt.sourceId,
+        status: "skipped",
+        error: attempt.note,
+      });
+    }
+  }
+  return {
+    enabled: true,
+    cached: browse.cached,
+    latencyMs: browse.latencyMs,
+    costMicrocents: browse.costMicrocents,
+    placesFound: browse.places.length,
+    notes: browse.notes,
+    urlsRead,
+    urlsBlocked,
+    places: browse.places.slice(0, 30).map((p) => ({
+      name: p.name,
+      kind: p.kind,
+      consensusScore: p.consensusScore,
+      sourceUrls: p.citations.map((c) => c.sourceUrl),
+    })),
+  };
+}
+
 export async function runSearchOrchestrator(
   planInput: TripQueryPlan,
   options: {
     hideTestInventory?: boolean;
     userRecommendations?: string[];
+    /**
+     * When true (authenticated create only), browse curation sources.
+     * Pre-login must keep this false so intake never spends browse calls.
+     */
+    enableCurationBrowse?: boolean;
   } = {},
 ): Promise<OrchestratorResult> {
   const plan = await resolvePlanPlaces(planInput);
@@ -716,6 +938,7 @@ export async function runSearchOrchestrator(
   const stayOptionsByDate: Record<string, StayOption[]> = {};
   const flightTotals: Record<string, number | null> = {};
   const stayTotals: Record<string, number | null> = {};
+  const enableBrowse = Boolean(options.enableCurationBrowse);
 
   const originIata = plan.origin.duffel?.iataCode;
   const destIata = plan.destination.duffel?.iataCode;
@@ -868,12 +1091,13 @@ export async function runSearchOrchestrator(
     const foodQueries = buildPlacesSearchQueries(plan);
     const activityQueries = buildActivitySearchQueries(plan);
     const city = plan.destination.label || plan.destination.raw || "destination";
-    // Keep food + activities both populated from curation / archetype queries.
+    // Keep food + activities both populated from Places queries.
+    // Do not attach Michelin / guide brand cues without a real browse citation.
     const selected: CuratedQuery[] = [
       foodQueries[0] || {
-        q: `${city} Michelin Bib Gourmand restaurants`,
+        q: `${city} restaurants`,
         tag: "iconic" as const,
-        editorialCue: "Michelin / Bib Gourmand",
+        editorialCue: "dining shortlist",
       },
       foodQueries[1],
       activityQueries[0],
@@ -900,7 +1124,7 @@ export async function runSearchOrchestrator(
     }
     return places.map(({ place: p, query }) => {
       const tag = query.tag;
-      const cue = query.editorialCue;
+      const cue = query.editorialCue || "dining shortlist";
       const links = getDiningBookingLinks(p.name, cityLabel, countryCode);
       const primaryLink = links[0];
       const handoff = buildCuratedPickHandoff({
@@ -908,7 +1132,7 @@ export async function runSearchOrchestrator(
         city: cityLabel,
         country: countryCode,
         bookableInEngine: false,
-        source: "editorial",
+        source: "engine",
         discoveryTier: tag === "iconic" ? "iconic" : "insider",
         preferChannel: primaryLink?.channel,
       });
@@ -918,7 +1142,8 @@ export async function runSearchOrchestrator(
         ...p,
         discoveryTag: tag,
         editorialCue: cue,
-        source: "editorial" as const,
+        curatedFromBrowse: false,
+        source: "engine" as const,
         discoveryTier,
         bookingChannel: handoff.bookingChannel,
         bookingUrl: handoff.bookingUrl,
@@ -936,10 +1161,28 @@ export async function runSearchOrchestrator(
     }),
   );
 
-  const [pinResult, placesResult, friendResult] = await Promise.all([
+  const [pinResult, placesResult, friendResult, browseResult] = await Promise.all([
     pinUnit,
     placesUnit,
     friendUnit,
+    enableBrowse
+      ? settledUnit("curation_browse", undefined, async () => {
+          const archetype = inferArchetypeFromPlan(plan);
+          const dietary = inferDietsFromPlan(plan);
+          return browseCurationForTrip({
+            destination: cityLabel,
+            country: countryCode,
+            archetype,
+            dietary,
+          });
+        })
+      : Promise.resolve({
+          status: "skipped" as const,
+          provider: "curation_browse",
+          results: null as CurationBrowseResult | null,
+          fetchedAt: new Date().toISOString(),
+          error: "disabled before login",
+        } satisfies ProviderUnitResult<CurationBrowseResult | null>),
   ]);
 
   for (const unit of flightResults) {
@@ -983,7 +1226,71 @@ export async function runSearchOrchestrator(
     }
   }
 
-  providerStatus.push(pinResult, placesResult, friendResult);
+  providerStatus.push(pinResult, placesResult, friendResult, browseResult);
+
+  const browsePayload =
+    browseResult.status === "ok"
+      ? (browseResult.results as CurationBrowseResult)
+      : null;
+  const browsedStayNames = curatedStayNames(browsePayload?.places || []);
+
+  // Map curated stay names onto Nuitee hotelIds and pull priced inventory.
+  if (enableBrowse && browsedStayNames.length && isNuiteeConfigured()) {
+    const curatedHotelIds = await matchCuratedStayHotelIds({
+      stayNames: browsedStayNames,
+      placeId,
+      cityName: plan.destination.raw,
+      countryCode: plan.destination.countryCode,
+      latitude: stayCoords.latitude,
+      longitude: stayCoords.longitude,
+    });
+    if (curatedHotelIds.length && plan.dates.matrix[0]) {
+      const curatedStayUnit = await settledUnit(
+        "nuitee:curated-hotels",
+        plan.dates.matrix.find((p) => p.isAnchor)?.id ?? plan.dates.matrix[0]?.id,
+        async () => {
+          const byDate: Record<string, NormalizedStayOption[]> = {};
+          await mapPool(plan.dates.matrix.slice(0, 3), 2, async (pair) => {
+            const stays = await searchStays({
+              checkin: pair.depart,
+              checkout: pair.return,
+              currency: plan.currency,
+              occupancies: plan.party.rooms.map((r) => ({
+                adults: r.adults,
+                children: r.children,
+              })),
+              hotelIds: curatedHotelIds,
+              limit: curatedHotelIds.length,
+            });
+            byDate[pair.id] = stays;
+          });
+          return byDate;
+        },
+      );
+      providerStatus.push(curatedStayUnit);
+      if (curatedStayUnit.status === "ok") {
+        const byDate = curatedStayUnit.results as Record<
+          string,
+          NormalizedStayOption[]
+        >;
+        for (const [dateId, curatedStays] of Object.entries(byDate)) {
+          const existing = staysByDate[dateId] || [];
+          const seen = new Set(existing.map((s) => s.hotelId));
+          const merged = [...existing];
+          for (const stay of curatedStays) {
+            if (!stay.hotelId || seen.has(stay.hotelId)) continue;
+            seen.add(stay.hotelId);
+            merged.push(stay);
+          }
+          staysByDate[dateId] = merged;
+          const prices = merged
+            .flatMap((s) => s.rates.map((r) => r.totalAmount))
+            .filter((n): n is number => typeof n === "number");
+          stayTotals[dateId] = prices.length ? Math.min(...prices) : stayTotals[dateId] ?? null;
+        }
+      }
+    }
+  }
 
   const anchorId = plan.dates.matrix.find((p) => p.isAnchor)?.id ?? plan.dates.matrix[0]?.id;
   const anchorFlights = (anchorId && flightsByDate[anchorId]) || [];
@@ -994,7 +1301,10 @@ export async function runSearchOrchestrator(
     maxConnections: plan.flights.maxConnections,
   });
   const stayRankContext = await enrichStayRankContext(
-    buildStayRankContext(plan),
+    {
+      ...buildStayRankContext(plan),
+      curatedStayNames: browsedStayNames,
+    },
     plan,
     anchorStays,
   );
@@ -1032,7 +1342,7 @@ export async function runSearchOrchestrator(
       ? (friendResult.results as CuratedPlacePin[])
       : [];
 
-  const editorialPlaces: CuratedPlacePin[] =
+  const enginePlaces: CuratedPlacePin[] =
     placesResult.status === "ok"
       ? (placesResult.results as CuratedPlacePin[])
       : pinResult.status === "ok"
@@ -1053,7 +1363,77 @@ export async function runSearchOrchestrator(
             }))
         : [];
 
-  const places = [...friendPicks, ...editorialPlaces];
+  let browsedPlaces: CuratedPlacePin[] = [];
+  if (browsePayload?.places.length) {
+    try {
+      browsedPlaces = await resolveBrowsedPlaces({
+        places: browsePayload.places,
+        destination: cityLabel,
+        country: countryCode,
+      });
+    } catch {
+      browsedPlaces = [];
+    }
+  }
+
+  // Prefer friend picks, then real browsed citations, then engine Places.
+  const seenPlaceKeys = new Set<string>();
+  const places: CuratedPlacePin[] = [];
+  for (const pin of [...friendPicks, ...browsedPlaces, ...enginePlaces]) {
+    const key = (pin.placeId || pin.name || "").toLowerCase();
+    if (!key || seenPlaceKeys.has(key)) continue;
+    seenPlaceKeys.add(key);
+    places.push(pin);
+  }
+
+  // Off-engine handoff for curated stays not found in Nuitee inventory.
+  const bookableStayNames = new Set(
+    anchorStays.map((s) => (s.name || "").toLowerCase()).filter(Boolean),
+  );
+  for (const stayName of browsedStayNames) {
+    if (
+      [...bookableStayNames].some(
+        (n) => n.includes(stayName.toLowerCase()) || stayName.toLowerCase().includes(n.slice(0, 14)),
+      )
+    ) {
+      continue;
+    }
+    const citation = browsePayload?.places.find(
+      (p) => p.name.toLowerCase() === stayName.toLowerCase(),
+    );
+    const sourceUrl = citation?.citations[0]?.sourceUrl;
+    const handoff = buildCuratedPickHandoff({
+      name: stayName,
+      city: cityLabel,
+      country: countryCode,
+      bookableInEngine: false,
+      source: "editorial",
+      discoveryTier: "insider",
+      preferChannel: "official_site",
+      officialSiteUrl: sourceUrl,
+    });
+    places.push({
+      placeId: `browse-stay:${stayName.toLowerCase().replace(/\s+/g, "-")}`,
+      name: stayName,
+      address: cityLabel || null,
+      lat: null,
+      lng: null,
+      rating: null,
+      types: ["lodging"],
+      source: "editorial",
+      discoveryTag: "insider",
+      discoveryTier: "insider",
+      editorialCue: citation?.citations[0]?.sourceName || "stay guide",
+      sourceUrl,
+      curatedFromBrowse: true,
+      consensusScore: citation?.consensusScore,
+      bookingChannel: handoff.bookingChannel,
+      bookingUrl: handoff.bookingUrl,
+      bookableInEngine: false,
+      handoff,
+    });
+  }
+
   const diningHandoffs = places
     .map((p) => p.handoff)
     .filter((h): h is CuratedPickHandoff => Boolean(h));
@@ -1090,5 +1470,6 @@ export async function runSearchOrchestrator(
     flightsByDate,
     staysByDate,
     stayOptionsByDate,
+    browse: browseMetaFromResult(enableBrowse, browsePayload),
   };
 }

@@ -277,6 +277,9 @@ export function recommendationsToExploreItems(
       source?: string;
       discoveryTier?: string;
       editorialCue?: string;
+      sourceUrl?: string;
+      curatedFromBrowse?: boolean;
+      consensusScore?: number;
       bookingUrl?: string;
       bookingChannel?: string;
     },
@@ -288,9 +291,17 @@ export function recommendationsToExploreItems(
     if (!pin.name || seenPlaces.has(externalId)) return;
     seenPlaces.add(externalId);
     const category = placeCategory(pin.types);
+    // Curated badge / guide provider only when a real browsed citation backs it.
+    const curated = Boolean(pin.curatedFromBrowse && pin.sourceUrl);
     items.push({
       category,
-      provider: pin.source === "google_places" ? "google_places" : "curated",
+      provider: pin.source === "google_places"
+        ? "google_places"
+        : curated
+          ? "curated"
+          : pin.source === "engine"
+            ? "google_places"
+            : "curated",
       externalId,
       title: pin.name,
       priceMinor: null,
@@ -302,7 +313,11 @@ export function recommendationsToExploreItems(
         address: pin.address ?? null,
       },
       metadata: {
-        buckets: kind === "friend_pick" ? ["friend_pick"] : ["curated"],
+        buckets: kind === "friend_pick"
+          ? ["friend_pick"]
+          : curated
+            ? ["curated"]
+            : ["places"],
         pin,
         ui: {
           id: externalId,
@@ -310,10 +325,17 @@ export function recommendationsToExploreItems(
           category,
           rating: pin.rating ?? null,
           discoveryTier: pin.discoveryTier || null,
-          editorialCue: pin.editorialCue || null,
+          editorialCue: curated ? pin.editorialCue || null : pin.editorialCue || null,
+          sourceUrl: curated ? pin.sourceUrl || null : null,
+          curatedFromBrowse: curated,
+          consensusScore: pin.consensusScore ?? null,
           bookingUrl: pin.bookingUrl || null,
           bookingChannel: pin.bookingChannel || null,
           friendPick: kind === "friend_pick",
+          // Guide badge only for real browse citations (or friend picks).
+          fromGuide: curated,
+          guideBadge: curated ? pin.editorialCue || "From guide" : null,
+          guideSourceUrl: curated ? pin.sourceUrl || null : null,
         },
       },
     });

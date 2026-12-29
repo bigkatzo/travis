@@ -529,6 +529,8 @@ export type StayRankContext = {
   /** Trip center from destination or average of pins. */
   tripCenter?: { latitude: number; longitude: number } | null;
   userRecommendations?: string[];
+  /** Stay names from real browsed editorial sources (not invented). */
+  curatedStayNames?: string[];
   /** Archetype id (friends_weekend, bachelor_bachelorette, …). */
   archetype?: string;
   /** Free-text stay strategy from the archetype playbook. */
@@ -619,20 +621,36 @@ function stayHaystack(stay: NormalizedStayOption): string {
     .toLowerCase();
 }
 
+function stayNameMatchScore(
+  stay: NormalizedStayOption,
+  names: string[] = [],
+  reasonPrefix: string,
+): { score: number; reason?: string } {
+  if (!names.length) return { score: 0 };
+  const hay = stayHaystack(stay);
+  const stayName = (stay.name || "").toLowerCase();
+  for (const rec of names) {
+    const needle = rec.trim().toLowerCase();
+    if (!needle) continue;
+    if (hay.includes(needle) || needle.includes(stayName.slice(0, 14))) {
+      return { score: 1, reason: `${reasonPrefix}: ${rec.trim()}` };
+    }
+  }
+  return { score: 0 };
+}
+
 function stayFriendPickScore(
   stay: NormalizedStayOption,
   recs: string[] = [],
 ): { score: number; reason?: string } {
-  if (!recs.length) return { score: 0 };
-  const hay = stayHaystack(stay);
-  for (const rec of recs) {
-    const needle = rec.trim().toLowerCase();
-    if (!needle) continue;
-    if (hay.includes(needle) || needle.includes((stay.name || "").toLowerCase().slice(0, 14))) {
-      return { score: 1, reason: `friend pick: ${rec.trim()}` };
-    }
-  }
-  return { score: 0 };
+  return stayNameMatchScore(stay, recs, "friend pick");
+}
+
+function stayCuratedScore(
+  stay: NormalizedStayOption,
+  names: string[] = [],
+): { score: number; reason?: string } {
+  return stayNameMatchScore(stay, names, "curated");
 }
 
 function stayPreferredAreaScore(
@@ -931,6 +949,7 @@ export function rankStayOptions(
     const price = stayCheapestTotal(stay);
     const priceScore = 1 - (price - minPrice) / priceRange;
     const friend = stayFriendPickScore(stay, context.userRecommendations);
+    const curated = stayCuratedScore(stay, context.curatedStayNames);
     const areaName = stayPreferredAreaScore(stay, context);
     const location = stayLocationScore(stay, context);
     const archetype = stayArchetypeFit(stay, context);
@@ -940,10 +959,11 @@ export function rankStayOptions(
     const ratingTie = stayRatingTieBreak(stay);
 
     const curationFit =
-      0.4 * friend.score +
-      0.25 * areaName.score +
-      0.2 * archetype.score +
-      0.15 * rooming.score;
+      0.35 * friend.score +
+      0.25 * curated.score +
+      0.2 * areaName.score +
+      0.12 * archetype.score +
+      0.08 * rooming.score;
 
     const overall =
       0.3 * priceScore +
@@ -954,6 +974,7 @@ export function rankStayOptions(
 
     const whyThisPick = buildStayWhy([
       { weight: friend.score * 1.2, reason: friend.reason },
+      { weight: curated.score * 1.15, reason: curated.reason },
       { weight: areaName.score * 1.0, reason: areaName.reason },
       { weight: location.score * 0.9, reason: location.reason },
       { weight: archetype.score * 0.85, reason: archetype.reason },

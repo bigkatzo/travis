@@ -6,6 +6,8 @@ import {
   isGuideImportIntent,
   detectGuideTarget,
   scanGuideInput,
+  extractUrls,
+  suggestBadgeFromSource,
   guideBadgeForItem,
   isGuideSourced,
 } from "/plan/guide-import.js";
@@ -3633,17 +3635,22 @@ function applyLiveCatalog(json) {
       const bookingUrl = ui.bookingUrl || pin.bookingUrl || meta.bookingUrl || "";
       const bookingChannel = ui.bookingChannel || pin.bookingChannel || meta.bookingChannel || "";
       const why = editorialCue || ui.note || meta.note || meta.description || "";
+      const fromGuide = Boolean(ui.fromGuide || ui.curatedFromBrowse);
+      const guideBadge = ui.guideBadge || (fromGuide ? (editorialCue || "From guide") : "");
+      const guideSourceUrl = ui.guideSourceUrl || ui.sourceUrl || pin.sourceUrl || "";
       const curatorName = friendPick
         ? "Friend pick"
-        : discoveryTier === "iconic"
-          ? (editorialCue || "Iconic")
-          : discoveryTier === "insider"
-            ? (editorialCue || "Insider")
-            : (editorialCue || source || "Travis");
+        : fromGuide
+          ? (guideBadge || editorialCue || "From guide")
+          : discoveryTier === "iconic"
+            ? (editorialCue || "Iconic")
+            : discoveryTier === "insider"
+              ? (editorialCue || "Insider")
+              : (editorialCue || source || "Travis");
       const curators = [{
         name: curatorName,
         label: discoveryTier || source || "",
-        url: bookingUrl || "",
+        url: guideSourceUrl || bookingUrl || "",
       }];
       return {
         id: item.id,
@@ -3653,11 +3660,14 @@ function applyLiveCatalog(json) {
         photo: ui.photo || meta.photo || meta.imageUrl || pin.photo || "",
         note: why,
         order: "",
-        couple: friendPick || discoveryTier === "iconic" || discoveryTier === "insider",
+        couple: friendPick || fromGuide || discoveryTier === "iconic" || discoveryTier === "insider",
         discoveryTier,
         editorialCue,
         source,
         friend_pick: friendPick,
+        fromGuide,
+        guideBadge,
+        guideSourceUrl,
         bookingUrl,
         bookingChannel,
         maps: bookingUrl || "",
@@ -11241,12 +11251,16 @@ function commitGuideImport(scan) {
   return added;
 }
 
-function replyGuideImport(text) {
+function replyGuideImport(text, liveScan) {
   const target = detectGuideTarget(text);
-  const scan = scanGuideInput(text, { target });
+  // Live trips: use server browse scan. Madrid demo keeps local stubs.
+  const scan = liveScan || scanGuideInput(text, { target });
   if (scan.needsInput) {
     return `<p class="travis-intro">Paste an Instagram, TikTok, blog, or Maps list URL, or a plain list of spots, and I’ll scan it into Activities or Stays.</p>
       <p class="travis-hint">Try: <button type="button" class="travis-chip-inline" data-chip="add these to the list https://www.instagram.com/madridfoodies/">IG · @madridfoodies</button> or <button type="button" class="travis-chip-inline" data-chip="scan this guide and add to activities https://www.eater.com/maps/best-madrid-restaurants-38">Blog · Eater Madrid 38</button></p>`;
+  }
+  if (scan.error && !scan.spots?.length) {
+    return `<p class="travis-intro">${esc(scan.error)}</p>`;
   }
   const added = commitGuideImport(scan);
   if (!added.length) {
@@ -11257,6 +11271,64 @@ function replyGuideImport(text) {
   return `<p class="travis-intro">Added <strong>${added.length}</strong> pick${added.length === 1 ? "" : "s"} to ${where} <span class="travis-guide-pill">${esc(scan.badge || "From guide")}</span></p>
     <div class="travis-prevs">${added.slice(0, 6).map(s => guideSpotPrevHtml(s, scan.target)).join("")}</div>
     <p class="travis-hint">They’re live in Explore now.${filterHint}</p>`;
+}
+
+/** Live-trip guide scan through /api/trips/[slug]/guide-scan. */
+async function scanGuideInputLive(text) {
+  const target = detectGuideTarget(text);
+  const urls = extractUrls(text);
+  const url = urls[0] || "";
+  if (!url) {
+    return { badge: "From guide", target, sourceUrl: "", spots: [], needsInput: true };
+  }
+  if (!live.enabled || !live.slug) {
+    return scanGuideInput(text, { target });
+  }
+  try {
+    const res = await fetch(liveApi("guide-scan"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, target }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.ok) {
+      return {
+        badge: json.badge || suggestBadgeFromSource(url, text),
+        target,
+        sourceUrl: json.sourceUrl || url,
+        spots: [],
+        needsInput: false,
+        error: json.error || "Travis could not read that page.",
+      };
+    }
+    const spots = (json.places || []).map((p, i) => ({
+      name: p.name,
+      area: p.area || "",
+      tag: p.kind === "stay" ? "Stay" : p.kind === "activity" ? "Activity" : "Guide pick",
+      kind: p.kind === "stay" ? "stay" : p.kind === "activity" ? "activity" : "eat",
+      note: p.note || "",
+      guideBadge: json.badge || "From guide",
+      fromGuide: true,
+      guideSourceUrl: json.sourceUrl || url,
+      _seed: i,
+    }));
+    return {
+      badge: json.badge || "From guide",
+      target: target === "stays" ? "stays" : "activities",
+      sourceUrl: json.sourceUrl || url,
+      spots,
+      needsInput: false,
+    };
+  } catch {
+    return {
+      badge: suggestBadgeFromSource(url, text),
+      target,
+      sourceUrl: url,
+      spots: [],
+      needsInput: false,
+      error: "Travis could not reach the scan service.",
+    };
+  }
 }
 
 function travisReply(text) {
@@ -11282,16 +11354,29 @@ function sendTravisMessage(text) {
   if (!msg) return;
   travisStickToBottom = true;
   travisThread.push({ role: "user", text: msg });
-  const willScan = isGuideImportIntent(msg) && !scanGuideInput(msg, { target: detectGuideTarget(msg) }).needsInput;
+  const guideIntent = isGuideImportIntent(msg);
+  const localPreview = guideIntent
+    ? scanGuideInput(msg, { target: detectGuideTarget(msg) })
+    : null;
+  const willScan = guideIntent && localPreview && !localPreview.needsInput;
   if (willScan) {
     travisThread.push({ role: "bot", html: `<p class="travis-scanning"><span class="travis-scan-dot" aria-hidden="true"></span>Travis is scanning your guide…</p>` });
     renderTravisMsgs({ forceScroll: true });
     focusTravisInput();
-    window.setTimeout(() => {
+    const finish = (html) => {
       const last = travisThread[travisThread.length - 1];
-      if (last && last.role === "bot") last.html = travisReply(msg);
+      if (last && last.role === "bot") last.html = html;
       renderTravisMsgs({ forceScroll: true });
       focusTravisInput();
+    };
+    if (live.enabled && live.slug && extractUrls(msg).length) {
+      scanGuideInputLive(msg).then((liveScan) => {
+        finish(replyGuideImport(msg, liveScan));
+      });
+      return;
+    }
+    window.setTimeout(() => {
+      finish(travisReply(msg));
     }, 700);
     return;
   }
