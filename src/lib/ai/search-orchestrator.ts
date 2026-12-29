@@ -901,13 +901,14 @@ export async function matchCuratedStayHotelIds(input: {
       countryCode: input.countryCode ?? undefined,
       latitude: input.latitude ?? undefined,
       longitude: input.longitude ?? undefined,
-      limit: 120,
+      limit: 200,
     });
 
     const byNameLookups = await mapPoolOrch(
       input.stayNames.slice(0, 8),
       3,
       async (name) => {
+        const batches: typeof catalog = [];
         try {
           const places = await searchNuiteePlaces(
             `${name} ${input.cityName || ""}`.trim(),
@@ -915,14 +916,44 @@ export async function matchCuratedStayHotelIds(input: {
           const lodging = places.find((p) =>
             placesNameMatches(name, p.displayName),
           );
-          if (!lodging) return [] as typeof catalog;
-          return listHotelCatalog({
-            placeId: lodging.placeId,
-            limit: 20,
-          });
+          if (lodging) {
+            batches.push(
+              ...(await listHotelCatalog({
+                placeId: lodging.placeId,
+                limit: 25,
+              })),
+            );
+          }
         } catch {
-          return [] as typeof catalog;
+          // continue to Google pin lookup
         }
+        // Pin the named hotel via Google Places, then pull nearby Nuitee catalog.
+        if (isGoogleMapsConfigured()) {
+          try {
+            const pins = await searchPlaces({
+              q: `${name} ${input.cityName || ""}`.trim(),
+            });
+            const pin = pins.find(
+              (p) =>
+                placesNameMatches(name, p.name) &&
+                typeof p.lat === "number" &&
+                typeof p.lng === "number",
+            );
+            if (pin && typeof pin.lat === "number" && typeof pin.lng === "number") {
+              batches.push(
+                ...(await listHotelCatalog({
+                  latitude: pin.lat,
+                  longitude: pin.lng,
+                  radius: 600,
+                  limit: 20,
+                })),
+              );
+            }
+          } catch {
+            // ignore
+          }
+        }
+        return batches;
       },
     );
     const extra = byNameLookups.flat();
@@ -941,16 +972,8 @@ export async function matchCuratedStayHotelIds(input: {
     const matches: CuratedStayHotelMatch[] = [];
     for (const name of input.stayNames) {
       const needle = normalizeHotelMatchKey(name);
-      if (!needle) continue;
-      const hit = all.find((h) => {
-        const hay = normalizeHotelMatchKey(`${h.name || ""} ${h.address || ""}`);
-        const hotelName = normalizeHotelMatchKey(h.name || "");
-        return (
-          hay.includes(needle) ||
-          needle.includes(hotelName) ||
-          (hotelName.length >= 6 && needle.includes(hotelName.slice(0, 10)))
-        );
-      });
+      if (!needle || needle.length < 4) continue;
+      const hit = all.find((h) => placesNameMatches(name, h.name || ""));
       if (!hit?.id || matches.some((m) => m.hotelId === hit.id)) continue;
       const cite = citationByName.get(name.toLowerCase());
       matches.push({
@@ -1006,7 +1029,7 @@ function browseMetaFromResult(
     notes: browse.notes,
     urlsRead,
     urlsBlocked,
-    places: browse.places.slice(0, 30).map((p) => ({
+    places: browse.places.slice(0, 40).map((p) => ({
       name: p.name,
       kind: p.kind,
       consensusScore: p.consensusScore,
@@ -1586,45 +1609,8 @@ export async function runSearchOrchestrator(
     });
   }
 
-  // Off-engine handoff for curated stays not found in Nuitee.
-  // Keep lodging typed; never push unmatched hotels into food/activities.
-  for (const cite of stayCitations) {
-    if (matchedStayKeys.has(cite.name.toLowerCase())) continue;
-    if (!cite.sourceUrl) continue;
-    const handoff = buildCuratedPickHandoff({
-      name: cite.name,
-      city: cityLabel,
-      country: countryCode,
-      bookableInEngine: false,
-      source: "editorial",
-      discoveryTier: "insider",
-      preferChannel: "official_site",
-      // Search Google for the hotel site; do not use the guide article URL.
-    });
-    const key = `browse-stay:${cite.name.toLowerCase().replace(/\s+/g, "-")}`;
-    if (seenPlaceKeys.has(key)) continue;
-    seenPlaceKeys.add(key);
-    places.push({
-      placeId: key,
-      name: cite.name,
-      address: cityLabel || null,
-      lat: null,
-      lng: null,
-      rating: null,
-      types: ["lodging"],
-      source: "editorial",
-      discoveryTag: "insider",
-      discoveryTier: "insider",
-      editorialCue: cite.sourceName,
-      sourceUrl: cite.sourceUrl,
-      curatedFromBrowse: true,
-      consensusScore: cite.consensusScore,
-      bookingChannel: handoff.bookingChannel,
-      bookingUrl: handoff.bookingUrl,
-      bookableInEngine: false,
-      handoff,
-    });
-  }
+  // Unmatched curated hotels stay out of Explore food/activity cards.
+  // Ranking still sees them via curatedStayNames; no coordinate-less lodging cards.
 
   const diningHandoffs = places
     .map((p) => p.handoff)

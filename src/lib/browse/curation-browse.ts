@@ -32,7 +32,8 @@ export const CURATION_BROWSE_TTL_SECONDS = 3 * 24 * 3600;
 
 /** Hard caps so browse stays cheap and fast. */
 export const BROWSE_LIMITS = {
-  maxSources: 5,
+  /** Hotel + activity + two food (or profile fill). Keep small for latency. */
+  maxSources: 4,
   maxPagesPerSource: 2,
   maxConcurrent: 4,
   /** Hard overall browse budget (search + fetch + extract). */
@@ -129,7 +130,7 @@ function browseCacheKey(input: {
   return normalizeCacheKey([
     "browse",
     "curation",
-    "v4",
+    "v5",
     input.destination,
     input.country,
     input.archetype,
