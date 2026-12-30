@@ -7598,7 +7598,7 @@
   <!-- Soft post-vote sign-in nudge (signed-out guests after 2nd vote) -->
   <div id="signinNudge" class="signin-nudge" role="status" aria-live="polite" hidden>
     <span class="signin-nudge-copy">Save your votes &amp; get updates</span>
-    <a class="signin-nudge-cta" id="signinNudgeCta" href="/app/auth?next=/plan">Sign in</a>
+    <a class="signin-nudge-cta" id="signinNudgeCta" href="/app/auth?next=/demo/madrid" target="_top">Sign in</a>
     <button type="button" class="signin-nudge-dismiss" id="signinNudgeDismiss" aria-label="Dismiss">×</button>
   </div>
 
@@ -7615,7 +7615,7 @@
   <button type="button" class="home-map-fab" id="homeMapFab" aria-label="Open live map" hidden>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>
   </button>
-  <div class="home-map-overlay" id="homeMapOverlay" hidden role="dialog" aria-modal="true" aria-label="Live map">
+  <div class="home-map-overlay hidden" id="homeMapOverlay" hidden role="dialog" aria-label="Live map">
     <button type="button" class="home-map-close" id="homeMapClose" aria-label="Close live map">&times;</button>
     <iframe id="homeMapFrame" title="Live map" loading="lazy"></iframe>
   </div>
@@ -7633,6 +7633,8 @@
       }
       function close() {
         overlay.hidden = true;
+        overlay.classList.add("hidden");
+        overlay.removeAttribute("aria-modal");
         frame.removeAttribute("src");
       }
       fab.addEventListener("click", function () {
@@ -7645,6 +7647,8 @@
         } catch (e) {}
         frame.src = "/map" + live;
         overlay.hidden = false;
+        overlay.classList.remove("hidden");
+        overlay.setAttribute("aria-modal", "true");
       });
       document.getElementById("homeMapClose").addEventListener("click", close);
       new MutationObserver(sync).observe(home, { attributes: true, attributeFilter: ["class"] });

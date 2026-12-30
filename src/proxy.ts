@@ -78,6 +78,12 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  if (resolution.kind === "madrid_demo") {
+    const demo = request.nextUrl.clone();
+    demo.pathname = section ? `/demo/madrid/${section}` : "/demo/madrid";
+    return NextResponse.redirect(demo);
+  }
+
   const url = request.nextUrl.clone();
   url.pathname = "/plan/index.html";
   return NextResponse.rewrite(url);

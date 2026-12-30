@@ -638,6 +638,13 @@ function FooterLink({
 }) {
   const className =
     "text-[13px] text-white/55 transition hover:text-white";
+  if (href.startsWith("/demo/")) {
+    return (
+      <a href={href} className={className}>
+        {children}
+      </a>
+    );
+  }
   if (href.startsWith("http") || href.startsWith("mailto:")) {
     return (
       <a href={href} className={className} target="_blank" rel="noopener noreferrer">
@@ -664,7 +671,7 @@ const FOOTER_COLS = [
     title: "Product",
     links: [
       { label: "Try Now", href: "/app" },
-      { label: "Madrid Demo", href: "/plan/" },
+      { label: "Madrid Demo", href: "/demo/madrid" },
       { label: "Group Chat", href: "#group-chat" },
       { label: "Get the app", href: "/app" },
     ],

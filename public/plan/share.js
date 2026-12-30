@@ -159,6 +159,7 @@ function writeInviteState(state, shareCode) {
 export function inviteUrl(origin = location.origin, shareCode = SHARE_CODE) {
   const base = String(origin || location.origin || "").replace(/\/$/, "");
   const code = canonicalizeShareCodeLocal(shareCode || SHARE_CODE);
+  if (typeof window !== "undefined" && window.__TRAVIS_LOCAL_DEMO) return `${base}/demo/madrid`;
   return `${base}/t/${code}`;
 }
 

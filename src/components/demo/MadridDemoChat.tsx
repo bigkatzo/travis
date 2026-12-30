@@ -123,7 +123,7 @@ export function MadridDemoChat() {
         } else if (beat.kind === "building") {
           setBuilding(true);
         } else if (beat.kind === "done") {
-          router.replace("/demo/madrid");
+          window.location.replace("/demo/madrid");
         }
       }
     }
@@ -146,7 +146,7 @@ export function MadridDemoChat() {
           <span className="rounded-full bg-[#FFDA55] px-2.5 py-1 text-[12px] font-bold text-[#171921]">Demo</span>
           <div className="flex items-center gap-3 text-[14px] font-semibold text-[var(--muted-foreground)]">
             {!building ? (
-              <button type="button" onClick={() => router.replace("/demo/madrid")} className="transition hover:text-[var(--foreground)]">
+              <button type="button" onClick={() => window.location.replace("/demo/madrid")} className="transition hover:text-[var(--foreground)]">
                 Skip
               </button>
             ) : null}
@@ -164,7 +164,7 @@ export function MadridDemoChat() {
         ) : showCard ? (
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain pb-4">
             <TravisChatBubble role="assistant" content="Here's your Madrid trip." expression="celebrating" />
-            <TripBriefApprovalCard brief={BRIEF} onApprove={() => router.replace("/demo/madrid")} onKeepTweaking={() => undefined} hideActions />
+            <TripBriefApprovalCard brief={BRIEF} onApprove={() => window.location.replace("/demo/madrid")} onKeepTweaking={() => undefined} hideActions />
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">

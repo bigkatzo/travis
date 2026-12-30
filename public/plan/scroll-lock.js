@@ -24,7 +24,7 @@ export const OVERLAY_OPEN_SELECTOR = [
   "#notiPanel:not(.hidden)",
   "#choicesBackdrop:not(.hidden)",
   '[data-scroll-lock="open"]',
-  '[aria-modal="true"]:not(.hidden)',
+  '[aria-modal="true"]:not(.hidden):not([hidden])',
 ].join(", ");
 
 export function getBodyScrollLockCount() {

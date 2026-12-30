@@ -345,6 +345,9 @@ export function hasAhaFloor(
 ): boolean {
   const hasSpan =
     hasTripLength(profile) || userStatedTripSpan(messages);
+  if ((profile.skippedCategories?.length || 0) >= 2) {
+    return hasDestination(profile) && hasRoughDates(profile);
+  }
   return (
     hasDestination(profile) &&
     hasRoughDates(profile) &&
@@ -867,6 +870,11 @@ export function shouldForceClose(input: {
   if (signalsBuildOfferConfirm(text) && buildOfferPending(input.profile, input.messages)) {
     return hasDest;
   }
+  // Travis stated the trip without asking anything, and the user agreed.
+  if (signalsBuildOfferConfirm(text) && hasDest && hasRoughDates(input.profile)) {
+    const prev = previousAssistantText(input.messages);
+    if (prev && !prev.includes("?")) return true;
+  }
   return false;
 }
 
@@ -896,6 +904,7 @@ export function userSignalsExplicitBuild(text: string): boolean {
   const t = String(text || "").trim();
   if (!t || /\btake the lead\b/i.test(t)) return false;
   if (userSignalsBuildChip(t)) return true;
+  if (/^(?:(?:yes|yeah|yep|ok(?:ay)?|sure|please)[,!. ]+)?(?:just )?(?:create it|create (?:the|my|this) trip|move forward|proceed)(?: now| please)?[.!]*$/i.test(t)) return true;
   if (/\bbuild (?:my|the|this|our|your) (?:[\wÀ-ÿ'&.\-]+\s+){0,4}trip\b/i.test(t)) return true;
   // "yes build it", "ok build it", "please build the trip", "build it now"
   return /^(?:(?:yes|yeah|yep|ok(?:ay)?|sure|please)[,!. ]+)?(?:let'?s )?build (?:it|this|that|the trip|my trip|our trip)(?: now| please)?[.!]*$/i.test(t);
@@ -906,8 +915,20 @@ export function signalsBuildOfferConfirm(text: string): boolean {
   const t = String(text || "").trim();
   if (!t || /\btake the lead\b/i.test(t)) return false;
   if (userSignalsExplicitBuild(t)) return true;
+  if (/^(?:(?:yes|yeah|yep|ok(?:ay)?|sure|please)[,!. ]+)?(?:just )?(?:do it|go ahead|go for it|make it|let'?s do it|let'?s go|sounds good)(?: now| please)?[.!]*$/i.test(t)) return true;
   return /^(?:(?:yes|yeah|yep|yup|ok(?:ay)?|sure|please|absolutely|definitely)[,!. ]*)+(?:(?:let'?s )?(?:go|do it|build(?: it)?|move forward|go ahead|go for it|dive in|start))?[.!]*$/i.test(t)
     || /^(?:(?:yes|yeah|yep|ok(?:ay)?|sure)[,!. ]*)?(?:let'?s (?:go|build(?: it)?|do it|dive in|move forward)|dive in|do it|go for it|go ahead|move forward|sounds good|perfect|lock it in|ship it|dale|vamos|s[ií])(?: please| now)?[.!]*$/i.test(t);
+}
+
+function previousAssistantText(messages?: IntakeChatMessageLike[]): string {
+  if (!messages?.length) return "";
+  let index = messages.length - 1;
+  while (index >= 0 && messages[index]!.role !== "user") index -= 1;
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const m = messages[i]!;
+    if (m.role === "assistant") return String(m.content || "").trim();
+  }
+  return "";
 }
 
 /** True when the assistant turn right before the latest user message offered to build. */

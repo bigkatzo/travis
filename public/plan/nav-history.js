@@ -67,6 +67,7 @@ export function workspaceSearch() {
  */
 export function tripShellBase(canonicalizeCode) {
   const path = (workspacePathname() || "/").replace(/\/+$/, "") || "/";
+  if (/^\/demo\/madrid(?:\/|$)/.test(path)) return "/demo/madrid";
   const trip = path.match(/^\/t\/([A-Za-z0-9_-]+)/i);
   if (trip?.[1]) {
     const raw = trip[1];
@@ -103,6 +104,10 @@ export function parseWorkspaceLocation(canonicalizeCode) {
     const code = typeof canonicalizeCode === "function" ? canonicalizeCode(raw) || raw : raw;
     base = `/t/${code}`;
     section = trip[2] ? trip[2].toLowerCase() : null;
+  } else if (/^\/demo\/madrid(?:\/(explore|plan|tab|votes))?$/i.test(path)) {
+    base = "/demo/madrid";
+    const d = path.match(/^\/demo\/madrid\/(explore|plan|tab|votes)$/i);
+    section = d ? d[1].toLowerCase() : null;
   } else {
     const plan = path.match(/^\/plan(?:\/(explore|plan|tab|votes))?$/i);
     if (plan) {

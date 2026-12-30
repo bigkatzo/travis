@@ -45,7 +45,7 @@ export function detectCategoryIntent(text: string): {
   const only =
     t.match(
       new RegExp(
-        "\\b(?:only|just)\\s+(?:need|want|care about|looking for)?\\s*(?:the\\s+|a\\s+)?(" +
+        "\\b(?:only|just|jsut|juts)\\s+(?:need|want|care about|looking for|look for|look at|search for|find|help with|help)?\\s*(?:to\\s+)?(?:help\\s+with\\s+|looking for\\s+|look for\\s+|look at\\s+|search for\\s+|find\\s+)?(?:the\\s+|a\\s+|an\\s+|my\\s+|some\\s+)?(?:(?:one[- ]?way|round[- ]?trip|return|cheap|good)\\s+)?(" +
           CAT_WORDS +
           ")\\b",
         "i",
@@ -68,11 +68,14 @@ export function detectCategoryIntent(text: string): {
     if (c) skip.add(c);
   }
   if (
-    /\b(?:already (?:have|booked|got)) (?:a |my |our )?(?:place to stay|hotel|stay|accommodation|airbnb)\b|\balready (?:in|at) (?:the city|the destination)\b/i.test(
+    /\b(?:already (?:have|booked|got)) (?:a |my |our )?(?:place|hotel|stay|accommodation|airbnb|apartment)\b/i.test(
       t,
     )
   ) {
     skip.add("stays");
+  }
+  if (/\balready (?:in|at) (?:the city|the destination)\b|\balready (?:have|booked|got) (?:my |our |the )?(?:flights?|tickets?)\b/i.test(t)) {
+    skip.add("flights");
   }
 
   const reenable = new RegExp(

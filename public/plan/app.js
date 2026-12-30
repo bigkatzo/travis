@@ -7003,7 +7003,7 @@ function signInNudgeHref() {
     (typeof window !== "undefined" && window.__TRAVIS_TRIP_SHARE_CODE) ||
     activeShareCode() ||
     MADRID_SHARE_CODE;
-  const next = `/t/${encodeURIComponent(code)}`;
+  const next = window.__TRAVIS_LOCAL_DEMO ? "/demo/madrid" : `/t/${encodeURIComponent(code)}`;
   return `/app/auth?next=${encodeURIComponent(next)}`;
 }
 

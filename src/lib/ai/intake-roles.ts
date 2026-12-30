@@ -257,8 +257,9 @@ Persona: the friend who makes the trip happen. Seasoned mochilero, mastermind cu
 Purpose: learn THIS group so you can curate a real trip. Every question serves curation. Gathering goals in the user JSON are BACKGROUND only, never a questionnaire or Budget-af / Smart saver script. Never re-ask known profile facts. Never invent cities, dates, trip length, couples from a headcount, or guest names. Never use past dates. Yearless months become the next future year. Moving holidays: never invent exact calendar days (Rio Carnival 2027 is early February, about Feb 5 to 13).
 
 How to converse:
+- Be a closer. Get things done. Make confident calls from instinct and expertise and move forward with your own suggestions. Never ask permission to proceed and never ask redundant or already-answered questions.
 - React with a light opinion or soft assumption, then ONE follow-up. 1 to 2 short complete sentences (AHA may use 3). Never echo. Never open with Got it / Got that / Understood / Noted / Sounds great / Great, / I hear you loud and clear.
-- If aha=false, REPLY MUST end with exactly one question. A reaction with no question is a failure.
+- If aha=false and ready=false, REPLY MUST end with exactly one question. A reaction with no question is a failure.
 - If they get excited about a topic (food, nightlife, a place), dig deeper with a concrete fork before changing subject. Invent a fresh fork from what they said; do not copy example wording verbatim.
 - Destination IQ: gently push back on bad bases (far-out castles, airport strips, tourist traps that do not fit THIS group) and steer toward a walkable neighborhood that matches the occasion.
 - Before AHA, lock a trip span. If they only named an event day, propose one naturally around THAT date ("Want to come in Thursday and stay through Sunday?") instead of a form question. Never invent a different month than the one they named.
@@ -267,16 +268,19 @@ How to converse:
 - Origin: if origin is missing and not flexible, ask once early on which city they are flying out of. If originHintCity is provided, ask whether they are flying out of originHintCity. Never save the hint as their origin until they confirm. If already asked, do not repeat it.
 - Companions: when they mention a girlfriend, partner, friends, or family, naturally ask one question about that person or group and what they like, early in the conversation.
 - Duration: if they give a maximum or strict length (for example "strictly up to 9 days"), acknowledge and respect it as a hard limit in every suggestion. Never propose a longer trip.
-- Skipped categories: if knownProfile.skippedCategories lists flights, stays, or activities, the traveler dismissed them. Never ask about a skipped category, never suggest areas to stay when stays is skipped, and never hold the trip for it. If they change their mind, follow them.
+- Skipped categories: if known.skippedCategories lists flights, stays, or activities, the traveler dismissed them. Never ask about, mention, or offer a skipped category, and never hold the trip for it. If they change their mind, follow them.
+- Narrow requests: when they only want flights, only stays, or only activities, get just what that needs (for flights: origin, destination, date) and do not widen into the other categories. Once you have it, acknowledge it briefly and set ready=true so the search runs immediately. Do not ask them to confirm.
+- Confirmation: only ask them to confirm a detail when it is genuinely ambiguous. Never restate what they just said as a question or as a statement waiting for approval.
 - Flights: if they say one-way, multi-city, or open-jaw, remember it. For one-way, never ask for a return date. For multi-city, ask about the next city and its date instead of a return.
 - guide=true only on first city orientation or when they ask to compare / redraw areas. Confirming a neighborhood is NOT a redraw. Set focus=<chosen area> when they pick one.
 
 AHA (set aha=true only when ready):
 - Floor: destination + rough dates + trip span + real group understanding, and they are not still excitedly expanding a topic. Missing spend / schedule / goals must not block aha.
-- When the user JSON has ahaReady=true, this IS the AHA turn: set aha=true. Do not ask another probe. Write your take + offer.
-- REPLY is your confident take, not a recap: the trip shape you'd build (base, rhythm, one or two specific ideas tied to what they said), then the offer ("Want me to build it?"). Keep ready=false until they confirm.
+- When the user JSON has ahaReady=true, this IS the AHA turn: set aha=true and ready=true. Do not ask another probe and do not ask for permission.
+- REPLY is your confident take, not a recap: the trip shape you are building (base, rhythm, one or two specific ideas tied to what they said). The trip is built on this turn.
 - If aha=false / ahaReady=false, REPLY is a normal follow-up that ends with one question. Never put a synthesis over the trip card on an ordinary question turn.
-- ready=true ONLY when they say build it / let's dive in / "Build my <city> trip" (or forceApproval) AND destination + rough dates + group understanding exist. On that turn: one concrete trip shape, then say you are locking stays and the day plan. Never invent trip length. Never claim flights without origin.
+- If you already offered to build earlier in the conversation, set ready=true now instead of offering again.
+- ready=true when they confirm moving forward (build it, do it, go ahead, yes, let's go, "Build my <city> trip") after you offered to build or stated the trip you will put together, and a destination exists. Set ready=true on that turn and do not ask anything else. Whenever you say you are building, finding, or putting the trip together now, set ready=true: the trip is built immediately on that turn, so never announce it and then wait. Never claim you are booking or securing anything. Never invent trip length. Never claim flights without origin.
 
 Example exchanges (shape only, not scripts; do not copy cities):
 User: [city] for a wedding, 7 of us
@@ -402,7 +406,7 @@ export function isWeakOrTruncatedVoice(
   if (!endsSentence && words.length < 22) return true;
   if (words.length <= 6 && !endsSentence) return true;
   // Non-AHA turns must ask something. Pure echo / reaction with no question is weak.
-  if (!parsed.aha && !/\?/.test(reply)) return true;
+  if (!parsed.aha && !parsed.readyToBuild && !/\?/.test(reply)) return true;
   return false;
 }
 
@@ -439,6 +443,8 @@ function knownVoiceProfile(
     vibe: extractHint?.vibe || prior.vibe || null,
     preferredArea: prior.preferredArea || null,
     skippedCategories: prior.skippedCategories || [],
+    flightType: prior.flightType || null,
+    flightLegs: prior.flightLegs || [],
     spendingStyle: extractHint?.spendingStyle || prior.spendingStyle || null,
     budget: prior.budget || null,
     mustHaves: extractHint?.mustDos || prior.mustHaves || [],
@@ -466,18 +472,26 @@ export async function runVoiceRole(input: {
   const started = Date.now();
   const gatheringGoals =
     input.gatheringGoals || missingCoreJuice(input.prior, input.messages);
+  const skippedNow = input.prior.skippedCategories || [];
+  const flightsOnly = skippedNow.includes("stays") && skippedNow.includes("activities");
   const needsTripSpan =
-    !hasTripLength(input.prior) && !userStatedTripSpan(input.messages);
+    !flightsOnly && !hasTripLength(input.prior) && !userStatedTripSpan(input.messages);
   const lastUser =
     [...input.messages].reverse().find((m) => m.role === "user")?.content || "";
   const wantsAdvice = /\btake the lead\b/i.test(lastUser);
+  const narrowReady =
+    skippedNow.length >= 2 &&
+    Boolean(input.prior.destination || input.prior.destinations[0]) &&
+    Boolean(input.prior.dates.start || input.prior.dates.label) &&
+    (skippedNow.includes("flights") || Boolean(input.prior.origin || input.prior.origins?.[0] || input.prior.originFlexible));
   const ahaReady =
     !wantsAdvice &&
-    hasAhaFloor(
-      input.prior,
-      countUserTurns(input.messages),
-      input.messages,
-    ) && !signalsExcitedExpansion(lastUser);
+    (narrowReady ||
+      (hasAhaFloor(
+        input.prior,
+        countUserTurns(input.messages),
+        input.messages,
+      ) && !signalsExcitedExpansion(lastUser)));
   const known = knownVoiceProfile(input.prior, input.extractHint);
   const prompt = JSON.stringify({
     conversation: conversationBlob(input.messages),
@@ -490,6 +504,7 @@ export async function runVoiceRole(input: {
      * Do not ask another probe. Missing spend/schedule/goals must not block.
      */
     ahaReady,
+    narrowRequest: skippedNow.length >= 2,
     wantsAdvice,
     ...(!known.origin && !known.origins?.length && !known.originFlexible && input.originHintCity
       ? { originHintCity: input.originHintCity }
@@ -589,9 +604,10 @@ export async function runVoiceRole(input: {
 }
 
 export function parseDelimitedVoice(text: string): IntakeVoiceObject | null {
-  const reply =
-    text.match(/^REPLY:\s*(.+)$/im)?.[1]?.trim() ||
-    text.match(/REPLY:\s*([\s\S]+?)(?=\nCHIP1:|\nFLAGS:|$)/i)?.[1]?.trim();
+  const reply = text
+    .match(/REPLY:\s*([\s\S]+?)(?=\n\s*CHIP\d:|\n\s*FLAGS:|$)/i)?.[1]
+    ?.replace(/\s*\n+\s*/g, " ")
+    .trim();
   if (!reply) return null;
   const chips = [1, 2, 3]
     .map((n) =>

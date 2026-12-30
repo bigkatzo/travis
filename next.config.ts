@@ -17,19 +17,24 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return {
       beforeFiles: [
-        { source: "/plan", destination: "/plan/index.html" },
-        { source: "/plan/", destination: "/plan/index.html" },
-        // In-app history roots for the bare Madrid `/plan` shell (refresh-safe).
-        { source: "/plan/explore", destination: "/plan/index.html" },
-        { source: "/plan/plan", destination: "/plan/index.html" },
-        { source: "/plan/tab", destination: "/plan/index.html" },
-        { source: "/plan/votes", destination: "/plan/index.html" },
+        // Legacy `/plan?trip=` bookmarks still resolve inside the workspace.
+        { source: "/plan", has: [{ type: "query", key: "trip" }], destination: "/plan/index.html" },
+        // One home for the Madrid demo.
+        { source: "/demo/madrid", destination: "/plan/index.html" },
+        { source: "/demo/madrid/:section(explore|plan|tab|votes)", destination: "/plan/index.html" },
         // Always serve the canonical Travis mark (never a stale default).
         { source: "/plan/favicon.ico", destination: "/favicon.ico" },
         { source: "/plan/favicon-32.png", destination: "/favicon-32x32.png" },
         { source: "/plan/apple-touch-icon.png", destination: "/apple-touch-icon.png" },
       ],
     };
+  },
+  async redirects() {
+    return [
+      { source: "/demo", destination: "/demo/madrid", permanent: false },
+      { source: "/plan", missing: [{ type: "query", key: "trip" }], destination: "/demo/madrid", permanent: false },
+      { source: "/plan/:section(explore|plan|tab|votes)", destination: "/demo/madrid/:section", permanent: false },
+    ];
   },
   async headers() {
     // Short cache on bare /favicon.ico so browsers drop a cached Next.js "N".
@@ -55,7 +60,7 @@ const nextConfig: NextConfig = {
     const scriptCache = [
       {
         key: "Cache-Control",
-        value: "public, max-age=3600, stale-while-revalidate=86400",
+        value: "public, max-age=0, must-revalidate",
       },
     ];
     // Production security headers. frame-ancestors 'self' + SAMEORIGIN so the
@@ -94,6 +99,8 @@ const nextConfig: NextConfig = {
       { source: "/plan/favicon.ico", headers: faviconHeaders },
       { source: "/plan/index.html", headers: htmlCache },
       { source: "/plan", headers: htmlCache },
+      { source: "/demo/madrid", headers: htmlCache },
+      { source: "/demo/madrid/:section(explore|plan|tab|votes)", headers: htmlCache },
       { source: "/plan/explore", headers: htmlCache },
       { source: "/plan/plan", headers: htmlCache },
       { source: "/plan/tab", headers: htmlCache },

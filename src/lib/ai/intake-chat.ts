@@ -39,6 +39,8 @@ import {
 import {
   assistantOffersBuild,
   userDeclinesBuild,
+  signalsBuildOfferConfirm,
+  userSignalsExplicitBuild,
 } from "@/lib/ai/intake-closer";
 import {
   chipMentionsSkipped,
@@ -2529,6 +2531,7 @@ function applyHardClose(input: {
   assistantMessage?: string;
   suggestions?: string[];
   voiceAha?: boolean;
+  voiceReady?: boolean;
 }): {
   readyToBuild: boolean;
   readyForApproval: boolean;
@@ -2552,8 +2555,52 @@ function applyHardClose(input: {
     messages: input.request.messages,
   });
   // Never readyToBuild without people/group understanding (except forceApproval).
+  const voiceConfirms =
+    Boolean(input.voiceReady) &&
+    !/\btake the lead\b/i.test(input.last) &&
+    !userDeclinesBuild(input.last) &&
+    Boolean(input.profile.destination || input.profile.destinations[0]) &&
+    (signalsBuildOfferConfirm(input.last) ||
+      userSignalsExplicitBuild(input.last) ||
+      /\b(?:build|create|go|do it|yes|yeah|yep|sure|ok(?:ay)?|proceed|search|find|show me|let'?s)\b/i.test(input.last));
+  const said = input.assistantMessage || "";
+  // If Travis already says it is doing it, build now instead of waiting for another ok.
+  const commitsNow =
+    !/\btake the lead\b/i.test(input.last) &&
+    !userDeclinesBuild(input.last) &&
+    Boolean(input.profile.destination || input.profile.destinations[0]) &&
+    Boolean(input.profile.dates.start || input.profile.dates.label || input.profile.dates.nights) &&
+    !said.includes("?") &&
+    (Boolean(input.voiceReady) ||
+      /\b(?:i'?ll|i will|i'?m|i am|let me|let'?s)\s+(?:go ahead and\s+)?(?:now\s+)?(?:get|secure|build|building|create|creating|put|putting|lock|locking|set|setting|start|starting|find|finding|search|searching|pull|pulling|look|looking|book|plan|planning|make|making|line|lining|grab|grabbing|handle|handling)\b/i.test(said));
+  const skippedCats = input.profile.skippedCategories || [];
+  const p = input.profile;
+  const narrowComplete =
+    skippedCats.length >= 2 &&
+    !/\btake the lead\b/i.test(input.last) &&
+    !userDeclinesBuild(input.last) &&
+    Boolean(p.destination || p.destinations[0]) &&
+    Boolean(p.dates.start || p.dates.label) &&
+    (skippedCats.includes("flights") || Boolean(p.origin || p.origins?.[0] || p.originFlexible)) &&
+    (skippedCats.includes("stays") || Boolean((p.dates.start && p.dates.end) || p.dates.nights));
+  const ahaNow =
+    Boolean(input.voiceAha) &&
+    !/\btake the lead\b/i.test(input.last) &&
+    !userDeclinesBuild(input.last) &&
+    shouldSoftPropose({
+      profile: input.profile,
+      userTurnCount,
+      userText: input.last,
+      refiningAreas: refiningAreas && !takeLead,
+      messages: input.request.messages,
+      voiceAha: true,
+    });
   const readyToBuild =
+    ahaNow ||
     forceClose ||
+    voiceConfirms ||
+    commitsNow ||
+    narrowComplete ||
     (Boolean(input.request.forceApproval) &&
       hasCloserEssentials(input.profile));
 
@@ -3373,6 +3420,7 @@ async function runParallelIntakeRoles(
     assistantMessage: voice?.reply,
     suggestions: voice?.suggestions,
     voiceAha: Boolean(voice?.aha),
+    voiceReady,
   });
   profile = closed.profile;
   patch = closed.patch;

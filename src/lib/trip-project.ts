@@ -58,7 +58,7 @@ export const MADRID_DEMO = {
   endDate: "2027-06-01",
   dateLabel: "May 2027",
   /** Canonical workspace URL (share code, not internal trip id). */
-  planPath: `/t/${MADRID_SHARE_CODE}`,
+  planPath: "/demo/madrid",
 } as const;
 
 /**
@@ -70,7 +70,7 @@ export function tripWorkspacePath(trip: {
   shareCode?: string | null;
 }): string {
   if (canonicalizeMadridTripId(trip.id) === MADRID_CANONICAL_TRIP_ID) {
-    return `/t/${MADRID_SHARE_CODE}`;
+    return "/demo/madrid";
   }
   const code = trip.shareCode ? canonicalizeShareCode(trip.shareCode) : "";
   if (code) return `/t/${code}`;

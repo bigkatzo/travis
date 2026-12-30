@@ -36,9 +36,9 @@ function canonicalizeShareCodeLocal(raw) {
 }
 
 function workspaceHrefForTrip(t) {
-  if (!t) return `/t/${MADRID_SHARE_CODE}`;
+  if (!t) return "/demo/madrid";
   if (ACTIVE_PLAN_IDS.has(t.id) || isMadridStoreTrip(t)) {
-    return `/t/${MADRID_SHARE_CODE}`;
+    return "/demo/madrid";
   }
   const code = t.shareCode ? canonicalizeShareCodeLocal(t.shareCode) : "";
   if (code) return `/t/${code}`;
@@ -212,7 +212,7 @@ function buildTripList(activeTrip) {
     color: "#19C76B",
     plan: true,
     active: madridActive,
-    href: `/t/${MADRID_SHARE_CODE}`,
+    href: "/demo/madrid",
   };
 
   const seen = new Set([MADRID_CANONICAL_ID, ...ACTIVE_PLAN_IDS]);
@@ -265,9 +265,9 @@ function panelHtml(trips) {
     <div class="sheet-grab trip-sw-grab" aria-hidden="true"></div>
     <div class="trip-sw-list" role="listbox" aria-label="Your trips">${rows}</div>
     <div class="trip-sw-actions">
-      <a class="trip-sw-action" href="/app?new=1">${PLUS}<span>New trip</span></a>
+      <a class="trip-sw-action" href="/app/create" target="_top">${PLUS}<span>New trip</span></a>
       <button type="button" class="trip-sw-action" data-trip-sw-join>${KEY}<span>Join with code</span></button>
-      <a class="trip-sw-action" href="/app">${GRID}<span>All trips</span></a>
+      <a class="trip-sw-action" href="/app" target="_top">${GRID}<span>All trips</span></a>
     </div>`;
 }
 

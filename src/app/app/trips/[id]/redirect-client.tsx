@@ -4,7 +4,6 @@ import { useEffect } from "react";
 import { useParams } from "next/navigation";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { useDemoStore } from "@/lib/demo-store";
-import { MADRID_SHARE_CODE } from "@/lib/share-code";
 import {
   canonicalizeMadridTripId,
   MADRID_CANONICAL_TRIP_ID,
@@ -26,7 +25,7 @@ export function TripRedirectClient() {
       return;
     }
     if (id === MADRID_CANONICAL_TRIP_ID) {
-      window.location.replace(`/t/${MADRID_SHARE_CODE}`);
+      window.location.replace("/demo/madrid");
       return;
     }
     // Unknown id: legacy plan query still resolves/redirects when possible.

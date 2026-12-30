@@ -6,13 +6,31 @@
   "use strict";
   var active = false;
   try {
-    active = new URLSearchParams(location.search).get("demo") === "local";
+    active = /^\/demo\/madrid(?:\/|$)/.test(location.pathname) || new URLSearchParams(location.search).get("demo") === "local";
     if (!active && window.parent !== window) {
       active = /^\/demo\/madrid/.test(window.parent.location.pathname);
     }
   } catch (e) {}
   if (!active) return;
   window.__TRAVIS_LOCAL_DEMO = true;
+  document.addEventListener("DOMContentLoaded", function () {
+    var exit = document.createElement("a");
+    exit.href = "/app";
+    exit.target = "_top";
+    exit.textContent = "Exit demo";
+    exit.style.cssText = "position:fixed;z-index:10000;top:calc(10px + env(safe-area-inset-top,0px));right:12px;padding:7px 12px;border-radius:999px;background:#FFDA55;color:#171921;font:700 13px/1 system-ui,sans-serif;text-decoration:none;box-shadow:0 6px 16px rgba(0,0,0,.2)";
+    document.body.appendChild(exit);
+    var picker = document.getElementById("pickerOverlay");
+    var splash = document.getElementById("splash");
+    function sync() {
+      var open = (picker && !picker.classList.contains("hidden")) || (splash && !splash.classList.contains("hidden"));
+      exit.style.display = open ? "" : "none";
+    }
+    var mo = new MutationObserver(sync);
+    if (picker) mo.observe(picker, { attributes: true, attributeFilter: ["class"] });
+    if (splash) mo.observe(splash, { attributes: true, attributeFilter: ["class"] });
+    sync();
+  });
 
   var KEY = "travis_madrid_demo_local_v1";
   var nativeFetch = window.fetch.bind(window);
@@ -137,6 +155,7 @@
                 saveLocal(l);
               }
             }
+            if (j && j.ok) return json(votesResponse(j, url.searchParams.get("profile")));
             return res;
           }, function () { return res; });
         });
