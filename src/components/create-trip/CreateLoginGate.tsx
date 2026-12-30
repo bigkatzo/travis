@@ -186,7 +186,7 @@ export function CreateLoginGate({
       {summary ? (
         <div className="border-b border-[var(--border)] bg-[#19C76B]/[0.07] px-5 py-4 sm:px-6">
           <p className="truncate font-display text-lg font-bold tracking-tight">{summary.title}</p>
-          <p className="mt-0.5 truncate text-[13px] text-[var(--muted-foreground)]">{summary.detail}</p>
+          <p className="mt-0.5 text-[13px] leading-snug text-[var(--muted-foreground)]">{summary.detail}</p>
         </div>
       ) : null}
       <div className="px-5 py-6 sm:px-6">
