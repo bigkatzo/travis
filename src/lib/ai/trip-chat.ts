@@ -21,7 +21,10 @@ export type TripChatMessage = {
   refs?: string[];
   chips?: string[];
   author?: string;
+  cards?: ChatCard[];
 };
+
+export type ChatCard = { ref: string; kind: "flight" | "stay" | "food" | "activity"; title: string; sub: string; tag?: string; price?: string; thumb?: string };
 
 export type TripChatItem = { id: string; kind: string; name: string; detail?: string };
 
@@ -33,9 +36,10 @@ export function sanitizeTripChat(raw: unknown): TripChatMessage[] {
     .map((m) => ({
       role: m.role,
       content: m.content.slice(0, 2000),
-      ...(Array.isArray(m.refs) && m.refs.length ? { refs: m.refs.slice(0, 3).map(String) } : {}),
+      ...(Array.isArray(m.refs) && m.refs.length ? { refs: m.refs.slice(0, 6).map(String) } : {}),
       ...(Array.isArray(m.chips) && m.chips.length ? { chips: m.chips.slice(0, 3).map(String) } : {}),
       ...(typeof m.author === "string" ? { author: m.author.slice(0, 60) } : {}),
+      ...(Array.isArray(m.cards) && m.cards.length ? { cards: m.cards.slice(0, 6) } : {}),
     }))
     .slice(-80);
 }
@@ -52,6 +56,15 @@ const TurnSchema = z.object({
     kind: z.enum(["food", "activity"]),
   }).nullable(),
   flightSearch: z.boolean(),
+  dateOptions: z.boolean(),
+  otherOptions: z.boolean(),
+  removeRequest: z.object({
+    names: z.array(z.string()),
+    kinds: z.array(z.string()),
+    noLayovers: z.boolean(),
+    maxPrice: z.number().nullable(),
+  }).nullable(),
+  pickDates: z.object({ depart: z.string(), ret: z.string() }).nullable(),
   unlockAnchors: z.array(z.enum(["dates", "destination", "area", "flight", "stay"])),
   newArea: z.string().nullable(),
   addToPlan: z.array(z.object({
@@ -85,6 +98,10 @@ How to converse:
 - placeSearch: when they ask for places to eat, drink, see or do (a restaurant tonight, a museum tomorrow, coffee near me now, vegan-friendly restaurants). query is what to look for, including any dietary need. when is now, tonight, tomorrow, or trip when no timing is given. nearMe true only when they say near me or nearby. Otherwise null. The search runs right after your reply and the results are shown with it, so do not promise to look later or keep an eye out.
 - Saved preferences such as dietary needs stay in known and apply to later searches.
 - addToPlan: only when they ask to add or schedule something. date is YYYY-MM-DD inside or next to the trip. Never schedule over anchor events.
+- dateOptions: true when they ask to see other, different or more dates, or earlier or later dates, without saying to change the trip dates. Otherwise false.
+- otherOptions: true when they ask for other, more or different options of something already shown (other restaurants, other stays, other flights). Otherwise false.
+- pickDates: when they choose one of the date options already shown (for example "let's do December 27 to January 3"), that pair as YYYY-MM-DD. Otherwise null.
+- removeRequest: when they ask to remove or exclude things: names of specific options, kinds such as hostels, layovers or stops (noLayovers), or a price cap like nothing over $500 (maxPrice, per person for flights). Otherwise null.
 - chips: 0 to 3 short replies the traveler might tap next, about what was just discussed. Never questions from you.
 - No long em dashes.`;
 
@@ -206,7 +223,7 @@ export async function runTripChatTurn(input: {
   const bot: TripChatMessage = {
     role: "assistant",
     content: reply,
-    refs: out.refs.filter((r) => ids.has(r)).slice(0, 3),
+    refs: out.refs.filter((r) => ids.has(r)).slice(0, 6),
     chips: out.chips.map((c) => stripEmDashes(c.trim())).filter((c) => c && c.length <= 48).slice(0, 3),
   };
   return {
@@ -215,6 +232,10 @@ export async function runTripChatTurn(input: {
     profile,
     refreshSearch: false,
     placeSearch: out.placeSearch && out.placeSearch.query.trim() ? { ...out.placeSearch, query: out.placeSearch.query.trim().slice(0, 160) } : null,
+    dateOptions: out.dateOptions || /\b(other|different|more|another|earlier|later)\b[^.?!]*\bdates?\b|\bdates?\b[^.?!]*\b(other|different|options)\b|^more!?$/i.test(input.message.trim()),
+    otherOptions: out.otherOptions || /\b(other|more|different|another)\s+(options|ones|places|restaurants|spots|stays|hotels|flights)\b|^more!?$/i.test(input.message.trim()),
+    removeRequest: out.removeRequest || inferRemoval(input.message),
+    pickDates: out.pickDates && /^\d{4}-\d{2}-\d{2}$/.test(out.pickDates.depart) && /^\d{4}-\d{2}-\d{2}$/.test(out.pickDates.ret) ? out.pickDates : null,
     flightSearch: input.canRefresh && (out.flightSearch || Boolean(patch.origin && patch.origin !== prior.origin) || Boolean(profile.origin && /\b(flight|fly|flying)\b/i.test(input.message) && /\bfrom\b/i.test(input.message)) || unlock.has("flight") || unlock.has("dates")),
     staySearch: input.canRefresh && (unlock.has("stay") || unlock.has("area") || unlock.has("dates") || unlock.has("destination")),
     unlock: [...unlock],
@@ -233,9 +254,24 @@ function inferUnlocks(message: string): Array<"dates" | "destination" | "area" |
   if (/\b(hotel|stay|accommodation|airbnb)\b/.test(t)) out.push("stay");
   if (/\b(area|neighbou?rhood|part of town)\b/.test(t)) out.push("area");
   if (/\bflights?\b/.test(t)) out.push("flight");
-  if (/\b(dates?|new date|different dates?)\b/.test(t)) out.push("dates");
+  const exploring = /\b(other|different|more|another|earlier|later)\b/.test(t) && /\bdates?\b/.test(t) && !/\b(change|switch|move)\s+(the\s+|our\s+)?(trip\s+)?dates?\b|\bcancel/.test(t);
+  if (/\b(dates?|new date|different dates?)\b/.test(t) && !exploring) out.push("dates");
   if (/\b(destination|country|city)\b/.test(t) && /\b(change|switch|different)\b/.test(t)) out.push("destination");
   return out;
+}
+
+function inferRemoval(message: string): z.infer<typeof TurnSchema>["removeRequest"] {
+  const t = message.toLowerCase();
+  if (!/\b(remove|delete|drop|exclude|hide|no|nothing|without|don'?t want|not interested)\b/.test(t)) return null;
+  const noLayovers = /\b(layovers?|stops?|connections?)\b/.test(t);
+  const kinds = ["hostel", "hostels", "shared room", "dorm"].filter((k) => t.includes(k)).map((k) => k.replace(/s$/, ""));
+  const price = t.match(/(?:over|above|more than|under|below)\s*\$?\s*(\d{2,6})/);
+  const maxPrice = price && /over|above|more than/.test(price[0]) ? Number(price[1]) : null;
+  if (!noLayovers && !kinds.length && maxPrice == null && !/\b(remove|delete|drop)\b/.test(t)) return null;
+  const names: string[] = [];
+  const named = message.match(/\b(?:remove|delete|drop)\s+(?:the\s+)?([^,.!?]+)/i);
+  if (named && !noLayovers && !kinds.length && maxPrice == null) names.push(named[1]!.trim());
+  return { names, kinds, noLayovers, maxPrice };
 }
 
 function inferPlaceSearch(message: string, profile: TripProfile): z.infer<typeof TurnSchema>["placeSearch"] {
@@ -295,7 +331,7 @@ You just ran a live search for the traveler's latest message. Write the reply no
   const allowed = new Set(input.refs);
   return {
     reply,
-    refs: out.object.refs.filter((r) => allowed.has(r)).slice(0, 3),
+    refs: out.object.refs.filter((r) => allowed.has(r)).slice(0, 6),
     chips: out.object.chips.map((c) => stripEmDashes(c.trim())).filter((c) => c && c.length <= 48).slice(0, 3),
   };
 }

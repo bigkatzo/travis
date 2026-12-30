@@ -4,6 +4,8 @@ import { NextResponse } from "next/server";
 import { AiGatewayAuthError, type IntelligenceTier } from "@/lib/ai/gateway";
 import { planFromChat } from "@/lib/ai/plan-from-chat";
 import { runSearchOrchestrator } from "@/lib/ai/search-orchestrator";
+import { alternativeDatePairs, datesAreStrict, flightItemsForPair, planOf } from "@/lib/ai/trip-chat-search";
+import type { TripProfile } from "@/lib/ai/trip-profile";
 import {
   TripDraftIncompleteError,
   TripQueryPlanSchema,
@@ -190,6 +192,22 @@ export async function POST(req: Request) {
         body.hideTestInventory ?? process.env.NODE_ENV === "production",
       enableCurationBrowse: true,
     });
+
+    // Flexible dates: add flights for a couple of other date pairs of the same length.
+    try {
+      const parsedPlan = planOf({ plan: result.plan });
+      const strict = datesAreStrict({ dates: { flexibility: /\b(exact|strict|fixed|locked) dates\b/i.test(message) ? "strict" : undefined } } as TripProfile, message);
+      if (parsedPlan && !strict && parsedPlan.dates.anchorDepart && parsedPlan.dates.anchorReturn) {
+        const anchor = { depart: parsedPlan.dates.anchorDepart, ret: parsedPlan.dates.anchorReturn };
+        const pinned = (parsedPlan.activities?.lockedAnchors || []).map((a) => String(a.date || "")).filter(Boolean);
+        const pairs = alternativeDatePairs(anchor, [`${anchor.depart}/${anchor.ret}`], 2, false, pinned);
+        const profileLike = { origin: parsedPlan.origin.raw, destination: parsedPlan.destination.raw } as TripProfile;
+        const found = await Promise.all(pairs.map((pair) => flightItemsForPair(parsedPlan, profileLike, pair, `alt-${pair.depart}`)));
+        result.recommendations.dateOptionFlights = found.map((f, i) => ({ depart: pairs[i]!.depart, ret: pairs[i]!.ret, items: f.items }));
+      }
+    } catch (err) {
+      console.error("[travis/plan-from-chat/date-options]", err);
+    }
 
     const browseCost = result.browse?.costMicrocents ?? 0;
     const totalCost = (meta.costMicrocents ?? 0) + browseCost;

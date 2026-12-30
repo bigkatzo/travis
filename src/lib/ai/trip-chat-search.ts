@@ -117,6 +117,8 @@ export async function findPlaces(input: {
   destination: string;
   timeZone: string;
   here: { lat: number; lng: number } | null;
+  /** Names already shown, skipped when the traveler asks for other options. */
+  excludeNames?: string[];
 }): Promise<{ places: FoundPlace[]; searchedFor: string; near: string }> {
   const { request, profile } = input;
   if (!isGoogleMapsConfigured()) return { places: [], searchedFor: request.query, near: input.destination };
@@ -169,6 +171,8 @@ export async function findPlaces(input: {
     const open = candidates.filter((p) => openState(p) !== false);
     if (open.length) candidates = open;
   }
+  const excluded = new Set((input.excludeNames || []).map((n) => n.trim().toLowerCase()));
+  if (excluded.size) candidates = candidates.filter((p) => !excluded.has(String(p.displayName?.text || "").trim().toLowerCase()));
   candidates = candidates.slice(0, 4);
 
   // Google Places unavailable or empty: use web research and keep only named places it actually found.
@@ -177,6 +181,7 @@ export async function findPlaces(input: {
     const extracted = await extractPlacesFromSearch({ hits: web.hits, destination: near, timeoutMs: 25_000 }).catch(() => ({ places: [], costMicrocents: 0 }));
     const wantFood = request.kind === "food";
     const picked = extracted.places
+      .filter((x) => !excluded.has(String(x.name || "").trim().toLowerCase()))
       .filter((x) => x.name?.trim() && (wantFood ? /food|restaurant|cafe|bar|eat|drink|coffee/i.test(String(x.kind)) || !/hotel|stay|lodging/i.test(String(x.kind)) : !/hotel|lodging/i.test(String(x.kind))))
       .sort((a, b) => {
         if (!dietWord) return 0;
@@ -300,7 +305,7 @@ async function destinationAirport(plan: { destination: { raw?: string; label?: s
   return null;
 }
 
-function planOf(meta: Record<string, unknown>) {
+export function planOf(meta: Record<string, unknown>) {
   const parsed = TripQueryPlanSchema.safeParse(meta.plan);
   return parsed.success ? parsed.data : null;
 }
@@ -383,6 +388,9 @@ export async function searchTripStays(input: {
   meta: Record<string, unknown>;
   profile: TripProfile;
   area: string | null;
+  /** Keep existing stays and add new ones (other options). */
+  append?: boolean;
+  excludeNames?: string[];
 }): Promise<FoundStay[]> {
   const plan = planOf(input.meta);
   if (!plan) return [];
@@ -406,6 +414,266 @@ export async function searchTripStays(input: {
     dateMatrix: [],
     advocacyHighlights: [],
   }).filter((i) => i.category === "stay");
-  const rows = await replaceCategory(input.db, input.tripId, input.memberId, "stay", items);
+  let rows;
+  if (input.append) {
+    const existing = await input.db.select().from(schema.exploreItems).where(and(eq(schema.exploreItems.tripId, input.tripId), eq(schema.exploreItems.category, "stay")));
+    const have = new Set(existing.map((e) => e.externalId));
+    const fresh = items.filter((i) => !have.has(i.externalId ?? null) && !(input.excludeNames || []).some((n) => n.toLowerCase() === i.title.toLowerCase())).slice(0, 3);
+    rows = fresh.length ? await input.db.insert(schema.exploreItems).values(fresh.map((item) => ({
+      tripId: input.tripId, category: item.category, provider: item.provider ?? null, externalId: item.externalId ?? null, title: item.title,
+      priceMinor: item.priceMinor ?? null, currency: item.currency ?? null, cancellationPolicy: item.cancellationPolicy ?? null, location: item.location ?? null,
+      metadata: item.metadata || {}, createdByMemberId: input.memberId,
+    }))).returning() : [];
+  } else {
+    rows = await replaceCategory(input.db, input.tripId, input.memberId, "stay", items);
+  }
   return rows.slice(0, 3).map((r) => ({ ref: `stay:${String(((r.metadata as Record<string, unknown>).ui as Record<string, unknown> | undefined)?.id || r.externalId)}`, name: r.title, priceUsd: r.priceMinor != null ? r.priceMinor / 100 : null }));
+}
+
+// ---------- date options ----------
+
+export type DatePairOption = { depart: string; ret: string };
+export type ChatCard = { ref: string; kind: "flight" | "stay" | "food" | "activity"; title: string; sub: string; tag?: string; price?: string; thumb?: string };
+
+const DAY_MS = 86_400_000;
+export const addDaysIso = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+const nightsBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);
+export const pairKey = (p: DatePairOption) => `${p.depart}/${p.ret}`;
+
+export function dateLabel(depart: string, ret: string): string {
+  const fmt = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+  return `${fmt(depart)} - ${fmt(ret)}`;
+}
+
+/** Dates are strict only when the traveler said so, or a locked dated event pins the trip. */
+export function datesAreStrict(profile: TripProfile, extraText = ""): boolean {
+  if (profile.dates?.flexibility === "strict") return true;
+  if (/\b(exact|strict|fixed|locked) dates\b|\bdates are (exact|strict|fixed|locked)\b|\bstrictly\b/i.test(extraText)) return true;
+  return false;
+}
+
+/** About 3 date pairs of the same length, shifted earlier and later, skipping ones already shown. */
+export function alternativeDatePairs(anchor: DatePairOption, exclude: string[], count = 3, includeAnchor = false, keepDates: string[] = []): DatePairOption[] {
+  const nights = Math.max(1, nightsBetween(anchor.depart, anchor.ret));
+  const today = new Date().toISOString().slice(0, 10);
+  const seen = new Set(exclude);
+  const out: DatePairOption[] = [];
+  if (includeAnchor && !seen.has(pairKey(anchor))) {
+    out.push(anchor);
+    seen.add(pairKey(anchor));
+  }
+  // Keep fixed events that fall inside the current trip inside every alternative.
+  const pinned = keepDates
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .flatMap((d) => [d, `${anchor.depart.slice(0, 4)}-${d.slice(5)}`, `${anchor.ret.slice(0, 4)}-${d.slice(5)}`])
+    .filter((d) => d >= anchor.depart && d <= anchor.ret);
+  for (let k = 1; out.length < count && k <= 10; k++) {
+    for (const dir of [-1, 1]) {
+      if (out.length >= count) break;
+      const depart = addDaysIso(anchor.depart, dir * k);
+      const ret = addDaysIso(depart, nights);
+      const p = { depart, ret };
+      if (depart <= today || seen.has(pairKey(p))) continue;
+      if (!pinned.every((d) => d >= depart && d <= ret)) continue;
+      seen.add(pairKey(p));
+      out.push(p);
+    }
+  }
+  return out.sort((a, b) => a.depart.localeCompare(b.depart));
+}
+
+/** Dates of locked events on the trip, used to keep alternatives relevant. */
+export function pinnedEventDates(profile: TripProfile): string[] {
+  return (profile.anchorEvents || []).filter((e) => e.locked && e.date).map((e) => String(e.date));
+}
+
+export async function flightItemsForPair(plan: NonNullable<ReturnType<typeof planOf>>, profile: TripProfile, pair: DatePairOption, dateKey: string) {
+  const originName = profile.origin || plan.origin.raw || "";
+  const origin = await airportFor(originName);
+  const destination = await destinationAirport(plan, profile);
+  if (!origin || !destination) return { items: [] as ReturnType<typeof recommendationsToExploreItems>, origin, destination };
+  const oneWay = profile.flightType === "one_way";
+  const offers = await searchFlights({
+    slices: [
+      { origin, destination, departureDate: pair.depart },
+      ...(oneWay ? [] : [{ origin: destination, destination: origin, departureDate: pair.ret }]),
+    ],
+    passengers: Array.from({ length: Math.max(1, plan.party.adults) }, () => ({ type: "adult" as const })),
+    cabinClass: plan.flights.cabinClass,
+  }).catch(() => []);
+  const ranked = rankFlightOffers(offers, { hideTestInventory: process.env.NODE_ENV === "production" });
+  const pairPlan = {
+    ...plan,
+    origin: { ...plan.origin, raw: originName },
+    dates: { ...plan.dates, anchorDepart: pair.depart, anchorReturn: pair.ret, matrix: [{ id: dateKey, depart: pair.depart, nights: Math.max(1, nightsBetween(pair.depart, pair.ret)), return: pair.ret, isAnchor: true, offsetDays: 0 }] },
+  };
+  const items = recommendationsToExploreItems({
+    plan: pairPlan,
+    recommendations: { flights: ranked, stays: { best_overall: [], cheapest: [], best_refundable_value: [] }, places: [], friendPicks: [], diningHandoffs: [], perPerson: { cheapestFlight: null, cheapestStay: null, tripEstimate: null } } as never,
+    dateMatrix: [],
+    advocacyHighlights: [],
+  }).filter((i) => i.category === "flight");
+  return { items, origin, destination };
+}
+
+function flightCardFromItem(i: { externalId?: string | null; title: string; metadata: Record<string, unknown> }, origin: string | null, destination: string | null): { flight: FoundFlight; card: ChatCard } {
+  const ui = (i.metadata.ui || {}) as Record<string, unknown>;
+  const legs = Array.isArray(ui.legs) ? (ui.legs as Array<{ from?: string; to?: string }>) : [];
+  const route = legs.length ? `${legs[0]?.from} to ${legs[0]?.to}${legs[1] ? `, back from ${legs[1].from}` : ""}` : `${origin} to ${destination}`;
+  const stops = Number(ui.stops ?? 0);
+  const flight: FoundFlight = {
+    ref: `flight:${String(ui.id || i.externalId)}`,
+    airline: String(ui.airline || i.title),
+    route,
+    dates: String(ui.dates || ""),
+    stops,
+    ppUsd: typeof ui.ppUsd === "number" ? ui.ppUsd : null,
+  };
+  return {
+    flight,
+    card: {
+      ref: flight.ref,
+      kind: "flight",
+      title: flight.airline,
+      sub: `${route} · ${flight.dates}`,
+      ...(stops === 0 ? { tag: "Nonstop" } : {}),
+      ...(flight.ppUsd != null ? { price: `$${Math.round(flight.ppUsd)}` } : {}),
+    },
+  };
+}
+
+/** Search flights for several date pairs and append them to Explore without removing existing flights or changing trip dates. */
+export async function searchFlightDateOptions(input: {
+  db: Db;
+  tripId: string;
+  memberId: string;
+  meta: Record<string, unknown>;
+  profile: TripProfile;
+  pairs: DatePairOption[];
+  anchorKey?: string;
+}): Promise<{ options: Array<{ depart: string; ret: string; label: string; flights: FoundFlight[] }>; cards: ChatCard[]; flights: FoundFlight[] }> {
+  const plan = planOf(input.meta);
+  const options: Array<{ depart: string; ret: string; label: string; flights: FoundFlight[] }> = [];
+  const cards: ChatCard[] = [];
+  const flights: FoundFlight[] = [];
+  if (!plan) return { options, cards, flights };
+  const existing = await input.db.select().from(schema.exploreItems).where(and(eq(schema.exploreItems.tripId, input.tripId), eq(schema.exploreItems.category, "flight")));
+  const have = new Set(existing.map((e) => e.externalId));
+  const results = await Promise.all(input.pairs.map((pair, i) => flightItemsForPair(plan, input.profile, pair, pair.depart === plan.dates.anchorDepart && pair.ret === plan.dates.anchorReturn ? "d0" : `alt-${pair.depart}`).then((r) => ({ pair, ...r, i }))));
+  for (const r of results) {
+    const best = r.items.slice().sort((a, b) => (a.priceMinor ?? Infinity) - (b.priceMinor ?? Infinity)).slice(0, 2);
+    const opt = { depart: r.pair.depart, ret: r.pair.ret, label: dateLabel(r.pair.depart, r.pair.ret), flights: [] as FoundFlight[] };
+    for (const item of best) {
+      const { flight, card } = flightCardFromItem(item as never, r.origin, r.destination);
+      opt.flights.push(flight);
+      flights.push(flight);
+      cards.push(card);
+      if (have.has(item.externalId ?? null)) continue;
+      have.add(item.externalId ?? null);
+      await input.db.insert(schema.exploreItems).values({
+        tripId: input.tripId,
+        category: "flight",
+        provider: item.provider ?? null,
+        externalId: item.externalId ?? null,
+        title: item.title,
+        priceMinor: item.priceMinor ?? null,
+        currency: item.currency ?? null,
+        cancellationPolicy: item.cancellationPolicy ?? null,
+        location: item.location ?? null,
+        metadata: { ...(item.metadata || {}), dateOption: { depart: r.pair.depart, ret: r.pair.ret } },
+        createdByMemberId: input.memberId,
+      });
+    }
+    options.push(opt);
+  }
+  return { options, cards: cards.slice(0, 6), flights };
+}
+
+/** Cards for stored chat refs, read from explore_items so older messages keep their own cards. */
+export async function cardsForExplore(db: Db, tripId: string): Promise<ChatCard[]> {
+  const rows = await db.select().from(schema.exploreItems).where(eq(schema.exploreItems.tripId, tripId));
+  return rows.map((row) => {
+    const m = (row.metadata || {}) as Record<string, unknown>;
+    const ui = (m.ui || {}) as Record<string, unknown>;
+    if (row.category === "flight") {
+      const c = flightCardFromItem({ externalId: row.externalId, title: row.title, metadata: m }, null, null).card;
+      return c;
+    }
+    const kind = row.category as ChatCard["kind"];
+    const ref = kind === "stay" ? `stay:${String(ui.id || row.externalId)}` : `${kind}:${row.id}`;
+    const loc = (row.location || {}) as Record<string, unknown>;
+    return {
+      ref,
+      kind,
+      title: row.title,
+      sub: String(ui.area || loc.area || loc.city || loc.address || ""),
+      ...(typeof ui.photo === "string" && ui.photo ? { thumb: ui.photo } : {}),
+      ...(kind === "stay" && row.priceMinor != null ? { price: `$${Math.round(row.priceMinor / 100)}` } : {}),
+    };
+  });
+}
+
+// ---------- removals and saved exclusions ----------
+
+export type RemovalRequest = { names: string[]; kinds: string[]; noLayovers: boolean; maxPrice: number | null };
+export type SearchExclusions = { names?: string[]; kinds?: string[]; noLayovers?: boolean; maxPrice?: number };
+
+type ExploreRow = typeof schema.exploreItems.$inferSelect;
+
+function rowInfo(row: ExploreRow) {
+  const m = (row.metadata || {}) as Record<string, unknown>;
+  const ui = (m.ui || {}) as Record<string, unknown>;
+  const pin = (m.pin || {}) as Record<string, unknown>;
+  const price = row.category === "flight" && typeof ui.ppUsd === "number" ? ui.ppUsd : row.priceMinor != null ? row.priceMinor / 100 : null;
+  return {
+    title: row.title.toLowerCase(),
+    text: `${row.title} ${ui.tag || ""} ${ui.setup || ""} ${ui.categoryLabel || ""} ${(pin.types as string[] | undefined)?.join(" ") || ""}`.toLowerCase(),
+    stops: Number(ui.stops ?? 0),
+    price,
+  };
+}
+
+export function matchesExclusions(row: ExploreRow, ex: SearchExclusions | undefined): boolean {
+  if (!ex) return false;
+  const info = rowInfo(row);
+  if ((ex.names || []).some((n) => n && info.title.includes(n.toLowerCase()))) return true;
+  if ((ex.kinds || []).some((k) => k && info.text.includes(k.toLowerCase().replace(/s$/, "")))) return true;
+  if (ex.noLayovers && row.category === "flight" && info.stops > 0) return true;
+  if (typeof ex.maxPrice === "number" && info.price != null && info.price > ex.maxPrice) return true;
+  return false;
+}
+
+export function mergeExclusions(prev: SearchExclusions | undefined, req: RemovalRequest): SearchExclusions {
+  return {
+    names: [...new Set([...(prev?.names || []), ...req.names.map((n) => n.trim()).filter(Boolean)])],
+    kinds: [...new Set([...(prev?.kinds || []), ...req.kinds])],
+    noLayovers: Boolean(prev?.noLayovers || req.noLayovers),
+    ...(req.maxPrice != null ? { maxPrice: req.maxPrice } : prev?.maxPrice != null ? { maxPrice: prev.maxPrice } : {}),
+  };
+}
+
+/** Remove matching Explore items. Booked flight or stay categories stay unless unlocked. */
+export async function removeExploreMatches(db: Db, tripId: string, ex: SearchExclusions, booked: { flight: boolean; stay: boolean }, unlocked: Set<string>) {
+  const rows = await db.select().from(schema.exploreItems).where(eq(schema.exploreItems.tripId, tripId));
+  const removed: string[] = [];
+  for (const row of rows) {
+    const m = (row.metadata || {}) as Record<string, unknown>;
+    if (m.locked || m.kind === "anchor" || m.kind === "wish") continue;
+    if (row.category === "flight" && booked.flight && !unlocked.has("flight")) continue;
+    if (row.category === "stay" && booked.stay && !unlocked.has("stay")) continue;
+    if (!matchesExclusions(row, ex)) continue;
+    await db.delete(schema.exploreItems).where(eq(schema.exploreItems.id, row.id));
+    removed.push(row.title);
+  }
+  return removed;
+}
+
+/** Later searches: drop any Explore item that matches saved exclusions, keeping booked flights and stays unless unlocked. */
+export async function dropExcludedNewItems(db: Db, tripId: string, ex: SearchExclusions | undefined, refs: string[], booked: { flight: boolean; stay: boolean }, unlocked: Set<string>) {
+  if (!ex) return refs;
+  const removed = new Set(await removeExploreMatches(db, tripId, ex, booked, unlocked));
+  if (!removed.size) return refs;
+  const cards = await cardsForExplore(db, tripId);
+  const live = new Set(cards.map((c) => c.ref));
+  return refs.filter((ref) => live.has(ref));
 }

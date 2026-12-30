@@ -475,6 +475,14 @@ function singleCityExploreItems(
     });
   }
 
+  for (const alt of recommendations.dateOptionFlights || []) {
+    for (const item of alt.items || []) {
+      if (item.category !== "flight") continue;
+      if (items.some((x) => x.category === "flight" && x.externalId === item.externalId)) continue;
+      items.push(item);
+    }
+  }
+
   for (const [hotelId, stay] of Object.entries(stayOffers)) {
     const buckets = stayBuckets[hotelId] || [];
     const amounts = stay.rates

@@ -11664,9 +11664,18 @@ function liveTravisRefHtml(ref) {
   return "";
 }
 
+function liveTravisCardHtml(c) {
+  if (!c || !c.ref) return "";
+  const i = c.ref.indexOf(":");
+  const kind = c.ref.slice(0, i), id = c.ref.slice(i + 1);
+  const jump = kind === "flight" ? `data-jump-flight="${esc(id)}"` : kind === "stay" ? `data-jump-stay="${esc(id)}"` : kind === "food" ? `data-jump-food="${esc(id)}"` : `data-jump-activity="${esc(id)}"`;
+  return travisPrevHtml({ jumpAttr: jump, thumb: c.thumb || "", kicker: c.title || "", tag: c.tag || "", sub: c.sub || "", priceHtml: c.price ? esc(c.price) : "" });
+}
+
 function liveTravisMsg(m) {
   if (m.role === "user") return { role: "user", text: m.content };
-  const cards = (m.refs || []).map(liveTravisRefHtml).filter(Boolean).join("");
+  const live = (m.refs || []).map(liveTravisRefHtml).filter(Boolean);
+  const cards = (Array.isArray(m.cards) && m.cards.length ? m.cards.map(liveTravisCardHtml) : live).filter(Boolean).join("");
   return { role: "bot", html: cards ? `<p class="travis-intro">${esc(m.content)}</p><div class="travis-prevs">${cards}</div>` : esc(m.content) };
 }
 

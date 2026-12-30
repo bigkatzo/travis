@@ -203,6 +203,8 @@ export type TripProfile = {
   mustHaves: string[];
   /** Hard avoids / must-nots. */
   mustNots: string[];
+  /** Exclusions the traveler asked for in chat; later searches leave these out. */
+  searchExclusions?: { names?: string[]; kinds?: string[]; noLayovers?: boolean; maxPrice?: number };
   nonNegotiables: string[];
   /**
    * Anything already on the calendar: yes/no + what (business, concert, event).

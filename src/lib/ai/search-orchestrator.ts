@@ -574,6 +574,8 @@ export type OrchestratorRecommendations = {
   diningHandoffs: CuratedPickHandoff[];
   /** Set when production offers came from a nearby hub airport. */
   flightHubNote?: string | null;
+  /** Flights for alternative date pairs when dates are flexible, each item carrying its own dates. */
+  dateOptionFlights?: Array<{ depart: string; ret: string; items: Array<import("@/lib/trips/explore-persist").ExploreItemInsert> }>;
   /** Per-city stays and places on a multi-city trip. */
   cities?: Array<CityStop & {
     plan: TripQueryPlan;
