@@ -619,16 +619,6 @@ export async function resolveAreaGuideForTurn(input: {
   });
   if (!show) return null;
 
-  let guide =
-    fromLlm ||
-    curatedAreaGuide(input.destination) ||
-    (input.orientedCity ? curatedAreaGuide(input.orientedCity) : null);
-
-  if (!guide) return null;
-
-  if (signalsAreaGuideRefine(input.userText) && !fromLlm) {
-    guide = refineCuratedGuide(guide, input.userText);
-  }
-
-  return enrichAreaGuide(guide);
+  if (!fromLlm) return null;
+  return enrichAreaGuide(fromLlm);
 }

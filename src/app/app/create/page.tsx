@@ -871,13 +871,19 @@ export default function CreateTripPage() {
                 ) : drafting ? null : (
                   <div className="flex w-full flex-col gap-2">
                     {turnError ? (
-                      <button
-                        type="button"
-                        onClick={() => void retryFailedTurn()}
-                        className="flex h-11 w-full items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[14px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))]"
+                      <div
+                        role="alert"
+                        className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-[14px] text-[var(--foreground)]"
                       >
-                        Try again
-                      </button>
+                        <span>Can&apos;t connect right now. Check your connection and try again.</span>
+                        <button
+                          type="button"
+                          onClick={() => void retryFailedTurn()}
+                          className="shrink-0 font-semibold underline underline-offset-2 transition hover:opacity-80"
+                        >
+                          Try again
+                        </button>
+                      </div>
                     ) : null}
                     {chipSuggestions.length ? (
                       <div

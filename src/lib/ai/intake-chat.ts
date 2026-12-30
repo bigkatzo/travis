@@ -13,9 +13,6 @@ import {
   type AreaGuideWithPhotos,
 } from "@/lib/ai/area-guide";
 import {
-  buildCloserMessage,
-  buildCoreJuiceAskMessage,
-  buildSoftProposeMessage,
   closerSuggestionChips,
   countUserTurns,
   enforceFirstPersonVoice,
@@ -2481,31 +2478,6 @@ function sanitizeSuggestionChips(
       return beat === "origin";
     });
 
-  if (chips.length < 3) {
-    const missing = missingSearchFields(profile);
-    const fallbackBeat: ChipBeat =
-      beat ||
-      (destKnown && !profile.vibe
-        ? "vibe"
-        : missing.includes("dates")
-          ? "dates"
-          : missing.includes("travelers")
-            ? "travelers"
-            : missing.includes("origin")
-              ? "origin"
-              : stageReadyToPitch(profile)
-                ? "lockin"
-                : "dates");
-    const fallback =
-      beat === "lockin" || stageReadyToPitch(profile)
-        ? closerSuggestionChips(Boolean(profile.preferredArea), profile)
-        : contextChipsForBeat(fallbackBeat, profile);
-    chips = [
-      ...chips,
-      ...fallback.filter((s) => !isBadSuggestionChip(s)),
-    ];
-  }
-
   return takeThree(chips);
 }
 
@@ -2598,10 +2570,6 @@ function applyHardClose(input: {
     });
 
   if (!readyToBuild) {
-    const juiceMissing = prioritizeAskableJuice(
-      input.profile,
-      input.request.messages,
-    );
     const llmReply = input.assistantMessage?.trim() || "";
     // Card only when the voice model flagged aha AND delivered a synthesis with a proposal.
     // Never auto-AHA on an echo or city+"trip" statement.
@@ -2611,12 +2579,7 @@ function applyHardClose(input: {
         looksLikeGroupSynthesis(llmReply, input.profile));
 
     if (softPropose && synthesisReady) {
-      const propose =
-        !/budget-af|smart saver|luxury only|flying from nyc|ski weekend/i.test(
-          llmReply,
-        )
-          ? llmReply
-          : buildSoftProposeMessage(input.profile);
+      const propose = llmReply;
       return {
         readyToBuild: false,
         readyForApproval: true,
@@ -2631,18 +2594,10 @@ function applyHardClose(input: {
       };
     }
 
-    // Voice LLM drives the turn. Never replace it with canned juice templates.
-    // Local fallback only when there is no model reply.
-    const fallbackAsk =
-      juiceMissing.length > 0
-        ? buildCoreJuiceAskMessage(input.profile, juiceMissing)
-        : "What else should I know about this crew?";
     return {
       readyToBuild: false,
       readyForApproval: false,
-      assistantMessage: humanizeTravisReply(
-        llmReply.length > 8 ? llmReply : fallbackAsk,
-      ),
+      assistantMessage: humanizeTravisReply(llmReply),
       suggestions: sanitizeSuggestionChips(
         input.suggestions?.length
           ? input.suggestions
@@ -2673,10 +2628,7 @@ function applyHardClose(input: {
 
   // Keep the LLM's own closing reply when present. Never force slang overwrite.
   const llmReply = input.assistantMessage?.trim();
-  let honestCloser =
-    llmReply && llmReply.length > 12
-      ? llmReply
-      : buildCloserMessage(profile);
+  let honestCloser = llmReply || "";
   // Closing means areaGuide is null: never claim we're dropping a neighborhood guide.
   honestCloser = enforceFirstPersonVoice(honestCloser)
     .replace(
@@ -2700,229 +2652,6 @@ function applyHardClose(input: {
     tripBrief: buildTripBrief(profile),
     profile,
     patch,
-  };
-}
-
-async function localTurn(
-  request: IntakeChatRequest,
-  prior: TripProfile,
-  fallbackReason: string | null = "local-heuristic",
-): Promise<IntakeChatResponse> {
-  const last = lastUserMessage(request.messages);
-  const patch = extractProfilePatchFromText(last, prior);
-  let profile = sanitizeLiveIntakeProfile(
-    mergeTripProfile(prior, patch),
-    request.messages,
-    prior,
-  );
-  const missing = missingSearchFields(profile);
-  const userTurnCount = countUserTurns(request.messages);
-
-  const closed = applyHardClose({
-    request,
-    profile,
-    patch,
-    last,
-  });
-  profile = closed.profile;
-
-  if (closed.readyToBuild) {
-    return {
-      assistantMessage: closed.assistantMessage,
-      profile,
-      profilePatch: closed.patch,
-      missingFields: missing,
-      readyForApproval: true,
-      readyToBuild: true,
-      tripBrief: closed.tripBrief,
-      suggestions: closed.suggestions,
-      areaGuide: null,
-      meta: {
-        usedLlm: false,
-        model: "local-heuristic",
-        tier: null,
-        fallbackReason,
-        latencyMs: 0,
-        costMicrocents: 0,
-      },
-    };
-  }
-
-  // Soft propose: juice ready, traveler still confirms before build.
-  if (closed.readyForApproval) {
-    return {
-      assistantMessage: closed.assistantMessage,
-      profile,
-      profilePatch: closed.patch,
-      missingFields: missing,
-      readyForApproval: true,
-      readyToBuild: false,
-      tripBrief: closed.tripBrief,
-      suggestions: closed.suggestions,
-      areaGuide: null,
-      meta: {
-        usedLlm: false,
-        model: "local-heuristic",
-        tier: null,
-        fallbackReason,
-        latencyMs: 0,
-        costMicrocents: 0,
-      },
-    };
-  }
-
-  // Savvy juice / people beat before A/B or lock-in loops.
-  // Even "take the lead" / "got it" mid-chat stays here until people understanding exists.
-  // Turn 1 with a new city still falls through so the Area Guide can orient first.
-  const juiceMissing = prioritizeAskableJuice(profile, request.messages);
-  if (
-    hasCloserEssentials(profile) &&
-    !hasEnoughCuratedJuice(profile, request.messages) &&
-    juiceMissing.length > 0 &&
-    (userTurnCount >= 2 || Boolean(profile.orientedCity)) &&
-    !signalsAreaGuideRefine(last) &&
-    !signalsExplicitAreaGuideRequest(last)
-  ) {
-    return {
-      assistantMessage: closed.assistantMessage,
-      profile,
-      profilePatch: closed.patch,
-      missingFields: missing,
-      readyForApproval: false,
-      readyToBuild: false,
-      tripBrief: closed.tripBrief,
-      suggestions: closed.suggestions,
-      areaGuide: null,
-      meta: {
-        usedLlm: false,
-        model: "local-heuristic",
-        tier: null,
-        fallbackReason,
-        latencyMs: 0,
-        costMicrocents: 0,
-      },
-    };
-  }
-
-  // Orient / refine area guide (re-show when user asks to adjust neighborhoods).
-  const guided = await attachAreaGuide(profile, null, false, last);
-  profile = guided.profile;
-  const mergedPatch = { ...closed.patch, ...guided.profilePatch };
-
-  const dest = profile.destination || profile.destinations[0] || "";
-  const count =
-    profile.attendees.travelerCount ||
-    profile.travelerMix?.travelerCount ||
-    0;
-  const refining = signalsAreaGuideRefine(last);
-
-  // Generic local orientation (no destination-hardcoded canned slang).
-  if (guided.areaGuide && (hasCloserEssentials(profile) || refining)) {
-    const crewLabel =
-      count >= 3
-        ? `a crew of ${count}`
-        : count === 2
-          ? "the two of you"
-          : count === 1
-            ? "you"
-            : "your crew";
-    const city = guided.areaGuide.city || dest || "town";
-    const message = stripEmDashes(
-      refining
-        ? `${capAreaGuideOverview(guided.areaGuide.overview, city)} Tap a ${city} base or tell me to take the wheel.`
-        : `${capAreaGuideOverview(guided.areaGuide.overview, city)} Tap where you want your base for ${crewLabel}, or tell me to take the wheel.`,
-    );
-    return {
-      assistantMessage: message,
-      profile,
-      profilePatch: mergedPatch,
-      missingFields: missing,
-      readyForApproval: false,
-      readyToBuild: false,
-      tripBrief: hasCloserEssentials(profile) ? buildTripBrief(profile) : null,
-      suggestions: closerSuggestionChips(false),
-      areaGuide: guided.areaGuide,
-      meta: {
-        usedLlm: false,
-        model: "local-heuristic",
-        tier: null,
-        fallbackReason,
-        latencyMs: 0,
-        costMicrocents: 0,
-        modelsUsed: [],
-      },
-    };
-  }
-
-  // If essentials already exist on turn 1, show guide + lead CTA instead of logistics.
-  if (hasCloserEssentials(profile) && (userTurnCount <= 1 || refining)) {
-    const message = guided.areaGuide
-      ? stripEmDashes(
-          refining
-            ? `${capAreaGuideOverview(guided.areaGuide.overview, guided.areaGuide.city || dest || undefined)} Tap a base or tell me to take the wheel.`
-            : `${capAreaGuideOverview(guided.areaGuide.overview, guided.areaGuide.city || dest || undefined)} Tap where you want your base, or tell me to take the wheel.`,
-        )
-      : stripEmDashes(
-          `I have enough to build ${dest || "this trip"}. Want me to take the lead, or tweak one piece first?`,
-        );
-    return {
-      assistantMessage: message,
-      profile,
-      profilePatch: mergedPatch,
-      missingFields: missing,
-      readyForApproval: false,
-      readyToBuild: false,
-      tripBrief: buildTripBrief(profile),
-      suggestions: closerSuggestionChips(false),
-      areaGuide: guided.areaGuide,
-      meta: {
-        usedLlm: false,
-        model: "local-heuristic",
-        tier: null,
-        fallbackReason,
-        latencyMs: 0,
-        costMicrocents: 0,
-      },
-    };
-  }
-
-  const next = nextQuestion(profile);
-  // Never stall on origin/budget/rooming micro-beats once closer essentials exist.
-  const beat =
-    hasCloserEssentials(profile) && (next.beat === "origin" || next.beat === "budget" || next.beat === "rooming")
-      ? ("lockin" as const)
-      : next.beat;
-  const assistantMessage =
-    beat === "lockin" && hasCloserEssentials(profile)
-      ? stripEmDashes(
-          guided.areaGuide
-            ? `${guided.areaGuide.overview} Tap a base or say you take the lead and I'll build it.`
-            : `I have the shape. Say you take the lead and I'll build it, or refine one piece.`,
-        )
-      : stripEmDashes(next.message);
-
-  return {
-    assistantMessage,
-    profile,
-    profilePatch: mergedPatch,
-    missingFields: missing,
-    readyForApproval: false,
-    readyToBuild: false,
-    tripBrief: hasCloserEssentials(profile) ? buildTripBrief(profile) : null,
-    suggestions: sanitizeSuggestionChips(
-      beat === "lockin" ? closerSuggestionChips(false) : next.suggestions,
-      profile,
-      beat,
-    ),
-    areaGuide: guided.areaGuide,
-    meta: {
-      usedLlm: false,
-      model: "local-heuristic",
-      tier: null,
-      fallbackReason,
-      latencyMs: 0,
-      costMicrocents: 0,
-    },
   };
 }
 
@@ -3450,6 +3179,10 @@ async function runParallelIntakeRoles(
   ]);
   modelsUsed.push(extractResult.telemetry, voiceResult.telemetry);
   if (earlyShaping) modelsUsed.push(earlyShaping.telemetry);
+  // No canned replies: without a model reply the client shows a connection notice.
+  if (!voiceResult.object?.reply?.trim()) {
+    throw new Error(`intake voice unavailable: ${voiceResult.error || "empty reply"}`);
+  }
 
   const localPatch = localEarly;
   const extractPatch = extractResult.object
@@ -3668,40 +3401,7 @@ async function runParallelIntakeRoles(
         ? extractResult.model
         : "local-heuristic";
 
-  if (!usedLlm) {
-    // Both roles failed: fall back to local heuristic with any extract we got.
-    const local = await localTurn(
-      request,
-      prior,
-      [
-        extractResult.error ? `extract-failed: ${extractResult.error}` : null,
-        voiceResult.error ? `voice-failed: ${voiceResult.error}` : null,
-      ]
-        .filter(Boolean)
-        .join("; ") || "roles-failed",
-    );
-    return {
-      ...local,
-      meta: {
-        ...local.meta,
-        modelsUsed,
-        costMicrocents: (local.meta.costMicrocents || 0) + costMicrocents,
-        latencyMs,
-      },
-    };
-  }
-
-  // If voice failed but extract worked, synthesize a short local reply.
-  let assistantMessage = closed.assistantMessage;
-  if (!voice?.reply) {
-    if (closed.readyToBuild) {
-      assistantMessage = buildCloserMessage(profile);
-    } else if (guided.areaGuide) {
-      assistantMessage = stripEmDashes(
-        `${guided.areaGuide.overview} Tap a base or tell me to take the wheel.`,
-      );
-    }
-  }
+  const assistantMessage = closed.assistantMessage;
 
   logIntakeSuccess({
     model: primaryModel,
@@ -3858,34 +3558,12 @@ async function runIntakeChatTurnRaw(
   if (latestFlightType) prior.flightType = latestFlightType;
 
   if (!isAiGatewayConfigured()) {
-    return withOriginHint(
-      await localTurn(request, prior, "ai-gateway-not-configured"),
-      request,
-    );
+    throw new Error("intake unavailable: ai-gateway-not-configured");
   }
 
   const startedAt = Date.now();
-  try {
-    return withOriginHint(
-      await runParallelIntakeRoles(request, prior, startedAt),
-      request,
-    );
-  } catch (err) {
-    const reason = sanitizeErrorMessage(err);
-    console.error(
-      "[intake-chat] parallel roles failed:",
-      reason,
-      err instanceof Error ? err.message : err,
-    );
-    return withOriginHint(
-      await localTurn(
-        request,
-        prior,
-        remainingLlmBudgetMs(startedAt) < 250
-          ? `roles-failed: ${reason}; budget-exhausted`
-          : `roles-failed: ${reason}`,
-      ),
-      request,
-    );
-  }
+  return withOriginHint(
+    await runParallelIntakeRoles(request, prior, startedAt),
+    request,
+  );
 }
