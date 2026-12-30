@@ -16,7 +16,7 @@ import {
 } from "@/lib/security/rate-limit";
 
 /** Headroom for multi-model structured + text fallback attempts (15s + 12s). */
-export const maxDuration = 60;
+export const maxDuration = 90;
 
 function corsHeaders(): HeadersInit {
   return {

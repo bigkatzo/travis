@@ -72,6 +72,7 @@ import {
 } from "@/lib/ai/intake-roles";
 import { stripEmDashes } from "@/lib/ai/text-sanitize";
 import { resolveSharedLinks } from "@/lib/ai/intake-links";
+import { mergeAnchorEvents } from "@/lib/ai/trip-profile";
 import { isPlausibleOrigin, refersToCurrentLocation } from "@/lib/geo/request-origin-hint";
 import {
   buildTasteSlice,
@@ -3299,7 +3300,7 @@ async function runParallelIntakeRoles(
     }
   }
   if (prior.sharedLinks?.some((l) => l.status === "ok") && !patch.dates?.start && !prior.dates?.start) {
-    const first = (patch.anchorEvents || prior.anchorEvents || [])
+    const first = [...(prior.anchorEvents || []), ...(patch.anchorEvents || [])]
       .map((a) => a.date || "")
       .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
       .sort()[0];
@@ -3717,12 +3718,33 @@ async function runIntakeChatTurnRaw(
     throw new Error("intake unavailable: ai-gateway-not-configured");
   }
 
-  const links = await resolveSharedLinks(request.messages, Array.isArray(prior.sharedLinks) ? prior.sharedLinks : []);
-  if (links.length) prior.sharedLinks = links;
-  else delete prior.sharedLinks;
+  const research = await resolveSharedLinks(request.messages, Array.isArray(prior.sharedLinks) ? prior.sharedLinks : []);
+  if (research.links.length) {
+    prior.sharedLinks = research.links;
+    const events = research.links.flatMap((l) => (l.status === "ok" ? l.facts?.events || [] : []));
+    if (events.length) {
+      prior.anchorEvents = mergeAnchorEvents(
+        prior.anchorEvents || [],
+        events
+          .filter((e) => e.title?.trim().length >= 3)
+          .map((e) => ({
+            id: e.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48),
+            title: e.title.trim(),
+            date: e.date && /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? e.date : undefined,
+            time: e.time || undefined,
+            location: e.location || undefined,
+            locked: true as const,
+          })),
+      );
+    }
+  } else delete prior.sharedLinks;
   const startedAt = Date.now();
-  return withOriginHint(
+  const turn = withOriginHint(
     await runParallelIntakeRoles(request, prior, startedAt),
     request,
   );
+  if (research.costMicrocents) {
+    turn.meta = { ...turn.meta, costMicrocents: (turn.meta.costMicrocents ?? 0) + research.costMicrocents };
+  }
+  return turn;
 }
