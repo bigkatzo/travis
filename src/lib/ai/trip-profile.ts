@@ -239,6 +239,8 @@ export type TripProfile = {
   flightType?: "round_trip" | "one_way" | "multi_city" | "open_jaw";
   /** Legs for multi-city / open-jaw trips, in travel order. */
   flightLegs?: Array<{ origin?: string; destination?: string; date?: string }>;
+  /** Links the traveler pasted in chat and what was actually read from them. */
+  sharedLinks?: Array<{ url: string; status: "ok" | "locked" | "failed"; title?: string; text?: string; usedPassword?: boolean }>;
   orientedCity?: string;
   /**
    * Neighborhood / area the user confirmed (Ipanema, Laureles, Downtown Aspen).

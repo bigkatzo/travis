@@ -71,6 +71,7 @@ import {
   runVoiceRole,
 } from "@/lib/ai/intake-roles";
 import { stripEmDashes } from "@/lib/ai/text-sanitize";
+import { resolveSharedLinks } from "@/lib/ai/intake-links";
 import { isPlausibleOrigin, refersToCurrentLocation } from "@/lib/geo/request-origin-hint";
 import {
   buildTasteSlice,
@@ -2630,9 +2631,13 @@ function applyHardClose(input: {
     !p.originFlexible &&
     !(p.origin || p.origins?.[0]) &&
     (skippedCats.length >= 2 || p.flightType === "one_way");
+  const needsFlightDate =
+    !skippedCats.includes("flights") &&
+    p.flightType === "one_way" &&
+    !(p.dates.start || p.dates.label);
   const readyToBuild =
     forceClose ||
-    (!needsFlightOrigin && (offeredNow || ahaNow || voiceConfirms || commitsNow || narrowComplete)) ||
+    (!needsFlightOrigin && !needsFlightDate && (offeredNow || ahaNow || voiceConfirms || commitsNow || narrowComplete)) ||
     (Boolean(input.request.forceApproval) &&
       hasCloserEssentials(input.profile));
 
@@ -3293,6 +3298,13 @@ async function runParallelIntakeRoles(
       patch = { ...patch, dates: { ...(patch.dates || {}), start: single, end: undefined } };
     }
   }
+  if (prior.sharedLinks?.some((l) => l.status === "ok") && !patch.dates?.start && !prior.dates?.start) {
+    const first = (patch.anchorEvents || prior.anchorEvents || [])
+      .map((a) => a.date || "")
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .sort()[0];
+    if (first) patch = { ...patch, dates: { ...(patch.dates || {}), start: first } };
+  }
   if (patch.dates?.start && !patch.dates.end) {
     const guarded = ensureFutureDateRange(patch.dates.start, patch.dates.start);
     patch = { ...patch, dates: { ...patch.dates, start: guarded.start } };
@@ -3647,7 +3659,7 @@ function applyConversationState(
           ...(multi && flightLegs && flightLegs.length > 1
             ? { route: [flightLegs[0]!.origin, ...flightLegs.map((l) => l.destination)].filter(Boolean).join(" → ") }
             : {}),
-          profile: { ...response.tripBrief.profile, ...flight, skippedCategories: skipped },
+          profile: { ...response.tripBrief.profile, ...flight, skippedCategories: skipped, sharedLinks: undefined },
         }
       : response.tripBrief,
     profilePatch: {
@@ -3705,6 +3717,9 @@ async function runIntakeChatTurnRaw(
     throw new Error("intake unavailable: ai-gateway-not-configured");
   }
 
+  const links = await resolveSharedLinks(request.messages, Array.isArray(prior.sharedLinks) ? prior.sharedLinks : []);
+  if (links.length) prior.sharedLinks = links;
+  else delete prior.sharedLinks;
   const startedAt = Date.now();
   return withOriginHint(
     await runParallelIntakeRoles(request, prior, startedAt),
