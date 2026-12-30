@@ -32,7 +32,7 @@
     sync();
   });
 
-  var KEY = "travis_madrid_demo_local_v1";
+  var KEY = "travis_madrid_demo_local_v2";
   var nativeFetch = window.fetch.bind(window);
 
   function loadLocal() {

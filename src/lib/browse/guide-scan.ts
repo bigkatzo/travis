@@ -4,7 +4,7 @@
  */
 
 import { extractPlacesFromPage } from "@/lib/browse/extract-places";
-import { fetchBrowsePage } from "@/lib/browse/fetch-page";
+import { fetchPageWithFallback } from "@/lib/browse/research";
 import { validateBrowseUrl } from "@/lib/browse/safe-url";
 import { socialBrowseCapability } from "@/lib/browse/web-search";
 import type { GuideScanResult } from "@/lib/browse/types";
@@ -75,7 +75,7 @@ export async function scanGuideUrl(input: {
     };
   }
 
-  const page = await fetchBrowsePage(sourceUrl);
+  const { page, costMicrocents: fetchCost } = await fetchPageWithFallback(sourceUrl);
   if (page.status !== "ok") {
     const reason =
       page.status === "blocked"
@@ -94,7 +94,7 @@ export async function scanGuideUrl(input: {
       places: [],
       page,
       error: reason,
-      costMicrocents: 0,
+      costMicrocents: fetchCost,
       latencyMs: Date.now() - started,
     };
   }
@@ -131,7 +131,7 @@ export async function scanGuideUrl(input: {
       page,
       error:
         "Travis read the page but could not find clear place names. Try a public list page or paste the names.",
-      costMicrocents: extracted.costMicrocents,
+      costMicrocents: extracted.costMicrocents + fetchCost,
       latencyMs: Date.now() - started,
     };
   }
@@ -142,7 +142,7 @@ export async function scanGuideUrl(input: {
     badge,
     places,
     page,
-    costMicrocents: extracted.costMicrocents,
+    costMicrocents: extracted.costMicrocents + fetchCost,
     latencyMs: Date.now() - started,
   };
 }

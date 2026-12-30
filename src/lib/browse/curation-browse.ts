@@ -12,10 +12,11 @@ import type { DietaryProfile, TripArchetype } from "@/lib/ai/taste-engine";
 import { cacheGet, cacheSet, normalizeCacheKey } from "@/lib/cache/redis";
 import {
   extractPlacesFromPage,
+  extractPlacesFromSearch,
   mergeBrowsePlaces,
   rankBrowsePlacesForGroup,
 } from "@/lib/browse/extract-places";
-import { fetchBrowsePage } from "@/lib/browse/fetch-page";
+import { fetchPageWithFallback, searchWeb } from "@/lib/browse/research";
 import {
   searchCurationPages,
   socialBrowseCapability,
@@ -130,7 +131,7 @@ function browseCacheKey(input: {
   return normalizeCacheKey([
     "browse",
     "curation",
-    "v6",
+    "v7",
     input.destination,
     input.country,
     input.archetype,
@@ -269,6 +270,7 @@ async function browseOneSource(input: {
     .map((h) => h.url)
     .slice(0, BROWSE_LIMITS.maxPagesPerSource);
 
+  let fetchCost = 0;
   const pages = await mapPool(urls, 2, async (url) => {
     if (Date.now() > deadlineAt) {
       return {
@@ -279,13 +281,13 @@ async function browseOneSource(input: {
         error: "browse budget exhausted",
       };
     }
-    return fetchBrowsePage(url, {
-      deadlineAt,
-    });
+    const fetched = await fetchPageWithFallback(url, { deadlineAt });
+    fetchCost += fetched.costMicrocents;
+    return fetched.page;
   });
   const okPages = pages.filter((p) => p.status === "ok");
 
-  let costMicrocents = search.costMicrocents;
+  let costMicrocents = search.costMicrocents + fetchCost;
   const placeBatches: BrowseExtractedPlace[] = [];
 
   for (const page of okPages) {
@@ -561,6 +563,20 @@ export async function browseCurationForTrip(input: {
   });
 
   const deadlineAt = started + BROWSE_LIMITS.wallClockMs;
+  const hint = hints.slice(0, 3).join(" ");
+  const diet = (input.dietary || []).join(" ");
+  const webLane = (async () => {
+    const found = await searchWeb(
+      [
+        `best hotels to stay in ${destination} ${hint}`,
+        `best restaurants in ${destination} ${diet} ${hint}`,
+        `best things to do in ${destination} ${(input.profile?.interests || []).slice(0, 3).join(" ")}`,
+      ],
+      { maxResults: 10, timeoutMs: 6000 },
+    );
+    const extracted = await extractPlacesFromSearch({ hits: found.hits, destination, timeoutMs: 6000 });
+    return { places: extracted.places, costMicrocents: found.costMicrocents + extracted.costMicrocents };
+  })();
   const settled = await mapPool(
     selected,
     BROWSE_LIMITS.maxConcurrent,
@@ -575,9 +591,10 @@ export async function browseCurationForTrip(input: {
       }),
   );
 
+  const web = await webLane;
   const attempts: BrowseSourceAttempt[] = settled.map((s) => s.attempt);
   const places = rankBrowsePlacesForGroup(
-    mergeBrowsePlaces(settled.flatMap((s) => s.places)),
+    mergeBrowsePlaces([...settled.flatMap((s) => s.places), ...web.places]),
     {
       preferLuxury: input.profile?.spendingStyle === "luxury_only",
       preferBudget:
@@ -590,7 +607,7 @@ export async function browseCurationForTrip(input: {
       interests: input.profile?.interests,
     },
   );
-  const costMicrocents = settled.reduce((sum, s) => sum + s.costMicrocents, 0);
+  const costMicrocents = settled.reduce((sum, s) => sum + s.costMicrocents, web.costMicrocents);
 
   const blocked = attempts.flatMap((a) =>
     a.pages.filter((p) => p.status === "blocked" || p.status === "unsafe_url"),

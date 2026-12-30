@@ -6,6 +6,7 @@
 
 import {
   parseAreaGuide,
+  enrichAreaGuide,
   resolveAreaGuideForTurn,
   shouldShowAreaGuide,
   signalsAreaGuideRefine,
@@ -48,6 +49,7 @@ import {
   stripSkippedCategoryAsks,
 } from "@/lib/ai/intake-categories";
 import { detectFlightType, nextFlightIntent } from "@/lib/ai/flight-intent";
+import { syncMultiCity } from "@/lib/ai/multi-city";
 import { humanizeTravisReply } from "@/lib/ai/humanize-reply";
 import {
   buildIntakeChatSystemPrompt,
@@ -72,6 +74,7 @@ import {
 } from "@/lib/ai/intake-roles";
 import { stripEmDashes } from "@/lib/ai/text-sanitize";
 import { resolveSharedLinks } from "@/lib/ai/intake-links";
+import { researchForTurn } from "@/lib/browse/research";
 import { mergeAnchorEvents } from "@/lib/ai/trip-profile";
 import { isPlausibleOrigin, refersToCurrentLocation } from "@/lib/geo/request-origin-hint";
 import {
@@ -2508,6 +2511,62 @@ function sanitizeSuggestionChips(
   return takeThree(chips);
 }
 
+
+const cityKeyOf = (v: string) => v.trim().toLowerCase();
+
+/** Multi-city trips: one area card per city, shown in route order as the chat moves on. */
+async function attachMultiCityAreaGuide(
+  profile: TripProfile,
+  cities: string[],
+  llmGuide: unknown,
+  userText?: string,
+): Promise<{ areaGuide: AreaGuideWithPhotos | null; profile: TripProfile; profilePatch: Partial<TripProfile> }> {
+  const shown = [...(profile.orientedCities || [])];
+  let cityAreas = [...(profile.cityAreas || [])];
+  let current = profile.areaGuideCity;
+  let text = String(userText || "");
+  // Card taps send "Base us in <area> in <city>", so an older city's card still saves to its own city.
+  const named = cities.find((c) => new RegExp(`\bin ${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\s*$`, "i").test(text.trim()));
+  if (named) {
+    current = named;
+    text = text.trim().slice(0, text.trim().length - named.length - 4).trim();
+  }
+  if (current && text) {
+    const picked = extractPreferredAreaFromText(text)
+      || (current === profile.areaGuideCity ? (profile.areaPins || []).map((p) => p.name).find((n) => n && text.toLowerCase().includes(n.toLowerCase())) : null)
+      || null;
+    if (picked) {
+      cityAreas = [...cityAreas.filter((c) => cityKeyOf(c.city) !== cityKeyOf(current!)), { city: current, area: picked }];
+    }
+  }
+  const next = cities.find((c) => !shown.some((s) => cityKeyOf(s) === cityKeyOf(c)));
+  const saveChoice: Partial<TripProfile> = { cityAreas };
+  if (!next) {
+    return { areaGuide: null, profile: mergeTripProfile(profile, saveChoice), profilePatch: saveChoice };
+  }
+  let guide: AreaGuideWithPhotos | null = null;
+  const fromLlm = parseAreaGuide(llmGuide);
+  if (fromLlm && cityKeyOf(fromLlm.city).includes(cityKeyOf(next))) guide = await enrichAreaGuide(fromLlm);
+  if (!guide) {
+    const shaped = await runShapingRole({ destination: next, userText: text });
+    if (shaped.ok && shaped.object) guide = await enrichAreaGuide(shaped.object);
+  }
+  if (!guide) {
+    return { areaGuide: null, profile: mergeTripProfile(profile, saveChoice), profilePatch: saveChoice };
+  }
+  guide = { ...guide, city: next };
+  const patch: Partial<TripProfile> = {
+    ...saveChoice,
+    orientedCities: [...shown, next],
+    areaGuideCity: next,
+    orientedCity: profile.orientedCity || next,
+    areaPins: guide.areas
+      .filter((a) => Number.isFinite(a.lat) && Number.isFinite(a.lng) && !(a.lat === 0 && a.lng === 0))
+      .map((a) => ({ name: a.name, lat: a.lat, lng: a.lng })),
+  };
+  return { areaGuide: guide, profile: mergeTripProfile(profile, patch), profilePatch: patch };
+}
+
 async function attachAreaGuide(
   profile: TripProfile,
   llmGuide: unknown,
@@ -2518,6 +2577,10 @@ async function attachAreaGuide(
   profile: TripProfile;
   profilePatch: Partial<TripProfile>;
 }> {
+  const cities = (profile.cityStops || []).map((c) => c.city).filter(Boolean);
+  if (cities.length >= 2 && !readyToBuild && !profile.skippedCategories?.includes("stays")) {
+    return attachMultiCityAreaGuide(profile, cities, llmGuide, userText);
+  }
   const areaGuide = profile.skippedCategories?.includes("stays")
     ? null
     : await resolveAreaGuideForTurn({
@@ -3299,7 +3362,7 @@ async function runParallelIntakeRoles(
       patch = { ...patch, dates: { ...(patch.dates || {}), start: single, end: undefined } };
     }
   }
-  if (prior.sharedLinks?.some((l) => l.status === "ok") && !patch.dates?.start && !prior.dates?.start) {
+  if ((prior.sharedLinks?.some((l) => l.status === "ok") || prior.webResearch?.length) && !patch.dates?.start && !prior.dates?.start) {
     const first = [...(prior.anchorEvents || []), ...(patch.anchorEvents || [])]
       .map((a) => a.date || "")
       .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
@@ -3633,13 +3696,17 @@ function applyConversationState(
     ? response.profilePatch?.flightLegs || local.flightLegs || response.profile.flightLegs
     : undefined;
   const flight = { flightType, flightLegs };
-  const profile: TripProfile = {
+  const synced = syncMultiCity({
     ...response.profile,
     skippedCategories: skipped,
     buildOffered,
     ...(flight.flightType ? { flightType: flight.flightType } : {}),
     flightLegs: flight.flightLegs?.length ? flight.flightLegs : undefined,
-  };
+    cityStops: response.profilePatch?.cityStops || prior.cityStops || response.profile.cityStops,
+  }, prior);
+  const profile: TripProfile = synced;
+  const legsOut = profile.flightLegs;
+  const stopsOut = profile.cityStops;
   let assistantMessage = response.assistantMessage;
   let suggestions = response.suggestions || [];
   let areaGuide = response.areaGuide;
@@ -3657,10 +3724,14 @@ function applyConversationState(
     tripBrief: response.tripBrief
       ? {
           ...response.tripBrief,
-          ...(multi && flightLegs && flightLegs.length > 1
-            ? { route: [flightLegs[0]!.origin, ...flightLegs.map((l) => l.destination)].filter(Boolean).join(" → ") }
+          ...(multi && legsOut && legsOut.length > 1
+            ? { route: [legsOut[0]!.origin, ...legsOut.map((l) => l.destination)].filter(Boolean).join(" → ") }
             : {}),
-          profile: { ...response.tripBrief.profile, ...flight, skippedCategories: skipped, sharedLinks: undefined },
+          ...(stopsOut?.length && profile.dates.start && profile.dates.end
+            ? { startDate: profile.dates.start, endDate: profile.dates.end, nights: profile.dates.nights, datesLabel: `${profile.dates.start} → ${profile.dates.end}` }
+            : {}),
+          ...(stopsOut?.length && !response.profile.title ? { title: `${stopsOut.map((s) => s.city).join(" · ")} Trip` } : {}),
+          profile: { ...response.tripBrief.profile, ...flight, flightLegs: legsOut, cityStops: stopsOut, dates: stopsOut?.length ? profile.dates : response.tripBrief.profile.dates, skippedCategories: skipped, sharedLinks: undefined, webResearch: undefined },
         }
       : response.tripBrief,
     profilePatch: {
@@ -3668,7 +3739,8 @@ function applyConversationState(
       skippedCategories: skipped,
       buildOffered,
       ...(flight.flightType ? { flightType: flight.flightType } : {}),
-      ...(flight.flightLegs?.length ? { flightLegs: flight.flightLegs } : {}),
+      ...(legsOut?.length ? { flightLegs: legsOut } : {}),
+      ...(stopsOut?.length ? { cityStops: stopsOut } : {}),
     },
   };
 }
@@ -3718,7 +3790,17 @@ async function runIntakeChatTurnRaw(
     throw new Error("intake unavailable: ai-gateway-not-configured");
   }
 
-  const research = await resolveSharedLinks(request.messages, Array.isArray(prior.sharedLinks) ? prior.sharedLinks : []);
+  const [research, web] = await Promise.all([
+    resolveSharedLinks(request.messages, Array.isArray(prior.sharedLinks) ? prior.sharedLinks : []),
+    researchForTurn({
+      messages: request.messages,
+      prior: prior.webResearch,
+      context: { destination: prior.destination || prior.destinations[0] || null, dates: prior.dates, occasion: prior.occasion || null },
+    }),
+  ]);
+  if (web.research.length) prior.webResearch = web.research;
+  else delete prior.webResearch;
+  research.costMicrocents += web.costMicrocents;
   if (research.links.length) {
     prior.sharedLinks = research.links;
     const events = research.links.flatMap((l) => (l.status === "ok" ? l.facts?.events || [] : []));

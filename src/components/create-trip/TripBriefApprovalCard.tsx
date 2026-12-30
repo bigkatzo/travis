@@ -62,6 +62,15 @@ export function TripBriefApprovalCard({
         </div>
         <div>
           <Row label="Route" value={noFlights ? `${brief.destination} · flights not relevant` : brief.route} />
+          {(brief.profile?.cityStops?.length || 0) >= 2 ? (
+            <Row
+              label="Cities"
+              value={[
+                brief.profile.cityStops!.map((s) => `${s.city} ${s.nights ? `${s.nights} night${s.nights === 1 ? "" : "s"}` : "TBD"}`).join(" · "),
+                !noFlights && brief.profile.flightLegs?.length ? `${brief.profile.flightLegs.length} flights` : "",
+              ].filter(Boolean).join(" · ")}
+            />
+          ) : null}
           <Row
             label="Dates"
             value={[brief.datesLabel, brief.flexibilityLabel]

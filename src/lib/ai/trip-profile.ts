@@ -239,9 +239,19 @@ export type TripProfile = {
   flightType?: "round_trip" | "one_way" | "multi_city" | "open_jaw";
   /** Legs for multi-city / open-jaw trips, in travel order. */
   flightLegs?: Array<{ origin?: string; destination?: string; date?: string }>;
+  /** Cities on a multi-city trip with the nights the traveler stated for each. */
+  cityStops?: Array<{ city: string; nights?: number; area?: string }>;
   /** Links the traveler pasted in chat and what was actually read from them. */
   sharedLinks?: import("@/lib/ai/intake-links").SharedLink[];
+  /** Facts Travis looked up on the web for this trip. */
+  webResearch?: import("@/lib/browse/research").WebResearch[];
   orientedCity?: string;
+  /** Multi-city: cities whose area card was already shown. */
+  orientedCities?: string[];
+  /** Multi-city: city of the area card shown last. */
+  areaGuideCity?: string;
+  /** Multi-city: chosen stay area per city. */
+  cityAreas?: Array<{ city: string; area: string }>;
   /**
    * Neighborhood / area the user confirmed (Ipanema, Laureles, Downtown Aspen).
    * Drives closing chips and the trip brief home base.

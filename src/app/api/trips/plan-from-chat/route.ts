@@ -22,6 +22,7 @@ type Body = {
   message?: string;
   flightType?: string;
   flightLegs?: Array<{ origin?: string; destination?: string; date?: string }>;
+  cityStops?: Array<{ city?: string; nights?: number; area?: string }>;
   existingPlan?: TripQueryPlan;
   tripId?: string;
   currency?: string;
@@ -163,6 +164,14 @@ export async function POST(req: Request) {
         flightLegs?: Array<{ origin?: string; destination?: string; date?: string }>;
       };
       flightPlan.flightType = body.flightType;
+      if (Array.isArray(body.cityStops)) {
+        Object.assign(plan, {
+          cityStops: body.cityStops
+            .filter((c) => c && typeof c.city === "string")
+            .slice(0, 5)
+            .map((c) => ({ city: String(c.city).slice(0, 80), ...(typeof c.nights === "number" && c.nights >= 1 ? { nights: Math.round(c.nights) } : {}), ...(typeof c.area === "string" && c.area.trim() ? { area: c.area.trim().slice(0, 80) } : {}) })),
+        });
+      }
       if (Array.isArray(body.flightLegs)) {
         flightPlan.flightLegs = body.flightLegs
           .filter((l) => l && typeof l.origin === "string" && typeof l.destination === "string")

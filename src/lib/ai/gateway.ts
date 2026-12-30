@@ -8,7 +8,7 @@
  * - deep: multi-city / group trade-off planning
  */
 
-import { generateText, Output, streamText, type ModelMessage } from "ai";
+import { generateText, isStepCount, Output, streamText, type ModelMessage } from "ai";
 import type { z } from "zod";
 import {
   meterAiCallCostMicrocents,
@@ -606,6 +606,7 @@ export async function streamTravisChat(options: {
         system: options.system,
         messages: options.messages,
         tools: options.tools,
+        stopWhen: isStepCount(5),
         providerOptions: gatewayProviderOptions(fallbacks),
       });
 

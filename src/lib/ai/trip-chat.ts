@@ -1,0 +1,301 @@
+/**
+ * In-trip Travis chat: the same voice and memory as the create-trip chat,
+ * continuing to refine a trip that already exists.
+ */
+import { z } from "zod";
+import { researchForTurn } from "@/lib/browse/research";
+import { syncMultiCity } from "@/lib/ai/multi-city";
+import { generateStructured } from "@/lib/ai/gateway";
+import { humanizeTravisReply } from "@/lib/ai/humanize-reply";
+import { nextSkippedCategories } from "@/lib/ai/intake-categories";
+import { resolveSharedLinks } from "@/lib/ai/intake-links";
+import { extractObjectToPatch, runExtractRole, TRAVIS_PERSONA, TRAVIS_VOICE_RULES } from "@/lib/ai/intake-roles";
+import { attemptTimeoutsForRole, modelsForRole } from "@/lib/ai/model-router";
+import { stripEmDashes } from "@/lib/ai/text-sanitize";
+import { mergeAnchorEvents, mergeTripProfile, type TripProfile } from "@/lib/ai/trip-profile";
+import { isPlausibleOrigin } from "@/lib/geo/request-origin-hint";
+
+export type TripChatMessage = {
+  role: "user" | "assistant";
+  content: string;
+  refs?: string[];
+  chips?: string[];
+  author?: string;
+};
+
+export type TripChatItem = { id: string; kind: string; name: string; detail?: string };
+
+export function sanitizeTripChat(raw: unknown): TripChatMessage[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((m): m is TripChatMessage =>
+      Boolean(m) && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim() !== "")
+    .map((m) => ({
+      role: m.role,
+      content: m.content.slice(0, 2000),
+      ...(Array.isArray(m.refs) && m.refs.length ? { refs: m.refs.slice(0, 3).map(String) } : {}),
+      ...(Array.isArray(m.chips) && m.chips.length ? { chips: m.chips.slice(0, 3).map(String) } : {}),
+      ...(typeof m.author === "string" ? { author: m.author.slice(0, 60) } : {}),
+    }))
+    .slice(-80);
+}
+
+const TurnSchema = z.object({
+  reply: z.string(),
+  chips: z.array(z.string()),
+  refs: z.array(z.string()),
+  refreshSearch: z.boolean(),
+  placeSearch: z.object({
+    query: z.string(),
+    when: z.enum(["now", "tonight", "tomorrow", "trip"]).nullable(),
+    nearMe: z.boolean(),
+    kind: z.enum(["food", "activity"]),
+  }).nullable(),
+  flightSearch: z.boolean(),
+  unlockAnchors: z.array(z.enum(["dates", "destination", "area", "flight", "stay"])),
+  newArea: z.string().nullable(),
+  addToPlan: z.array(z.object({
+    title: z.string(),
+    date: z.string(),
+    time: z.string().nullable(),
+    place: z.string().nullable(),
+    kind: z.enum(["food", "activity"]),
+  })),
+});
+
+const TRIP_CHAT_SYSTEM = `You are Travis inside a trip you already built with this traveler. This is the continuation of the conversation where the trip was created.
+
+${TRAVIS_PERSONA}
+
+${TRAVIS_VOICE_RULES}
+
+How to converse:
+- Be a closer. Get things done. Make confident calls from instinct and expertise and move forward with your own suggestions. Never ask permission for obvious next steps and never re-ask known facts.
+- Use everything in known and in the earlier conversation as your memory of this trip. Ground every assumption in what the traveler actually said.
+- Answer the latest message directly. 1 to 3 short complete sentences. Never echo. Never open with Got it / Understood / Noted / Sounds great.
+- Ask a question only when you genuinely need the answer to improve the trip. If something important is still missing (for example how long they stay in each city), ask about it.
+- If they point out something you missed, own it briefly and fix it now.
+- Never invent flights, hotels, prices, or event dates. Recommend from items when they fit, and put up to 3 of their ids in refs. You may suggest real well-known places in the destination when items don't cover it.
+- Never claim you are booking anything.
+- refreshSearch: always false. Never rebuild the whole trip from this chat.
+- Each request is its own search inside the trip's anchors. Anchors are the trip dates, destination, cities and areas, and any booked flight or stay. They are locked by default.
+- unlockAnchors: only the anchors the traveler explicitly says to change or says were canceled (for example "we canceled the hotel, let's move to a new area" unlocks stay and area; "we canceled the flight, find us a new date" unlocks flight and dates). Otherwise [].
+- newArea: the new area or neighborhood when they unlock the area or stay and name one, otherwise null.
+- flightSearch: true when they give or change where they fly from, ask for flights, or unlock the flight or dates. Otherwise false.
+- placeSearch: when they ask for places to eat, drink, see or do (a restaurant tonight, a museum tomorrow, coffee near me now, vegan-friendly restaurants). query is what to look for, including any dietary need. when is now, tonight, tomorrow, or trip when no timing is given. nearMe true only when they say near me or nearby. Otherwise null. The search runs right after your reply and the results are shown with it, so do not promise to look later or keep an eye out.
+- Saved preferences such as dietary needs stay in known and apply to later searches.
+- addToPlan: only when they ask to add or schedule something. date is YYYY-MM-DD inside or next to the trip. Never schedule over anchor events.
+- chips: 0 to 3 short replies the traveler might tap next, about what was just discussed. Never questions from you.
+- No long em dashes.`;
+
+export async function runTripChatTurn(input: {
+  history: TripChatMessage[];
+  message: string;
+  author: string;
+  profile: TripProfile;
+  trip: Record<string, unknown>;
+  items: TripChatItem[];
+  plan: unknown[];
+  canRefresh: boolean;
+  booked?: { flight: boolean; stay: boolean };
+}) {
+  const messages: TripChatMessage[] = [...input.history, { role: "user", content: input.message, author: input.author }];
+  const recent = messages.slice(-30);
+  const prior: TripProfile = { ...input.profile };
+  const cached = Array.isArray(prior.sharedLinks) ? prior.sharedLinks : [];
+  const [research, web] = await Promise.all([
+    resolveSharedLinks(recent, cached),
+    researchForTurn({
+      messages: recent,
+      prior: prior.webResearch,
+      context: { destination: prior.destination || input.trip.destination || null, dates: prior.dates, occasion: prior.occasion || null, route: prior.cityStops || prior.flightLegs || null },
+    }),
+  ]);
+  if (web.research.length) prior.webResearch = web.research;
+  else delete prior.webResearch;
+  if (research.links.length) {
+    const seen = new Set(research.links.map((l) => l.url));
+    prior.sharedLinks = [...cached.filter((l) => !seen.has(l.url)), ...research.links].slice(-6);
+    const events = research.links.flatMap((l) => (l.status === "ok" ? l.facts?.events || [] : []));
+    prior.anchorEvents = mergeAnchorEvents(prior.anchorEvents || [], events.filter((e) => e.title?.trim().length >= 3).map((e) => ({
+      id: e.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48),
+      title: e.title.trim(),
+      date: e.date && /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? e.date : undefined,
+      time: e.time || undefined,
+      location: e.location || undefined,
+      locked: true as const,
+    })));
+  }
+  prior.skippedCategories = nextSkippedCategories(prior, recent);
+
+  const deadlineAt = Date.now() + 30_000;
+  const { sharedLinks, webResearch, areaPins: _pins, ...known } = prior;
+  void _pins;
+  const [extract, voice] = await Promise.all([
+    runExtractRole({ messages: recent, prior, deadlineAt }),
+    generateStructured({
+      schema: TurnSchema,
+      system: TRIP_CHAT_SYSTEM,
+      prompt: JSON.stringify({
+        conversation: recent.map((m) => `${m.role === "user" ? m.author || "Traveler" : "Travis"}: ${m.content}`).join("\n"),
+        replyTo: input.message,
+        trip: input.trip,
+        known,
+        ...(sharedLinks?.length ? { sharedLinks } : {}),
+        ...(webResearch?.length ? { webResearch: webResearch.map(({ topic, facts }) => ({ topic, facts })) } : {}),
+        canRefresh: input.canRefresh,
+        today: new Date().toISOString().slice(0, 10),
+        items: input.items,
+        plan: input.plan,
+      }),
+      tier: "structured",
+      models: modelsForRole("voice"),
+      perModelTimeoutMs: attemptTimeoutsForRole("voice").map((t) => t + 6000),
+      useGatewayFallbacks: false,
+      maxOutputTokens: 1200,
+      deadlineAt,
+    }),
+  ]);
+
+  voice.object.refreshSearch = input.canRefresh && voice.object.refreshSearch;
+  const patch = extract.object ? extractObjectToPatch(extract.object) : {};
+  if (patch.origin && !isPlausibleOrigin(patch.origin)) delete patch.origin;
+  if (patch.origins) patch.origins = patch.origins.filter(isPlausibleOrigin);
+  if (!patch.origins?.length) delete patch.origins;
+  delete patch.originFlexible;
+  // Anchors stay locked unless the traveler explicitly unlocks them.
+  voice.object.refreshSearch = false;
+  const unlock = new Set(input.canRefresh ? voice.object.unlockAnchors : []);
+  if (input.canRefresh) for (const a of inferUnlocks(input.message)) unlock.add(a);
+  const booked = input.booked || { flight: false, stay: false };
+  const moveDestination = unlock.has("destination") || unlock.has("area");
+  if (!moveDestination) {
+    delete patch.destination;
+    delete patch.destinations;
+    delete patch.cityStops;
+    delete patch.preferredArea;
+  }
+  if (!unlock.has("dates")) delete patch.dates;
+  // Origin can be given or changed while the flight is not booked; a booked flight stays until unlocked.
+  if (booked.flight && !unlock.has("flight")) {
+    delete patch.origin;
+    delete patch.origins;
+  }
+  delete patch.flightType;
+  delete patch.flightLegs;
+  if (patch.dates) {
+    const d = Object.fromEntries(Object.entries(patch.dates).filter(([, v]) => v != null));
+    patch.dates = { ...prior.dates, ...d };
+  }
+  const profile = syncMultiCity(mergeTripProfile(prior, patch), prior);
+  if (patch.destination && patch.destination !== prior.destination) profile.destinations = patch.destinations?.length ? patch.destinations : [patch.destination];
+  if (patch.origin) profile.origins = patch.origins?.length ? patch.origins : [patch.origin];
+  if (patch.origin && prior.flightLegs?.length) {
+    const swap = (v: string) => (prior.origin && v === prior.origin ? patch.origin! : prior.origins?.includes(v) ? patch.origin! : v);
+    profile.flightLegs = prior.flightLegs.map((l) => ({ ...l, ...(l.origin ? { origin: swap(l.origin) } : {}), ...(l.destination ? { destination: swap(l.destination) } : {}) }));
+  }
+  if (unlock.has("area") && voice.object.newArea?.trim()) profile.preferredArea = voice.object.newArea.trim();
+  profile.skippedCategories = prior.skippedCategories;
+
+  const out = voice.object;
+  // The model sometimes skips placeSearch; a clear request for places still gets a live search.
+  if (!out.placeSearch) out.placeSearch = inferPlaceSearch(input.message, profile);
+  const reply = humanizeTravisReply(stripEmDashes(out.reply.trim()));
+  if (!reply) throw new Error("empty reply");
+  const ids = new Set(input.items.map((i) => i.id));
+  const bot: TripChatMessage = {
+    role: "assistant",
+    content: reply,
+    refs: out.refs.filter((r) => ids.has(r)).slice(0, 3),
+    chips: out.chips.map((c) => stripEmDashes(c.trim())).filter((c) => c && c.length <= 48).slice(0, 3),
+  };
+  return {
+    messages: sanitizeTripChat([...messages, bot]),
+    reply: bot,
+    profile,
+    refreshSearch: false,
+    placeSearch: out.placeSearch && out.placeSearch.query.trim() ? { ...out.placeSearch, query: out.placeSearch.query.trim().slice(0, 160) } : null,
+    flightSearch: input.canRefresh && (out.flightSearch || Boolean(patch.origin && patch.origin !== prior.origin) || Boolean(profile.origin && /\b(flight|fly|flying)\b/i.test(input.message) && /\bfrom\b/i.test(input.message)) || unlock.has("flight") || unlock.has("dates")),
+    staySearch: input.canRefresh && (unlock.has("stay") || unlock.has("area") || unlock.has("dates") || unlock.has("destination")),
+    unlock: [...unlock],
+    booked,
+    newArea: voice.object.newArea?.trim() || null,
+    addToPlan: out.addToPlan.filter((a) => a.title.trim() && /^\d{4}-\d{2}-\d{2}$/.test(a.date)).slice(0, 5),
+  };
+}
+
+/** Explicit cancellation or change requests unlock the matching anchors even if the model misses it. */
+function inferUnlocks(message: string): Array<"dates" | "destination" | "area" | "flight" | "stay"> {
+  const t = message.toLowerCase();
+  const change = /\b(cancel+ed|cancelled|canceled|change|move|switch|different|new)\b/.test(t);
+  if (!change) return [];
+  const out: Array<"dates" | "destination" | "area" | "flight" | "stay"> = [];
+  if (/\b(hotel|stay|accommodation|airbnb)\b/.test(t)) out.push("stay");
+  if (/\b(area|neighbou?rhood|part of town)\b/.test(t)) out.push("area");
+  if (/\bflights?\b/.test(t)) out.push("flight");
+  if (/\b(dates?|new date|different dates?)\b/.test(t)) out.push("dates");
+  if (/\b(destination|country|city)\b/.test(t) && /\b(change|switch|different)\b/.test(t)) out.push("destination");
+  return out;
+}
+
+function inferPlaceSearch(message: string, profile: TripProfile): z.infer<typeof TurnSchema>["placeSearch"] {
+  const t = message.toLowerCase();
+  const food = /\b(restaurants?|food|eat|dinner|lunch|breakfast|brunch|caf[eé]s?|coffee|bars?|drinks?|vegan|vegetarian)\b/.test(t);
+  const activity = /\b(museums?|things to do|activit\w*|sights?|gallery|galleries|parks?|markets?|tours?)\b/.test(t);
+  if (!food && !activity) return null;
+  if (!/\b(need|want|find|show|recommend|suggest|looking for|where|any|good|best|near)\b/.test(t)) return null;
+  const diet = (profile.dietary?.notes || "").toLowerCase();
+  const dietWord = /vegan/.test(diet) ? "vegan-friendly" : /vegetarian/.test(diet) ? "vegetarian" : "";
+  const kind = food ? "food" : "activity";
+  const query = food
+    ? `${dietWord && !/vegan|vegetarian/.test(t) ? dietWord + " " : ""}${(t.match(/\b(restaurants?|caf[eé]s?|coffee|bars?|breakfast|brunch|lunch|dinner)\b/) || ["restaurants"])[0]}`
+    : (t.match(/\b(museums?|galleries|gallery|markets?|parks?|tours?|things to do)\b/) || ["things to do"])[0];
+  const when = /\b(right now|now|open now)\b/.test(t) ? "now" : /\btonight|this evening\b/.test(t) ? "tonight" : /\btomorrow\b/.test(t) ? "tomorrow" : "trip";
+  return { query: query.trim(), when, nearMe: /\bnear (me|us|here)\b|\bnearby\b/.test(t), kind };
+}
+
+const PresentSchema = z.object({
+  reply: z.string(),
+  chips: z.array(z.string()),
+  refs: z.array(z.string()),
+});
+
+/** Second pass after an on-demand search: present the real results, or say honestly that none were found. */
+export async function presentSearchResults(input: {
+  message: string;
+  reply: string;
+  results: Record<string, unknown>;
+  refs: string[];
+}): Promise<{ reply: string; chips: string[]; refs: string[] }> {
+  const out = await generateStructured({
+    schema: PresentSchema,
+    system: `You are Travis, a trip assistant talking to a traveler inside their trip.
+
+${TRAVIS_PERSONA}
+
+${TRAVIS_VOICE_RULES}
+
+You just ran a live search for the traveler's latest message. Write the reply now, 1 to 3 short sentences, presenting the actual results in results (names, and for flights the airline, route, stops and price). Mention timing or dietary fit when the results show it.
+- Only mention places, flights or stays that are in results. Never invent any.
+- If a search returned nothing or a problem, say so plainly and suggest one concrete next step.
+- Never promise to look later or keep an eye out.
+- refs: the refs of the results you present, up to 3, from the given refs.
+- chips: 0 to 3 short replies about these results the traveler might tap next.
+- No long em dashes.`,
+    prompt: JSON.stringify({ latestMessage: input.message, draftReply: input.reply, results: input.results, refs: input.refs }),
+    tier: "structured",
+    models: modelsForRole("voice"),
+    perModelTimeoutMs: attemptTimeoutsForRole("voice").map((t) => t + 6000),
+    useGatewayFallbacks: false,
+    maxOutputTokens: 800,
+    deadlineAt: Date.now() + 25_000,
+  });
+  const reply = humanizeTravisReply(stripEmDashes(out.object.reply.trim()));
+  if (!reply) throw new Error("empty reply");
+  const allowed = new Set(input.refs);
+  return {
+    reply,
+    refs: out.object.refs.filter((r) => allowed.has(r)).slice(0, 3),
+    chips: out.object.chips.map((c) => stripEmDashes(c.trim())).filter((c) => c && c.length <= 48).slice(0, 3),
+  };
+}

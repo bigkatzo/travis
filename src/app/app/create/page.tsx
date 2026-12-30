@@ -158,6 +158,8 @@ function CreateTripPage({
   const [error, setError] = useState<string | null>(null);
   const [chipSuggestions, setChipSuggestions] = useState<string[]>([]);
   const [areaGuide, setAreaGuide] = useState<AreaGuideWithPhotos | null>(null);
+  // Multi-city: keep each city's area card on the message that introduced it.
+  const [areaGuidesByMessage, setAreaGuidesByMessage] = useState<Record<string, AreaGuideWithPhotos>>({});
   const [areaGuideMessageId, setAreaGuideMessageId] = useState<string | null>(
     null,
   );
@@ -352,6 +354,7 @@ function CreateTripPage({
       if (nextGuide) {
         setAreaGuide(nextGuide);
         setAreaGuideMessageId(assistantId);
+        setAreaGuidesByMessage((prev) => ({ ...prev, [assistantId]: nextGuide }));
       }
       // Replace chips only after the new assistant reply lands.
       setChipSuggestions(
@@ -549,7 +552,8 @@ function CreateTripPage({
             displayName,
             status: "draft",
             metadata: {
-              intakeProfile: activeBrief.profile,
+              intakeProfile: { ...activeBrief.profile, sharedLinks: (lastSnapshot.current?.profile ?? profile).sharedLinks, webResearch: (lastSnapshot.current?.profile ?? profile).webResearch },
+              travisChat: (lastSnapshot.current?.messages ?? messages).slice(-80).map((m) => ({ role: m.role, content: m.content.slice(0, 2000) })),
               tripBrief: activeBrief,
               itinerarySlots: itinerarySeed.slots,
               travelerCount: activeBrief.travelerCount,
@@ -606,6 +610,10 @@ function CreateTripPage({
           message: searchMessage,
           flightType: activeBrief.profile?.flightType,
           flightLegs: activeBrief.profile?.flightLegs,
+          cityStops: activeBrief.profile?.cityStops?.map((c) => {
+            const area = activeBrief.profile?.cityAreas?.find((a) => a.city.trim().toLowerCase() === c.city.trim().toLowerCase())?.area;
+            return area ? { ...c, area } : c;
+          }),
           clientTimeZone:
             typeof Intl !== "undefined"
               ? Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -961,17 +969,18 @@ function CreateTripPage({
             <TravisChatThread
               messages={messages.map((m) =>
                 m.id &&
-                m.id === areaGuideMessageId &&
-                areaGuide &&
+                ((m.id === areaGuideMessageId && areaGuide) || areaGuidesByMessage[m.id]) &&
                 m.role === "assistant"
                   ? {
                       ...m,
                       inlineCard: (
                         <AreaGuideCard
-                          guide={areaGuide}
+                          guide={areaGuidesByMessage[m.id] || areaGuide!}
                           disabled={drafting || creditGated}
                           onSelectArea={(areaName) => {
-                            void onChatSend(`Base us in ${areaName}`);
+                            const g = (m.id && areaGuidesByMessage[m.id]) || areaGuide;
+                            const multi = (profile.cityStops?.length || 0) >= 2;
+                            void onChatSend(multi && g?.city ? `Base us in ${areaName} in ${g.city}` : `Base us in ${areaName}`);
                           }}
                           onTakeTheLead={() => {
                             void onChatSend("You take the lead");

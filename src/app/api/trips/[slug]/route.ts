@@ -122,9 +122,20 @@ export async function GET(
       rawGuest,
     );
 
-    const body = membership
+    const visible = membership
       ? payload
       : sanitizeAnonymousTripPayload(payload);
+    // Chat history is only served to members through /chat.
+    const { travisChat: _chat, travisChats: _chats, ...publicMeta } = (visible.trip.metadata || {}) as Record<string, unknown>;
+    void _chat;
+    void _chats;
+    if (publicMeta.intakeProfile && typeof publicMeta.intakeProfile === "object") {
+      const { sharedLinks: _links, webResearch: _web, ...intake } = publicMeta.intakeProfile as Record<string, unknown>;
+      void _links;
+      void _web;
+      publicMeta.intakeProfile = intake;
+    }
+    const body = { ...visible, trip: { ...visible.trip, metadata: publicMeta } };
 
     return NextResponse.json(
       {
@@ -242,9 +253,9 @@ export async function PATCH(
           tripId: trip.id,
           currency: body.currency ?? trip.currency,
         });
-        const priorFlights = (meta.plan || {}) as { flightType?: string; flightLegs?: unknown };
+        const priorFlights = (meta.plan || {}) as { flightType?: string; flightLegs?: unknown; cityStops?: unknown };
         if (priorFlights.flightType) {
-          Object.assign(plan, { flightType: priorFlights.flightType, flightLegs: priorFlights.flightLegs });
+          Object.assign(plan, { flightType: priorFlights.flightType, flightLegs: priorFlights.flightLegs, cityStops: priorFlights.cityStops });
         }
         // Captain replan is post-login; enable curation browse.
         const result = await runSearchOrchestrator(plan, {

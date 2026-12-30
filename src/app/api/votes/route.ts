@@ -20,7 +20,7 @@ type StoreState = {
 };
 
 /** Demo-only ballot file under /tmp — never a shared production store. */
-const CACHE = join("/tmp", "travis-demo-votes-v2.json");
+const CACHE = join("/tmp", "travis-demo-votes-v3.json");
 const SEED = join(process.cwd(), "src/lib/demo-votes-seed.json");
 const MAX_ACTIVITY = 150;
 const MAX_PROPOSALS = 100;

@@ -4,6 +4,8 @@
  * Redis cache + rate-limit guards with graceful partial results.
  */
 
+import type { FlightLeg } from "@/lib/ai/flight-intent";
+import { buildCityItinerary, cityName, isMultiCity, legsForStops, normalizeCityStops, returnsHome, type CityStop, type CityStopInput } from "@/lib/ai/multi-city";
 import {
   buildCancellationAdvocacy,
   buildDateSavingsMatrix,
@@ -572,6 +574,13 @@ export type OrchestratorRecommendations = {
   diningHandoffs: CuratedPickHandoff[];
   /** Set when production offers came from a nearby hub airport. */
   flightHubNote?: string | null;
+  /** Per-city stays and places on a multi-city trip. */
+  cities?: Array<CityStop & {
+    plan: TripQueryPlan;
+    stays: ReturnType<typeof rankStayOptions>;
+    places: CuratedPlacePin[];
+    friendPicks: CuratedPlacePin[];
+  }>;
   perPerson: {
     cheapestFlight: number | null;
     cheapestStay: number | null;
@@ -1134,9 +1143,109 @@ async function buildFlightSlices(input: {
   ];
 }
 
-export async function runSearchOrchestrator(
+type MultiCityPlan = TripQueryPlan & {
+  flightType?: string;
+  flightLegs?: FlightLeg[];
+  cityStops?: CityStopInput[];
+  cityItinerary?: CityStop[];
+};
+
+type OrchestratorOptions = { hideTestInventory?: boolean; userRecommendations?: string[]; enableCurationBrowse?: boolean };
+
+/**
+ * Search a trip. Multi-city trips get one flight chain plus stays and
+ * recommendations for every city, each on that city's own dates.
+ */
+export async function runSearchOrchestrator(planInput: TripQueryPlan, options: OrchestratorOptions = {}): Promise<OrchestratorResult> {
+  const input = planInput as MultiCityPlan;
+  if (!isMultiCity(input.flightType)) return runSingleCitySearch(planInput, options);
+  const home = cityName(input.origin.label || input.origin.raw);
+  const homeRaw = cityName(input.origin.raw);
+  const flexible = /^flexible/i.test(input.origin.raw) || !input.origin.duffel?.iataCode;
+  const homeCity = flexible ? "" : homeRaw || home;
+  const stops = normalizeCityStops(input.cityStops, input.flightLegs, homeCity);
+  if (stops.length < 2) return runSingleCitySearch(planInput, options);
+
+  const itinerary = buildCityItinerary({ stops, legs: input.flightLegs, start: input.dates.anchorDepart, end: input.dates.anchorReturn });
+  if (itinerary.length < 2) return runSingleCitySearch(planInput, options);
+  const back = returnsHome(input.flightLegs, homeCity);
+  const legs = homeCity ? legsForStops(itinerary, homeCity, back) : input.flightLegs || [];
+  const start = itinerary[0]!.checkIn;
+  const end = itinerary[itinerary.length - 1]!.checkOut;
+  const nights = itinerary.reduce((n, s) => n + s.nights, 0);
+  const anchorId = input.dates.matrix.find((d) => d.isAnchor)?.id || "anchor";
+  const window = (depart: string, ret: string, n: number) => ({
+    anchorDepart: depart,
+    anchorReturn: ret,
+    flexibilityDays: 0,
+    allowShorterOrLongerStay: false,
+    matrix: [{ id: anchorId, depart, return: ret, offsetDays: 0, nights: n, isAnchor: true }],
+  });
+
+  const places = await Promise.all(itinerary.map((s) => resolveLocation(s.city, "flight_destination")));
+  const results = await Promise.all(itinerary.map((stop, i) => {
+    const sub: MultiCityPlan = {
+      ...structuredClone(input),
+      destination: places[i]!,
+      dates: window(stop.checkIn, stop.checkOut, stop.nights),
+      stays: stop.area
+        ? { ...input.stays, neighborhoods: [stop.area], anchors: [], boundingBox: null }
+        : i === 0 ? input.stays : { ...input.stays, neighborhoods: [], anchors: [], boundingBox: null },
+      activities: i === 0 ? input.activities : { ...input.activities, userRecommendations: [] },
+      flightType: input.flightType,
+      flightLegs: legs,
+      cityStops: stops,
+    };
+    return runSingleCitySearch(sub, {
+      ...options,
+      userRecommendations: i === 0 ? options.userRecommendations : [],
+      ...(i === 0 ? { flightWindow: window(start, end, nights) } : { skipFlights: true }),
+    }).catch((err) => {
+      if (i === 0) throw err;
+      console.error("[travis/multi-city]", stop.city, err);
+      return null;
+    });
+  }));
+
+  const first = results[0]!;
+  const cities = results.flatMap((r, i) => r ? [{
+    ...itinerary[i]!,
+    plan: r.plan,
+    stays: r.recommendations.stays,
+    places: r.recommendations.places,
+    friendPicks: r.recommendations.friendPicks,
+  }] : []);
+  const staySum = results.reduce((n, r) => n + (r?.recommendations.perPerson.cheapestStay || 0), 0);
+  const flight = first.recommendations.perPerson.cheapestFlight;
+  const plan: MultiCityPlan = {
+    ...first.plan,
+    dates: window(start, end, nights),
+    flightType: input.flightType,
+    flightLegs: legs,
+    cityStops: stops,
+    cityItinerary: itinerary,
+  };
+  return {
+    ...first,
+    plan,
+    recommendations: {
+      ...first.recommendations,
+      cities,
+      perPerson: {
+        cheapestFlight: flight,
+        cheapestStay: staySum || null,
+        tripEstimate: flight != null || staySum ? (flight || 0) + staySum : null,
+      },
+    },
+    providerStatus: results.flatMap((r) => r?.providerStatus || []),
+  };
+}
+
+async function runSingleCitySearch(
   planInput: TripQueryPlan,
   options: {
+    skipFlights?: boolean;
+    flightWindow?: TripQueryPlan["dates"];
     hideTestInventory?: boolean;
     userRecommendations?: string[];
     /**
@@ -1222,8 +1331,9 @@ export async function runSearchOrchestrator(
   const destCandidates = flightSearchDestinations(destIata);
   let usedFlightDestination: string | null = destIata ?? null;
 
+  const flightPlan = options.flightWindow ? { ...plan, dates: options.flightWindow } : plan;
   const flightResults = await Promise.all(
-    plan.dates.matrix.map((pair) =>
+    (options.skipFlights ? [] : flightPlan.dates.matrix).map((pair) =>
       settledUnit("duffel", pair.id, async () => {
         if (!isDuffelConfigured() || !originIata || destCandidates.length === 0) {
           throw new Error("Duffel not configured or places unresolved");
@@ -1233,7 +1343,7 @@ export async function runSearchOrchestrator(
         for (const destination of destCandidates) {
           const offers = await searchFlights({
             slices: await buildFlightSlices({
-              plan,
+              plan: flightPlan,
               originIata,
               destination,
               depart: pair.depart,

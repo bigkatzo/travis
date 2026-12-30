@@ -75,16 +75,6 @@
         "vote": "maybe",
         "comment": "",
         "at": "2026-12-24T16:38:34.373Z"
-      },
-      "rec-mr-el-senor-martin": {
-        "vote": "yes",
-        "comment": "",
-        "at": "2026-12-25T22:00:00.000Z"
-      },
-      "rec-mr-charrua": {
-        "vote": "maybe",
-        "comment": "",
-        "at": "2026-12-25T22:00:00.000Z"
       }
     },
     "Batya": {
@@ -117,54 +107,58 @@
         "vote": "yes",
         "comment": "",
         "at": "2026-12-24T07:32:50.496Z"
-      },
-      "rec-mr-el-senor-martin": {
-        "vote": "yes",
-        "comment": "",
-        "at": "2026-12-25T22:00:00.000Z"
-      },
-      "rec-mr-charrua": {
-        "vote": "yes",
-        "comment": "",
-        "at": "2026-12-25T22:00:00.000Z"
       }
     },
     "Adina": {
-      "rec-mr-el-senor-martin": {
-        "vote": "yes",
+      "flt-ux-25-1-0115": {
+        "vote": "no",
         "comment": "",
-        "at": "2026-12-25T22:00:00.000Z"
+        "at": "2026-12-24T18:01:03.095Z"
       },
-      "rec-mr-charrua": {
+      "flt-ux-26-2-0115": {
         "vote": "yes",
         "comment": "",
-        "at": "2026-12-25T22:00:00.000Z"
+        "at": "2026-12-25T06:42:29.335Z"
       }
     },
     "Eitan & Gabi": {
-      "rec-mr-el-senor-martin": {
-        "vote": "yes",
-        "comment": "",
-        "at": "2026-12-25T22:00:00.000Z"
-      },
-      "rec-mr-charrua": {
+      "flt-5a-ux-ita": {
         "vote": "maybe",
         "comment": "",
-        "at": "2026-12-25T22:00:00.000Z"
+        "at": "2026-12-25T13:19:23.552Z"
+      },
+      "flt-5a-ux-sky": {
+        "vote": "maybe",
+        "comment": "",
+        "at": "2026-12-25T13:19:45.038Z"
+      },
+      "flt-5a-ux": {
+        "vote": "no",
+        "comment": "",
+        "at": "2026-12-25T13:20:10.096Z"
+      },
+      "flt-5a-ux-clash-night": {
+        "vote": "no",
+        "comment": "",
+        "at": "2026-12-25T13:20:30.516Z"
+      },
+      "stay-api-gran-via-by-skykey": {
+        "vote": "yes",
+        "comment": "",
+        "at": "2026-12-25T13:24:41.863Z"
+      },
+      "stay-api-beautiful-apartment-in-quevedo-downtown-": {
+        "vote": "yes",
+        "comment": "",
+        "at": "2026-12-25T13:26:19.324Z"
+      },
+      "stay-boho-chueca": {
+        "vote": "maybe",
+        "comment": "",
+        "at": "2026-12-25T13:27:43.923Z"
       }
     },
-    "Noy & Sebas": {
-      "rec-mr-el-senor-martin": {
-        "vote": "yes",
-        "comment": "",
-        "at": "2026-12-25T22:00:00.000Z"
-      },
-      "rec-mr-charrua": {
-        "vote": "yes",
-        "comment": "",
-        "at": "2026-12-25T22:00:00.000Z"
-      }
-    }
+    "Noy & Sebas": {}
   },
   "notes": {
     "flt-ux-26-2-0115": [
@@ -196,13 +190,25 @@
       "joinedAt": "2026-12-24T16:18:25.065Z",
       "trip": null,
       "at": null
+    },
+    "Adina": {
+      "joinedAt": "2026-12-24T18:00:54.413Z",
+      "trip": null,
+      "at": null
     }
   },
   "proposals": [],
   "round2": {
     "flight": {
-      "votes": {},
-      "proposers": {}
+      "votes": {
+        "Arik": {
+          "itemId": "flt-ux-26-2-0115",
+          "at": "2026-12-25T23:04:15.842Z"
+        }
+      },
+      "proposers": {
+        "flt-ux-26-2-0115": "Arik"
+      }
     },
     "stay": {
       "votes": {},
@@ -211,49 +217,40 @@
   },
   "activity": [
     {
-      "voter": "Noy & Sebas",
-      "itemId": "rec-mr-charrua",
-      "vote": "yes",
+      "voter": "Eitan & Gabi",
+      "itemId": "flt-5a-ux-sky",
+      "vote": "maybe",
       "prevVote": null,
       "proposedTime": "",
       "comment": "",
-      "at": "2026-12-25T22:00:00.000Z"
+      "at": "2026-12-25T13:19:45.038Z"
     },
     {
       "voter": "Eitan & Gabi",
-      "itemId": "rec-mr-el-senor-martin",
-      "vote": "yes",
+      "itemId": "flt-5a-ux-ita",
+      "vote": "maybe",
       "prevVote": null,
       "proposedTime": "",
       "comment": "",
-      "at": "2026-12-25T22:00:00.000Z"
+      "at": "2026-12-25T13:19:23.552Z"
     },
     {
       "voter": "Adina",
-      "itemId": "rec-mr-charrua",
+      "itemId": "flt-ux-26-2-0115",
       "vote": "yes",
       "prevVote": null,
       "proposedTime": "",
       "comment": "",
-      "at": "2026-12-25T22:00:00.000Z"
+      "at": "2026-12-25T06:42:29.335Z"
     },
     {
-      "voter": "Batya",
-      "itemId": "rec-mr-el-senor-martin",
-      "vote": "yes",
+      "voter": "Adina",
+      "itemId": "flt-ux-25-1-0115",
+      "vote": "no",
       "prevVote": null,
       "proposedTime": "",
       "comment": "",
-      "at": "2026-12-25T22:00:00.000Z"
-    },
-    {
-      "voter": "Arik",
-      "itemId": "rec-mr-el-senor-martin",
-      "vote": "yes",
-      "prevVote": null,
-      "proposedTime": "",
-      "comment": "",
-      "at": "2026-12-25T22:00:00.000Z"
+      "at": "2026-12-24T18:01:03.095Z"
     },
     {
       "voter": "Arik",
@@ -445,6 +442,6 @@
       "at": "2026-12-24T04:05:50.823Z"
     }
   ],
-  "updatedAt": "2026-12-24T16:38:34.373Z",
-  "snapshottedAt": "2026-12-24T17:54:13.661905Z"
+  "updatedAt": "2026-12-25T23:04:15.842Z",
+  "snapshottedAt": "2026-12-30T02:14:56.804574Z"
 }

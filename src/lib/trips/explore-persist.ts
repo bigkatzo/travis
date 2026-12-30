@@ -259,6 +259,47 @@ function stayUiShape(
 export function recommendationsToExploreItems(
   snapshot: TripPlanSnapshot,
 ): ExploreItemInsert[] {
+  const cities = snapshot.recommendations.cities;
+  if (!Array.isArray(cities) || cities.length < 2) return singleCityExploreItems(snapshot);
+  const out: ExploreItemInsert[] = [];
+  const seen = new Set<string>();
+  for (const [i, c] of cities.entries()) {
+    const items = singleCityExploreItems({
+      ...snapshot,
+      plan: { ...c.plan, dates: c.plan.dates },
+      recommendations: {
+        ...snapshot.recommendations,
+        flights: { best_overall: [], cheapest: [], fastest_nonstop: [], best_refundable_value: [] } as unknown as TripPlanSnapshot["recommendations"]["flights"],
+        stays: c.stays,
+        places: c.places,
+        friendPicks: c.friendPicks,
+      },
+    });
+    const cityStop = { index: c.index ?? i, city: c.city, checkIn: c.checkIn, checkOut: c.checkOut, nights: c.nights };
+    for (const item of items) {
+      const key = `${item.category}:${item.externalId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const ui = (item.metadata.ui || {}) as Record<string, unknown>;
+      item.metadata = { ...item.metadata, cityStop, ui: { ...ui, cityStop } };
+      out.push(item);
+    }
+  }
+  const flights = singleCityExploreItems({
+    ...snapshot,
+    recommendations: {
+      ...snapshot.recommendations,
+      stays: { best_overall: [], cheapest: [], best_refundable_value: [] } as unknown as TripPlanSnapshot["recommendations"]["stays"],
+      places: [],
+      friendPicks: [],
+    },
+  });
+  return [...flights, ...out];
+}
+
+function singleCityExploreItems(
+  snapshot: TripPlanSnapshot,
+): ExploreItemInsert[] {
   const { plan, recommendations } = snapshot;
   const flightBuckets: Record<string, FlightBucketKey[]> = {};
   const flightOffers: Record<string, NormalizedFlightOffer> = {};
