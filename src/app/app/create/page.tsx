@@ -914,7 +914,7 @@ export default function CreateTripPage() {
 
         {step === "brief" && brief && (
           <motion.div
-            className="space-y-5"
+            className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain pb-4"
             {...(fade || {})}
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
           >
@@ -937,7 +937,7 @@ export default function CreateTripPage() {
         )}
 
         {step === "login_gate" && (
-          <div className="space-y-5">
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain pb-4">
           {brief && chatConfirmed ? (
             <TripBriefApprovalCard
               brief={brief}
@@ -1025,6 +1025,15 @@ export default function CreateTripPage() {
           </div>
         )}
       </div>
+      {step === "compose" || step === "chat" ? (
+        <a
+          href="/demo/madrid/chat"
+          className="fixed right-4 top-[max(1rem,env(safe-area-inset-top))] z-40 inline-flex items-center gap-1.5 rounded-full bg-[#FFDA55] px-3.5 py-2 text-[13px] font-bold text-[#171921] shadow-[0_8px_22px_rgba(0,0,0,0.18)] transition hover:brightness-105 active:scale-[0.98]"
+        >
+          See the Madrid demo
+          <span aria-hidden>&rsaquo;</span>
+        </a>
+      ) : null}
       <span className="sr-only">{reactId}</span>
     </div>
   );

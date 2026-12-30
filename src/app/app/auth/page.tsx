@@ -120,6 +120,12 @@ function AuthInner() {
     try {
       await authClient.signOut();
       demoSignOut();
+      // Drop this browser's cached local trips so the next account never sees them.
+      try {
+        localStorage.removeItem("travis_demo_v2");
+      } catch {
+        /* ignore */
+      }
       setStep("email");
       setOtp("");
       router.refresh();

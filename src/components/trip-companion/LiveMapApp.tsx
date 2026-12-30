@@ -104,9 +104,17 @@ export function LiveMapApp() {
   const [durOpen, setDurOpen] = useState(false);
   const [meet, setMeet] = useState<MeetFriend | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  /** Live (non-demo) trip opened from its Home map button: never show Madrid demo friends or places. */
+  const [liveTrip, setLiveTrip] = useState(false);
 
   useEffect(() => {
     setShare(loadLiveShare());
+    try {
+      const trip = new URLSearchParams(window.location.search).get("trip");
+      setLiveTrip(Boolean(trip) && !/^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027)$/i.test(trip || ""));
+    } catch {
+      /* ignore */
+    }
   }, []);
 
   const showToast = useCallback((msg: string) => {
@@ -138,7 +146,7 @@ export function LiveMapApp() {
     const showPlan = filter === "all" || filter === "plan";
     const bounds: [number, number][] = [];
 
-    if (showFriends) {
+    if (showFriends && !liveTrip) {
       LIVE_FRIEND_PRESENCE.forEach((row) => {
         const profile = friendById(row.id);
         if (!profile) return;
@@ -156,7 +164,7 @@ export function LiveMapApp() {
         layer.addLayer(marker);
         bounds.push([row.lat, row.lng]);
       });
-      if (share.on) {
+      if (share.on && !liveTrip) {
         const lat = share.lat ?? DEMO_SELF_PIN.lat;
         const lng = share.lng ?? DEMO_SELF_PIN.lng;
         const selfHtml =
@@ -172,7 +180,7 @@ export function LiveMapApp() {
         bounds.push([lat, lng]);
       }
     }
-    if (showPlan || filter === "stays") {
+    if ((showPlan || filter === "stays") && !liveTrip) {
       const pois =
         filter === "stays"
           ? [{ id: "stay-salamanca", name: "Salamanca stay", kind: "Stay", lat: 40.4251, lng: -3.6832 }]
@@ -199,7 +207,7 @@ export function LiveMapApp() {
       }
       mapRef.current.invalidateSize();
     }
-  }, [filter, share]);
+  }, [filter, share, liveTrip]);
 
   useEffect(() => {
     void paint();

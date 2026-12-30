@@ -7075,6 +7075,33 @@
       -webkit-tap-highlight-color: transparent;
     }
 
+    /* Floating live map button: only on the Home trip summary. */
+    .home-map-fab {
+      position: fixed; z-index: 121;
+      right: max(16px, calc(50% - 179px + 0px));
+      bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+      width: 48px; height: 48px; border-radius: 999px;
+      display: grid; place-items: center;
+      border: 1px solid var(--glass-border, rgba(0,0,0,0.08));
+      background: var(--glass, rgba(255,255,255,0.9));
+      -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px);
+      color: #073B30; box-shadow: var(--shadow-float, 0 10px 30px rgba(0,0,0,0.18));
+      cursor: pointer;
+    }
+    html[data-theme="dark"] .home-map-fab { color: #F4FBF7; }
+    .home-map-fab[hidden] { display: none !important; }
+    .home-map-fab svg { width: 22px; height: 22px; }
+    .home-map-fab:active { transform: scale(0.95); }
+    @media (min-width: 1024px) { .home-map-fab { right: 28px; bottom: 28px; } }
+    .home-map-overlay { position: fixed; inset: 0; z-index: 950; background: var(--bg, #F6F5EF); }
+    .home-map-overlay[hidden] { display: none !important; }
+    .home-map-overlay iframe { width: 100%; height: 100%; border: 0; display: block; }
+    .home-map-close {
+      position: absolute; z-index: 2; top: calc(12px + env(safe-area-inset-top, 0px)); left: 12px;
+      width: 40px; height: 40px; border-radius: 999px; border: 1px solid rgba(0,0,0,0.08);
+      background: rgba(255,255,255,0.94); color: #171921; font-size: 20px; line-height: 1; cursor: pointer;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.16);
+    }
   </style>
   <link rel="stylesheet" href="/plan/vendor/leaflet.css" />
   </head>
@@ -7581,6 +7608,48 @@
   <script src="/plan/vendor/motion-15.0.3.js"></script>
   <script src="/plan/vendor/ola-1.2.2.min.js"></script>
   <script src="/plan/vendor/fflate.min.js"></script>
+  <script src="/plan/demo-local.js"></script>
   <script type="module" src="/plan/app.js"></script>
+
+  <!-- Live map: floating icon shown only on Home (trip summary) -->
+  <button type="button" class="home-map-fab" id="homeMapFab" aria-label="Open live map" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>
+  </button>
+  <div class="home-map-overlay" id="homeMapOverlay" hidden role="dialog" aria-modal="true" aria-label="Live map">
+    <button type="button" class="home-map-close" id="homeMapClose" aria-label="Close live map">&times;</button>
+    <iframe id="homeMapFrame" title="Live map" loading="lazy"></iframe>
+  </div>
+  <script>
+    (function () {
+      var fab = document.getElementById("homeMapFab");
+      var overlay = document.getElementById("homeMapOverlay");
+      var frame = document.getElementById("homeMapFrame");
+      var home = document.getElementById("view-home");
+      if (!fab || !overlay || !home) return;
+      function sync() {
+        var onHome = !home.classList.contains("hidden");
+        fab.hidden = !onHome;
+        if (!onHome && !overlay.hidden) close();
+      }
+      function close() {
+        overlay.hidden = true;
+        frame.removeAttribute("src");
+      }
+      fab.addEventListener("click", function () {
+        var live = "";
+        try {
+          var q = new URLSearchParams(location.search);
+          var m = location.pathname.match(/^\/t\/([A-Za-z0-9_-]+)/);
+          var code = q.get("live") === "1" ? q.get("trip") : (m ? m[1] : "");
+          if (code && !/^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027)$/i.test(code)) live = "?trip=" + encodeURIComponent(code);
+        } catch (e) {}
+        frame.src = "/map" + live;
+        overlay.hidden = false;
+      });
+      document.getElementById("homeMapClose").addEventListener("click", close);
+      new MutationObserver(sync).observe(home, { attributes: true, attributeFilter: ["class"] });
+      sync();
+    })();
+  </script>
 </body>
 </html>

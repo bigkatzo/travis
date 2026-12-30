@@ -66,10 +66,15 @@ function TripCard({
   trip,
   members,
   onArchive,
+  demo = false,
+  href,
 }: {
   trip: Trip;
   members: HubMember[];
   onArchive?: (shareCode: string) => void;
+  /** Built-in Madrid demo entry. */
+  demo?: boolean;
+  href?: string;
 }) {
   const coverSrc = resolveTripCover({
     coverImageUrl: trip.coverImageUrl,
@@ -77,7 +82,7 @@ function TripCard({
   });
   return (
     <div className="group relative flex flex-col overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)] transition-[transform,background-color,box-shadow] active:scale-[0.99] [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--muted)_22%,var(--card))] [@media(hover:hover)]:hover:shadow-[var(--shadow-float)]">
-      <a href={tripWorkspacePath(trip)} className="flex flex-1 flex-col">
+      <a href={href || tripWorkspacePath(trip)} className="flex flex-1 flex-col">
         <div className="relative aspect-[16/10] overflow-hidden bg-[var(--muted)]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -88,6 +93,11 @@ function TripCard({
             className="h-full w-full object-cover transition-transform duration-500 [@media(hover:hover)]:group-hover:scale-[1.03]"
           />
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/65 via-black/25 to-transparent" />
+          {demo ? (
+            <span className="absolute left-3 top-3 rounded-full bg-[#FFDA55] px-2.5 py-1 text-[12px] font-bold uppercase tracking-wide text-[#171921] shadow-[0_2px_8px_rgba(0,0,0,0.25)]">
+              Demo
+            </span>
+          ) : null}
           <p className="absolute bottom-3 left-4 right-4 truncate font-display text-lg font-bold text-white drop-shadow">
             {(trip.destination || trip.name).split(",")[0]}
           </p>
@@ -200,6 +210,39 @@ function apiTripToHub(row: ApiTrip): HubTrip {
     })),
     source: "postgres",
   };
+}
+
+
+const MADRID_DEMO_CARD: Trip = {
+  id: "madrid-demo",
+  shareCode: "madrid-demo",
+  ownerId: "demo",
+  name: "Rafa & Maia · Madrid",
+  destination: "Madrid",
+  startDate: "2027-05-26",
+  endDate: "2027-05-31",
+  groupSize: 7,
+  currency: "EUR",
+  status: "planning",
+  coverImageUrl: "/plan/splash/madrid-group.jpg",
+  invitePinEnabled: false,
+  createdAt: "2026-12-01T00:00:00.000Z",
+};
+
+function MadridDemoCard() {
+  return (
+    <TripCard trip={MADRID_DEMO_CARD} members={[]} demo href="/demo/madrid" />
+  );
+}
+
+function MadridDemoSection() {
+  return (
+    <section className="mb-8">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
+        <MadridDemoCard />
+      </div>
+    </section>
+  );
 }
 
 function AppHomePage() {
@@ -319,9 +362,11 @@ function AppHomePage() {
       out.push(row);
     }
 
-    // Local demo-store trips for unsigned preview fallbacks only.
-    // With Postgres, /t/<code> only resolves stored trips.
-    for (const t of postgresTrips ? [] : myTrips()) {
+    // Local demo-store trips for unsigned preview fallbacks only, and only
+    // after the account's trips loaded. Never show them while loading (they
+    // flashed in and vanished) and never for a signed-in account.
+    const localFallback = !postgresTrips && !apiLoading && !session?.user;
+    for (const t of localFallback ? myTrips() : []) {
       if (t.shareCode && seenCodes.has(t.shareCode)) continue;
       if (t.shareCode) seenCodes.add(t.shareCode);
       out.push({
@@ -337,7 +382,7 @@ function AppHomePage() {
     }
 
     return out;
-  }, [apiTrips, postgresTrips, getMembers, myTrips]);
+  }, [apiTrips, postgresTrips, apiLoading, session?.user, getMembers, myTrips]);
 
   if (!ready) {
     return (
@@ -422,6 +467,8 @@ function AppHomePage() {
             </div>
           </section>
         ) : trips.length === 0 ? (
+          <div className="flex flex-1 flex-col">
+          <MadridDemoSection />
           <section className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-10 text-center lg:py-16">
             <Travis size={96} expression="waiting" pose="hover" />
             <h1 className="mt-5 font-display text-2xl font-bold tracking-tight">No trips yet</h1>
@@ -439,12 +486,14 @@ function AppHomePage() {
               <JoinWithCode className="w-full [&_button]:h-12 [&_button]:min-h-12 [&_button]:w-full [&_button]:rounded-full [&_button]:px-6 [&_button]:py-3.5 [&_button]:text-[15px] [&_button]:leading-none" />
             </div>
           </section>
+          </div>
         ) : (
           <section className="flex-1">
             <h1 className="mb-4 font-display text-xl font-bold tracking-tight lg:mb-6 lg:text-3xl xl:text-4xl">
               Trips
             </h1>
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
+              <MadridDemoCard />
               {trips.map((row) => (
                 <TripCard
                   key={`${row.source}:${row.trip.id}`}
