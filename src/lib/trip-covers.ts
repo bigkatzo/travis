@@ -6,7 +6,7 @@ export const MADRID_WEDDING_COVER = "/images/trips/madrid-wedding-cover.jpg";
 export const DEFAULT_TRIP_COVER = "/images/trips/destination-coast.jpg";
 
 const DESTINATION_PRESETS: Array<{ match: RegExp; url: string }> = [
-  { match: /madrid|viñuelas|vinuelas|toledo/i, url: MADRID_WEDDING_COVER },
+  { match: /madrid|viñuelas|vinuelas|toledo/i, url: "/images/trips/destination-madrid.jpg" },
   {
     match: /tulum|cancun|cancún|riviera maya|playa del carmen|cozumel|cabo|puerto vallarta|mexico/i,
     url: "/images/trips/destination-coast.jpg",
@@ -24,6 +24,10 @@ export const GENERATED_COVER_PRESETS = [
   "/images/trips/destination-coast.jpg",
   "/images/trips/destination-garden.jpg",
 ];
+
+export function isMadridWeddingCover(url?: string | null): boolean {
+  return Boolean(url && /madrid-wedding-cover|\/plan\/splash\/madrid-group/i.test(url));
+}
 
 export function isPlaceholderCover(url?: string | null): boolean {
   if (!url) return true;
@@ -48,7 +52,11 @@ export function resolveTripCover(opts: {
   coverImageUrl?: string | null;
   destination?: string | null;
 }): string {
-  if (opts.coverImageUrl && !isPlaceholderCover(opts.coverImageUrl)) {
+  if (
+    opts.coverImageUrl &&
+    !isPlaceholderCover(opts.coverImageUrl) &&
+    !isMadridWeddingCover(opts.coverImageUrl)
+  ) {
     return opts.coverImageUrl;
   }
   return coverForDestination(opts.destination);

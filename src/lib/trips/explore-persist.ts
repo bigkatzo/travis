@@ -9,7 +9,7 @@ import type {
   TripQueryPlan,
 } from "@/lib/ai/trip-planner";
 import type { OrchestratorRecommendations } from "@/lib/ai/search-orchestrator";
-import type { NormalizedFlightOffer } from "@/lib/providers/duffel";
+import { isFreeCancel, type NormalizedFlightOffer } from "@/lib/providers/duffel";
 import type { NormalizedStayOption } from "@/lib/providers/nuitee";
 
 
@@ -127,10 +127,14 @@ function flightUiShape(
   const retSeg = ret?.segments?.[0];
   const outLast = out?.segments?.[out.segments.length - 1];
   const retLast = ret?.segments?.[ret.segments.length - 1];
-  const travelers = Math.max(1, plan.party.travelers || 1);
+  const partyCount =
+    plan.party.travelers ||
+    (plan.party.adults ?? 0) + (plan.party.childrenAges?.length ?? 0);
+  const travelers = Math.max(1, partyCount || 1);
   const total = Number(offer.totalAmount);
   const pp = Number.isFinite(total) ? Math.round((total / travelers) * 100) / 100 : null;
-  const refund = offer.conditions.refundBeforeDeparture;
+  const currency = (offer.totalCurrency || plan.currency || "USD").toUpperCase();
+  const freeCancel = isFreeCancel(offer.conditions.refundBeforeDeparture);
   const hub =
     out && out.stops > 0
       ? out.segments?.[0]?.destination || out.segments?.[1]?.origin || null
@@ -171,23 +175,40 @@ function flightUiShape(
       };
     }),
     fareNote: buckets.includes("best_refundable_value")
-      ? "Free cancel friendly"
+      ? (freeCancel ? "Free cancel friendly" : "Refundable with fee")
       : buckets.includes("cheapest")
         ? "Cheapest pick"
         : buckets.includes("fastest_nonstop")
           ? "Fastest nonstop"
           : "Best overall",
+    currency,
+    ppAmount: pp,
+    groupAmount: Number.isFinite(total) ? Math.round(total) : null,
     ppUsd: pp,
     groupUsd: Number.isFinite(total) ? Math.round(total) : null,
+    ...(offer.splitBooking && offer.splitBooking.parties.length > 1
+      ? {
+          splitBooking: {
+            ticketCount: offer.splitBooking.ticketCount,
+            parties: offer.splitBooking.parties.map((party, i) => ({
+              label: "Ticket " + String(i + 1),
+              passengers: party.passengers,
+              amount: Math.round(Number(party.totalAmount)),
+              currency: party.currency,
+            })),
+          },
+        }
+      : {}),
+    ...(offer.departureHub ? { departureHub: offer.departureHub } : {}),
     confirmed: true,
     statusLabel: "Live fare",
-    freeCancel: Boolean(refund?.allowed),
+    freeCancel,
     buckets,
     rankBadges: buckets.map((b) => {
       if (b === "best_overall") return "Best";
       if (b === "cheapest") return "Cheapest";
       if (b === "fastest_nonstop") return "Fastest";
-      return "Free Cancel";
+      return freeCancel ? "Free Cancel" : "Refundable";
     }),
   };
 }
@@ -201,6 +222,10 @@ function stayUiShape(
     .map((r) => r.totalAmount)
     .filter((n): n is number => typeof n === "number");
   const cheapest = amounts.length ? Math.min(...amounts) : null;
+  const cheapestRate = stay.rates
+    .filter((r) => typeof r.totalAmount === "number")
+    .sort((a, b) => (a.totalAmount ?? Infinity) - (b.totalAmount ?? Infinity))[0];
+  const payableAtProperty = cheapestRate?.payableAtProperty ?? stay.rates.find((r) => r.payableAtProperty)?.payableAtProperty ?? null;
   const nights = planNights(plan);
   const travelers = Math.max(1, plan.party.travelers || 1);
   const hasRfn = stay.rates.some((r) => r.cancellationPolicies.refundableTag === "RFN");
@@ -226,8 +251,10 @@ function stayUiShape(
     hood: stay.city || plan.destination.label || "",
     category: "hotel",
     nights,
+    currency: (stay.currency || plan.currency || "USD").toUpperCase(),
     priceUsd: cheapest,
     nightUsd: perNight,
+    ...(payableAtProperty ? { payableAtProperty } : {}),
     nightlyTotalUsd: nightly,
     sevenNightUsd: cheapest,
     ppUsd: pp,
@@ -285,6 +312,20 @@ export function recommendationsToExploreItems(
       out.push(item);
     }
   }
+  const legFlights = snapshot.recommendations.legFlights;
+  if (Array.isArray(legFlights) && legFlights.length) {
+    // Per-leg multi-city flights replace the round-trip and date-option flights.
+    const seenLegs = new Set<string>();
+    const legs: ExploreItemInsert[] = [];
+    for (const item of legFlights) {
+      const tag = item.metadata.flightLeg as { index?: number; date?: string } | undefined;
+      const key = `${tag?.index ?? ""}:${tag?.date ?? ""}:${item.externalId}`;
+      if (item.category !== "flight" || seenLegs.has(key)) continue;
+      seenLegs.add(key);
+      legs.push(item);
+    }
+    return [...legs, ...out.filter((item) => item.category !== "flight")];
+  }
   const flights = singleCityExploreItems({
     ...snapshot,
     recommendations: {
@@ -294,7 +335,16 @@ export function recommendationsToExploreItems(
       friendPicks: [],
     },
   });
-  return [...flights, ...out];
+  // Date-option flights added inside each city pass are already in `flights`; keep one copy of each.
+  const flightKeys = new Set(flights.filter((f) => f.category === "flight").map((f) => `${f.externalId}:${String(((f.metadata.ui || {}) as Record<string, unknown>).dateKey || "")}`));
+  const rest = out.filter((item) => {
+    if (item.category !== "flight") return true;
+    const key = `${item.externalId}:${String(((item.metadata.ui || {}) as Record<string, unknown>).dateKey || "")}`;
+    if (flightKeys.has(key)) return false;
+    flightKeys.add(key);
+    return true;
+  });
+  return [...flights, ...rest];
 }
 
 function singleCityExploreItems(
@@ -364,6 +414,7 @@ function singleCityExploreItems(
       lng?: number | null;
       rating?: number | null;
       types?: string[];
+      exploreCategory?: "activity" | "food";
       source?: string;
       discoveryTier?: string;
       editorialCue?: string;
@@ -392,7 +443,9 @@ function singleCityExploreItems(
     // Vague interest phrases with no coordinates are not places.
     if (pin.lat == null && pin.lng == null && isVaguePlacePhrase(pin.name)) return;
     seenPlaces.add(externalId);
-    const category = placeCategory(pin.types);
+    const category = pin.exploreCategory === "activity" || pin.exploreCategory === "food"
+      ? pin.exploreCategory
+      : placeCategory(pin.types);
     // Curated badge / guide provider only when a real browsed citation backs it.
     const curated = Boolean(pin.curatedFromBrowse && pin.sourceUrl);
     items.push({

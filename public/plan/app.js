@@ -78,6 +78,7 @@ import {
   tabVoidLedgerBody,
   createVisiblePoller,
   buildLiveSplashConfig,
+  needsLiveCover,
   splashConfigLeaksMadridDemo,
 } from "/plan/live-trip.js";
 import { createShareTripController } from "/plan/share.js";
@@ -3557,48 +3558,92 @@ async function writeLiveLedger(bodies) {
 
 /** Pick up the generated trip cover once background generation finishes. */
 let liveCoverTriggeredSlug = "";
+let liveCoverPending = false;
+let liveCoverSeenGenerating = "";
+function applyLiveCover(url) {
+  const secure = typeof url === "string" && !/madrid-wedding-cover|madrid-group/i.test(url) ? url : "";
+  TRIP.coverUrl = secure;
+  TRIP.splash = buildLiveSplashConfig({
+    name: TRIP.name,
+    location: TRIP.location,
+    dateLabel: TRIP.dateLabel,
+    coverUrl: secure,
+  });
+  applyTripChrome();
+  document.querySelectorAll("img.home-hero-img").forEach((img) => {
+    if (secure) {
+      img.src = secure;
+      img.style.display = "";
+    } else {
+      img.removeAttribute("src");
+      img.style.display = "none";
+    }
+  });
+}
 function watchLiveCover(trip, attempt = 0) {
-  if (!live.enabled || !live.slug || attempt >= 18) return;
-  const meta = trip?.metadata || {};
-  if (meta.coverStatus === "ready" && meta.coverImageUrl) return;
-  if (
-    attempt === 0 &&
-    !meta.coverImageUrl &&
-    meta.coverStatus !== "queued" &&
-    meta.coverStatus !== "generating" &&
-    liveCoverTriggeredSlug !== live.slug
-  ) {
-    liveCoverTriggeredSlug = live.slug;
-    fetch(`/api/trips/${encodeURIComponent(live.slug)}/generate-cover`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ async: true }),
-    }).catch(() => {});
+  if (!live.enabled || !live.slug) {
+    liveCoverPending = false;
+    return;
   }
+  const slug = live.slug;
+  const meta = trip?.metadata || {};
+  const status = meta.coverStatus || meta.cover_status || "";
+  if (status === "generating" && liveCoverTriggeredSlug === slug) liveCoverSeenGenerating = slug;
+  const existing = meta.coverImageUrl || meta.cover_image_url || "";
+  if (!needsLiveCover(meta)) {
+    liveCoverPending = false;
+    if (attempt > 0 && existing) applyLiveCover(existing);
+    return;
+  }
+  if (attempt === 0) {
+    const started = Date.parse(meta.coverStartedAt || "");
+    const stale = !Number.isFinite(started) || Date.now() - started >= 3 * 60_000;
+    const inProgress = (status === "queued" || status === "generating") && !stale;
+    const viewer = LIVE_EXPLORE?.viewer;
+    const canGenerate = viewer?.role === "captain";
+    const destination = String(trip?.destination || "").trim();
+    liveCoverPending = true;
+    if (!inProgress && (!canGenerate || !destination)) {
+      liveCoverPending = false;
+      return;
+    }
+    if (!inProgress && liveCoverTriggeredSlug !== slug) {
+      liveCoverTriggeredSlug = slug;
+      fetch("/api/trips/" + encodeURIComponent(slug) + "/generate-cover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ async: true }),
+      }).then((res) => {
+        if (!res.ok && live.slug === slug) liveCoverPending = false;
+      }).catch(() => {
+        if (live.slug === slug) liveCoverPending = false;
+      });
+    }
+  } else if (
+    (status === "failed" || status === "ready" || !status) &&
+    // The async request may not have replaced the previous state yet.
+    (liveCoverTriggeredSlug !== slug || attempt >= 5 || (status === "failed" && liveCoverSeenGenerating === slug))
+  ) {
+    liveCoverPending = false;
+    return;
+  }
+  // Poll quickly while the opening splash can still show the image.
+  if (attempt >= 40) {
+    liveCoverPending = false;
+    return;
+  }
+  const delay = attempt < 15 ? 1000 : 4000;
   setTimeout(async () => {
+    if (live.slug !== slug) return;
     try {
-      const res = await fetch(`/api/trips/${encodeURIComponent(live.slug)}`, { cache: "no-store" });
+      const res = await fetch("/api/trips/" + encodeURIComponent(slug), { cache: "no-store" });
       const json = res.ok ? await res.json() : null;
-      const next = json?.trip;
-      if (!next) return;
-      if (next.metadata?.coverStatus === "ready" && next.metadata.coverImageUrl) {
-        TRIP.coverUrl = next.metadata.coverImageUrl;
-        TRIP.splash = buildLiveSplashConfig({
-          name: TRIP.name,
-          location: TRIP.location,
-          dateLabel: TRIP.dateLabel,
-          coverUrl: TRIP.coverUrl,
-        });
-        applyTripChrome();
-        document.querySelectorAll("img.home-hero-img").forEach((img) => {
-          img.src = TRIP.coverUrl;
-          img.style.display = "";
-        });
-        return;
-      }
-      watchLiveCover(next, attempt + 1);
-    } catch { /* keep neutral splash */ }
-  }, 4000);
+      if (live.slug !== slug) return;
+      watchLiveCover(json?.trip || trip, attempt + 1);
+    } catch {
+      if (live.slug === slug) watchLiveCover(trip, attempt + 1);
+    }
+  }, delay);
 }
 
 function startLiveTrip() {
@@ -3680,6 +3725,7 @@ async function hydrateLiveExplore() {
         t.metadata?.coverStatus === "ready" && t.metadata?.coverImageUrl
           ? t.metadata.coverImageUrl
           : (t.metadata?.coverImageUrl || "");
+      if (/madrid-wedding-cover|madrid-group/i.test(TRIP.coverUrl)) TRIP.coverUrl = "";
       TRIP.dateLabel = "Dates TBD";
       if (t.startDate && t.endDate) {
         rebuildLiveDateWindows(t.startDate, t.endDate);
@@ -3899,7 +3945,7 @@ function embeddedLiveSlug() {
 function liveCoverUrl(cover, destination) {
   if (typeof cover === "string" && cover && !/og-image|travis-body|\.svg$/.test(cover)) return cover;
   const dest = String(destination || "");
-  if (/madrid|toledo|viñuelas|vinuelas/i.test(dest)) return "/images/trips/madrid-wedding-cover.jpg";
+  if (/madrid|toledo|viñuelas|vinuelas/i.test(dest)) return "/images/trips/destination-madrid.jpg";
   if (/tulum|cancun|cancún|mexico|cabo|riviera maya|playa del carmen|cozumel|lisbon|lisboa|portugal|ibiza|mallorca|rio|brazil|brasil/i.test(dest)) {
     return "/images/trips/destination-coast.jpg";
   }
@@ -8375,7 +8421,58 @@ function renderFlights() {
       </div>
     </div>`;
 
-  wrap.innerHTML = flightPlanHtml() + flexNote + dateSavingsHtml() + list.map(({ f, t }) => {
+  const legGroups = [];
+  if (list.some(x => x.f.flightLeg)) {
+    const seenCards = new Set();
+    const byLeg = new Map();
+    for (const x of list) {
+      const lg = x.f.flightLeg;
+      const key = lg ? `${lg.index}:${lg.date}:${x.f.id}` : String(x.f.id);
+      if (seenCards.has(key)) continue;
+      seenCards.add(key);
+      const gi = lg ? lg.index : 99;
+      if (!byLeg.has(gi)) byLeg.set(gi, { leg: lg || null, rows: [] });
+      byLeg.get(gi).rows.push(x);
+    }
+    for (const gi of [...byLeg.keys()].sort((a, b) => a - b)) legGroups.push(byLeg.get(gi));
+  }
+  const hubs = [...new Set(list.map(x => x.f.departureHub).filter(Boolean))];
+  let hubHtml = "";
+  let hubCards = null;
+  if (hubs.length > 1) {
+    if (state.fltHub && !hubs.includes(state.fltHub)) state.fltHub = null;
+    const activeHub = state.fltHub || null;
+    hubHtml = `<div class="city-bar flight-hub-bar" role="group" aria-label="Departure cities"><button type="button" class="cat-pill ${activeHub ? "" : "active"}" data-hub-pick="">All</button>${hubs.map((h, i) => `<button type="button" class="cat-pill ${activeHub === h ? "active" : ""}" data-hub-pick="${esc(h)}"><i class="city-dot city-c${i % 5}"></i>${esc(h)}</button>`).join("")}</div>`;
+    const shown = activeHub ? hubs.filter(h => h === activeHub) : hubs;
+    hubCards = shown.map(h => {
+      const rows = list.filter(x => x.f.departureHub === h);
+      const legs = [];
+      if (rows.some(x => x.f.flightLeg)) {
+        const byLeg = new Map();
+        for (const x of rows) {
+          const gi = x.f.flightLeg ? x.f.flightLeg.index : 99;
+          if (!byLeg.has(gi)) byLeg.set(gi, { leg: x.f.flightLeg || null, rows: [] });
+          byLeg.get(gi).rows.push(x);
+        }
+        for (const gi of [...byLeg.keys()].sort((a, b) => a - b)) legs.push(byLeg.get(gi));
+      }
+      const body = legs.length
+        ? legs.map(g => `<div class="route-legs-title flight-leg-title">${g.leg ? `${g.leg.index + 1}. ${esc(g.leg.origin)} → ${esc(g.leg.destination)}` : "Other flights"}</div>` + g.rows.map(x => flightCardHtml(x)).join("")).join("")
+        : rows.map(x => flightCardHtml(x)).join("");
+      return `<div class="route-legs-title flight-leg-title flight-hub-title">From ${esc(h)}</div>` + body;
+    }).join("");
+    const rest = list.filter(x => !x.f.departureHub);
+    if (!activeHub && rest.length) hubCards += rest.map(x => flightCardHtml(x)).join("");
+  }
+  const cardsHtml = hubCards != null ? hubCards : legGroups.length
+    ? legGroups.map(g => `<div class="route-legs-title flight-leg-title">${g.leg ? `${g.leg.index + 1}. ${esc(g.leg.origin)} → ${esc(g.leg.destination)}` : "Other flights"}</div>` + g.rows.map(x => flightCardHtml(x)).join("")).join("")
+    : list.map(x => flightCardHtml(x)).join("");
+  wrap.innerHTML = flightPlanHtml() + hubHtml + flexNote + dateSavingsHtml() + cardsHtml;
+  wrap.querySelectorAll("[data-hub-pick]").forEach(b => b.addEventListener("click", () => { state.fltHub = b.dataset.hubPick || null; renderFlights(); }));
+  finishFlightsRender(wrap);
+}
+
+function flightCardHtml({ f, t }) {
     const myVote = state.profileId ? state.votes[state.profileId]?.[f.id]?.vote : null;
     const status = f.weddingClash
       ? '<span class="f-status clash">Timing conflict</span>'
@@ -8429,8 +8526,9 @@ function renderFlights() {
         </div>
       </article>
     `;
-  }).join("");
+}
 
+function finishFlightsRender(wrap) {
   wireDatesFlexNote(wrap);
   wireVotes(wrap, "data-fvote");
   warmVisiblePlanImages();
@@ -12317,7 +12415,10 @@ function applyTripChrome() {
   const posterEl = document.getElementById("splashStagePoster");
   if (posterEl) {
     if (!hasVideo && splashCfg.poster) {
-      posterEl.setAttribute("src", splashCfg.poster);
+      posterEl.fetchPriority = "high";
+      if (posterEl.getAttribute("src") !== splashCfg.poster) {
+        posterEl.setAttribute("src", splashCfg.poster);
+      }
       posterEl.style.display = "";
     } else {
       posterEl.removeAttribute("src");
@@ -12382,7 +12483,54 @@ function playSplash() {
   });
   // Returning users: trip splash covers hydrate (picker stays hidden). First visit: longer beat.
   const wait = needsProfile ? (reduced ? 900 : 2800) : (reduced ? 500 : 1100);
-  setTimeout(close, wait);
+  // The workspace rewrites its URL during hydration, so use the hydrated trip.
+  if (!live.enabled) {
+    setTimeout(close, wait);
+    return;
+  }
+
+  // Give the destination image its full viewing time only after it has loaded.
+  // The user can still dismiss the splash at any point.
+  const startedAt = Date.now();
+  const maxWait = 15000;
+  const visibleFor = reduced ? 900 : 2200;
+  let loadedSrc = "";
+  let displayedAt = 0;
+  let failedSrc = "";
+  const poster = document.getElementById("splashStagePoster");
+  const onError = () => { failedSrc = poster?.getAttribute("src") || ""; };
+  poster?.addEventListener("error", onError);
+
+  const tick = () => {
+    if (closed) {
+      poster?.removeEventListener("error", onError);
+      return;
+    }
+    const now = Date.now();
+    const src = TRIP.splash?.poster || "";
+    if (src && poster && poster.getAttribute("src") === src) {
+      if (poster.complete && poster.naturalWidth > 0) {
+        if (loadedSrc !== src) {
+          loadedSrc = src;
+          displayedAt = now;
+        }
+      } else if (poster.complete && !poster.naturalWidth) {
+        failedSrc = src;
+      }
+    }
+    const waitingForGenerated = liveCoverPending && src.startsWith("/");
+    if (loadedSrc && loadedSrc === src && !waitingForGenerated) {
+      if (now - displayedAt >= Math.max(wait, visibleFor)) return close();
+    } else if (src && failedSrc === src) {
+      if (now - startedAt >= wait) return close();
+    } else if (!src && !liveCoverPending) {
+      if (now - startedAt >= wait) return close();
+    } else if (now - startedAt >= maxWait) {
+      return close();
+    }
+    setTimeout(tick, 100);
+  };
+  tick();
 }
 
 /* ---------------- Share Trip ---------------- */
@@ -13602,6 +13750,9 @@ function openFlightSheet(flightId) {
         : leg("Outbound", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub) + (f.oneWay ? "" : leg("Return", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub))}
       ${f.clashNote || f.clashReason ? `<div class="sheet-sec"><div class="muted">${esc(f.clashNote || f.clashReason)}</div></div>` : ""}
       ${flightFareSection(f)}
+      ${f.splitBooking && Array.isArray(f.splitBooking.parties) && f.splitBooking.parties.length > 1
+        ? `<div class="sheet-sec"><h4>Booked as ${f.splitBooking.parties.length} tickets</h4>${f.splitBooking.parties.map(p => `<div class="fare-row"><span class="fare-k">${esc(p.label)} · ${esc(p.passengers)} travelers</span><span class="fare-v">${fmt(p.amount)}</span></div>`).join("")}</div>`
+        : ""}
       ${commentsBlock(f.id, t)}
     </div>
     ${sheetFootHtml(f.id, sheetFootCtaFlight(f))}

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { AreaGuideWithPhotos } from "@/lib/ai/area-guide";
+import { properCityName } from "@/lib/ai/multi-city";
 
 type Props = {
   guide: AreaGuideWithPhotos;
@@ -110,7 +111,7 @@ export function AreaGuideCard({
       <div className="space-y-3 px-3 pb-3 pt-3 sm:px-4">
         <div>
           <p className="font-display text-[17px] font-bold tracking-tight text-[#073B30] dark:text-[#F6F5EF]">
-            {guide.city}
+            {properCityName(guide.city)}
           </p>
           <p className="mt-1 text-[13px] font-medium leading-snug text-[#073B30]/72 dark:text-[#F6F5EF]/72">
             {guide.overview}

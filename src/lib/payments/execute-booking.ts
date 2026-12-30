@@ -20,7 +20,11 @@ import {
   refreshFlightOffer,
   type DuffelOrderPassenger,
 } from "@/lib/providers/duffel";
-import { bookStayOffer } from "@/lib/providers/nuitee";
+import { ProviderHttpError } from "@/lib/providers/http";
+import {
+  bookStayOffer,
+  findNuiteeBookingByClientReference,
+} from "@/lib/providers/nuitee";
 import { findTripMembership } from "@/lib/trips/access";
 import type Stripe from "stripe";
 
@@ -250,7 +254,116 @@ async function ensureAuthorizedHold(
   return { booking, paymentIntent };
 }
 
+type SplitPartyRecord = { offerId: string; passengers: number; amountCents: number };
+type SplitOrderRecord = { party: number; orderId: string; bookingReference: string | null; amountCents: number };
+
+function splitPartiesFromMeta(meta: Record<string, unknown>): SplitPartyRecord[] {
+  const raw = Array.isArray(meta.splitParties) ? meta.splitParties : [];
+  return raw.flatMap((row) => {
+    const r = asRecord(row);
+    const offerId = typeof r.offerId === "string" ? r.offerId : "";
+    const passengers = typeof r.passengers === "number" ? r.passengers : 0;
+    const amountCents = typeof r.amountCents === "number" ? r.amountCents : 0;
+    return offerId && passengers > 0 && amountCents > 0 ? [{ offerId, passengers, amountCents }] : [];
+  });
+}
+
+function splitOrdersFromMeta(meta: Record<string, unknown>): SplitOrderRecord[] {
+  const raw = Array.isArray(meta.splitOrders) ? meta.splitOrders : [];
+  return raw.flatMap((row) => {
+    const r = asRecord(row);
+    return typeof r.party === "number" && typeof r.orderId === "string"
+      ? [{ party: r.party, orderId: r.orderId, bookingReference: typeof r.bookingReference === "string" ? r.bookingReference : null, amountCents: typeof r.amountCents === "number" ? r.amountCents : 0 }]
+      : [];
+  });
+}
+
+/**
+ * Groups over 9: one Duffel order per party, one after another, all on the matched flights.
+ * Progress is saved after each order so a retry never books a party twice.
+ * If a later party fails or its price changed, stop and report which parties are booked.
+ */
+async function executeDuffelSplit(
+  db: TravisDb,
+  booking: Booking,
+  travelers: ExecuteTraveler[],
+  idempotencyKey: string,
+  parties: SplitPartyRecord[],
+): Promise<{ providerOrderId: string; confirmationCode: string | null; pnr: string | null }> {
+  const done = splitOrdersFromMeta(asRecord(booking.metadataJson));
+  const needed = parties.reduce((n, p) => n + p.passengers, 0);
+  if (travelers.length < needed) {
+    throw new ExecuteBookingError("travelers_required", "This flight needs " + needed + " travelers");
+  }
+  let offset = 0;
+  for (const [i, party] of parties.entries()) {
+    const partyTravelers = travelers.slice(offset, offset + party.passengers);
+    offset += party.passengers;
+    if (done.some((d) => d.party === i)) continue;
+    const label = "Ticket " + (i + 1) + " of " + parties.length;
+    const report = (reason: string) => {
+      if (!done.length) return reason;
+      const booked = done.map((d) => "ticket " + (d.party + 1) + (d.bookingReference ? " (" + d.bookingReference + ")" : "")).join(", ");
+      const notBooked = parties.map((_, k) => k).filter((k) => !done.some((d) => d.party === k)).map((k) => "ticket " + (k + 1)).join(", ");
+      return reason + ". Booked so far: " + booked + ". Not booked: " + notBooked + ". The card hold is kept and nothing was charged yet; contact support to finish or cancel the booked tickets.";
+    };
+    try {
+      const offer = await refreshFlightOffer(party.offerId);
+      const cents = Math.round(Number(offer.totalAmount) * 100);
+      if (!Number.isFinite(cents) || cents <= 0 || cents > party.amountCents) {
+        throw new ExecuteBookingError(
+          "price_increased",
+          label + ": the live fare changed to " + offer.totalAmount + " " + (offer.totalCurrency || "") + ", which is higher than the approved price",
+          409,
+        );
+      }
+      if (offer.rawPassengerIds.length !== partyTravelers.length) {
+        throw new ExecuteBookingError("travelers_required", label + " needs " + offer.rawPassengerIds.length + " travelers");
+      }
+      const passengers: DuffelOrderPassenger[] = offer.rawPassengerIds.map((id, index) => {
+        const traveler = partyTravelers[index]!;
+        if (!traveler.bornOn || !/^\d{4}-\d{2}-\d{2}$/.test(traveler.bornOn)) {
+          throw new ExecuteBookingError("traveler_incomplete", "Traveler " + (offset - party.passengers + index + 1) + " needs a date of birth (YYYY-MM-DD)");
+        }
+        return {
+          id,
+          givenName: traveler.givenName,
+          familyName: traveler.familyName,
+          bornOn: traveler.bornOn,
+          gender: traveler.gender ?? "m",
+          title: traveler.title,
+          email: traveler.email,
+          phoneNumber: traveler.phone,
+        };
+      });
+      const order = await createDuffelOrder({
+        offerId: offer.id || party.offerId,
+        amount: offer.totalAmount,
+        currency: offer.totalCurrency,
+        passengers,
+        idempotencyKey: (idempotencyKey + ":party" + (i + 1)).slice(0, 200),
+        type: "instant",
+      });
+      done.push({ party: i, orderId: order.orderId, bookingReference: order.bookingReference ?? order.pnr ?? null, amountCents: cents });
+      await mergeBookingMetadata(db, booking, { splitOrders: [...done] });
+      booking.metadataJson = { ...asRecord(booking.metadataJson), splitOrders: [...done] };
+    } catch (error) {
+      if (!done.length) throw error;
+      const reason = error instanceof Error ? error.message : "Supplier booking failed";
+      throw new ExecuteBookingError("partial_split_booking", report(label + " could not be booked: " + reason), 502, false);
+    }
+  }
+  const ordered = [...done].sort((a, b) => a.party - b.party);
+  const refs = ordered.map((d) => d.bookingReference).filter((r): r is string => Boolean(r));
+  return {
+    providerOrderId: ordered[0]?.orderId ?? "",
+    confirmationCode: refs.length ? refs.join(", ") : null,
+    pnr: refs.length ? refs.join(", ") : null,
+  };
+}
+
 async function executeDuffel(
+  db: TravisDb,
   booking: Booking,
   travelers: ExecuteTraveler[],
   idempotencyKey: string,
@@ -265,6 +378,11 @@ async function executeDuffel(
     };
   }
 
+  const splitParties = splitPartiesFromMeta(meta);
+  if (splitParties.length > 1) {
+    return executeDuffelSplit(db, booking, travelers, idempotencyKey, splitParties);
+  }
+
   const offerId =
     metaString(meta, "duffelOfferId") ||
     (booking.providerOrderId?.startsWith("off_") ? booking.providerOrderId : null);
@@ -276,6 +394,29 @@ async function executeDuffel(
   }
 
   const offer = await refreshFlightOffer(offerId);
+  const refreshedAmountCents = Math.round(Number(offer.totalAmount) * 100);
+  const refreshedCurrency = (offer.totalCurrency || "").trim().toUpperCase();
+  const approvedCurrency = (booking.currency || "").trim().toUpperCase();
+  const approvedOfferCents =
+    typeof meta.offerAmountCents === "number" && Number.isFinite(meta.offerAmountCents)
+      ? meta.offerAmountCents
+      : typeof meta.platformFeeCents === "number" && Number.isFinite(meta.platformFeeCents)
+        ? Math.max(0, booking.amountCents - meta.platformFeeCents)
+        : booking.amountCents;
+
+  if (
+    !Number.isFinite(refreshedAmountCents) ||
+    refreshedAmountCents <= 0 ||
+    (approvedCurrency && refreshedCurrency && refreshedCurrency !== approvedCurrency) ||
+    refreshedAmountCents > approvedOfferCents
+  ) {
+    throw new ExecuteBookingError(
+      "price_increased",
+      `The live flight fare changed to ${offer.totalAmount} ${refreshedCurrency || approvedCurrency}, which is higher than the approved price. Please review and approve the new fare to book.`,
+      409,
+    );
+  }
+
   if (!offer.rawPassengerIds.length) {
     throw new ExecuteBookingError(
       "missing_passengers",
@@ -353,23 +494,56 @@ async function executeNuitee(
   }
 
   const primary = travelers[0]!;
-  const result = await bookStayOffer({
-    prebookId,
-    clientReference: booking.id,
-    holder: {
-      firstName: primary.givenName,
-      lastName: primary.familyName,
-      email: primary.email,
-      phone: primary.phone,
-    },
-    guests: travelers.map((traveler, index) => ({
-      occupancyNumber: index + 1,
-      firstName: traveler.givenName,
-      lastName: traveler.familyName,
-      email: traveler.email,
-      phone: traveler.phone,
-    })),
+  // Nuitee requires exactly one primary guest per room with a valid 1-based occupancyNumber.
+  const rawRoomCount =
+    typeof meta.roomCount === "number" && meta.roomCount >= 1
+      ? Math.round(meta.roomCount)
+      : Array.isArray(meta.occupancies) && meta.occupancies.length >= 1
+        ? meta.occupancies.length
+        : 1;
+  const guests = Array.from({ length: rawRoomCount }, (_, roomIndex) => {
+    const guest = travelers[roomIndex] ?? primary;
+    return {
+      occupancyNumber: roomIndex + 1,
+      firstName: guest.givenName,
+      lastName: guest.familyName,
+      email: guest.email,
+      phone: guest.phone,
+    };
   });
+
+  let result;
+  try {
+    result = await bookStayOffer({
+      prebookId,
+      clientReference: booking.id,
+      holder: {
+        firstName: primary.givenName,
+        lastName: primary.familyName,
+        email: primary.email,
+        phone: primary.phone,
+      },
+      guests,
+    });
+  } catch (error) {
+    const isTimeout =
+      (error instanceof ProviderHttpError && error.status === 504) ||
+      (error instanceof Error && /timed out|timeout|abort/i.test(error.message));
+    if (!isTimeout) throw error;
+
+    // A book timeout leaves the supplier outcome unknown: check by clientReference before releasing the hold.
+    const verified = await findNuiteeBookingByClientReference(booking.id).catch(() => null);
+    if (verified?.bookingId) {
+      result = verified;
+    } else {
+      throw new ExecuteBookingError(
+        "booking_pending",
+        "The hotel is still confirming your booking. Your card hold is kept active while we wait for confirmation.",
+        202,
+        false,
+      );
+    }
+  }
 
   return {
     providerOrderId: result.bookingId,
@@ -463,7 +637,7 @@ export async function executeBooking(
 
   try {
     if (booking.provider === "duffel" && booking.bookingType === "flight") {
-      const result = await executeDuffel(booking, travelers, idempotencyKey);
+      const result = await executeDuffel(db, booking, travelers, idempotencyKey);
       providerOrderId = result.providerOrderId;
       confirmationCode = result.confirmationCode;
       pnr = result.pnr;
@@ -480,6 +654,14 @@ export async function executeBooking(
     }
   } catch (error) {
     if (error instanceof ExecuteBookingError && error.released) throw error;
+    if (error instanceof ExecuteBookingError && error.code === "partial_split_booking") throw error;
+    if (error instanceof ExecuteBookingError && error.code === "booking_pending") {
+      await mergeBookingMetadata(db, booking, {
+        executionIdempotencyKey: idempotencyKey,
+        nuiteePendingConfirmationAt: new Date().toISOString(),
+      });
+      throw error;
+    }
     const reason =
       error instanceof ExecuteBookingError
         ? error.message

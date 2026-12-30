@@ -19,7 +19,7 @@ type SearchBody = {
     destination?: string;
     departureDate?: string;
   }>;
-  passengers?: Array<{ type?: string }>;
+  passengers?: Array<{ type?: string; age?: number }>;
   cabinClass?: string;
   maxConnections?: number;
 };
@@ -66,8 +66,24 @@ export async function POST(req: Request) {
   }
 
   const passengers = (body.passengers ?? [{ type: "adult" }])
-    .map((p) => ({ type: (p.type ?? "adult").trim() }))
-    .filter((p) => PAX.has(p.type)) as FlightSearchInput["passengers"];
+    .map((p) => {
+      const age =
+        typeof p.age === "number" && Number.isFinite(p.age) && p.age >= 0 && p.age <= 110
+          ? Math.round(p.age)
+          : undefined;
+      const type = typeof p.type === "string" && p.type.trim() ? p.type.trim() : undefined;
+      if (age !== undefined && age < 18) {
+        return { age };
+      }
+      if (type && PAX.has(type)) {
+        return { type: type as "adult" | "child" | "infant_without_seat", ...(age !== undefined ? { age } : {}) };
+      }
+      if (age !== undefined) {
+        return { type: "adult" as const, age };
+      }
+      return null;
+    })
+    .filter((p): p is NonNullable<typeof p> => p !== null);
 
   if (!passengers.length) {
     return providerBadRequest("At least one valid passenger type required");

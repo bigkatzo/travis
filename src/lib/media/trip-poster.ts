@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { isTravisAssetUrl } from "@/lib/media/storage";
 import { plannedTravelerCount, readTripCoverMeta } from "@/lib/media/trip-cover";
-import { coverForDestination, GENERATED_COVER_PRESETS } from "@/lib/trip-covers";
+import { coverForDestination, GENERATED_COVER_PRESETS, isMadridWeddingCover } from "@/lib/trip-covers";
 import {
   buildLiveTripPoster,
   resolveTripInvitePoster,
@@ -20,7 +20,7 @@ type TripRow = typeof schema.trips.$inferSelect;
 export function posterCoverFor(trip: Pick<TripRow, "destination" | "metadata">): string {
   const { coverImageUrl } = readTripCoverMeta(trip.metadata);
   if (isTravisAssetUrl(coverImageUrl)) return coverImageUrl;
-  if (coverImageUrl && GENERATED_COVER_PRESETS.includes(coverImageUrl)) return coverImageUrl;
+  if (coverImageUrl && GENERATED_COVER_PRESETS.includes(coverImageUrl) && !isMadridWeddingCover(coverImageUrl)) return coverImageUrl;
   return coverForDestination(trip.destination);
 }
 

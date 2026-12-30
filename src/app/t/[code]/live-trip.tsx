@@ -34,6 +34,7 @@ export function LiveTrip({ trip, tab }: { trip: ResolvedTripView; tab?: string |
     return (
       <PlanWorkspaceEmbed
         tripId={trip.slug}
+        coverImageUrl={trip.coverImageUrl}
         tab={tab}
         profileId={memberId}
         canEdit={canEdit}

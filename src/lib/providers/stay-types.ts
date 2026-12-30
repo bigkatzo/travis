@@ -15,6 +15,16 @@ export type StayCancelPolicy = {
   timezone: string | null;
 };
 
+export type StayPayableAtProperty = {
+  amount: number;
+  currency: string | null;
+  items: Array<{
+    amount: number;
+    currency: string | null;
+    description: string | null;
+  }>;
+};
+
 export type StayRate = {
   offerId: string | null;
   name: string | null;
@@ -22,6 +32,7 @@ export type StayRate = {
   boardType: string | null;
   totalAmount: number | null;
   currency: string | null;
+  payableAtProperty?: StayPayableAtProperty | null;
   cancellationPolicies: StayCancelPolicy;
 };
 

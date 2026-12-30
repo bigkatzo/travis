@@ -53,6 +53,7 @@ export function stayOptionToNormalized(stay: StayOption): NormalizedStayOption {
       boardType: rate.boardType,
       totalAmount: rate.totalAmount,
       currency: rate.currency,
+      ...(rate.payableAtProperty ? { payableAtProperty: rate.payableAtProperty } : {}),
       cancellationPolicies: {
         refundableTag: rate.cancellationPolicies.refundableTag,
         cancelTime: rate.cancellationPolicies.cancelTime,
@@ -102,6 +103,7 @@ export function nuiteeToStayOption(stay: NormalizedStayOption): StayOption {
       boardType: rate.boardType,
       totalAmount: rate.totalAmount,
       currency: rate.currency,
+      ...(rate.payableAtProperty ? { payableAtProperty: rate.payableAtProperty } : {}),
       cancellationPolicies: {
         refundableTag: rate.cancellationPolicies.refundableTag,
         cancelTime: rate.cancellationPolicies.cancelTime,

@@ -5,7 +5,9 @@
  */
 
 import type { FlightLeg } from "@/lib/ai/flight-intent";
+import { groupSearchHints, matchesDealbreaker, placeMatchesInterest, selectGroupSearches, type GroupPlaceSearch, type TripGroupProfile } from "@/lib/ai/trip-group";
 import { buildCityItinerary, cityName, isMultiCity, legsForStops, normalizeCityStops, returnsHome, type CityStop, type CityStopInput } from "@/lib/ai/multi-city";
+import { flexibleShifts, monthRangeFromText, routeLegsOfPlan, searchMultiCityLegFlights } from "@/lib/ai/multi-city-flights";
 import {
   buildCancellationAdvocacy,
   buildDateSavingsMatrix,
@@ -62,19 +64,24 @@ import {
   type NormalizedPlacePin,
 } from "@/lib/providers/maps";
 import {
+  inferGuestNationality,
   isNuiteeConfigured,
   listHotelCatalog,
   searchNuiteePlaces,
   searchStays,
   type NormalizedStayOption,
 } from "@/lib/providers/nuitee";
-import { searchAllStays, stayOptionToNormalized } from "@/lib/providers/stays";
+import { nuiteeToStayOption, searchAllStays, stayOptionToNormalized } from "@/lib/providers/stays";
 import { isTravalaConfigured } from "@/lib/providers/travala";
 import type { StayOption } from "@/lib/providers/stay-types";
 import type { ResolvedPlace } from "@/lib/ai/schemas";
 
 export type CuratedPlacePin = Omit<NormalizedPlacePin, "source"> & {
   discoveryTag?: DiscoveryTag;
+  /** Section chosen for a personalized activity or nightlife pick, such as a jazz club. */
+  exploreCategory?: "activity" | "food";
+  /** Generic traveler interest that led to this pick. */
+  matchedInterest?: string;
   editorialCue?: string;
   /** Exact editorial page URL when a real browse citation exists. */
   sourceUrl?: string;
@@ -574,6 +581,8 @@ export type OrchestratorRecommendations = {
   diningHandoffs: CuratedPickHandoff[];
   /** Set when production offers came from a nearby hub airport. */
   flightHubNote?: string | null;
+  /** Multi-city: one-way flights for every leg, each item tagged with its leg and its own date. */
+  legFlights?: Array<import("@/lib/trips/explore-persist").ExploreItemInsert>;
   /** Flights for alternative date pairs when dates are flexible, each item carrying its own dates. */
   dateOptionFlights?: Array<{ depart: string; ret: string; items: Array<import("@/lib/trips/explore-persist").ExploreItemInsert> }>;
   /** Per-city stays and places on a multi-city trip. */
@@ -887,8 +896,17 @@ export async function resolveBrowsedPlaces(input: {
         discoveryTier: "insider",
         preferChannel: links[0]?.channel,
       });
+      const interest = input.profile?.groupHints?.interests.find((i) =>
+        placeMatchesInterest({ name: hit.name, types: hit.types, note: place.note }, i));
+      const interestSearch = interest
+        ? input.profile?.groupHints?.searches?.find((x) => x.interest === interest)
+        : undefined;
       return {
         ...hit,
+        ...(interest ? {
+          matchedInterest: interest,
+          ...(interestSearch ? { exploreCategory: interestSearch.category === "food" ? "food" as const : "activity" as const } : {}),
+        } : {}),
         discoveryTag: "insider" as const,
         editorialCue: cue,
         sourceUrl,
@@ -946,8 +964,11 @@ export async function matchCuratedStayHotelIds(input: {
       limit: 200,
     });
 
+    const unmatchedStayNames = input.stayNames
+      .slice(0, 8)
+      .filter((name) => !catalog.some((h) => h.name && placesNameMatches(name, h.name)));
     const byNameLookups = await mapPoolOrch(
-      input.stayNames.slice(0, 8),
+      unmatchedStayNames,
       3,
       async (name) => {
         const batches: typeof catalog = [];
@@ -986,7 +1007,7 @@ export async function matchCuratedStayHotelIds(input: {
                 ...(await listHotelCatalog({
                   latitude: pin.lat,
                   longitude: pin.lng,
-                  radius: 600,
+                  radius: 1000,
                   limit: 20,
                 })),
               );
@@ -1152,7 +1173,23 @@ type MultiCityPlan = TripQueryPlan & {
   cityItinerary?: CityStop[];
 };
 
-type OrchestratorOptions = { hideTestInventory?: boolean; userRecommendations?: string[]; enableCurationBrowse?: boolean };
+type OrchestratorOptions = {
+  /** Private group context; never copied into the returned plan. */
+  groupProfile?: TripGroupProfile;
+  hideTestInventory?: boolean;
+  userRecommendations?: string[];
+  enableCurationBrowse?: boolean;
+  /** Multi-city: true when the traveler gave strict dates, so only the trip dates are searched. */
+  flightDatesStrict?: boolean;
+  /** Multi-city: traveler text that may name the month or range they want to travel in. */
+  flightDateText?: string;
+  /** Categories the traveler does not want; the matching provider calls are skipped. */
+  skipFlights?: boolean;
+  skipStays?: boolean;
+  skipActivities?: boolean;
+  /** Departure cities when travelers fly from different places. */
+  origins?: string[];
+};
 
 /**
  * Search a trip. Multi-city trips get one flight chain plus stays and
@@ -1185,7 +1222,70 @@ export async function runSearchOrchestrator(planInput: TripQueryPlan, options: O
   });
 
   const places = await Promise.all(itinerary.map((s) => resolveLocation(s.city, "flight_destination")));
-  const results = await Promise.all(itinerary.map((stop, i) => {
+  // Flights: every leg of the route, searched on its own, for the trip dates and shifted options when flexible.
+  const routeLegs = homeCity ? routeLegsOfPlan({ ...input, flightLegs: legs, cityStops: stops, cityItinerary: itinerary } as TripQueryPlan) : [];
+  const shifts = flexibleShifts({
+    start,
+    end,
+    strict: Boolean(options.flightDatesStrict),
+    range: monthRangeFromText(options.flightDateText || "", start),
+    pinned: (input.activities?.lockedAnchors || []).map((a) => String((a as { date?: string }).date || "")).filter(Boolean),
+  });
+  const mcOrigins = [...new Set((options.origins?.length ? options.origins : (input as MultiCityPlan & { origins?: string[] }).origins || []).map((o) => String(o || "").trim()).filter(Boolean))].slice(0, 4);
+  const legFlightsPromise = routeLegs.length >= 2 && !options.skipFlights
+    ? (mcOrigins.length > 1
+        ? Promise.all(
+            mcOrigins.map(async (hub) => {
+              // Hubs apply to the first leg (out from each departure city) and the last leg (home to each departure city).
+              const hubLegs = routeLegs.map((leg, i) => ({
+                ...leg,
+                ...(i === 0 ? { origin: hub } : {}),
+                ...(i === routeLegs.length - 1 && cityName(leg.destination).toLowerCase() === homeCity.toLowerCase() ? { destination: hub } : {}),
+              }));
+              const res = await searchMultiCityLegFlights({ plan: input, legs: hubLegs, shifts, hideTestInventory: options.hideTestInventory }).catch((err) => {
+                console.error("[travis/multi-city/flights]", hub, err);
+                return null;
+              });
+              if (!res) return null;
+              const lastIndex = routeLegs.length - 1;
+              const returnsToHub = cityName(routeLegs[lastIndex]!.destination).toLowerCase() === homeCity.toLowerCase();
+              const items = res.items
+                .filter((item) => {
+                  if (item.metadata.oneTicket) return true;
+                  const tag = item.metadata.flightLeg as { index?: number } | undefined;
+                  return tag?.index === 0 || (returnsToHub && tag?.index === lastIndex);
+                })
+                .map((item) => {
+                  const ui = (item.metadata.ui || {}) as Record<string, unknown>;
+                  const metadata: Record<string, unknown> = { ...item.metadata, departureHub: hub, ui: { ...ui, departureHub: hub } };
+                  return { ...item, metadata };
+                });
+              return { ...res, items };
+            }),
+          ).then((all) => {
+            const found = all.filter((r): r is NonNullable<typeof r> => Boolean(r));
+            if (!found.length) return null;
+            const base = found[0]!;
+            // Middle legs are the same for every hub: keep one copy.
+            const items = found.flatMap((r, ri) =>
+              r.items.filter((item) => {
+                if (ri === 0 || item.metadata.departureHub === undefined) return true;
+                const tag = item.metadata.flightLeg as { index?: number; date?: string } | undefined;
+                const isEnd = item.metadata.oneTicket || tag?.index === 0 || tag?.index === routeLegs.length - 1;
+                if (isEnd) return true;
+                return false;
+              }),
+            );
+            (input as MultiCityPlan & { origins?: string[] }).origins = mcOrigins;
+            return { ...base, items, status: found.flatMap((r) => r.status) };
+          })
+        : searchMultiCityLegFlights({ plan: input, legs: routeLegs, shifts, hideTestInventory: options.hideTestInventory }).catch((err) => {
+            console.error("[travis/multi-city/flights]", err);
+            return null;
+          }))
+    : Promise.resolve(null);
+  // Stagger multi-city searches (max 2 cities at a time) so the shared Nuitee limiter does not drop hotels.
+  const results = await mapPoolOrch(itinerary.map((stop, i) => ({ stop, i })), 2, async ({ stop, i }) => {
     const sub: MultiCityPlan = {
       ...structuredClone(input),
       destination: places[i]!,
@@ -1201,15 +1301,16 @@ export async function runSearchOrchestrator(planInput: TripQueryPlan, options: O
     return runSingleCitySearch(sub, {
       ...options,
       userRecommendations: i === 0 ? options.userRecommendations : [],
-      ...(i === 0 ? { flightWindow: window(start, end, nights) } : { skipFlights: true }),
+      skipFlights: true,
     }).catch((err) => {
       if (i === 0) throw err;
       console.error("[travis/multi-city]", stop.city, err);
       return null;
     });
-  }));
+  });
 
   const first = results[0]!;
+  const legFlights = await legFlightsPromise;
   const cities = results.flatMap((r, i) => r ? [{
     ...itinerary[i]!,
     plan: r.plan,
@@ -1232,6 +1333,7 @@ export async function runSearchOrchestrator(planInput: TripQueryPlan, options: O
     plan,
     recommendations: {
       ...first.recommendations,
+      ...(legFlights ? { legFlights: legFlights.items, flightLegsSearched: legFlights.legs, flightDateShifts: legFlights.shifts } : {}),
       cities,
       perPerson: {
         cheapestFlight: flight,
@@ -1239,14 +1341,41 @@ export async function runSearchOrchestrator(planInput: TripQueryPlan, options: O
         tripEstimate: flight != null || staySum ? (flight || 0) + staySum : null,
       },
     },
-    providerStatus: results.flatMap((r) => r?.providerStatus || []),
+    providerStatus: [
+      ...results.flatMap((r) => r?.providerStatus || []),
+      ...(legFlights?.status.map((s) => ({
+        status: (s.error ? "error" : "ok") as ProviderUnitStatus,
+        provider: "duffel",
+        datePairId: `leg${s.leg}-shift${s.shift}`,
+        results: s.offers,
+        fetchedAt: new Date().toISOString(),
+        ...(s.error ? { error: s.error } : {}),
+      })) ?? []),
+    ],
   };
+}
+
+
+const STAY_VIBE_WORDS = /\b(?:romantic|beachfront|beach front|boutique|rooftop|luxury|design|adults?[- ]only|spa|wellness|villa|resort|charming|stylish|trendy|quiet|secluded|historic|heritage|eco|glamping|hostel|apartment|aparthotel|family[- ]friendly|business|nightlife|party|infinity pool|oceanfront|ocean view|sea view|lake ?front|ski[- ]in|cabin|riad|ryokan|all[- ]inclusive|honeymoon)\b/i;
+
+/** Vibe or style text for Nuitee aiSearch, or null when the traveler gave no stay vibe. */
+export function stayVibeQuery(plan: TripQueryPlan, groupStays?: string): string | null {
+  const parts = [...(plan.vibe || []).map((v) => String(v).replace(/_/g, " ").trim()), ...(groupStays ? [groupStays] : [])]
+    .filter((v) => v && STAY_VIBE_WORDS.test(v));
+  const unique = [...new Set(parts.map((p) => p.toLowerCase()))];
+  if (!unique.length) return null;
+  const city = plan.destination.label || plan.destination.raw;
+  return (unique.slice(0, 3).join(", ") + " hotel in " + city).slice(0, 160);
 }
 
 async function runSingleCitySearch(
   planInput: TripQueryPlan,
   options: {
+    groupProfile?: TripGroupProfile;
     skipFlights?: boolean;
+    skipStays?: boolean;
+    skipActivities?: boolean;
+    origins?: string[];
     flightWindow?: TripQueryPlan["dates"];
     hideTestInventory?: boolean;
     userRecommendations?: string[];
@@ -1268,7 +1397,9 @@ async function runSingleCitySearch(
 
   const cityLabel = plan.destination.label || plan.destination.raw;
   const countryCode = plan.destination.countryCode ?? undefined;
+  const groupHints = groupSearchHints(options.groupProfile);
   const browseProfile: BrowseProfileHints = {
+    ...(groupHints ? { groupHints } : {}),
     vibe: plan.vibe || [],
     interests: plan.activities?.interests || [],
     neighborhoods: plan.stays?.neighborhoods || [],
@@ -1278,7 +1409,7 @@ async function runSingleCitySearch(
         : typeof plan.budget?.ceiling === "number" && plan.budget.ceiling <= 120
           ? "budget_af"
           : undefined,
-    occasion: (plan.vibe || []).find((v) =>
+    occasion: groupHints?.occasion || (plan.vibe || []).find((v) =>
       /wedding|birthday|bachelor|honeymoon|anniversary/i.test(v),
     ),
     rooming:
@@ -1292,7 +1423,7 @@ async function runSingleCitySearch(
   };
 
   // Start browse as early as possible (post-login only); overlaps flights/stays.
-  const browsePromise = enableBrowse
+  const browsePromise = enableBrowse && !options.skipActivities
     ? settledUnit("curation_browse", undefined, async () => {
         const archetype = inferArchetypeFromPlan(plan);
         const dietary = inferDietsFromPlan(plan);
@@ -1334,7 +1465,7 @@ async function runSingleCitySearch(
   let usedFlightDestination: string | null = destIata ?? null;
 
   const flightPlan = options.flightWindow ? { ...plan, dates: options.flightWindow } : plan;
-  const flightResults = await Promise.all(
+  let flightResults = await Promise.all(
     (options.skipFlights ? [] : flightPlan.dates.matrix).map((pair) =>
       settledUnit("duffel", pair.id, async () => {
         if (!isDuffelConfigured() || !originIata || destCandidates.length === 0) {
@@ -1370,10 +1501,45 @@ async function runSingleCitySearch(
           }
         }
         if (bestDestination) usedFlightDestination = bestDestination;
-        return best;
+        return best.map((o) => ({ ...o, departureHub: plan.origin.label || plan.origin.raw }));
       }),
     ),
   );
+
+  // Different departure cities: search each other hub to the same destination and dates, in parallel (max 4 hubs).
+  const planOrigins = (plan as TripQueryPlan & { origins?: string[] }).origins;
+  const hubNames = [...new Set((options.origins?.length ? options.origins : planOrigins || []).map((o) => String(o || "").trim()).filter(Boolean))].slice(0, 4);
+  if (!options.skipFlights && hubNames.length > 1 && destCandidates.length > 0 && isDuffelConfigured()) {
+    const primaryName = (plan.origin.label || plan.origin.raw || "").trim().toLowerCase();
+    const otherHubs = hubNames.filter((h) => h.toLowerCase() !== primaryName && h.toLowerCase() !== (plan.origin.raw || "").trim().toLowerCase());
+    const resolvedHubs = await Promise.all(otherHubs.map(async (name) => ({ name, iata: (await resolveLocation(name, "flight_origin").catch(() => null))?.duffel?.iataCode ?? null })));
+    const seenIata = new Set([originIata].filter(Boolean));
+    const hubs = resolvedHubs.filter((h) => h.iata && !seenIata.has(h.iata) && seenIata.add(h.iata));
+    const hubResults = await Promise.all(
+      hubs.flatMap((hub) =>
+        flightPlan.dates.matrix.map((pair) =>
+          settledUnit("duffel", pair.id, async () => {
+            const offers = await searchFlights({
+              slices: await buildFlightSlices({
+                plan: flightPlan,
+                originIata: hub.iata!,
+                destination: destCandidates[0]!,
+                depart: pair.depart,
+                ret: pair.return,
+              }),
+              passengers,
+              cabinClass: plan.flights.cabinClass,
+              maxConnections: plan.flights.maxConnections ?? undefined,
+            });
+            const filtered = options.hideTestInventory ? offers.filter((o) => !o.isTestInventory) : offers;
+            return filtered.map((o) => ({ ...o, departureHub: hub.name }));
+          }),
+        ),
+      ),
+    );
+    flightResults = [...flightResults, ...hubResults];
+    (plan as TripQueryPlan & { origins?: string[] }).origins = hubNames;
+  }
 
   // placeId alone returns live stays; sending lat/lng with placeId makes Nuitee
   // return 0 results. Only fall back to coords when placeId is absent.
@@ -1385,7 +1551,7 @@ async function runSingleCitySearch(
           longitude: plan.destination.nuitee?.longitude ?? undefined,
         };
 
-  const stayResults = await mapPool(
+  const stayResults = options.skipStays ? [] : await mapPool(
     plan.dates.matrix,
     NUITEE_DATE_CONCURRENCY,
     (pair) =>
@@ -1400,6 +1566,10 @@ async function runSingleCitySearch(
             checkin: pair.depart,
             checkout: pair.return,
             currency: plan.currency,
+            guestNationality: inferGuestNationality({
+              origin: plan.origin.raw,
+              currency: plan.currency,
+            }),
             occupancies: plan.party.rooms.map((r) => ({
               adults: r.adults,
               children: r.children,
@@ -1410,7 +1580,8 @@ async function runSingleCitySearch(
             latitude: stayCoords.latitude,
             longitude: stayCoords.longitude,
             location: plan.destination.label || plan.destination.raw,
-            limit: 20,
+            limit: 200,
+            ...(plan.stays.refundablePreference === "required" ? { refundableRatesOnly: true } : {}),
             roomMapping: true,
             providers: [
               ...(isNuiteeConfigured() ? (["nuitee"] as const) : []),
@@ -1423,6 +1594,7 @@ async function runSingleCitySearch(
   );
 
   const pinUnit = settledUnit("nuitee:min-rates", plan.dates.matrix[0]?.id, async () => {
+    if (options.skipStays) throw new Error("Stays skipped by the traveler");
     if (!isNuiteeConfigured() || !plan.dates.matrix[0]) {
       throw new Error("Nuitee map pins unavailable");
     }
@@ -1442,6 +1614,10 @@ async function runSingleCitySearch(
       longitude: stayCoords.longitude,
       minRatesOnly: true,
       limit: 30,
+      guestNationality: inferGuestNationality({
+        origin: plan.origin.raw,
+        currency: plan.currency,
+      }),
     });
   });
 
@@ -1451,6 +1627,7 @@ async function runSingleCitySearch(
   );
 
   const placesUnit = settledUnit("google_places", undefined, async () => {
+    if (options.skipActivities) throw new Error("Activities skipped by the traveler");
     if (!isGoogleMapsConfigured()) {
       throw new Error("Google Maps not configured");
     }
@@ -1469,12 +1646,47 @@ async function runSingleCitySearch(
       activityQueries[0],
       activityQueries[1],
     ].filter((q): q is CuratedQuery => Boolean(q));
+    if (groupHints?.food) {
+      selected[1] = { q: `${city} ${groupHints.food}`, tag: "insider", editorialCue: "dining shortlist" };
+    }
+    if (groupHints?.activities) {
+      const personalized: CuratedQuery = { q: `${city} ${groupHints.activities}`, tag: "insider", editorialCue: "trip interest" };
+      if (selected.length >= 4) selected[3] = personalized;
+      else selected.push(personalized);
+    }
+    const personalSearches = new Map<CuratedQuery, GroupPlaceSearch>();
+    const extraSearches = new Set<CuratedQuery>();
+    for (const search of selectGroupSearches(groupHints)) {
+      const q = city + " " + search.query;
+      let query = selected.find((existing) => existing && existing.q.toLowerCase() === q.toLowerCase());
+      if (!query) {
+        query = {
+          q,
+          tag: "insider",
+          editorialCue: search.category === "food" ? "dining shortlist" : "trip interest",
+        };
+        selected.push(query);
+        extraSearches.add(query);
+      }
+      personalSearches.set(query, search);
+    }
     const batches = await Promise.all(
       selected.map(async (query) => {
-        const places = await searchPlaces({ q: query.q });
-        return places.map((p) => ({ place: p, query }));
+        const personal = personalSearches.get(query);
+        const request = searchPlaces({ q: query.q });
+        // One extra personalized search failing should not erase the rest of the trip.
+        const places = extraSearches.has(query) ? await request.catch(() => []) : await request;
+        return (personal ? places.slice(0, 4) : places).map((p) => ({ place: p, query }));
       }),
     );
+    const personalizedById = new Map<string, GroupPlaceSearch>();
+    for (const batch of batches) {
+      for (const row of batch) {
+        const personal = personalSearches.get(row.query);
+        const id = row.place.placeId || row.place.name;
+        if (personal && id && !personalizedById.has(id)) personalizedById.set(id, personal);
+      }
+    }
     const seen = new Set<string>();
     const places: Array<{
       place: (typeof batches)[number][number]["place"];
@@ -1490,6 +1702,7 @@ async function runSingleCitySearch(
     }
     return places.map(({ place: p, query }) => {
       const tag = query.tag;
+      const personal = personalizedById.get(p.placeId || p.name);
       const cue = query.editorialCue || "dining shortlist";
       const links = getDiningBookingLinks(p.name, cityLabel, countryCode);
       const primaryLink = links[0];
@@ -1506,6 +1719,10 @@ async function runSingleCitySearch(
         tag === "iconic" ? "iconic" : "insider";
       return {
         ...p,
+        ...(personal ? {
+          matchedInterest: personal.interest,
+          exploreCategory: personal.category === "food" ? "food" as const : "activity" as const,
+        } : {}),
         discoveryTag: tag,
         editorialCue: cue,
         curatedFromBrowse: false,
@@ -1519,13 +1736,14 @@ async function runSingleCitySearch(
     }) as CuratedPlacePin[];
   });
 
-  const friendUnit = settledUnit("friend_recommendations", undefined, async () =>
-    resolveFriendRecommendations({
+  const friendUnit = settledUnit("friend_recommendations", undefined, async () => {
+    if (options.skipActivities) throw new Error("Activities skipped by the traveler");
+    return resolveFriendRecommendations({
       recommendations: friendRecNames,
       destination: cityLabel,
       country: countryCode,
-    }),
-  );
+    });
+  });
 
   const [pinResult, placesResult, friendResult, browseResult] = await Promise.all([
     pinUnit,
@@ -1538,10 +1756,12 @@ async function runSingleCitySearch(
     providerStatus.push(unit);
     if (unit.datePairId && unit.status === "ok") {
       const offers = unit.results as NormalizedFlightOffer[];
-      flightsByDate[unit.datePairId] = offers;
-      const prices = offers.map((o) => Number(o.totalAmount)).filter(Number.isFinite);
+      const prior = flightsByDate[unit.datePairId] || [];
+      const seenIds = new Set(prior.map((o) => o.id));
+      flightsByDate[unit.datePairId] = [...prior, ...offers.filter((o) => !seenIds.has(o.id))];
+      const prices = flightsByDate[unit.datePairId]!.map((o) => Number(o.totalAmount)).filter(Number.isFinite);
       flightTotals[unit.datePairId] = prices.length ? Math.min(...prices) : null;
-    } else if (unit.datePairId) {
+    } else if (unit.datePairId && !flightsByDate[unit.datePairId]) {
       flightsByDate[unit.datePairId] = [];
       flightTotals[unit.datePairId] = null;
     }
@@ -1572,6 +1792,52 @@ async function runSingleCitySearch(
       stayOptionsByDate[unit.datePairId] = [];
       staysByDate[unit.datePairId] = [];
       stayTotals[unit.datePairId] = null;
+    }
+  }
+
+  // Vibe or style stays: one extra Nuitee aiSearch scoped by city or country, merged and deduped.
+  const vibeQuery = options.skipStays ? null : stayVibeQuery(plan, groupHints?.stays);
+  const vibeAnchor = plan.dates.matrix.find((p) => p.isAnchor) ?? plan.dates.matrix[0];
+  const vibeCity = plan.destination.label || plan.destination.raw;
+  if (vibeQuery && vibeAnchor && isNuiteeConfigured() && (vibeCity || plan.destination.countryCode)) {
+    const vibeUnit = await settledUnit("nuitee:ai-search", vibeAnchor.id, async () =>
+      searchStays({
+        checkin: vibeAnchor.depart,
+        checkout: vibeAnchor.return,
+        currency: plan.currency,
+        guestNationality: inferGuestNationality({
+          origin: plan.origin.raw,
+          currency: plan.currency,
+        }),
+        occupancies: plan.party.rooms.map((r) => ({
+          adults: r.adults,
+          children: r.children,
+        })),
+        aiSearch: vibeQuery,
+        ...(vibeCity ? { cityName: vibeCity } : {}),
+        ...(plan.destination.countryCode ? { countryCode: plan.destination.countryCode } : {}),
+        limit: 50,
+        ...(plan.stays.refundablePreference === "required" ? { refundableRatesOnly: true } : {}),
+      }),
+    );
+    providerStatus.push(vibeUnit);
+    if (vibeUnit.status === "ok") {
+      let vibeStays = (vibeUnit.results as NormalizedStayOption[]).map(nuiteeToStayOption);
+      if (plan.stays.refundablePreference === "required") {
+        vibeStays = vibeStays.filter((st) => st.rates.some((r) => r.cancellationPolicies.refundableTag === "RFN"));
+      }
+      if (typeof plan.stays.minStars === "number") {
+        vibeStays = vibeStays.filter((st) => (st.starRating ?? 0) >= (plan.stays.minStars ?? 0));
+      }
+      const existingOptions = stayOptionsByDate[vibeAnchor.id] || [];
+      const seenHotels = new Set(existingOptions.map((st) => st.hotelId));
+      const added = vibeStays.filter((st) => st.hotelId && !seenHotels.has(st.hotelId));
+      if (added.length) {
+        stayOptionsByDate[vibeAnchor.id] = [...existingOptions, ...added];
+        const existingStays = staysByDate[vibeAnchor.id] || [];
+        const seenNorm = new Set(existingStays.map((st) => st.hotelId));
+        staysByDate[vibeAnchor.id] = [...existingStays, ...added.map(stayOptionToNormalized).filter((st) => !seenNorm.has(st.hotelId))];
+      }
     }
   }
 
@@ -1620,7 +1886,7 @@ async function runSingleCitySearch(
 
   // Map curated stay names onto Nuitee hotelIds and pull priced inventory.
   let curatedStayMatches: CuratedStayHotelMatch[] = [];
-  if (enableBrowse && browsedStayNames.length && isNuiteeConfigured()) {
+  if (enableBrowse && !options.skipStays && browsedStayNames.length && isNuiteeConfigured()) {
     curatedStayMatches = await matchCuratedStayHotelIds({
       stayNames: browsedStayNames,
       stayCitations,
@@ -1700,6 +1966,10 @@ async function runSingleCitySearch(
     plan,
     anchorStays,
   );
+  if (groupHints && !stayRankContext.stayStrategy) {
+    if (groupHints.occasion === "honeymoon" || groupHints.occasion === "anniversary") stayRankContext.stayStrategy = "quiet boutique suite";
+    else if (groupHints.stays?.startsWith("family")) stayRankContext.stayStrategy = "family connecting rooms";
+  }
   const stayBuckets = rankStayOptions(anchorStays, stayRankContext);
 
   const dateMatrix = buildDateSavingsMatrix({
@@ -1769,13 +2039,32 @@ async function runSingleCitySearch(
     }
   }
 
-  // Prefer friend picks, then real browsed citations, then engine Places.
+  // Prefer friend picks, then picks for these travelers, then browsed citations and engine Places.
   const seenPlaceKeys = new Set<string>();
   const places: CuratedPlacePin[] = [];
-  for (const pin of [...friendPicks, ...browsedPlaces, ...enginePlaces]) {
+  // Rotate between interests so one traveler's interest does not fill the top of the list.
+  const lanes = new Map<string, CuratedPlacePin[]>();
+  for (const pin of enginePlaces) {
+    if (!pin.matchedInterest) continue;
+    const lane = lanes.get(pin.matchedInterest) || [];
+    lane.push(pin);
+    lanes.set(pin.matchedInterest, lane);
+  }
+  const mixedPersonalized: CuratedPlacePin[] = [];
+  for (let i = 0; i < 4; i++) {
+    for (const lane of lanes.values()) if (lane[i]) mixedPersonalized.push(lane[i]!);
+  }
+  // Keep a browsed citation when the same personalized place was found there too.
+  const browsedByKey = new Map(browsedPlaces.map((p) => [(p.placeId || p.name || "").toLowerCase(), p] as const));
+  const firstPersonalized = mixedPersonalized.map((p) => {
+    const browsed = browsedByKey.get((p.placeId || p.name || "").toLowerCase());
+    return browsed ? { ...browsed, exploreCategory: p.exploreCategory, matchedInterest: p.matchedInterest } : p;
+  });
+  for (const pin of [...friendPicks, ...firstPersonalized, ...browsedPlaces, ...enginePlaces]) {
     const key = (pin.placeId || pin.name || "").toLowerCase();
     if (!key || seenPlaceKeys.has(key)) continue;
     seenPlaceKeys.add(key);
+    if (!friendPicks.includes(pin) && groupHints && matchesDealbreaker(pin, groupHints.dealbreakers)) continue;
     places.push(pin);
   }
 

@@ -45,7 +45,7 @@ export function buildLiveSplashConfig(input = {}) {
   const cover =
     typeof input.coverUrl === "string" &&
     input.coverUrl &&
-    !/madrid-group|destination-coast|og-image|travis-body|\.svg$/i.test(input.coverUrl)
+    !/madrid-group|madrid-wedding-cover|destination-coast|og-image|travis-body|\.svg$/i.test(input.coverUrl)
       ? input.coverUrl
       : "";
   const badgeBits = [location || (loading ? "Travis" : "Trip"), safeDate].filter(
@@ -79,7 +79,19 @@ export function splashConfigLeaksMadridDemo(splash) {
   ]
     .filter(Boolean)
     .join(" ");
-  return MADRID_LEAK.test(blob) || /madrid-group/i.test(blob);
+  return MADRID_LEAK.test(blob) || /madrid-group|madrid-wedding-cover/i.test(blob);
+}
+
+/** Covers that should be replaced by a generated image for this trip. */
+export function needsLiveCover(metadata = {}) {
+  const meta = metadata || {};
+  const url = meta.coverImageUrl || meta.cover_image_url || "";
+  const source = meta.coverSource || meta.cover_source || "";
+  if (source === "upload" && url) return false;
+  if (!url || typeof url !== "string") return true;
+  if (source === "curated_fallback" || source === "default") return true;
+  return url.startsWith("/images/") || url.startsWith("/plan/splash/") ||
+    /madrid-wedding-cover|madrid-group/i.test(url);
 }
 
 export function liveProfilesFromMembers(members) {

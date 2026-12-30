@@ -17,7 +17,11 @@ import {
   getSeatMaps,
   searchFlights,
 } from "@/lib/providers/duffel";
-import { getHotelDetails, searchStays } from "@/lib/providers/nuitee";
+import {
+  getHotelDetails,
+  inferGuestNationality,
+  searchStays,
+} from "@/lib/providers/nuitee";
 
 export const TRAVIS_ASSISTANT_SYSTEM = `You are Travis, the in-trip travel assistant.
 Follow docs/PROVIDER_PLAYBOOK.md:
@@ -124,33 +128,40 @@ export function createTravisTools() {
           checkout: IsoDate,
           rooms: z.array(RoomOccupancySchema).min(1),
           currency: CurrencyCode.default("USD"),
-          guestNationality: z.string().length(2).default("US"),
+          guestNationality: z.string().length(2).optional(),
           refundableOnly: z.boolean().default(false),
-          maxResults: z.number().int().min(1).max(50).default(20),
+          boardType: z.string().optional(),
+          starRating: z.array(z.number().int().min(1).max(5)).optional(),
+          minRating: z.number().min(0).max(10).optional(),
+          offset: z.number().int().min(0).optional(),
+          maxResults: z.number().int().min(1).max(200).default(20),
         })
         .refine((v) => v.placeId || (v.hotelIds && v.hotelIds.length > 0), {
           message: "placeId or hotelIds required",
         }),
       execute: async (input) => {
-        let stays = await searchStays({
+        const stays = await searchStays({
           checkin: input.checkin,
           checkout: input.checkout,
           currency: input.currency,
-          guestNationality: input.guestNationality,
+          guestNationality: inferGuestNationality({
+            nationality: input.guestNationality,
+            currency: input.currency,
+          }),
           placeId: input.placeId,
           hotelIds: input.hotelIds,
           occupancies: input.rooms.map((r) => ({
             adults: r.adults,
             children: r.children,
           })),
-          limit: input.maxResults,
+          limit: Math.max(input.maxResults, 200),
+          ...(input.offset ? { offset: input.offset } : {}),
+          ...(input.refundableOnly ? { refundableRatesOnly: true } : {}),
+          ...(input.boardType ? { boardType: input.boardType } : {}),
+          ...(input.starRating?.length ? { starRating: input.starRating } : {}),
+          ...(typeof input.minRating === "number" ? { minRating: input.minRating } : {}),
           roomMapping: true,
         });
-        if (input.refundableOnly) {
-          stays = stays.filter((s) =>
-            s.rates.some((r) => r.cancellationPolicies.refundableTag === "RFN"),
-          );
-        }
         return stays.slice(0, input.maxResults);
       },
     }),
@@ -193,6 +204,8 @@ export function createTravisTools() {
         hotelId: z.string().regex(/^lp/),
         checkin: IsoDate.optional(),
         checkout: IsoDate.optional(),
+        currency: CurrencyCode.default("USD"),
+        guestNationality: z.string().length(2).optional(),
         rooms: z.array(RoomOccupancySchema).optional(),
       }),
       execute: async (input) => {
@@ -203,6 +216,11 @@ export function createTravisTools() {
             hotelIds: [input.hotelId],
             checkin: input.checkin,
             checkout: input.checkout,
+            currency: input.currency,
+            guestNationality: inferGuestNationality({
+              nationality: input.guestNationality,
+              currency: input.currency,
+            }),
             occupancies: (input.rooms ?? [{ adults: 2, children: [] }]).map(
               (r) => ({
                 adults: r.adults,
@@ -210,6 +228,7 @@ export function createTravisTools() {
               }),
             ),
             roomMapping: true,
+            maxRatesPerHotel: 50,
             limit: 1,
           });
         }

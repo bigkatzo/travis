@@ -45,6 +45,21 @@
   </script>
   <title>Madrid · Travis</title>
   <meta name="description" content="Plan trips with friends. Vote on flights and stays, build a shared itinerary, and split travel expenses." />
+  <script>
+    (function () {
+      try {
+        var q = new URLSearchParams(location.search);
+        var cover = q.get("cover");
+        if (q.get("live") !== "1" || !q.get("trip") || !cover) return;
+        if (new URL(cover).protocol !== "https:") return;
+        if (/madrid-wedding-cover|madrid-group/i.test(cover)) return;
+        var img = new Image();
+        img.fetchPriority = "high";
+        img.src = cover;
+        window.__travisSplashPreload = img;
+      } catch (e) {}
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://thumb.wikimedia.org" />

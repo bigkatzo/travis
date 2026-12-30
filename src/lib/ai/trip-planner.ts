@@ -27,6 +27,7 @@ import {
 } from "@/lib/ai/schemas";
 import { buildTasteSlice } from "@/lib/ai/taste-engine";
 import { extractUserRecommendations } from "@/lib/ai/trip-profile";
+import { groupPromptBlock, type TripGroupProfile } from "@/lib/ai/trip-group";
 import type { NormalizedFlightOffer } from "@/lib/providers/duffel";
 import type { NormalizedStayOption } from "@/lib/providers/nuitee";
 
@@ -273,14 +274,19 @@ export function resolveFuzzyMonthRange(
 }
 
 /** Apply future-year guard to any draft-like date pair. */
+import { adjustProposedDates } from "@/lib/ai/date-proposal";
+
 export function guardDraftDates<
   T extends { anchorDepart: string; anchorReturn: string },
->(draft: T, today: string = todayUtcIso()): T {
-  const guarded = ensureFutureDateRange(
+>(draft: T, today: string = todayUtcIso(), message?: string): T {
+  const future = ensureFutureDateRange(
     draft.anchorDepart,
     draft.anchorReturn,
     today,
   );
+  // Proposed or default dates: keep them far enough ahead, and roll a yearless month forward.
+  const adjusted = message === undefined ? { ...future, changed: false } : adjustProposedDates(future.start, future.end, message, today);
+  const guarded = { start: adjusted.start, end: adjusted.end, bumped: future.bumped || adjusted.changed };
   if (!guarded.bumped) return draft;
   return {
     ...draft,
@@ -294,14 +300,15 @@ export function guardDraftDates<
  * "6 of us" / "Tulum with the friends" must stay friends, never "3 couples".
  */
 export function sanitizePartyAssumptions<
-  T extends { couples?: number; solos?: number; travelers?: number },
+  T extends { couples?: number; solos?: number; travelers?: number; childrenAges?: number[]; adults?: number },
 >(draft: T, message: string): T {
   const lower = message.toLowerCase();
+  const hasChildren = (draft.childrenAges?.length ?? 0) > 0;
   const explicitCouples =
     /\b\d+\s+couples?\b/.test(lower) ||
     /\bcouple\b/.test(lower) ||
     /\bhoneymoon\b|\banniversary\b|\bromantic\b/.test(lower);
-  if (explicitCouples) return draft;
+  if (explicitCouples || hasChildren) return draft;
   if ((draft.couples ?? 0) > 0) {
     const travelers =
       draft.travelers ??
@@ -467,20 +474,67 @@ export function buildRoomOccupancies(input: {
     rooms.push({ adults: 1, children: [], label: "shared" });
   }
 
+  const childrenAges = input.childrenAges ?? [];
   if (rooms.length === 0) {
-    const adults = input.adults ?? 2;
-    rooms.push({
-      adults: Math.min(6, Math.max(1, adults)),
-      children: input.childrenAges ?? [],
-      label: adults === 2 ? "couple" : adults === 1 ? "solo" : "family",
+    const adults = Math.max(1, input.adults ?? 2);
+    if (childrenAges.length > 0) {
+      const roomCount = Math.min(9, Math.max(1, Math.ceil(adults / 2)));
+      const baseAdults = Math.floor(adults / roomCount);
+      let extraAdults = adults % roomCount;
+      for (let i = 0; i < roomCount; i += 1) {
+        const roomAdults = Math.min(6, baseAdults + (extraAdults > 0 ? 1 : 0));
+        if (extraAdults > 0) extraAdults -= 1;
+        rooms.push({ adults: roomAdults, children: [], label: "family" });
+      }
+      childrenAges.forEach((age, idx) => {
+        rooms[idx % rooms.length]!.children.push(age);
+      });
+    } else if (adults <= 2) {
+      rooms.push({
+        adults,
+        children: [],
+        label: adults === 2 ? "couple" : "solo",
+      });
+    } else {
+      let rem = adults;
+      while (rem >= 2) {
+        rooms.push({ adults: 2, children: [], label: "shared" });
+        rem -= 2;
+      }
+      if (rem === 1) rooms.push({ adults: 1, children: [], label: "shared" });
+    }
+  } else if (childrenAges.length > 0) {
+    childrenAges.forEach((age, idx) => {
+      const target = rooms[idx % rooms.length]!;
+      rooms[idx % rooms.length] = {
+        ...target,
+        children: [...(target.children ?? []), age],
+        label: "family",
+      };
     });
-  } else if ((input.childrenAges ?? []).length > 0) {
-    const first = rooms[0]!;
-    rooms[0] = {
-      ...first,
-      children: [...(first.children ?? []), ...(input.childrenAges ?? [])],
-      label: "family",
-    };
+  }
+
+  // Nuitee / hotel suppliers cap occupancies at 9 rooms per request.
+  // For 10-30 attendee groups, consolidate excess rooms while preserving total adults.
+  const MAX_HOTEL_ROOMS = 9;
+  while (rooms.length > MAX_HOTEL_ROOMS) {
+    const last = rooms.pop()!;
+    const target = rooms.reduce((best, r) => (r.adults < best.adults ? r : best), rooms[0]!);
+    if (target.adults + last.adults <= 6) {
+      target.adults += last.adults;
+      if (last.children.length) target.children.push(...last.children);
+      if (target.label === "solo") target.label = "shared";
+    } else {
+      let rem = last.adults;
+      for (const r of rooms) {
+        const cap = 6 - r.adults;
+        if (cap <= 0 || rem <= 0) continue;
+        const add = Math.min(cap, rem);
+        r.adults += add;
+        rem -= add;
+      }
+      if (last.children.length) rooms[0]!.children.push(...last.children);
+    }
   }
 
   return rooms;
@@ -910,6 +964,18 @@ export function rankFlightOffers(
     );
   }
 
+  // Group identical flight itineraries by slices[].comparisonKey, keeping the cheapest fare per flight.
+  const byComparison = new Map<string, NormalizedFlightOffer>();
+  for (const offer of pool) {
+    const keys = offer.slices.map((s) => s.comparisonKey).filter(Boolean);
+    const compKey = keys.length === offer.slices.length && keys.length > 0 ? keys.join("|") : offer.id;
+    const prev = byComparison.get(compKey);
+    if (!prev || flightTotal(offer) < flightTotal(prev)) {
+      byComparison.set(compKey, offer);
+    }
+  }
+  pool = [...byComparison.values()];
+
   if (pool.length === 0) {
     return {
       best_overall: [],
@@ -1287,13 +1353,20 @@ export function draftToPartialPlan(
   const shared = draft.shared ?? 0;
   // Never default N travelers to N solo rooms when shared/couple mix is present.
   let solos = draft.solos ?? 0;
+  let sharedEffective = shared;
   if (couples === 0 && shared === 0 && solos === 0) {
-    solos = adults;
+    if (draft.childrenAges.length > 0) {
+      solos = 0;
+    } else if (adults > 9) {
+      sharedEffective = adults;
+    } else {
+      solos = adults;
+    }
   }
   const rooms = buildRoomOccupancies({
     couples,
     solos,
-    shared,
+    shared: sharedEffective,
     adults,
     childrenAges: draft.childrenAges,
     solosShareRooms: draft.solosShareRooms,
@@ -1378,7 +1451,7 @@ function webBlock(research: Array<{ topic: string; facts: string }>): string {
 
 export async function parseTripDraftFromChat(
   message: string,
-  options: { tier?: IntelligenceTier; today?: string } = {},
+  options: { tier?: IntelligenceTier; today?: string; groupProfile?: TripGroupProfile } = {},
 ): Promise<{
   draft: TripQueryDraft;
   model: string;
@@ -1405,7 +1478,8 @@ export async function parseTripDraftFromChat(
       system: buildPlanDraftSystemPrompt({
         taste,
         destination: destinationGuess,
-      }) + webBlock(web.research),
+      }) + webBlock(web.research) + groupPromptBlock(options.groupProfile) +
+      (options.groupProfile ? "\nPut short generic group and occasion terms (for example honeymoon, birthday, family) and the travelers' interests into vibe, without names, backstory or surprise details." : ""),
       prompt: message,
       tier,
       models: [...modelsForRole("planner")],
@@ -1421,7 +1495,7 @@ export async function parseTripDraftFromChat(
       throw new TripDraftIncompleteError(missing);
     }
     const draft = sanitizePartyAssumptions(
-      guardDraftDates(normalized, today),
+      guardDraftDates(normalized, today, message),
       message,
     );
     return {
@@ -1440,7 +1514,7 @@ export async function parseTripDraftFromChat(
     // Local / CI heuristic when gateway is unset or fails.
     // Never invent Madrid / Tel Aviv / demo dates when fields are missing.
     const draft = sanitizePartyAssumptions(
-      guardDraftDates(heuristicDraftFromMessage(message, { today }), today),
+      guardDraftDates(heuristicDraftFromMessage(message, { today }), today, message),
       message,
     );
     return {
@@ -1466,6 +1540,7 @@ export async function parsePlanPatchFromChat(input: {
   message: string;
   plan: TripQueryPlan;
   tier?: IntelligenceTier;
+  groupProfile?: TripGroupProfile;
 }): Promise<{
   patch: TripQueryPlanPatch;
   model: string;
@@ -1483,7 +1558,7 @@ export async function parsePlanPatchFromChat(input: {
   try {
     const result = await generateStructured({
       schema: TripQueryPlanPatchSchema,
-      system: PATCH_SYSTEM + webBlock(web.research),
+      system: PATCH_SYSTEM + webBlock(web.research) + groupPromptBlock(input.groupProfile),
       prompt: JSON.stringify({
         baseRevision: input.plan.revision,
         message: input.message,

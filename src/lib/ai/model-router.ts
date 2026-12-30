@@ -40,7 +40,7 @@ export const TRAVIS_MODEL_ROLES: Record<TravisModelRole, RoleModelChain> = {
     ],
     attemptTimeoutsMs: [5_000, 6_000, 6_000],
     timeoutMs: 5_000,
-    maxOutputTokens: 1024,
+    maxOutputTokens: 1536,
     description: "Cheap fast structured profile extraction",
   },
   voice: {

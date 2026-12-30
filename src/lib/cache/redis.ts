@@ -177,6 +177,8 @@ export async function cacheSet<T>(key: string, value: T, ttlSeconds: number): Pr
  * Read-through cache. Concurrent callers for the same key still each may miss
  * once; rate limiters on provider clients are the primary stampede guard.
  */
+const inFlightCache = new Map<string, Promise<unknown>>();
+
 export async function cacheGetOrSet<T>(
   key: string,
   ttlSeconds: number,
@@ -184,9 +186,17 @@ export async function cacheGetOrSet<T>(
 ): Promise<T> {
   const cached = await cacheGet<T>(key);
   if (cached !== null) return cached;
-  const value = await fetcher();
-  await cacheSet(key, value, ttlSeconds);
-  return value;
+  const existing = inFlightCache.get(key) as Promise<T> | undefined;
+  if (existing) return existing;
+  const pending = (async () => {
+    const value = await fetcher();
+    await cacheSet(key, value, ttlSeconds);
+    return value;
+  })().finally(() => {
+    inFlightCache.delete(key);
+  });
+  inFlightCache.set(key, pending);
+  return pending;
 }
 
 export type RateLimitOptions = {

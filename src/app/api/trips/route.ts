@@ -14,6 +14,7 @@ import { withRateLimit } from "@/lib/cache/redis";
 import {
   hasCachedAiCover,
   isTripCoverGenerationConfigured,
+  markTripCoverQueueFailed,
   maybeGenerateTripCoverInBackground,
   shouldGenerateTripCover,
 } from "@/lib/media/trip-cover";
@@ -251,8 +252,16 @@ export async function POST(request: NextRequest) {
             { name: `trip-cover-create:${ip}`, maxRequests: 10, windowMs: 60 * 60_000 },
             () => maybeGenerateTripCoverInBackground(requireDb(), result.trip),
           );
-        } catch {
-          /* rate limited: the trip keeps its curated cover */
+        } catch (error) {
+          console.warn("[travis/trip-cover] creation generation skipped", {
+            slug: result.trip.slug,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          try {
+            await markTripCoverQueueFailed(requireDb(), result.trip.id);
+          } catch (statusError) {
+            console.error("[travis/trip-cover] could not save skipped status", statusError);
+          }
         }
       });
     }

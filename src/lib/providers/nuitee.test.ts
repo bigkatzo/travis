@@ -293,3 +293,45 @@ describe("normalizeStayOption", () => {
     expect(stay.latitude).toBe(40.4168);
   });
 });
+
+
+import {
+  extractPayableAtProperty,
+  inferGuestNationality,
+  stayLocationParams,
+  staySearchCacheKey,
+} from "./nuitee";
+
+describe("Nuitee audit fixes", () => {
+  it("extracts taxesAndFees with included: false as payableAtProperty", () => {
+    const res = extractPayableAtProperty([
+      { included: true, amount: 30, currency: "USD", description: "VAT" },
+      { included: false, amount: 77.91, currency: "USD", description: "pay_at_property" },
+    ]);
+    expect(res?.amount).toBe(77.91);
+    expect(res?.currency).toBe("USD");
+    expect(res?.items).toHaveLength(1);
+  });
+
+  it("infers guest nationality from origin or currency instead of always US", () => {
+    expect(inferGuestNationality({ origin: "Mexico City", currency: "USD" })).toBe("MX");
+    expect(inferGuestNationality({ currency: "MXN" })).toBe("MX");
+    expect(inferGuestNationality({ nationality: "es", origin: "Mexico City" })).toBe("ES");
+    expect(inferGuestNationality({})).toBe("US");
+  });
+
+  it("includes nationality, offset, and filters in staySearchCacheKey", () => {
+    const k1 = staySearchCacheKey({ checkin: "2027-04-11", checkout: "2027-04-15", guestNationality: "MX", limit: 200 });
+    const k2 = staySearchCacheKey({ checkin: "2027-04-11", checkout: "2027-04-15", guestNationality: "US", limit: 200 });
+    const k3 = staySearchCacheKey({ checkin: "2027-04-11", checkout: "2027-04-15", guestNationality: "MX", limit: 200, offset: 200 });
+    const k4 = staySearchCacheKey({ checkin: "2027-04-11", checkout: "2027-04-15", guestNationality: "MX", limit: 200, refundableRatesOnly: true });
+    expect(k1).not.toBe(k2);
+    expect(k1).not.toBe(k3);
+    expect(k1).not.toBe(k4);
+  });
+
+  it("clamps radius to Nuitee minimum 1000m", () => {
+    const loc = stayLocationParams({ latitude: 1.35, longitude: 103.82, radius: 600 });
+    expect(loc.radius).toBe(1000);
+  });
+});

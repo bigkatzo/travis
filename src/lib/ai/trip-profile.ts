@@ -2,6 +2,10 @@
  * Structured trip profile built across multi-turn intake-chat.
  */
 
+import {
+  mergeGroupProfiles,
+  type TripGroupProfile,
+} from "@/lib/ai/trip-group";
 import type {
   DietaryProfile,
   DiscoveryStyle,
@@ -146,6 +150,10 @@ export type TripProfile = {
   travelerMix?: TravelerMix;
   /** Named guests with travelerType for Captain mapping + invite claim. */
   guestRoster?: GuestRosterEntry[];
+  /** Private: travelers, key people, individual interests and the group's backstory. */
+  groupProfile?: TripGroupProfile;
+  /** How many times Travis asked to get to know the group during intake. */
+  groupQuestions?: number;
   /** True when headcount is known but rooming preference is still open. */
   needsRoomingProbe?: boolean;
   origin?: string;
@@ -235,6 +243,9 @@ export type TripProfile = {
    * Chat stops asking about them; trip creation may still add them as suggestions.
    */
   skippedCategories?: Array<"flights" | "stays" | "activities">;
+  /** Persisted scope and willingness to share planning context. */
+  intakeScope?: import("@/lib/ai/engagement").IntakeScope;
+  engagement?: import("@/lib/ai/engagement").Engagement;
   /** Travis offered to build / move forward; the next confirmation closes intake. */
   buildOffered?: boolean;
   /** Flight shape: round trip (default), one-way, multi-city, or open-jaw. */
@@ -390,6 +401,10 @@ export function extractUserRecommendations(text: string): string[] {
       `\\b(?:day trip to|excursion to|must[- ]?do)\\s+${placeToken}`,
       "gi",
     ),
+    new RegExp(
+      `\\b(?:eat|dine|dinner|lunch|brunch|breakfast|book(?: a table)?|reservation) at\\s+([A-ZÀ-Ü][\\wÀ-ÿ'&.\-]*(?:\\s+(?!and\\b|or\\b|to\\b|for\\b|with\\b|on\\b|in\\b|at\\b|before\\b|after\\b)[A-ZÀ-Ü0-9][\\wÀ-ÿ'&.\-]*){0,4})`,
+      "gi",
+    ),
   ];
   const skip =
     /^(The|A|An|Our|My|This|That|Somewhere|Anywhere|Everywhere|Dinner|Lunch|Breakfast|Hotel|Flight|To|Try|Check|Visit|See)$/i;
@@ -534,6 +549,9 @@ export function mergeTripProfile(
     guestRoster: patch.guestRoster
       ? mergeGuestRoster(base.guestRoster || [], patch.guestRoster)
       : base.guestRoster,
+    ...((base.groupProfile || patch.groupProfile)
+      ? { groupProfile: mergeGroupProfiles(base.groupProfile, patch.groupProfile) }
+      : {}),
     needsRoomingProbe:
       typeof patch.needsRoomingProbe === "boolean"
         ? patch.needsRoomingProbe
@@ -686,9 +704,10 @@ function roomsFor(profile: TripProfile): {
       mix,
     };
   }
+  const childrenAges = profile.attendees.childrenAges || [];
   const count =
     profile.attendees.travelerCount ||
-    profile.attendees.adults ||
+    (profile.attendees.adults ? profile.attendees.adults + childrenAges.length : 0) ||
     0;
   if (count <= 0) {
     return {
@@ -709,6 +728,29 @@ function roomsFor(profile: TripProfile): {
       rooms: 1,
       assumedFriends: false,
       mix,
+    };
+  }
+  // Family with children/infants: group into family rooms rather than 1 room per child.
+  if (childrenAges.length > 0) {
+    const adults = Math.max(1, profile.attendees.adults || Math.max(1, count - childrenAges.length));
+    const familyRooms = Math.max(1, Math.ceil(adults / 2));
+    const infants = childrenAges.filter((a) => a < 2).length;
+    const kids = childrenAges.length - infants;
+    const parts = [`${adults} adult${adults === 1 ? "" : "s"}`];
+    if (kids > 0) parts.push(`${kids} kid${kids === 1 ? "" : "s"}`);
+    if (infants > 0) parts.push(`${infants} infant${infants === 1 ? "" : "s"}`);
+    return {
+      couples: 0,
+      solos: 0,
+      shared: 0,
+      rooms: familyRooms,
+      assumedFriends: false,
+      mix: {
+        ...emptyTravelerMix(),
+        travelerCount: adults + childrenAges.length,
+        summary: `${parts.join(", ")} · ${familyRooms} family room${familyRooms === 1 ? "" : "s"}`,
+        roomsLabel: familyRooms === 1 ? "1 family room" : `${familyRooms} family rooms`,
+      },
     };
   }
   // Friends / unspecified crew: never invent couples; rooming still open.
@@ -868,9 +910,18 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
   const dailyRhythm = profile.dailyRhythm
     ? String(profile.dailyRhythm).replace(/_/g, " ")
     : undefined;
-  const originLabel = profile.originFlexible && origin === "Origin TBD"
-    ? "Flexible departure"
-    : origin;
+  const allOrigins = (profile.origins || []).map((o) => o.trim()).filter(Boolean);
+  const originLabel =
+    allOrigins.length > 1
+      ? allOrigins.join(" / ")
+      : profile.originFlexible && origin === "Origin TBD"
+        ? "Flexible departure"
+        : origin;
+  const multiStops = (profile.cityStops || []).map((s) => s.city.trim()).filter(Boolean);
+  const routeChain =
+    multiStops.length >= 2
+      ? `${originLabel} → ${multiStops.join(" → ")}`
+      : `${originLabel} → ${destination}${oneWay ? " · one way" : ""}`;
 
   const summaryParts = [
     `${title}: ${originLabel} to ${destination}`,
@@ -896,7 +947,7 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
 
   return {
     title,
-    route: `${originLabel} → ${destination}${oneWay ? " · one way" : ""}`,
+    route: routeChain,
     datesLabel,
     flexibilityLabel,
     travelersLabel,
@@ -968,6 +1019,18 @@ export function tripBriefToSearchMessage(brief: TripBrief): string {
   if (brief.nights) bits.push(`${brief.nights} nights`);
   if (brief.flexibilityDays > 0) {
     bits.push(`give or take ${brief.flexibilityDays} day${brief.flexibilityDays > 1 ? "s" : ""}`);
+  } else if (brief.profile.dates.flexibility === "strict") {
+    bits.push("strict dates");
+  }
+  const multiOrigins = (brief.profile.origins || []).map((o) => o.trim()).filter(Boolean);
+  if (multiOrigins.length > 1) {
+    bits.push(`departing from ${multiOrigins.join(", ")}`);
+  }
+  const cityStops = (brief.profile.cityStops || []).filter((s) => s.city?.trim());
+  if (cityStops.length >= 2) {
+    bits.push(
+      `multi-city: ${cityStops.map((s) => (s.nights ? `${s.city} (${s.nights} nights)` : s.city)).join(" -> ")}`,
+    );
   }
   const mix = brief.profile.travelerMix;
   if (mix && (mix.couples > 0 || mix.solos > 0 || mix.shared > 0)) {
@@ -1006,10 +1069,27 @@ export function tripBriefToSearchMessage(brief: TripBrief): string {
   if (brief.profile.archetype) {
     bits.push(String(brief.profile.archetype).replace(/_/g, " "));
   }
+  const childrenAges = brief.profile.attendees.childrenAges || [];
+  if (childrenAges.length > 0) {
+    const adults =
+      brief.profile.attendees.adults ||
+      Math.max(1, brief.travelerCount - childrenAges.length);
+    bits.push(
+      `${adults} adult${adults === 1 ? "" : "s"}, ${childrenAges.length} child${childrenAges.length === 1 ? "" : "ren"} ages ${childrenAges.join(" and ")}`,
+    );
+  }
   if (brief.profile.dietary?.mixedGroup) {
-    bits.push("mixed dietary group");
+    const dp = brief.profile.dietary.profiles || [];
+    bits.push(dp.length ? `mixed dietary group (${dp.join(", ")})` : "mixed dietary group");
   } else if (brief.profile.dietary?.profiles?.length) {
     bits.push(brief.profile.dietary.profiles.join(" "));
+  }
+  if (brief.profile.dietary?.notes) {
+    bits.push(`dietary notes: ${brief.profile.dietary.notes}`);
+  }
+  const skipped = brief.profile.skippedCategories || [];
+  if (skipped.length > 0) {
+    bits.push(`skip ${skipped.join(" and ")}`);
   }
   if (brief.profile.discoveryStyle) {
     bits.push(`${brief.profile.discoveryStyle} discovery`);

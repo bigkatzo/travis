@@ -219,10 +219,20 @@ export async function generateAndCacheTripCover(
     detail?: string,
   ): Promise<GenerateTripCoverResult> => {
     try {
-      await updateCoverMetadata(db, trip.id, (current) => ({
-        patch: { coverStatus: hasCachedAiCover(current) ? "ready" : "failed" },
-        value: null,
-      }));
+      await updateCoverMetadata(db, trip.id, (current) => {
+        if (hasCachedAiCover(current)) {
+          return { patch: { coverStatus: "ready" as const }, value: null };
+        }
+        return {
+          patch: {
+            coverImageUrl: null,
+            coverSource: "default",
+            coverStatus: "failed" as const,
+            coverModel: null,
+          },
+          value: null,
+        };
+      });
     } catch {
       /* best-effort status update */
     }
@@ -272,37 +282,11 @@ export async function generateAndCacheTripCover(
 
     return { ok: true, cached: false, coverImageUrl, model: image.model, prompt };
   } catch (error) {
-    // Graceful fallback: keep the trip usable with a curated destination cover
-    // instead of leaving the client on a hard generation_failed 502.
-    try {
-      const { coverForDestination } = await import("@/lib/trip-covers");
-      const curated = coverForDestination(destination);
-      await updateCoverMetadata(db, trip.id, (current) => ({
-        patch: {
-          coverImageUrl: curated,
-          coverSource: "curated_fallback",
-          coverStatus: "ready",
-          coverPrompt: prompt,
-          coverModel: "curated-fallback",
-          coverGeneratedAt: new Date().toISOString(),
-        },
-        value: null,
-      }));
-      console.warn("[travis/trip-cover] AI generation failed; using curated cover", {
-        slug: trip.slug,
-        detail: sanitizeErrorMessage(error),
-        curated,
-      });
-      return {
-        ok: true,
-        cached: false,
-        coverImageUrl: curated,
-        model: "curated-fallback",
-        prompt,
-      };
-    } catch {
-      return fail("generation_failed", sanitizeErrorMessage(error));
-    }
+    console.warn("[travis/trip-cover] AI generation failed", {
+      slug: trip.slug,
+      detail: sanitizeErrorMessage(error),
+    });
+    return fail("generation_failed", sanitizeErrorMessage(error));
   }
 }
 
@@ -312,6 +296,14 @@ export function shouldGenerateTripCover(trip: TripRow): boolean {
     Boolean((trip.destination || "").trim()) &&
     !hasCachedAiCover((trip.metadata || {}) as Metadata)
   );
+}
+
+/** Leave a retryable state when creation could not schedule or run generation. */
+export async function markTripCoverQueueFailed(db: TravisDb, tripId: string): Promise<void> {
+  await updateCoverMetadata(db, tripId, (current) => {
+    if (hasCachedAiCover(current) || isLocked(current)) return { value: null };
+    return { patch: { coverStatus: "failed" }, value: null };
+  });
 }
 
 /**

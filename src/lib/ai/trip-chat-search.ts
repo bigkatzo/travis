@@ -1,3 +1,5 @@
+import { earliestProposedStart } from "@/lib/ai/date-proposal";
+import { groupSearchHints, matchesDealbreaker, type GroupPlaceSearch } from "@/lib/ai/trip-group";
 /**
  * On-demand searches for the in-trip Travis chat.
  * Each request is its own search inside the trip's fixed anchors (dates, destination).
@@ -10,12 +12,13 @@ import { rankFlightOffers, rankStayOptions } from "@/lib/ai/trip-planner";
 import type { TripProfile } from "@/lib/ai/trip-profile";
 import { TripQueryPlanSchema } from "@/lib/ai/schemas";
 import { searchDuffelPlaces, searchFlights } from "@/lib/providers/duffel";
-import { searchStays } from "@/lib/providers/nuitee";
+import { inferGuestNationality, searchStays } from "@/lib/providers/nuitee";
 import { getGoogleMapsApiKey, isGoogleMapsConfigured } from "@/lib/providers/env";
 import { providerFetch } from "@/lib/providers/http";
 import { placePhotoProxyUrl } from "@/lib/providers/place-photos";
 import { recommendationsToExploreItems } from "@/lib/trips/explore-persist";
 import { extractPlacesFromSearch } from "@/lib/browse/extract-places";
+import { flexibleShifts, monthRangeFromText, routeLegsOfTrip, searchMultiCityLegFlights, type FlightLegTag } from "@/lib/ai/multi-city-flights";
 import { searchWeb } from "@/lib/browse/research";
 
 type Db = ReturnType<typeof requireDb>;
@@ -127,6 +130,24 @@ export async function findPlaces(input: {
   const dietWord = /vegan/.test(diet) ? "vegan" : /vegetarian/.test(diet) ? "vegetarian" : /kosher/.test(diet) ? "kosher" : /halal/.test(diet) ? "halal" : /gluten/.test(diet) ? "gluten free" : "";
   if (dietWord && request.kind === "food" && !query.toLowerCase().includes(dietWord)) query = `${dietWord} ${query}`;
 
+  // Broad requests use what Travis learned about the travelers. Specific searches stay specific.
+  const groupHints = groupSearchHints(profile.groupProfile);
+  let personal: GroupPlaceSearch | undefined;
+  if (groupHints) {
+    const broad = query.toLowerCase().trim();
+    if (request.kind === "food" && /^(?:(?:best|good|some|local|a|an|great)\s+)*(?:restaurants?|dinner|lunch|food|places to eat|where to eat|dining)(?:\s+(?:places|spots|tonight|recommendations))?$/.test(broad)) {
+      personal = groupHints.searches.find((x) => x.category === "food");
+    } else if (/^(?:nightlife|night life|going out|night out)$/.test(broad)) {
+      personal = groupHints.searches.find((x) => x.category === "nightlife");
+    } else if (request.kind === "activity" && /^(?:(?:best|good|some|fun|great)\s+)*(?:activities|things to do|attractions|experiences|places to visit|sightseeing)$/.test(broad)) {
+      personal = groupHints.searches.find((x) => x.category === "activity") || groupHints.searches.find((x) => x.category === "nightlife");
+    }
+    if (personal) {
+      query = personal.query;
+      if (dietWord && request.kind === "food" && !query.toLowerCase().includes(dietWord)) query = dietWord + " " + query;
+    }
+  }
+
   let center: { lat: number; lng: number } | null = null;
   let near = input.destination;
   if (request.nearMe && input.here) {
@@ -171,6 +192,10 @@ export async function findPlaces(input: {
     const open = candidates.filter((p) => openState(p) !== false);
     if (open.length) candidates = open;
   }
+  if (personal && groupHints) {
+    candidates = candidates.filter((p) => !matchesDealbreaker(
+      { name: p.displayName?.text, types: p.types || [] }, groupHints.dealbreakers));
+  }
   const excluded = new Set((input.excludeNames || []).map((n) => n.trim().toLowerCase()));
   if (excluded.size) candidates = candidates.filter((p) => !excluded.has(String(p.displayName?.text || "").trim().toLowerCase()));
   candidates = candidates.slice(0, 4);
@@ -181,6 +206,7 @@ export async function findPlaces(input: {
     const extracted = await extractPlacesFromSearch({ hits: web.hits, destination: near, timeoutMs: 25_000 }).catch(() => ({ places: [], costMicrocents: 0 }));
     const wantFood = request.kind === "food";
     const picked = extracted.places
+      .filter((x) => !personal || !matchesDealbreaker(x, groupHints?.dealbreakers))
       .filter((x) => !excluded.has(String(x.name || "").trim().toLowerCase()))
       .filter((x) => x.name?.trim() && (wantFood ? /food|restaurant|cafe|bar|eat|drink|coffee/i.test(String(x.kind)) || !/hotel|stay|lodging/i.test(String(x.kind)) : !/hotel|lodging/i.test(String(x.kind))))
       .sort((a, b) => {
@@ -192,7 +218,9 @@ export async function findPlaces(input: {
     const existingWeb = await input.db.select().from(schema.exploreItems).where(eq(schema.exploreItems.tripId, input.tripId));
     const outWeb: FoundPlace[] = [];
     for (const x of picked) {
-      const kind: "food" | "activity" = wantFood || /food|restaurant|cafe|bar/i.test(String(x.kind)) ? "food" : "activity";
+      const kind: "food" | "activity" = personal
+        ? (personal.category === "food" ? "food" : "activity")
+        : wantFood || /food|restaurant|cafe|bar/i.test(String(x.kind)) ? "food" : "activity";
       const externalId = `web:${x.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
       let row = existingWeb.find((e) => e.externalId === externalId);
       const source = x.citations?.[0]?.sourceUrl || null;
@@ -225,7 +253,9 @@ export async function findPlaces(input: {
   const out: FoundPlace[] = [];
   for (const p of candidates) {
     const types = (p.types || []).join(" ").toLowerCase();
-    const kind: "food" | "activity" = /restaurant|cafe|coffee|bar|bakery|food|meal|dining|night_club|wine|brewery/.test(types) ? "food" : request.kind;
+    const kind: "food" | "activity" = personal
+      ? (personal.category === "food" ? "food" : "activity")
+      : /restaurant|cafe|coffee|bar|bakery|food|meal|dining|night_club|wine|brewery/.test(types) ? "food" : request.kind;
     let row = existing.find((e) => e.externalId === p.id && (e.category === "food" || e.category === "activity"));
     const photo = p.photos?.[0]?.name ? placePhotoProxyUrl(p.photos[0].name) : "";
     if (!row) {
@@ -329,6 +359,17 @@ async function replaceCategory(db: Db, tripId: string, memberId: string, categor
   }))).returning();
 }
 
+function passengersFromPlan(plan: NonNullable<ReturnType<typeof planOf>>) {
+  return [
+    ...Array.from({ length: Math.max(1, plan.party.adults) }, () => ({ type: "adult" as const })),
+    ...(plan.party.childrenAges || []).map((age) => ({ age })),
+  ];
+}
+
+function exclusionsOf(meta: Record<string, unknown>, explicit?: SearchExclusions): SearchExclusions | undefined {
+  return explicit ?? (meta.exclusions as SearchExclusions | undefined);
+}
+
 export async function searchTripFlights(input: {
   db: Db;
   tripId: string;
@@ -336,10 +377,48 @@ export async function searchTripFlights(input: {
   meta: Record<string, unknown>;
   profile: TripProfile;
   replace: boolean;
-}): Promise<{ flights: FoundFlight[]; problem: string | null; origin: string | null; destination: string | null }> {
+  /** Add new flights to Explore without removing existing ones (suggestions from any traveler). */
+  append?: boolean;
+  exclusions?: SearchExclusions;
+}): Promise<{ flights: FoundFlight[]; problem: string | null; providerError?: string | null; origin: string | null; destination: string | null }> {
   const plan = planOf(input.meta);
   const originName = input.profile.origin || plan?.origin.raw || "";
   if (!plan) return { flights: [], problem: "trip plan missing", origin: originName, destination: null };
+  const ex = exclusionsOf(input.meta, input.exclusions);
+  const maxConnections = ex?.noLayovers ? 0 : plan.flights.maxConnections ?? undefined;
+
+  let multiError: string | null = null;
+  const multi = await multiCityChatFlights({
+    ...input,
+    shifts: [0],
+    strict: datesAreStrict(input.profile),
+    maxConnections,
+  }).catch((err) => {
+    multiError = err instanceof Error ? err.message : String(err);
+    return null;
+  });
+  if (multiError) {
+    return {
+      flights: [],
+      problem: "Could not connect to the flight provider right now.",
+      providerError: multiError,
+      origin: originName || null,
+      destination: null,
+    };
+  }
+  if (multi) {
+    const flights = legFoundFlights(multi.items).flights;
+    if (!flights.length && multi.providerError) {
+      return {
+        flights: [],
+        problem: "Could not connect to the flight provider right now.",
+        providerError: multi.providerError,
+        origin: originName || null,
+        destination: null,
+      };
+    }
+    return { flights, problem: flights.length ? null : "no flights found", origin: originName || null, destination: null };
+  }
   if (!originName || /^flexible/i.test(originName)) return { flights: [], problem: "origin unknown", origin: null, destination: null };
   const origin = await airportFor(originName);
   const destination = await destinationAirport(plan, input.profile);
@@ -347,15 +426,28 @@ export async function searchTripFlights(input: {
   const depart = plan.dates.anchorDepart;
   const ret = plan.dates.anchorReturn;
   const oneWay = input.profile.flightType === "one_way";
+  let flightErr: string | null = null;
   const offers = await searchFlights({
     slices: [
       { origin, destination, departureDate: depart },
       ...(oneWay ? [] : [{ origin: destination, destination: origin, departureDate: ret }]),
     ],
-    passengers: Array.from({ length: Math.max(1, plan.party.adults) }, () => ({ type: "adult" as const })),
+    passengers: passengersFromPlan(plan),
     cabinClass: plan.flights.cabinClass,
-  }).catch(() => null);
-  if (!offers) return { flights: [], problem: "flight search failed", origin: originName, destination };
+    ...(typeof maxConnections === "number" ? { maxConnections } : {}),
+  }).catch((err) => {
+    flightErr = err instanceof Error ? err.message : String(err);
+    return null;
+  });
+  if (!offers) {
+    return {
+      flights: [],
+      problem: "Could not connect to the flight provider right now.",
+      providerError: flightErr ?? "flight search failed",
+      origin: originName,
+      destination,
+    };
+  }
   const ranked = rankFlightOffers(offers, { hideTestInventory: process.env.NODE_ENV === "production" });
   const nextPlan = { ...plan, origin: { ...plan.origin, raw: originName, duffel: { iataCode: origin, type: "city" as const, airportCodes: [origin] } } };
   const items = recommendationsToExploreItems({
@@ -365,6 +457,18 @@ export async function searchTripFlights(input: {
     advocacyHighlights: [],
   }).filter((i) => i.category === "flight");
   if (input.replace && items.length) await replaceCategory(input.db, input.tripId, input.memberId, "flight", items);
+  else if (input.append && items.length) {
+    const existing = await input.db.select().from(schema.exploreItems).where(and(eq(schema.exploreItems.tripId, input.tripId), eq(schema.exploreItems.category, "flight")));
+    const have = new Set(existing.map((e) => e.externalId));
+    const fresh = items.filter((i) => !have.has(i.externalId ?? null));
+    if (fresh.length) {
+      await input.db.insert(schema.exploreItems).values(fresh.map((item) => ({
+        tripId: input.tripId, category: item.category, provider: item.provider ?? null, externalId: item.externalId ?? null, title: item.title,
+        priceMinor: item.priceMinor ?? null, currency: item.currency ?? null, cancellationPolicy: item.cancellationPolicy ?? null, location: item.location ?? null,
+        metadata: item.metadata || {}, createdByMemberId: input.memberId,
+      })));
+    }
+  }
   const flights: FoundFlight[] = items.slice(0, 3).map((i) => {
     const ui = (i.metadata.ui || {}) as Record<string, unknown>;
     return {
@@ -398,14 +502,26 @@ export async function searchTripStays(input: {
   const where = area ? `${area}, ${plan.destination.raw}` : plan.destination.raw;
   const geo = area ? await resolveLocation(where, "stay_destination").catch(() => null) : null;
   const placeId = geo?.nuitee?.placeId || plan.destination.nuitee?.placeId;
+  const existing = input.append
+    ? await input.db.select().from(schema.exploreItems).where(and(eq(schema.exploreItems.tripId, input.tripId), eq(schema.exploreItems.category, "stay")))
+    : [];
+  const offset = input.append ? existing.length : 0;
+  const guestNationality = inferGuestNationality({
+    origin: input.profile.origin || plan.origin.raw,
+    currency: plan.currency,
+  });
+  const refundableRatesOnly = plan.stays.refundablePreference === "required";
   const stays = await searchStays({
     checkin: plan.dates.anchorDepart,
     checkout: plan.dates.anchorReturn,
     currency: plan.currency,
+    guestNationality,
     occupancies: plan.party.rooms.map((r) => ({ adults: r.adults, children: r.children })),
     ...(placeId ? { placeId } : { cityName: where }),
-    limit: 30,
-  }).catch(() => []);
+    limit: 200,
+    ...(offset > 0 ? { offset } : {}),
+    ...(refundableRatesOnly ? { refundableRatesOnly: true } : {}),
+  });
   if (!stays.length) return [];
   const ranked = rankStayOptions(stays);
   const items = recommendationsToExploreItems({
@@ -416,7 +532,6 @@ export async function searchTripStays(input: {
   }).filter((i) => i.category === "stay");
   let rows;
   if (input.append) {
-    const existing = await input.db.select().from(schema.exploreItems).where(and(eq(schema.exploreItems.tripId, input.tripId), eq(schema.exploreItems.category, "stay")));
     const have = new Set(existing.map((e) => e.externalId));
     const fresh = items.filter((i) => !have.has(i.externalId ?? null) && !(input.excludeNames || []).some((n) => n.toLowerCase() === i.title.toLowerCase())).slice(0, 3);
     rows = fresh.length ? await input.db.insert(schema.exploreItems).values(fresh.map((item) => ({
@@ -452,10 +567,19 @@ export function datesAreStrict(profile: TripProfile, extraText = ""): boolean {
   return false;
 }
 
-/** About 3 date pairs of the same length, shifted earlier and later, skipping ones already shown. */
-export function alternativeDatePairs(anchor: DatePairOption, exclude: string[], count = 3, includeAnchor = false, keepDates: string[] = []): DatePairOption[] {
+/** About 3 date pairs of the same length, spread across the range when known, skipping ones already shown. */
+export function alternativeDatePairs(
+  anchor: DatePairOption,
+  exclude: string[],
+  count = 3,
+  includeAnchor = false,
+  keepDates: string[] = [],
+  range?: { start: string; end: string } | null,
+): DatePairOption[] {
   const nights = Math.max(1, nightsBetween(anchor.depart, anchor.ret));
   const today = new Date().toISOString().slice(0, 10);
+  // Proposed alternatives stay at least about 10 days out, unless the trip itself starts sooner.
+  const floor = anchor.depart < earliestProposedStart(today) ? today : earliestProposedStart(today);
   const seen = new Set(exclude);
   const out: DatePairOption[] = [];
   if (includeAnchor && !seen.has(pairKey(anchor))) {
@@ -467,14 +591,54 @@ export function alternativeDatePairs(anchor: DatePairOption, exclude: string[], 
     .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
     .flatMap((d) => [d, `${anchor.depart.slice(0, 4)}-${d.slice(5)}`, `${anchor.ret.slice(0, 4)}-${d.slice(5)}`])
     .filter((d) => d >= anchor.depart && d <= anchor.ret);
-  for (let k = 1; out.length < count && k <= 10; k++) {
+
+  const isFeasible = (p: DatePairOption) => {
+    if (p.depart <= today || (p.depart < floor && p.depart !== anchor.depart) || seen.has(pairKey(p))) return false;
+    if (range && (p.depart < range.start || p.depart > range.end || p.ret > range.end)) return false;
+    if (!pinned.every((d) => d >= p.depart && d <= p.ret)) return false;
+    return true;
+  };
+
+  if (range) {
+    const startMs = Date.parse(`${anchor.depart}T00:00:00Z`);
+    const rangeStartMs = Date.parse(`${range.start}T00:00:00Z`);
+    const rangeEndMs = Date.parse(`${range.end}T00:00:00Z`);
+    const minShift = Math.max(-45, Math.floor((rangeStartMs - startMs) / DAY_MS));
+    const maxShift = Math.min(45, Math.ceil((rangeEndMs - startMs) / DAY_MS));
+    const feasible: DatePairOption[] = [];
+    for (let s = minShift; s <= maxShift; s++) {
+      const depart = addDaysIso(anchor.depart, s);
+      const p = { depart, ret: addDaysIso(depart, nights) };
+      if (isFeasible(p)) feasible.push(p);
+    }
+    const needed = count - out.length;
+    if (feasible.length && needed > 0) {
+      if (feasible.length <= needed) {
+        for (const p of feasible) {
+          seen.add(pairKey(p));
+          out.push(p);
+        }
+      } else {
+        for (let i = 0; i < needed; i++) {
+          const idx = needed === 1 ? Math.floor(feasible.length / 2) : Math.round((i * (feasible.length - 1)) / (needed - 1));
+          const p = feasible[idx]!;
+          if (!seen.has(pairKey(p))) {
+            seen.add(pairKey(p));
+            out.push(p);
+          }
+        }
+      }
+      return out.sort((a, b) => a.depart.localeCompare(b.depart));
+    }
+  }
+
+  for (const k of [3, 2, 5, 1, 4, 6, 7, 8, 9, 10]) {
+    if (out.length >= count) break;
     for (const dir of [-1, 1]) {
       if (out.length >= count) break;
       const depart = addDaysIso(anchor.depart, dir * k);
-      const ret = addDaysIso(depart, nights);
-      const p = { depart, ret };
-      if (depart <= today || seen.has(pairKey(p))) continue;
-      if (!pinned.every((d) => d >= depart && d <= ret)) continue;
+      const p = { depart, ret: addDaysIso(depart, nights) };
+      if (!isFeasible(p)) continue;
       seen.add(pairKey(p));
       out.push(p);
     }
@@ -487,20 +651,35 @@ export function pinnedEventDates(profile: TripProfile): string[] {
   return (profile.anchorEvents || []).filter((e) => e.locked && e.date).map((e) => String(e.date));
 }
 
-export async function flightItemsForPair(plan: NonNullable<ReturnType<typeof planOf>>, profile: TripProfile, pair: DatePairOption, dateKey: string) {
+export async function flightItemsForPair(
+  plan: NonNullable<ReturnType<typeof planOf>>,
+  profile: TripProfile,
+  pair: DatePairOption,
+  dateKey: string,
+  options: { maxConnections?: number | null } = {},
+) {
   const originName = profile.origin || plan.origin.raw || "";
   const origin = await airportFor(originName);
   const destination = await destinationAirport(plan, profile);
-  if (!origin || !destination) return { items: [] as ReturnType<typeof recommendationsToExploreItems>, origin, destination };
+  if (!origin || !destination) return { items: [] as ReturnType<typeof recommendationsToExploreItems>, origin, destination, providerError: null as string | null };
   const oneWay = profile.flightType === "one_way";
+  const maxConnections =
+    typeof options.maxConnections === "number"
+      ? options.maxConnections
+      : plan.flights.maxConnections ?? undefined;
+  let providerError: string | null = null;
   const offers = await searchFlights({
     slices: [
       { origin, destination, departureDate: pair.depart },
       ...(oneWay ? [] : [{ origin: destination, destination: origin, departureDate: pair.ret }]),
     ],
-    passengers: Array.from({ length: Math.max(1, plan.party.adults) }, () => ({ type: "adult" as const })),
+    passengers: passengersFromPlan(plan),
     cabinClass: plan.flights.cabinClass,
-  }).catch(() => []);
+    ...(typeof maxConnections === "number" ? { maxConnections } : {}),
+  }).catch((err) => {
+    providerError = err instanceof Error ? err.message : String(err);
+    return [] as Awaited<ReturnType<typeof searchFlights>>;
+  });
   const ranked = rankFlightOffers(offers, { hideTestInventory: process.env.NODE_ENV === "production" });
   const pairPlan = {
     ...plan,
@@ -513,13 +692,14 @@ export async function flightItemsForPair(plan: NonNullable<ReturnType<typeof pla
     dateMatrix: [],
     advocacyHighlights: [],
   }).filter((i) => i.category === "flight");
-  return { items, origin, destination };
+  return { items, origin, destination, providerError };
 }
 
 function flightCardFromItem(i: { externalId?: string | null; title: string; metadata: Record<string, unknown> }, origin: string | null, destination: string | null): { flight: FoundFlight; card: ChatCard } {
   const ui = (i.metadata.ui || {}) as Record<string, unknown>;
   const legs = Array.isArray(ui.legs) ? (ui.legs as Array<{ from?: string; to?: string }>) : [];
-  const route = legs.length ? `${legs[0]?.from} to ${legs[0]?.to}${legs[1] ? `, back from ${legs[1].from}` : ""}` : `${origin} to ${destination}`;
+  const legTag = i.metadata.flightLeg as FlightLegTag | undefined;
+  const route = legTag ? `${legTag.origin} to ${legTag.destination}` : legs.length ? `${legs[0]?.from} to ${legs[0]?.to}${legs[1] ? `, back from ${legs[1].from}` : ""}` : `${origin} to ${destination}`;
   const stops = Number(ui.stops ?? 0);
   const flight: FoundFlight = {
     ref: `flight:${String(ui.id || i.externalId)}`,
@@ -542,6 +722,96 @@ function flightCardFromItem(i: { externalId?: string | null; title: string; meta
   };
 }
 
+
+/** Multi-city trips: search every leg on its own for the given whole-trip date shifts and save the results. */
+async function multiCityChatFlights(input: {
+  db: Db;
+  tripId: string;
+  memberId: string;
+  meta: Record<string, unknown>;
+  profile: TripProfile;
+  shifts: number[];
+  replace: boolean;
+  /** Suggestion from a traveler: never delete existing flights. */
+  append?: boolean;
+  strict?: boolean;
+  maxConnections?: number | null;
+}): Promise<{ items: ReturnType<typeof recommendationsToExploreItems>; legs: number; providerError?: string | null } | null> {
+  const route = routeLegsOfTrip(input.meta, input.profile);
+  if (!route) return null;
+  const start = route.plan.dates.anchorDepart;
+  const end = route.plan.dates.anchorReturn;
+  const allowed = new Set(flexibleShifts({
+    start,
+    end,
+    strict: Boolean(input.strict),
+    range: monthRangeFromText(input.profile.dates?.label || "", start),
+    pinned: (input.profile.anchorEvents || []).filter((e) => e.locked && e.date).map((e) => String(e.date)),
+    count: 12,
+  }));
+  let shifts = input.shifts.filter((sh) => allowed.has(sh));
+  if (!shifts.length || !input.strict) {
+    // Fill up to about 3 date options that stay inside the traveler's month and cover locked events.
+    for (const sh of allowed) if (shifts.length < 3 && !shifts.includes(sh)) shifts.push(sh);
+  }
+  if (input.strict) shifts = [0];
+  const found = await searchMultiCityLegFlights({
+    plan: route.plan,
+    legs: route.legs,
+    shifts: shifts.sort((a, b) => a - b),
+    hideTestInventory: process.env.NODE_ENV === "production",
+    perSearch: 2,
+    maxConnections: input.maxConnections,
+  });
+  const firstErr = found.status.find((s) => s.error)?.error ?? null;
+  const items = found.items;
+  if (!items.length) return { items, legs: route.legs.length, providerError: firstErr };
+  const row = (item: (typeof items)[number]) => ({
+    tripId: input.tripId,
+    category: "flight" as const,
+    provider: item.provider ?? null,
+    externalId: item.externalId ?? null,
+    title: item.title,
+    priceMinor: item.priceMinor ?? null,
+    currency: item.currency ?? null,
+    cancellationPolicy: item.cancellationPolicy ?? null,
+    location: item.location ?? null,
+    metadata: item.metadata || {},
+    createdByMemberId: input.memberId,
+  });
+  if (input.replace) {
+    await input.db.delete(schema.exploreItems).where(and(eq(schema.exploreItems.tripId, input.tripId), eq(schema.exploreItems.category, "flight")));
+    await input.db.insert(schema.exploreItems).values(items.map(row));
+  } else {
+    const existing = await input.db.select().from(schema.exploreItems).where(and(eq(schema.exploreItems.tripId, input.tripId), eq(schema.exploreItems.category, "flight")));
+    // Older round-trip results do not belong to any leg of this route.
+    if (!input.append)
+    for (const e of existing) {
+      const m = (e.metadata || {}) as Record<string, unknown>;
+      if (!m.flightLeg && !m.locked) await input.db.delete(schema.exploreItems).where(eq(schema.exploreItems.id, e.id));
+    }
+    const keyOf = (externalId: string | null | undefined, m: Record<string, unknown>) => {
+      const tag = m.flightLeg as FlightLegTag | undefined;
+      return `${externalId}:${tag?.index ?? ""}:${tag?.date ?? String(((m.ui || {}) as Record<string, unknown>).dates || "")}`;
+    };
+    const have = new Set(existing.map((e) => keyOf(e.externalId, (e.metadata || {}) as Record<string, unknown>)));
+    const fresh = items.filter((i) => !have.has(keyOf(i.externalId, i.metadata)));
+    if (fresh.length) await input.db.insert(schema.exploreItems).values(fresh.map(row));
+  }
+  return { items, legs: route.legs.length, providerError: firstErr };
+}
+
+function legFoundFlights(items: ReturnType<typeof recommendationsToExploreItems>): { flights: FoundFlight[]; cards: ChatCard[] } {
+  const flights: FoundFlight[] = [];
+  const cards: ChatCard[] = [];
+  for (const i of items) {
+    const { flight, card } = flightCardFromItem(i as never, null, null);
+    flights.push(flight);
+    cards.push(card);
+  }
+  return { flights, cards };
+}
+
 /** Search flights for several date pairs and append them to Explore without removing existing flights or changing trip dates. */
 export async function searchFlightDateOptions(input: {
   db: Db;
@@ -557,6 +827,21 @@ export async function searchFlightDateOptions(input: {
   const cards: ChatCard[] = [];
   const flights: FoundFlight[] = [];
   if (!plan) return { options, cards, flights };
+  const route = routeLegsOfTrip(input.meta, input.profile);
+  if (route) {
+    const base = plan.dates.anchorDepart;
+    const shifts = [...new Set(input.pairs.map((p) => Math.round((Date.parse(`${p.depart}T00:00:00Z`) - Date.parse(`${base}T00:00:00Z`)) / 86_400_000)))];
+    const multi = await multiCityChatFlights({ db: input.db, tripId: input.tripId, memberId: input.memberId, meta: input.meta, profile: input.profile, shifts, replace: false });
+    for (const pair of input.pairs) {
+      const shift = Math.round((Date.parse(`${pair.depart}T00:00:00Z`) - Date.parse(`${base}T00:00:00Z`)) / 86_400_000);
+      const mine = (multi?.items || []).filter((i) => (i.metadata.flightLeg as FlightLegTag | undefined)?.shiftDays === shift);
+      const found = legFoundFlights(mine);
+      options.push({ depart: pair.depart, ret: pair.ret, label: dateLabel(pair.depart, pair.ret), flights: found.flights });
+      flights.push(...found.flights);
+      cards.push(...found.cards);
+    }
+    return { options, cards: cards.slice(0, 12), flights };
+  }
   const existing = await input.db.select().from(schema.exploreItems).where(and(eq(schema.exploreItems.tripId, input.tripId), eq(schema.exploreItems.category, "flight")));
   const have = new Set(existing.map((e) => e.externalId));
   const results = await Promise.all(input.pairs.map((pair, i) => flightItemsForPair(plan, input.profile, pair, pair.depart === plan.dates.anchorDepart && pair.ret === plan.dates.anchorReturn ? "d0" : `alt-${pair.depart}`).then((r) => ({ pair, ...r, i }))));

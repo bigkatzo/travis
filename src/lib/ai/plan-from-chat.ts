@@ -21,6 +21,7 @@ import {
 } from "@/lib/ai/trip-planner";
 import { resolveLocation } from "@/lib/ai/search-orchestrator";
 import { nanoid } from "nanoid";
+import type { TripGroupProfile } from "@/lib/ai/trip-group";
 
 export type PlanFromChatMeta = {
   usedLlm: boolean;
@@ -167,6 +168,7 @@ function emptyUsage(): TokenUsage {
  */
 export async function planFromChat(input: {
   message: string;
+  groupProfile?: TripGroupProfile;
   existingPlan?: TripQueryPlan;
   tripId?: string;
   currency?: string;
@@ -186,6 +188,7 @@ export async function planFromChat(input: {
       message,
       plan: existing,
       tier,
+      ...(input.groupProfile ? { groupProfile: input.groupProfile } : {}),
     });
     const plan = applyPlanPatch(existing, patched.patch);
     return {
@@ -206,7 +209,7 @@ export async function planFromChat(input: {
     };
   }
 
-  const parsed = await parseTripDraftFromChat(message, { tier });
+  const parsed = await parseTripDraftFromChat(message, { tier, ...(input.groupProfile ? { groupProfile: input.groupProfile } : {}) });
   const tripId = input.tripId?.trim() || `trip_${nanoid(10)}`;
   const partial = draftToPartialPlan(parsed.draft, tripId);
   if (input.currency) partial.currency = input.currency.toUpperCase();

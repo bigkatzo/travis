@@ -1,4 +1,5 @@
 import { inferTripCurrencies } from "@/lib/fx-currencies";
+import { groupContext, stripGroupProfile, type TripGroupProfile } from "@/lib/ai/trip-group";
 import { connection } from "next/server";
 import { type NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured, requireDb } from "@/db";
@@ -135,7 +136,8 @@ export async function GET(
       void _web;
       publicMeta.intakeProfile = intake;
     }
-    const body = { ...visible, trip: { ...visible.trip, metadata: publicMeta } };
+    // Group details and surprises stay on the server and in the Captain's chat.
+    const body = stripGroupProfile({ ...visible, trip: { ...visible.trip, metadata: publicMeta } });
 
     return NextResponse.json(
       {
@@ -247,20 +249,28 @@ export async function PATCH(
       });
 
       try {
+        const savedGroup = groupContext({
+          groupProfile: (meta.intakeProfile as { groupProfile?: TripGroupProfile } | undefined)?.groupProfile,
+        });
         const { plan } = await planFromChat({
           message,
           existingPlan: existingPlan ?? undefined,
           tripId: trip.id,
           currency: body.currency ?? trip.currency,
+          ...(savedGroup ? { groupProfile: savedGroup } : {}),
         });
         const priorFlights = (meta.plan || {}) as { flightType?: string; flightLegs?: unknown; cityStops?: unknown };
         if (priorFlights.flightType) {
           Object.assign(plan, { flightType: priorFlights.flightType, flightLegs: priorFlights.flightLegs, cityStops: priorFlights.cityStops });
         }
         // Captain replan is post-login; enable curation browse.
+        const briefDates = (meta.tripBrief as { profile?: { dates?: { label?: string; flexibility?: string } } } | undefined)?.profile?.dates;
         const result = await runSearchOrchestrator(plan, {
+          ...(savedGroup ? { groupProfile: savedGroup } : {}),
           hideTestInventory: process.env.NODE_ENV === "production",
           enableCurationBrowse: true,
+          flightDatesStrict: briefDates?.flexibility === "strict",
+          flightDateText: briefDates?.label || "",
         });
         planSnapshot = {
           plan: result.plan,

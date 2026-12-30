@@ -5,7 +5,9 @@ import { AiGatewayAuthError, type IntelligenceTier } from "@/lib/ai/gateway";
 import { planFromChat } from "@/lib/ai/plan-from-chat";
 import { runSearchOrchestrator } from "@/lib/ai/search-orchestrator";
 import { alternativeDatePairs, datesAreStrict, flightItemsForPair, planOf } from "@/lib/ai/trip-chat-search";
+import { monthRangeFromText } from "@/lib/ai/multi-city-flights";
 import type { TripProfile } from "@/lib/ai/trip-profile";
+import { groupContext, sanitizeGroupProfile } from "@/lib/ai/trip-group";
 import {
   TripDraftIncompleteError,
   TripQueryPlanSchema,
@@ -22,9 +24,13 @@ const HEADERS = { "Cache-Control": "no-store" };
 
 type Body = {
   message?: string;
+  groupProfile?: unknown;
   flightType?: string;
   flightLegs?: Array<{ origin?: string; destination?: string; date?: string }>;
   cityStops?: Array<{ city?: string; nights?: number; area?: string }>;
+  skippedCategories?: Array<"flights" | "stays" | "activities">;
+  origins?: string[];
+  dateFlexibility?: string;
   existingPlan?: TripQueryPlan;
   tripId?: string;
   currency?: string;
@@ -106,8 +112,10 @@ export async function POST(req: Request) {
       TripQueryPlanSchema.parse(body.existingPlan);
     }
 
+    const groupProfile = groupContext({ groupProfile: sanitizeGroupProfile(body.groupProfile) }) || undefined;
     const { plan, meta } = await planFromChat({
       message,
+      ...(groupProfile ? { groupProfile } : {}),
       existingPlan: body.existingPlan,
       tripId: body.tripId,
       currency: body.currency,
@@ -186,27 +194,92 @@ export async function POST(req: Request) {
       }
     }
 
-    // Auth already required above; browse is safe to enable.
-    const result = await runSearchOrchestrator(plan, {
-      hideTestInventory:
-        body.hideTestInventory ?? process.env.NODE_ENV === "production",
-      enableCurationBrowse: true,
-    });
+    const skippedCategories = Array.isArray(body.skippedCategories)
+      ? body.skippedCategories.filter((c): c is "flights" | "stays" | "activities" =>
+          c === "flights" || c === "stays" || c === "activities",
+        )
+      : [];
+    const skipFlights = skippedCategories.includes("flights");
+    const skipActivities = skippedCategories.includes("activities");
+    if (skipActivities) {
+      plan.activities.enabled = false;
+    }
+    const cleanOrigins = Array.isArray(body.origins)
+      ? body.origins.map((o) => String(o || "").trim()).filter(Boolean).slice(0, 8)
+      : [];
+    if (cleanOrigins.length > 1 || skippedCategories.length > 0) {
+      Object.assign(plan, {
+        ...(cleanOrigins.length > 1 ? { origins: cleanOrigins } : {}),
+        ...(skippedCategories.length > 0 ? { skippedCategories } : {}),
+      });
+    }
 
-    // Flexible dates: add flights for a couple of other date pairs of the same length.
-    try {
-      const parsedPlan = planOf({ plan: result.plan });
-      const strict = datesAreStrict({ dates: { flexibility: /\b(exact|strict|fixed|locked) dates\b/i.test(message) ? "strict" : undefined } } as TripProfile, message);
-      if (parsedPlan && !strict && parsedPlan.dates.anchorDepart && parsedPlan.dates.anchorReturn) {
-        const anchor = { depart: parsedPlan.dates.anchorDepart, ret: parsedPlan.dates.anchorReturn };
-        const pinned = (parsedPlan.activities?.lockedAnchors || []).map((a) => String(a.date || "")).filter(Boolean);
-        const pairs = alternativeDatePairs(anchor, [`${anchor.depart}/${anchor.ret}`], 2, false, pinned);
-        const profileLike = { origin: parsedPlan.origin.raw, destination: parsedPlan.destination.raw } as TripProfile;
-        const found = await Promise.all(pairs.map((pair) => flightItemsForPair(parsedPlan, profileLike, pair, `alt-${pair.depart}`)));
-        result.recommendations.dateOptionFlights = found.map((f, i) => ({ depart: pairs[i]!.depart, ret: pairs[i]!.ret, items: f.items }));
-      }
-    } catch (err) {
-      console.error("[travis/plan-from-chat/date-options]", err);
+    // Auth already required above; browse is safe to enable.
+    const strictDates = datesAreStrict({ dates: { flexibility: body.dateFlexibility === "strict" || /\b(exact|strict|fixed|locked) dates\b/i.test(message) ? "strict" : undefined } } as TripProfile, message);
+    const planWithFlightType = plan as typeof plan & { flightType?: string };
+    const isMultiCityPlan =
+      planWithFlightType.flightType === "multi_city" || planWithFlightType.flightType === "open_jaw";
+
+    // Run flexible alternative date flight searches in parallel with the main orchestrator.
+    const preParsedPlan = planOf({ plan });
+    const altPairs =
+      preParsedPlan &&
+      !skipFlights &&
+      !strictDates &&
+      !isMultiCityPlan &&
+      preParsedPlan.dates.anchorDepart &&
+      preParsedPlan.dates.anchorReturn
+        ? alternativeDatePairs(
+            { depart: preParsedPlan.dates.anchorDepart, ret: preParsedPlan.dates.anchorReturn },
+            [`${preParsedPlan.dates.anchorDepart}/${preParsedPlan.dates.anchorReturn}`],
+            2,
+            false,
+            (preParsedPlan.activities?.lockedAnchors || []).map((a) => String(a.date || "")).filter(Boolean),
+            monthRangeFromText(message, preParsedPlan.dates.anchorDepart),
+          )
+        : [];
+    const altProfileLike = preParsedPlan
+      ? ({
+          origin: preParsedPlan.origin.raw,
+          destination: preParsedPlan.destination.raw,
+          ...(planWithFlightType.flightType ? { flightType: planWithFlightType.flightType } : {}),
+        } as TripProfile)
+      : null;
+
+    const altFlightsPromise =
+      preParsedPlan && altProfileLike && altPairs.length > 0
+        ? Promise.all(
+            altPairs.map((pair) =>
+              flightItemsForPair(preParsedPlan, altProfileLike, pair, `alt-${pair.depart}`),
+            ),
+          ).catch((err) => {
+            console.error("[travis/plan-from-chat/date-options]", err);
+            return null;
+          })
+        : Promise.resolve(null);
+
+    const [result, altFound] = await Promise.all([
+      runSearchOrchestrator(plan, {
+        ...(groupProfile ? { groupProfile } : {}),
+        ...(skipFlights ? { skipFlights: true } : {}),
+        ...(skippedCategories.includes("stays") ? { skipStays: true } : {}),
+        ...(skipActivities ? { skipActivities: true } : {}),
+        ...(cleanOrigins.length > 1 ? { origins: cleanOrigins } : {}),
+        hideTestInventory:
+          body.hideTestInventory ?? process.env.NODE_ENV === "production",
+        enableCurationBrowse: true,
+        flightDatesStrict: strictDates,
+        flightDateText: message,
+      }),
+      altFlightsPromise,
+    ]);
+
+    if (altFound && altPairs.length) {
+      result.recommendations.dateOptionFlights = altFound.map((f, i) => ({
+        depart: altPairs[i]!.depart,
+        ret: altPairs[i]!.ret,
+        items: f.items,
+      }));
     }
 
     const browseCost = result.browse?.costMicrocents ?? 0;

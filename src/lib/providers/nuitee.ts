@@ -17,7 +17,10 @@ import { ProviderHttpError, providerFetch } from "@/lib/providers/http";
 
 const DATA_BASE = "https://api.liteapi.travel/v3.0";
 const BOOK_BASE = "https://book.liteapi.travel/v3.0";
-const SEARCH_TIMEOUT_MS = 25_000;
+const SEARCH_TIMEOUT_MS = 16_000;
+const DEFAULT_RATES_TIMEOUT_SEC = 7;
+const DEFAULT_SEARCH_LIMIT = 200;
+const MIN_RADIUS_METERS = 1000;
 const STAYS_CACHE_TTL = 180;
 const HOTEL_CACHE_TTL = 900;
 const CATALOG_CACHE_TTL = 7 * 24 * 3600;
@@ -41,6 +44,16 @@ export type NormalizedCancelPolicy = {
   }>;
 };
 
+export type PayableAtPropertySummary = {
+  amount: number;
+  currency: string | null;
+  items: Array<{
+    amount: number;
+    currency: string | null;
+    description: string | null;
+  }>;
+};
+
 export type NormalizedStayRate = {
   offerId: string | null;
   name: string | null;
@@ -48,6 +61,7 @@ export type NormalizedStayRate = {
   boardType: string | null;
   totalAmount: number | null;
   currency: string | null;
+  payableAtProperty?: PayableAtPropertySummary | null;
   cancellationPolicies: NormalizedCancelPolicy;
 };
 
@@ -88,6 +102,21 @@ export type StaySearchInput = {
   radius?: number;
   placeId?: string;
   limit?: number;
+  /** Pagination offset for fetching additional hotels ("more"). */
+  offset?: number;
+  /** Nuitee API timeout in seconds (6-8s recommended so partial results return). */
+  timeout?: number;
+  /** Real Nuitee API filters. */
+  boardType?: string;
+  refundableRatesOnly?: boolean;
+  starRating?: number[];
+  minRating?: number;
+  facilities?: number[];
+  hotelTypes?: number[];
+  sort?: Array<{ field: string; direction: "ascending" | "descending" }>;
+  maxRatesPerHotel?: number;
+  /** Optional Nuitee semantic search query (cannot be combined with placeId or hotelIds). */
+  aiSearch?: string;
   /** Use min-rates (lighter) for map pins. Requires hotelIds (resolved if missing). */
   minRatesOnly?: boolean;
   guestNationality?: string;
@@ -115,7 +144,7 @@ export function stayLocationParams(input: {
   ) {
     out.latitude = input.latitude;
     out.longitude = input.longitude;
-    out.radius = input.radius ?? 5000;
+    out.radius = Math.max(MIN_RADIUS_METERS, input.radius ?? 5000);
   }
   if (input.cityName) out.cityName = input.cityName;
   if (input.countryCode) out.countryCode = input.countryCode;
@@ -145,6 +174,12 @@ type RateRaw = {
   occupancyNumber?: number | null;
   retailRate?: {
     total?: Array<{ amount?: number; currency?: string }> | null;
+    taxesAndFees?: Array<{
+      included?: boolean;
+      amount?: number;
+      currency?: string;
+      description?: string | null;
+    }> | null;
   } | null;
   cancellationPolicies?: CancellationPoliciesRaw;
 };
@@ -241,6 +276,40 @@ export function normalizeCancellationPolicies(
  * provided (verified: rates[] never carry offerId; multi-room total is on the
  * room type).
  */
+export function extractPayableAtProperty(
+  taxesAndFees?: Array<{
+    included?: boolean;
+    amount?: number;
+    currency?: string;
+    description?: string | null;
+  }> | null,
+): PayableAtPropertySummary | null {
+  if (!Array.isArray(taxesAndFees) || taxesAndFees.length === 0) return null;
+  const items: PayableAtPropertySummary["items"] = [];
+  let sum = 0;
+  let cur: string | null = null;
+  for (const tax of taxesAndFees) {
+    if (tax.included !== false) continue;
+    if (typeof tax.amount !== "number" || !Number.isFinite(tax.amount) || tax.amount <= 0) continue;
+    const taxCur = typeof tax.currency === "string" && tax.currency.trim() ? tax.currency.trim().toUpperCase() : null;
+    if (!cur && taxCur) cur = taxCur;
+    if (!cur || !taxCur || taxCur === cur) {
+      sum += tax.amount;
+    }
+    items.push({
+      amount: Math.round(tax.amount * 100) / 100,
+      currency: taxCur,
+      description: typeof tax.description === "string" && tax.description.trim() ? tax.description.trim() : null,
+    });
+  }
+  if (!items.length || sum <= 0) return null;
+  return {
+    amount: Math.round(sum * 100) / 100,
+    currency: cur,
+    items,
+  };
+}
+
 export function normalizeStayRate(
   raw: RateRaw,
   roomType?: Pick<RoomTypeRaw, "offerId" | "offerRetailRate"> | null,
@@ -254,6 +323,7 @@ export function normalizeStayRate(
         ? perRoomTotal.amount
         : null;
   const currency = offerTotal?.currency ?? perRoomTotal?.currency ?? null;
+  const payableAtProperty = extractPayableAtProperty(raw.retailRate?.taxesAndFees);
 
   return {
     offerId: roomType?.offerId ?? raw.offerId ?? null,
@@ -262,6 +332,7 @@ export function normalizeStayRate(
     boardType: raw.boardType ?? null,
     totalAmount: amount,
     currency,
+    ...(payableAtProperty ? { payableAtProperty } : {}),
     cancellationPolicies: normalizeCancellationPolicies(raw.cancellationPolicies ?? null),
   };
 }
@@ -424,6 +495,7 @@ async function nuiteeRequest<T>(
     }
   }
 
+  const isBookingMutation = path.includes("/rates/book") || path.includes("/rates/prebook");
   return withRateLimit(NUITEE_RATE_LIMIT, () =>
     providerFetch<T>({
       provider: "nuitee",
@@ -434,6 +506,18 @@ async function nuiteeRequest<T>(
       headers: {
         "X-API-Key": apiKey,
       },
+      ...(!isBookingMutation
+        ? {
+            retry: {
+              retryOn429: true,
+              maxAttempts: 3,
+              shouldRetryBody: (parsed: unknown) => {
+                const err = (parsed as { error?: { code?: number } } | null)?.error;
+                return err?.code === 4011;
+              },
+            },
+          }
+        : {}),
     }),
   );
 }
@@ -443,6 +527,58 @@ function buildOccupancies(input: StaySearchInput): OccupancyInput[] {
   return [{ adults: input.adults ?? 2 }];
 }
 
+const ORIGIN_NATIONALITY_HINTS: Array<[RegExp, string]> = [
+  [/\b(mexico|cdmx|mexico city|guadalajara|monterrey|cancun|tijuana|puebla|merida|mex|gdl|mty|cun)\b/i, "MX"],
+  [/\b(madrid|barcelona|valencia|sevilla|seville|spain|mad|bcn)\b/i, "ES"],
+  [/\b(london|manchester|edinburgh|uk|united kingdom|england|lhr|lgw|lon)\b/i, "GB"],
+  [/\b(toronto|vancouver|montreal|calgary|canada|yyz|yvr|yul)\b/i, "CA"],
+  [/\b(tel aviv|jerusalem|israel|tlv)\b/i, "IL"],
+  [/\b(paris|lyon|marseille|france|cdg|ory)\b/i, "FR"],
+  [/\b(berlin|munich|frankfurt|germany|fra|muc|ber)\b/i, "DE"],
+  [/\b(sao paulo|rio de janeiro|brazil|gru|gig)\b/i, "BR"],
+  [/\b(bogota|medellin|colombia|bog|mde)\b/i, "CO"],
+  [/\b(buenos aires|argentina|eze|aep)\b/i, "AR"],
+  [/\b(sydney|melbourne|australia|syd|mel)\b/i, "AU"],
+];
+
+const CURRENCY_NATIONALITY_HINTS: Record<string, string> = {
+  MXN: "MX",
+  GBP: "GB",
+  CAD: "CA",
+  ILS: "IL",
+  BRL: "BR",
+  COP: "CO",
+  ARS: "AR",
+  AUD: "AU",
+  JPY: "JP",
+};
+
+/**
+ * Infer a 2-letter guest nationality for Nuitee rate eligibility rather than
+ * always defaulting to US. Checks explicit nationality, origin city/airport,
+ * and trip currency before falling back to US.
+ */
+export function inferGuestNationality(input: {
+  nationality?: string | null;
+  origin?: string | null;
+  currency?: string | null;
+  countryCode?: string | null;
+}): string {
+  const explicit = (input.nationality ?? "").trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(explicit)) return explicit;
+  const origin = (input.origin ?? "").trim();
+  if (origin) {
+    for (const [re, code] of ORIGIN_NATIONALITY_HINTS) {
+      if (re.test(origin)) return code;
+    }
+  }
+  const cc = (input.countryCode ?? "").trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(cc)) return cc;
+  const cur = (input.currency ?? "").trim().toUpperCase();
+  if (cur && CURRENCY_NATIONALITY_HINTS[cur]) return CURRENCY_NATIONALITY_HINTS[cur]!;
+  return "US";
+}
+
 export function staySearchCacheKey(input: StaySearchInput): string {
   const occ = buildOccupancies(input)
     .map((o) => {
@@ -450,6 +586,7 @@ export function staySearchCacheKey(input: StaySearchInput): string {
       return kids ? `${o.adults}a-c${kids}` : `${o.adults}a`;
     })
     .join("|");
+  const nationality = (input.guestNationality ?? "US").trim().toUpperCase();
   return normalizeCacheKey([
     "nuitee",
     "stays",
@@ -457,16 +594,26 @@ export function staySearchCacheKey(input: StaySearchInput): string {
     input.checkin,
     input.checkout,
     input.currency ?? "USD",
+    nationality,
     occ,
     input.cityName,
     input.countryCode,
     input.placeId,
     input.latitude,
     input.longitude,
-    input.radius,
+    input.radius ? Math.max(MIN_RADIUS_METERS, input.radius) : undefined,
     (input.hotelIds ?? []).join(","),
     input.minRatesOnly ? "min" : "full",
-    input.limit ?? 50,
+    input.limit ?? DEFAULT_SEARCH_LIMIT,
+    input.offset ?? 0,
+    input.boardType,
+    input.refundableRatesOnly ? "rfn" : undefined,
+    (input.starRating ?? []).join(","),
+    input.minRating,
+    (input.facilities ?? []).join(","),
+    (input.hotelTypes ?? []).join(","),
+    input.maxRatesPerHotel,
+    input.aiSearch,
   ]);
 }
 
@@ -507,7 +654,7 @@ export async function listHotelCatalog(input: {
     ) {
       query.latitude = input.latitude;
       query.longitude = input.longitude;
-      query.radius = input.radius ?? 5000;
+      query.radius = Math.max(MIN_RADIUS_METERS, input.radius ?? 5000);
     }
     if (input.cityName) query.cityName = input.cityName;
     if (input.countryCode) query.countryCode = input.countryCode;
@@ -667,6 +814,8 @@ export async function searchStays(input: StaySearchInput): Promise<NormalizedSta
       }
     }
 
+    const timeoutSec = Math.max(4, Math.min(12, Math.round(input.timeout ?? DEFAULT_RATES_TIMEOUT_SEC)));
+    const hasRateFilters = Boolean(input.boardType || input.refundableRatesOnly);
     const body: Record<string, unknown> = {
       checkin: input.checkin,
       checkout: input.checkout,
@@ -675,9 +824,26 @@ export async function searchStays(input: StaySearchInput): Promise<NormalizedSta
       guestNationality,
       includeHotelData: true,
       roomMapping: input.roomMapping ?? true,
-      maxRatesPerHotel: 5,
-      limit: input.limit ?? 50,
+      limit: input.limit ?? DEFAULT_SEARCH_LIMIT,
+      timeout: timeoutSec,
     };
+
+    // Only cap maxRatesPerHotel when explicitly requested or when no rate-level filters are active,
+    // so Nuitee does not prune matching refundable/breakfast rates before filtering.
+    if (typeof input.maxRatesPerHotel === "number") {
+      body.maxRatesPerHotel = input.maxRatesPerHotel;
+    } else if (!hasRateFilters) {
+      body.maxRatesPerHotel = 5;
+    }
+
+    if (typeof input.offset === "number" && input.offset > 0) body.offset = Math.round(input.offset);
+    if (input.boardType) body.boardType = input.boardType;
+    if (input.refundableRatesOnly) body.refundableRatesOnly = true;
+    if (input.starRating?.length) body.starRating = input.starRating;
+    if (typeof input.minRating === "number" && input.minRating > 0) body.minRating = input.minRating;
+    if (input.facilities?.length) body.facilities = input.facilities;
+    if (input.hotelTypes?.length) body.hotelTypes = input.hotelTypes;
+    if (input.sort?.length) body.sort = input.sort;
 
     if (hotelIds.length) body.hotelIds = hotelIds;
     if (input.cityName) body.cityName = input.cityName;
@@ -691,7 +857,10 @@ export async function searchStays(input: StaySearchInput): Promise<NormalizedSta
     ) {
       body.latitude = input.latitude;
       body.longitude = input.longitude;
-      body.radius = input.radius ?? 5000;
+      body.radius = Math.max(MIN_RADIUS_METERS, input.radius ?? 5000);
+    }
+    if (input.aiSearch && !input.placeId && hotelIds.length === 0) {
+      body.aiSearch = input.aiSearch;
     }
 
     const response = await nuiteeRequest<{
@@ -701,7 +870,7 @@ export async function searchStays(input: StaySearchInput): Promise<NormalizedSta
     }>(DATA_BASE, "/hotels/rates", {
       method: "POST",
       body,
-      timeoutMs: SEARCH_TIMEOUT_MS,
+      timeoutMs: Math.max(SEARCH_TIMEOUT_MS, (timeoutSec + 8) * 1000),
     });
 
     // Verified: error.code 2001 arrives as HTTP 200 with no data.
@@ -820,11 +989,17 @@ export async function listEsimPackages(destinationCode: string): Promise<unknown
 /** Book base exported for Step 3 booking routes. */
 export const NUITEE_BOOK_BASE = BOOK_BASE;
 
-const PREBOOK_TIMEOUT_MS = 25_000;
+const PREBOOK_TIMEOUT_MS = 120_000;
+const BOOK_TIMEOUT_MS = 120_000;
 
 type PrebookRateRaw = {
   retailRate?: {
-    taxesAndFees?: Array<{ included?: boolean; amount?: number; currency?: string }> | null;
+    taxesAndFees?: Array<{
+      included?: boolean;
+      amount?: number;
+      currency?: string;
+      description?: string | null;
+    }> | null;
   } | null;
   cancellationPolicies?: CancellationPoliciesRaw;
 };
@@ -838,6 +1013,8 @@ export type NuiteePrebookResult = {
   currency: string;
   /** Taxes and fees already included in `price`, in major units. */
   includedTaxes: number;
+  /** Taxes and fees payable at the property (included: false), shown separately. */
+  payableAtProperty?: PayableAtPropertySummary | null;
   cancellationPolicy: NormalizedCancelPolicy | null;
   priceDifferencePercent: number | null;
   cancellationChanged: boolean;
@@ -887,8 +1064,10 @@ export async function prebookStayOffer(
 
   const rates = (data.roomTypes ?? []).flatMap((room) => room.rates ?? []);
   let includedTaxes = 0;
+  const allTaxes: Array<{ included?: boolean; amount?: number; currency?: string; description?: string | null }> = [];
   for (const rate of rates) {
     for (const tax of rate.retailRate?.taxesAndFees ?? []) {
+      allTaxes.push(tax);
       if (
         tax.included === true &&
         typeof tax.amount === "number" &&
@@ -899,6 +1078,7 @@ export async function prebookStayOffer(
       }
     }
   }
+  const payableAtProperty = extractPayableAtProperty(allTaxes);
   const policies = rates
     .filter((rate) => rate.cancellationPolicies)
     .map((rate) => normalizeCancellationPolicies(rate.cancellationPolicies ?? null));
@@ -911,6 +1091,7 @@ export async function prebookStayOffer(
     price,
     currency,
     includedTaxes,
+    ...(payableAtProperty ? { payableAtProperty } : {}),
     cancellationPolicy:
       policies.find((policy) => policy.refundableTag === "NRFN") ?? policies[0] ?? null,
     priceDifferencePercent:
@@ -981,7 +1162,7 @@ export async function bookStayOffer(
     error?: { code?: number; message?: string };
   }>(BOOK_BASE, "/rates/book", {
     method: "POST",
-    timeoutMs: PREBOOK_TIMEOUT_MS,
+    timeoutMs: BOOK_TIMEOUT_MS,
     body: {
       prebookId,
       holder: {
@@ -1033,6 +1214,56 @@ export async function bookStayOffer(
         ? data.hotelConfirmationCode.trim() || null
         : null,
     raw: data,
+  };
+}
+
+/**
+ * Look up a Nuitee booking by clientReference (used to verify outcome after a book timeout
+ * before ever releasing a Stripe card hold).
+ */
+export async function findNuiteeBookingByClientReference(
+  clientReference: string,
+): Promise<NuiteeBookResult | null> {
+  if (!isNuiteeConfigured()) return null;
+  const ref = clientReference.trim();
+  if (!ref) return null;
+  const response = await nuiteeRequest<{
+    data?: Array<{
+      bookingId?: string;
+      status?: string;
+      hotelConfirmationCode?: string | null;
+      confirmationCode?: string | null;
+      supplierBookingId?: string | null;
+      clientReference?: string | null;
+    }>;
+  }>(BOOK_BASE, "/bookings", {
+    method: "GET",
+    query: { clientReference: ref },
+    timeoutMs: SEARCH_TIMEOUT_MS,
+  });
+  const match = (response.data ?? []).find(
+    (b) => b.bookingId && (!b.clientReference || b.clientReference === ref),
+  );
+  if (!match?.bookingId) return null;
+  const confirmationCode =
+    (typeof match.hotelConfirmationCode === "string" && match.hotelConfirmationCode.trim()
+      ? match.hotelConfirmationCode.trim()
+      : null) ||
+    (typeof match.confirmationCode === "string" && match.confirmationCode.trim()
+      ? match.confirmationCode.trim()
+      : null) ||
+    (typeof match.supplierBookingId === "string" && match.supplierBookingId.trim()
+      ? match.supplierBookingId.trim()
+      : null);
+  return {
+    bookingId: match.bookingId.trim(),
+    confirmationCode,
+    status: typeof match.status === "string" ? match.status : null,
+    hotelConfirmationCode:
+      typeof match.hotelConfirmationCode === "string"
+        ? match.hotelConfirmationCode.trim() || null
+        : null,
+    raw: match,
   };
 }
 

@@ -192,3 +192,115 @@ describe("normalizeDuffelOffer", () => {
     expect(cabin.cabinClass).toBe("mixed (business, economy)");
   });
 });
+
+
+import {
+  formatDuffelPassenger,
+  isFreeCancel,
+  normalizeDuffelItinerariesResponse,
+} from "./duffel";
+
+describe("Duffel audit fixes", () => {
+  it("formats child and infant passengers with age only (never both type and age)", () => {
+    expect(formatDuffelPassenger({ type: "adult" })).toEqual({ type: "adult" });
+    expect(formatDuffelPassenger({ type: "child", age: 7 })).toEqual({ age: 7 });
+    expect(formatDuffelPassenger({ type: "infant_without_seat", age: 1 })).toEqual({ age: 1 });
+    expect(formatDuffelPassenger({ age: 12 })).toEqual({ age: 12 });
+  });
+
+  it("marks Free Cancel only when refund is allowed with zero penalty", () => {
+    expect(isFreeCancel({ allowed: true, penaltyAmount: null, penaltyCurrency: null })).toBe(true);
+    expect(isFreeCancel({ allowed: true, penaltyAmount: "0.00", penaltyCurrency: "USD" })).toBe(true);
+    expect(isFreeCancel({ allowed: true, penaltyAmount: "75.00", penaltyCurrency: "USD" })).toBe(false);
+    expect(isFreeCancel({ allowed: false, penaltyAmount: null, penaltyCurrency: null })).toBe(false);
+  });
+
+  it("counts internal segment stops[] so 1-stop direct flights are not labeled nonstop", () => {
+    const offer = normalizeDuffelOffer({
+      id: "off_stop",
+      total_amount: "300.00",
+      total_currency: "USD",
+      slices: [
+        {
+          id: "sli_1",
+          comparison_key: "cmp_abc",
+          origin: { iata_code: "MEX" },
+          destination: { iata_code: "SIN" },
+          segments: [
+            {
+              id: "seg_1",
+              origin: { iata_code: "MEX" },
+              destination: { iata_code: "SIN" },
+              stops: [{ id: "stp_1" }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(offer.slices[0]?.stops).toBe(1);
+    expect(offer.stops).toBe(1);
+    expect(offer.slices[0]?.comparisonKey).toBe("cmp_abc");
+  });
+
+  it("normalizes view=itineraries response into whole-route single_ticket and per-slice split_ticket offers", () => {
+    const res = normalizeDuffelItinerariesResponse({
+      references: {
+        airlines: { arl_1: { id: "arl_1", iata_code: "SQ", name: "Singapore Airlines" } },
+        places: {
+          arp_mex: { id: "arp_mex", iata_code: "MEX" },
+          arp_sin: { id: "arp_sin", iata_code: "SIN" },
+          arp_hkg: { id: "arp_hkg", iata_code: "HKG" },
+        },
+        aircraft: { "773": { id: "773", name: "Boeing 777" } },
+      },
+      slices: [
+        {
+          id: "s0",
+          origin: "arp_mex",
+          destination: "arp_sin",
+          itineraries: [
+            {
+              segments: [{ origin: "arp_mex", destination: "arp_sin", duration: "PT20H", marketing_carrier: "arl_1", stops: [] }],
+              brands: [
+                {
+                  fare_brand_name: "Standard",
+                  passengers: [{ passenger_id: "p1", segments: [{ cabin_class: "economy" }] }],
+                  offers: [
+                    { id: "off_single", type: "single_ticket", owner: "arl_1", total_amount: "1100.00", total_currency: "USD" },
+                    { id: "off_split_0", type: "split_ticket", owner: "arl_1", total_amount: "800.00", total_currency: "USD" },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          id: "s1",
+          origin: "arp_sin",
+          destination: "arp_hkg",
+          itineraries: [
+            {
+              segments: [{ origin: "arp_sin", destination: "arp_hkg", duration: "PT4H", marketing_carrier: "arl_1", stops: [] }],
+              brands: [
+                {
+                  fare_brand_name: "Standard",
+                  passengers: [{ passenger_id: "p1", segments: [{ cabin_class: "economy" }] }],
+                  offers: [
+                    { id: "off_single", type: "single_ticket", owner: "arl_1", total_amount: "1100.00", total_currency: "USD" },
+                    { id: "off_split_1", type: "split_ticket", owner: "arl_1", total_amount: "220.00", total_currency: "USD" },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(res.singleTickets).toHaveLength(1);
+    expect(res.singleTickets[0]?.id).toBe("off_single");
+    expect(res.singleTickets[0]?.slices).toHaveLength(2);
+    expect(res.singleTickets[0]?.ticketType).toBe("single_ticket");
+    expect(res.splitBySlice[0]?.[0]?.id).toBe("off_split_0");
+    expect(res.splitBySlice[1]?.[0]?.id).toBe("off_split_1");
+  });
+});

@@ -4,13 +4,14 @@
  * readyForApproval until search fields + user alignment are present.
  */
 
+import { asksAboutGroup } from "@/lib/ai/trip-group";
 import {
+  areaDiscussion,
+  mentionsCity,
   parseAreaGuide,
   enrichAreaGuide,
   resolveAreaGuideForTurn,
-  shouldShowAreaGuide,
   signalsAreaGuideRefine,
-  signalsExplicitAreaGuideRequest,
   type AreaGuideWithPhotos,
 } from "@/lib/ai/area-guide";
 import {
@@ -46,10 +47,12 @@ import {
 import {
   chipMentionsSkipped,
   nextSkippedCategories,
+  nextEngagementState,
   stripSkippedCategoryAsks,
 } from "@/lib/ai/intake-categories";
+import { captureSharedPreferences } from "@/lib/ai/trip-group";
 import { detectFlightType, nextFlightIntent } from "@/lib/ai/flight-intent";
-import { syncMultiCity } from "@/lib/ai/multi-city";
+import { alignEventCityDates, pendingAreaCities, properCityName, sameCityKey, syncMultiCity, tripStartForEvent } from "@/lib/ai/multi-city";
 import { humanizeTravisReply } from "@/lib/ai/humanize-reply";
 import {
   buildIntakeChatSystemPrompt,
@@ -75,6 +78,8 @@ import {
 import { stripEmDashes } from "@/lib/ai/text-sanitize";
 import { resolveSharedLinks } from "@/lib/ai/intake-links";
 import { researchForTurn } from "@/lib/browse/research";
+import { currentDate } from "@/lib/ai/current-date";
+import { adjustProposedDates } from "@/lib/ai/date-proposal";
 import { mergeAnchorEvents } from "@/lib/ai/trip-profile";
 import { isPlausibleOrigin, refersToCurrentLocation } from "@/lib/geo/request-origin-hint";
 import {
@@ -1264,7 +1269,7 @@ export function extractProfilePatchFromText(
   const raw = text.trim();
   if (!raw) return {};
   const lower = raw.toLowerCase();
-  const today = options.today || new Date().toISOString().slice(0, 10);
+  const today = options.today || currentDate();
   const patch: Partial<TripProfile> = {};
 
   const toMatch = raw.match(
@@ -1606,7 +1611,7 @@ export function extractProfilePatchFromText(
   } else if (/honeymoon|romantic|anniversary/i.test(lower)) {
     patch.purpose = "romantic_getaway";
   } else if (/birthday/i.test(lower)) patch.purpose = "birthday";
-  else if (/workation|remote work/i.test(lower)) patch.purpose = "workation";
+  else if (/workation|remote work|business trip|work trip|conference|corporate trip|viaje de negocios/i.test(lower)) patch.purpose = "workation";
   else if (/family/i.test(lower)) patch.purpose = "family_trip";
   else if (/solo reset|solo trip/i.test(lower)) patch.purpose = "solo_reset";
 
@@ -1899,7 +1904,9 @@ export function extractProfilePatchFromText(
       }
     }
   }
-  const currency = raw.match(/\b(USD|EUR|GBP|ILS|AED|CAD|AUD)\b/i)?.[1];
+  const currency =
+    raw.match(/\b(USD|MXN|EUR|GBP|ILS|AED|CAD|AUD|JPY|BRL|COP)\b/i)?.[1] ||
+    (/\b(?:pesos?|mx\$)\b/i.test(lower) ? "MXN" : undefined);
   if (currency) {
     patch.budget = {
       ...(patch.budget || prior.budget || {}),
@@ -1913,6 +1920,8 @@ export function extractProfilePatchFromText(
     nonNeg.push("free cancellation");
   }
   if (/kosher/i.test(lower)) nonNeg.push("kosher");
+  if (/\bhalal\b/i.test(lower)) nonNeg.push("halal");
+  if (/\bvegan\b/i.test(lower)) nonNeg.push("vegan");
   if (/near (?:the )?venue|close to (?:the )?venue/i.test(lower)) {
     nonNeg.push("near the venue");
   }
@@ -2512,19 +2521,46 @@ function sanitizeSuggestionChips(
 }
 
 
-const cityKeyOf = (v: string) => v.trim().toLowerCase();
+const cityKeyOf = (v: string) => sameCityKey(v);
 
-/** Multi-city trips: one area card per city, shown in route order as the chat moves on. */
+function cardCityName(city: string, generated?: string): string {
+  const name = properCityName(city);
+  const fromGuide = properCityName(generated);
+  if (!fromGuide) return name;
+  if (/^[A-Z]{2,3}$/.test(fromGuide) && name && fromGuide !== name) return name;
+  return fromGuide;
+}
+
+function discussedNextCity(profile: TripProfile, reply: string): string | null {
+  const next = pendingAreaCities(profile)[0];
+  if (!next) return null;
+  const focus = areaDiscussion(reply);
+  if (!focus) return null;
+  const cities = (profile.cityStops || []).map((c) => c.city);
+  const inFocus = cities.filter((c) => mentionsCity(focus, c));
+  const mentioned = inFocus.length ? inFocus : cities.filter((c) => mentionsCity(reply, c));
+  if (mentioned.length && !mentioned.some((c) => sameCityKey(c) === sameCityKey(next))) return null;
+  if (inFocus.length > 1) return null;
+  return next;
+}
+
+/** Multi-city trips: one area card per city, on the reply discussing that city's stay area. */
 async function attachMultiCityAreaGuide(
   profile: TripProfile,
   cities: string[],
   llmGuide: unknown,
-  userText?: string,
+  userText: string | undefined,
+  assistantMessage: string,
 ): Promise<{ areaGuide: AreaGuideWithPhotos | null; profile: TripProfile; profilePatch: Partial<TripProfile> }> {
   const shown = [...(profile.orientedCities || [])];
   let cityAreas = [...(profile.cityAreas || [])];
   let current = profile.areaGuideCity;
   let text = String(userText || "");
+  const tap = text.trim().match(/^(base us in\s+.+?)\s+in\s+(.+)$/i);
+  if (tap) {
+    const city = cities.find((c) => sameCityKey(c) === sameCityKey(tap[2]));
+    if (city) text = tap[1] + " in " + city;
+  }
   // Card taps send "Base us in <area> in <city>", so an older city's card still saves to its own city.
   const named = cities.find((c) => new RegExp(`\bin ${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\s*$`, "i").test(text.trim()));
   if (named) {
@@ -2535,20 +2571,20 @@ async function attachMultiCityAreaGuide(
     const picked = extractPreferredAreaFromText(text)
       || (current === profile.areaGuideCity ? (profile.areaPins || []).map((p) => p.name).find((n) => n && text.toLowerCase().includes(n.toLowerCase())) : null)
       || null;
-    if (picked) {
-      cityAreas = [...cityAreas.filter((c) => cityKeyOf(c.city) !== cityKeyOf(current!)), { city: current, area: picked }];
+    if (picked && !cities.some((c) => sameCityKey(c) === sameCityKey(picked))) {
+      cityAreas = [...cityAreas.filter((c) => cityKeyOf(c.city) !== cityKeyOf(current!)), { city: properCityName(current), area: picked }];
     }
   }
-  const next = cities.find((c) => !shown.some((s) => cityKeyOf(s) === cityKeyOf(c)));
+  const next = discussedNextCity({ ...profile, cityAreas }, assistantMessage);
   const saveChoice: Partial<TripProfile> = { cityAreas };
   if (!next) {
     return { areaGuide: null, profile: mergeTripProfile(profile, saveChoice), profilePatch: saveChoice };
   }
   let guide: AreaGuideWithPhotos | null = null;
   const fromLlm = parseAreaGuide(llmGuide);
-  if (fromLlm && cityKeyOf(fromLlm.city).includes(cityKeyOf(next))) guide = await enrichAreaGuide(fromLlm);
+  if (fromLlm && sameCityKey(fromLlm.city) === sameCityKey(next)) guide = await enrichAreaGuide(fromLlm);
   if (!guide) {
-    const shaped = await runShapingRole({ destination: next, userText: text });
+    const shaped = await runShapingRole({ destination: next, userText: text, groupProfile: profile.groupProfile });
     if (shaped.ok && shaped.object) guide = await enrichAreaGuide(shaped.object);
   }
   if (!guide) {
@@ -2571,17 +2607,25 @@ async function attachAreaGuide(
   profile: TripProfile,
   llmGuide: unknown,
   readyToBuild: boolean,
-  userText?: string,
+  userText: string | undefined,
+  assistantMessage: string,
 ): Promise<{
   areaGuide: AreaGuideWithPhotos | null;
   profile: TripProfile;
   profilePatch: Partial<TripProfile>;
 }> {
+  if ((profile.cityStops?.length || 0) < 2 && (profile.flightType === "multi_city" || profile.flightType === "open_jaw")) {
+    const synced = syncMultiCity(profile);
+    if (synced.cityStops?.length) profile = { ...profile, cityStops: synced.cityStops };
+  }
   const cities = (profile.cityStops || []).map((c) => c.city).filter(Boolean);
   if (cities.length >= 2 && !readyToBuild && !profile.skippedCategories?.includes("stays")) {
-    return attachMultiCityAreaGuide(profile, cities, llmGuide, userText);
+    return attachMultiCityAreaGuide(profile, cities, llmGuide, userText, assistantMessage);
   }
-  const areaGuide = profile.skippedCategories?.includes("stays")
+  const destination = profile.destination || profile.destinations[0];
+  const alreadyShown = Boolean(profile.orientedCity && (!destination || sameCityKey(profile.orientedCity) === sameCityKey(destination)));
+  const allowed = Boolean(areaDiscussion(assistantMessage)) && cities.length < 2 && !profile.preferredArea?.trim() && !alreadyShown;
+  let areaGuide = profile.skippedCategories?.includes("stays") || !allowed
     ? null
     : await resolveAreaGuideForTurn({
     destination: profile.destination || profile.destinations[0],
@@ -2593,6 +2637,7 @@ async function attachAreaGuide(
   if (!areaGuide) {
     return { areaGuide: null, profile, profilePatch: {} };
   }
+  areaGuide = { ...areaGuide, city: cardCityName(destination || areaGuide.city, areaGuide.city) };
   const orientedPatch: Partial<TripProfile> = {
     orientedCity: areaGuide.city,
     areaPins: areaGuide.areas
@@ -2662,7 +2707,7 @@ function applyHardClose(input: {
     (Boolean(input.voiceReady) ||
       /\b(?:i'?ll|i will|i'?m|i am|let me|let'?s)\s+(?:go ahead and\s+)?(?:now\s+)?(?:get|secure|build|building|create|creating|put|putting|lock|locking|set|setting|start|starting|find|finding|search|searching|pull|pulling|look|looking|book|plan|planning|make|making|line|lining|grab|grabbing|handle|handling)\b/i.test(said));
   const skippedCats = input.profile.skippedCategories || [];
-  const p = input.profile;
+  const p = { ...input.profile, ...nextEngagementState(input.request.profile || createEmptyTripProfile(), input.request.messages) };
   const narrowComplete =
     skippedCats.length >= 2 &&
     !said.includes("?") &&
@@ -2699,9 +2744,16 @@ function applyHardClose(input: {
     !skippedCats.includes("flights") &&
     p.flightType === "one_way" &&
     !(p.dates.start || p.dates.label);
+  const quickComplete =
+    (p.intakeScope?.mode === "business" || p.intakeScope?.mode === "quick" || p.engagement?.score === 0) &&
+    !userDeclinesBuild(input.last) &&
+    Boolean(p.destination || p.destinations[0]) &&
+    Boolean(p.dates.start || p.dates.label || p.dates.nights) &&
+    Boolean(p.dates.end || p.dates.nights) &&
+    (Boolean(input.voiceReady) || Boolean(input.voiceAha) || !said.includes("?"));
   const readyToBuild =
     forceClose ||
-    (!needsFlightOrigin && !needsFlightDate && (offeredNow || ahaNow || voiceConfirms || commitsNow || narrowComplete)) ||
+    (!needsFlightOrigin && !needsFlightDate && (offeredNow || ahaNow || voiceConfirms || commitsNow || narrowComplete || quickComplete)) ||
     (Boolean(input.request.forceApproval) &&
       hasCloserEssentials(input.profile));
 
@@ -2864,7 +2916,8 @@ function buildIntakePrompt(request: IntakeChatRequest, prior: TripProfile): stri
       "When traveling with a girlfriend, partner, spouse, or specific friend, naturally ask about them and what they enjoy (food, pace, experiences) before building.",
       "If originHintCity is provided and origin is still missing, naturally ask once if they are flying out of that city.",
       "areaGuide for ANY city: 3-4 areas with real lat/lng, vibe, bestFor, stayStyle, photoQuery, plus whatsappPollOptions. Re-show a refined areaGuide when they ask to adjust neighborhoods.",
-      "Yearless months must become dates.label with year (February 2027), never bare February.",
+      "Yearless months must become dates.label with the next upcoming year relative to the current date, never a bare month. Never ask the traveler for public event dates; use webResearch and propose the next upcoming occurrence.",
+      "On multi-city trips, an event anchors the stay in the city where it happens. If that city is not first, start the trip earlier by the total nights in the preceding cities and keep each city's stated nights.",
       "Keep replies to 1 to 2 short sentences. One question max unless a second pulls several facts at once. Zero long em dashes.",
       "Suggestion chips ONLY when they speed a real binary/ternary choice. Open questions return []. At the AHA moment prefer Let's dive in / Build my trip. Mid-chat often returns zero chips. Geo departure chip is fine when offered by the client.",
       "Never invent couples from a headcount. Lock friend-named places into userRecommendations.",
@@ -2971,6 +3024,7 @@ async function finalizeLlmTurn(input: {
         "areaGuide" in llmObject ? (llmObject as { areaGuide?: unknown }).areaGuide : null,
         false,
         last,
+        closed.assistantMessage,
       );
   profile = guided.profile;
   patch = { ...patch, ...guided.profilePatch };
@@ -3098,7 +3152,7 @@ async function tryTextJsonFallback(
     const guided =
       closed.readyToBuild || closed.readyForApproval
         ? { areaGuide: null as AreaGuideWithPhotos | null, profilePatch: {} }
-        : await attachAreaGuide(profile, null, false, last);
+        : await attachAreaGuide(profile, null, false, last, closed.assistantMessage);
     profile = mergeTripProfile(profile, guided.profilePatch);
     logIntakeSuccess({
       model: result.model,
@@ -3268,46 +3322,13 @@ async function runParallelIntakeRoles(
   const last = lastUserMessage(request.messages);
   const modelsUsed: RoleTelemetry[] = [];
 
-  // Kick shaping as early as possible once a destination is known, in
-  // parallel with extract + voice, so Area Guide turns finish in ~3-6s.
   const localEarly = extractProfilePatchFromText(last, prior);
   // Keyword guesses never set the occasion or vibe; the model reads those from context.
   delete localEarly.purpose;
   delete localEarly.vibe;
   delete localEarly.archetype;
-  const earlyDest =
-    prior.destination ||
-    prior.destinations[0] ||
-    localEarly.destination ||
-    localEarly.destinations?.[0] ||
-    "";
-  const alreadyOriented = Boolean(prior.orientedCity);
-  const earlyRefine = alreadyOriented
-    ? shouldShowAreaGuide({
-        destination: earlyDest || prior.orientedCity,
-        orientedCity: prior.orientedCity,
-        userText: last,
-      })
-    : signalsExplicitAreaGuideRequest(last) || signalsAreaGuideRefine(last);
-  const wantEarlyShape =
-    !nextSkippedCategories(prior, request.messages).includes("stays") &&
-    Boolean(earlyDest) &&
-    remainingLlmBudgetMs(startedAt) > 500 &&
-    (!alreadyOriented || earlyRefine) &&
-    !signalsTakeTheLead(last) &&
-    !userSignalsApproval(last);
-
-  const shapingPromise = wantEarlyShape
-    ? runShapingRole({
-        destination: earlyDest,
-        userText: last,
-        areaFocus: null,
-        deadlineAt,
-      })
-    : null;
-
-  // 1) extract + voice (+ optional early shaping) in parallel
-  const [extractResult, voiceResult, earlyShaping] = await Promise.all([
+  // 1) extract + voice in parallel
+  const [extractResult, voiceResult] = await Promise.all([
     runExtractRole({
       messages: request.messages,
       prior,
@@ -3323,10 +3344,8 @@ async function runParallelIntakeRoles(
       ),
       deadlineAt,
     }),
-    shapingPromise,
   ]);
   modelsUsed.push(extractResult.telemetry, voiceResult.telemetry);
-  if (earlyShaping) modelsUsed.push(earlyShaping.telemetry);
   // No canned replies: without a model reply the client shows a connection notice.
   if (!voiceResult.object?.reply?.trim()) {
     throw new Error(`intake voice unavailable: ${voiceResult.error || "empty reply"}`);
@@ -3351,7 +3370,7 @@ async function runParallelIntakeRoles(
   }
 
   if (!userStatedTripSpan(request.messages) || !(patch.dates?.start && patch.dates?.end)) {
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = currentDate();
     const userTexts = request.messages.filter((m) => m.role === "user").map((m) => m.content);
     const hasRange = userTexts.some((t) => parseNaturalMonthDayRange(t, todayIso));
     const latestDated = [...userTexts].reverse().find((t) =>
@@ -3363,11 +3382,21 @@ async function runParallelIntakeRoles(
     }
   }
   if ((prior.sharedLinks?.some((l) => l.status === "ok") || prior.webResearch?.length) && !patch.dates?.start && !prior.dates?.start) {
-    const first = [...(prior.anchorEvents || []), ...(patch.anchorEvents || [])]
-      .map((a) => a.date || "")
-      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
-      .sort()[0];
-    if (first) patch = { ...patch, dates: { ...(patch.dates || {}), start: first } };
+    const firstAnchor = [...(prior.anchorEvents || []), ...(patch.anchorEvents || [])]
+      .filter((a) => /^\d{4}-\d{2}-\d{2}$/.test(a.date || ""))
+      .sort((a, b) => a.date!.localeCompare(b.date!))[0];
+    if (firstAnchor) {
+      const eventRoute = syncMultiCity({
+        flightType: patch.flightType || prior.flightType || nextFlightIntent(prior, request.messages).flightType,
+        cityStops: patch.cityStops || prior.cityStops,
+        flightLegs: patch.flightLegs || prior.flightLegs,
+        origin: patch.origin || prior.origin,
+        origins: prior.origins,
+        dates: prior.dates,
+      }, prior);
+      const first = tripStartForEvent(eventRoute, firstAnchor);
+      patch = { ...patch, dates: { ...(patch.dates || {}), start: first } };
+    }
   }
   if (patch.dates?.start && !patch.dates.end) {
     const guarded = ensureFutureDateRange(patch.dates.start, patch.dates.start);
@@ -3384,7 +3413,9 @@ async function runParallelIntakeRoles(
 
   // Guard dates.
   if (patch.dates?.start && patch.dates?.end) {
-    const guarded = ensureFutureDateRange(patch.dates.start, patch.dates.end);
+    const future = ensureFutureDateRange(patch.dates.start, patch.dates.end, currentDate());
+    const adjusted = adjustProposedDates(future.start, future.end, request.messages.filter((m) => m.role === "user").map((m) => m.content), currentDate());
+    const guarded = { start: adjusted.start, end: adjusted.end };
     patch.dates = {
       ...patch.dates,
       start: guarded.start,
@@ -3516,45 +3547,46 @@ async function runParallelIntakeRoles(
   }
 
   const voice = voiceResult.object;
+  if (extractResult.object?.groupProfile?.corrected && patch.groupProfile) {
+    profile = { ...profile, groupProfile: patch.groupProfile };
+  }
+  if ((voice.askedAboutGroup || voice.groupTurn) && !voice.readyToBuild) {
+    const previous = Math.max(
+      prior.groupQuestions || 0,
+      request.messages.filter((m) => m.role === "assistant" && asksAboutGroup(m.content)).length,
+    );
+    profile = { ...profile, groupQuestions: previous + 1 };
+    patch = { ...patch, groupQuestions: previous + 1 };
+  }
   const voiceReady = Boolean(voice?.readyToBuild);
-  const takeLead =
-    signalsTakeTheLead(last) || userSignalsApproval(last);
-  const explicitGuideAsk = earlyRefine;
-  // Never shape when closing / take-the-lead; don't re-shape unless first
-  // orientation or an explicit redraw/compare request.
+  const route = syncMultiCity({
+    ...profile,
+    flightType: profile.flightType || nextFlightIntent(prior, request.messages).flightType,
+  }, prior);
+  if (route.cityStops?.length) profile = { ...profile, cityStops: route.cityStops };
+
+  // Generate a single-city guide only after seeing what Travis actually replied.
+  // Multi-city guides are generated by attachAreaGuide for the matching city.
+  let llmGuide: unknown = null;
+  const dest = profile.destination || profile.destinations[0] || "";
   const showGuide =
     !nextSkippedCategories(prior, request.messages).includes("stays") &&
-    !voiceReady &&
-    !takeLead &&
-    (explicitGuideAsk ||
-      (!alreadyOriented &&
-        (Boolean(voice?.showAreaGuide) ||
-          Boolean(profile.destination || profile.destinations[0]))));
-
-  // 2) use early shaping result, or start shaping now if destination just landed.
-  let llmGuide: unknown = null;
+    (profile.cityStops?.length || 0) < 2 &&
+    Boolean(dest) &&
+    Boolean(areaDiscussion(voice?.reply)) &&
+    !profile.preferredArea?.trim() &&
+    !(profile.orientedCity && sameCityKey(profile.orientedCity) === sameCityKey(dest)) &&
+    remainingLlmBudgetMs(startedAt) > 500;
   if (showGuide) {
-    if (earlyShaping?.ok && earlyShaping.object) {
-      llmGuide = earlyShaping.object;
-    } else if (
-      !earlyShaping &&
-      remainingLlmBudgetMs(startedAt) > 500
-    ) {
-      const dest =
-        profile.destination || profile.destinations[0] || "";
-      if (dest) {
-        const shaping = await runShapingRole({
-          destination: dest,
-          userText: last,
-          areaFocus: voice?.areaFocus,
-          deadlineAt,
-        });
-        modelsUsed.push(shaping.telemetry);
-        if (shaping.ok && shaping.object) {
-          llmGuide = shaping.object;
-        }
-      }
-    }
+    const shaping = await runShapingRole({
+      destination: properCityName(dest),
+      userText: last,
+      groupProfile: profile.groupProfile,
+      areaFocus: voice?.areaFocus,
+      deadlineAt,
+    });
+    modelsUsed.push(shaping.telemetry);
+    if (shaping.ok && shaping.object) llmGuide = shaping.object;
   }
 
   const closed = applyHardClose({
@@ -3577,7 +3609,7 @@ async function runParallelIntakeRoles(
         profile,
         profilePatch: {} as Partial<TripProfile>,
       }
-    : await attachAreaGuide(profile, llmGuide, false, last);
+    : await attachAreaGuide(profile, llmGuide, false, last, closed.assistantMessage);
   profile = guided.profile;
   patch = { ...patch, ...guided.profilePatch };
 
@@ -3680,7 +3712,7 @@ function applyConversationState(
   request: IntakeChatRequest,
 ): IntakeChatResponse {
   const prior = request.profile || createEmptyTripProfile();
-  const skipped = nextSkippedCategories(prior, request.messages);
+  const { skippedCategories: skipped, ...engagementState } = nextEngagementState(prior, request.messages);
   const last = lastUserMessage(request.messages);
   let buildOffered = Boolean(prior.buildOffered);
   if (response.readyToBuild) buildOffered = false;
@@ -3699,12 +3731,31 @@ function applyConversationState(
   const synced = syncMultiCity({
     ...response.profile,
     skippedCategories: skipped,
+    ...engagementState,
     buildOffered,
     ...(flight.flightType ? { flightType: flight.flightType } : {}),
     flightLegs: flight.flightLegs?.length ? flight.flightLegs : undefined,
     cityStops: response.profilePatch?.cityStops || prior.cityStops || response.profile.cityStops,
   }, prior);
-  const profile: TripProfile = synced;
+  // Fix existing drafts too, including ones whose whole trip was started on a later city's event.
+  const currentStart = synced.dates.start;
+  const explicitStrictStart = Boolean(
+    synced.dates.flexibility === "strict"
+    && currentStart
+    && request.messages.some((message) => {
+      if (message.role !== "user") return false;
+      const range = parseNaturalMonthDayRange(message.content, currentDate());
+      return (range?.start || message.content.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0]
+        || parseNaturalSingleDay(message.content, currentDate())) === currentStart
+        && !synced.anchorEvents?.some((a) => a.date === currentStart);
+    })
+  );
+  const profile: TripProfile = explicitStrictStart ? synced : alignEventCityDates(synced);
+  const capturedGroup = captureSharedPreferences(profile.groupProfile, last);
+  const capturedGroupChanged = Boolean(capturedGroup && JSON.stringify(capturedGroup) !== JSON.stringify(profile.groupProfile));
+  const captured: Partial<TripProfile> = capturedGroupChanged && capturedGroup ? { groupProfile: capturedGroup } : {};
+  Object.assign(profile, captured);
+  const eventDatesChanged = profile !== synced;
   const legsOut = profile.flightLegs;
   const stopsOut = profile.cityStops;
   let assistantMessage = response.assistantMessage;
@@ -3731,16 +3782,19 @@ function applyConversationState(
             ? { startDate: profile.dates.start, endDate: profile.dates.end, nights: profile.dates.nights, datesLabel: `${profile.dates.start} → ${profile.dates.end}` }
             : {}),
           ...(stopsOut?.length && !response.profile.title ? { title: `${stopsOut.map((s) => s.city).join(" · ")} Trip` } : {}),
-          profile: { ...response.tripBrief.profile, ...flight, flightLegs: legsOut, cityStops: stopsOut, dates: stopsOut?.length ? profile.dates : response.tripBrief.profile.dates, skippedCategories: skipped, sharedLinks: undefined, webResearch: undefined },
+          profile: { ...response.tripBrief.profile, ...flight, flightLegs: legsOut, cityStops: stopsOut, dates: stopsOut?.length ? profile.dates : response.tripBrief.profile.dates, skippedCategories: skipped, ...engagementState, ...captured, sharedLinks: undefined, webResearch: undefined },
         }
       : response.tripBrief,
     profilePatch: {
       ...response.profilePatch,
       skippedCategories: skipped,
+      ...engagementState,
+      ...captured,
       buildOffered,
       ...(flight.flightType ? { flightType: flight.flightType } : {}),
       ...(legsOut?.length ? { flightLegs: legsOut } : {}),
       ...(stopsOut?.length ? { cityStops: stopsOut } : {}),
+      ...(eventDatesChanged ? { dates: profile.dates } : {}),
     },
   };
 }
@@ -3752,13 +3806,22 @@ export async function runIntakeChatTurn(
   return applyConversationState(await runIntakeChatTurnRaw(request), request);
 }
 
+function publicEventKey(title: string): string {
+  return title.toLowerCase().replace(/^the\s+/, "").replace(/\b20\d{2}\b/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function matchesPublicEvent(title: string, key: string): boolean {
+  const other = publicEventKey(title);
+  return other === key || (other.length >= 4 && key.length >= 4 && (other.includes(key) || key.includes(other)));
+}
+
 async function runIntakeChatTurnRaw(
   request: IntakeChatRequest,
 ): Promise<IntakeChatResponse> {
   const prior = request.profile
     ? mergeTripProfile(createEmptyTripProfile(), request.profile)
     : createEmptyTripProfile();
-  prior.skippedCategories = nextSkippedCategories(prior, request.messages);
+  Object.assign(prior, nextEngagementState(prior, request.messages));
   prior.origins = (prior.origins || []).filter(isPlausibleOrigin);
   if (prior.origin && !isPlausibleOrigin(prior.origin)) prior.origin = prior.origins[0];
   const hintCity = request.originHintCity?.trim();
@@ -3820,11 +3883,50 @@ async function runIntakeChatTurnRaw(
       );
     }
   } else delete prior.sharedLinks;
+  // Save the researched upcoming event as the trip anchor before answering the traveler.
+  for (const e of web.research.flatMap((r) => r.event ? [r.event] : [])) {
+    const k = publicEventKey(e.title);
+    const existing = (prior.anchorEvents || []).find((a) => matchesPublicEvent(a.title, k));
+    if (existing?.date && existing.date >= currentDate()) continue;
+    prior.anchorEvents = mergeAnchorEvents(
+      (prior.anchorEvents || []).filter((a) => a !== existing),
+      [{
+        id: existing?.id || k.replace(/ /g, "-").slice(0, 48),
+        title: e.title,
+        date: e.date,
+        ...(e.location ? { location: e.location } : {}),
+        ...(e.notes ? { notes: e.notes } : {}),
+        locked: true as const,
+      }],
+    );
+  }
   const startedAt = Date.now();
   const turn = withOriginHint(
     await runParallelIntakeRoles(request, prior, startedAt),
     request,
   );
+  const researchedEvents = web.research.flatMap((r) => r.event ? [r.event] : []);
+  if (researchedEvents.length) {
+    let anchors = [...(turn.profile.anchorEvents || [])];
+    for (const e of researchedEvents) {
+      const k = publicEventKey(e.title);
+      const saved = (prior.anchorEvents || []).find((a) => matchesPublicEvent(a.title, k));
+      if (!saved) continue;
+      anchors = [...anchors.filter((a) => !matchesPublicEvent(a.title, k)), saved];
+    }
+    let dates = turn.profile.dates;
+    if (!dates.start) {
+      const eventRoute = syncMultiCity({
+        ...turn.profile,
+        flightType: turn.profilePatch?.flightType || turn.profile.flightType || prior.flightType,
+        cityStops: turn.profilePatch?.cityStops || prior.cityStops || turn.profile.cityStops,
+      }, prior);
+      dates = { ...dates, start: tripStartForEvent(eventRoute, researchedEvents[0]) };
+    }
+    turn.profile = { ...turn.profile, anchorEvents: anchors, dates };
+    turn.profilePatch = { ...turn.profilePatch, anchorEvents: anchors, dates };
+    if (turn.tripBrief) turn.tripBrief = { ...turn.tripBrief, profile: { ...turn.tripBrief.profile, anchorEvents: anchors, dates } };
+  }
   if (research.costMicrocents) {
     turn.meta = { ...turn.meta, costMicrocents: (turn.meta.costMicrocents ?? 0) + research.costMicrocents };
   }

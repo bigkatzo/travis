@@ -3,11 +3,13 @@
  * continuing to refine a trip that already exists.
  */
 import { z } from "zod";
+import { captureSharedPreferences } from "@/lib/ai/trip-group";
 import { researchForTurn } from "@/lib/browse/research";
-import { syncMultiCity } from "@/lib/ai/multi-city";
+import { alignEventCityDates, syncMultiCity } from "@/lib/ai/multi-city";
+import { currentDate } from "@/lib/ai/current-date";
 import { generateStructured } from "@/lib/ai/gateway";
 import { humanizeTravisReply } from "@/lib/ai/humanize-reply";
-import { nextSkippedCategories } from "@/lib/ai/intake-categories";
+import { nextEngagementState } from "@/lib/ai/intake-categories";
 import { resolveSharedLinks } from "@/lib/ai/intake-links";
 import { extractObjectToPatch, runExtractRole, TRAVIS_PERSONA, TRAVIS_VOICE_RULES } from "@/lib/ai/intake-roles";
 import { attemptTimeoutsForRole, modelsForRole } from "@/lib/ai/model-router";
@@ -85,6 +87,7 @@ ${TRAVIS_VOICE_RULES}
 How to converse:
 - Be a closer. Get things done. Make confident calls from instinct and expertise and move forward with your own suggestions. Never ask permission for obvious next steps and never re-ask known facts.
 - Use everything in known and in the earlier conversation as your memory of this trip. Ground every assumption in what the traveler actually said.
+- known.engagement (0 to 3) measures how much context the traveler wants to share. Score 0 or 1: make good picks directly and do not ask extra preference questions. Score 2: you may lightly revisit one preference that was skipped during intake, only when it directly matters to the current request (for example their restaurant style when they ask for a restaurant and it is unknown). Still provide the search results instead of holding them back. Score 3: you may follow up with one light, relevant question about their tastes. Never repeat a question they skipped, and at most one preference follow-up; do not ask again if your recent replies already asked a preference question. Respect known.intakeScope and known.skippedCategories: do not bring up categories they dismissed unless they bring those up now. If they now ask about another category, help with that request.
 - Answer the latest message directly. 1 to 3 short complete sentences. Never echo. Never open with Got it / Understood / Noted / Sounds great.
 - Ask a question only when you genuinely need the answer to improve the trip. If something important is still missing (for example how long they stay in each city), ask about it.
 - If they point out something you missed, own it briefly and fix it now.
@@ -96,7 +99,9 @@ How to converse:
 - newArea: the new area or neighborhood when they unlock the area or stay and name one, otherwise null.
 - flightSearch: true when they give or change where they fly from, ask for flights, or unlock the flight or dates. Otherwise false.
 - placeSearch: when they ask for places to eat, drink, see or do (a restaurant tonight, a museum tomorrow, coffee near me now, vegan-friendly restaurants). query is what to look for, including any dietary need. when is now, tonight, tomorrow, or trip when no timing is given. nearMe true only when they say near me or nearby. Otherwise null. The search runs right after your reply and the results are shown with it, so do not promise to look later or keep an eye out.
+- When the traveler wants to attend an event in one city of a multi-city trip, arrange that city's stay around the event. If it is not the first city, start the trip earlier by the total nights in the preceding cities. Keep each city's stated nights.
 - Saved preferences such as dietary needs stay in known and apply to later searches.
+- Group: known.groupProfile holds who is traveling, key people and their occasions, individual interests and the group's backstory. Use it when choosing recommendations and writing placeSearch queries, including each person's interests and activities, shared interests, restaurant styles, dining and activity budgets, activity vibe, pace, must-dos and dealbreakers, while respecting what the traveler asks for right now (a quick coffee near me stays a coffee search). Put a birthday dinner on the birthday, suggest romantic or private plans for honeymooners, and a night out for a bachelor, when relevant. Never invent people or occasions, and never re-ask something already known about the group. If the traveler volunteers new details about the people, remember them. Keep surprises discreet.
 - addToPlan: only when they ask to add or schedule something. date is YYYY-MM-DD inside or next to the trip. Never schedule over anchor events.
 - dateOptions: true when they ask to see other, different or more dates, or earlier or later dates, without saying to change the trip dates. Otherwise false.
 - otherOptions: true when they ask for other, more or different options of something already shown (other restaurants, other stays, other flights). Otherwise false.
@@ -140,10 +145,36 @@ export async function runTripChatTurn(input: {
       date: e.date && /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? e.date : undefined,
       time: e.time || undefined,
       location: e.location || undefined,
+      ...(e.endDate ? { notes: "Ends " + e.endDate } : {}),
       locked: true as const,
     })));
   }
-  prior.skippedCategories = nextSkippedCategories(prior, recent);
+  const researchedAnchors: TripProfile["anchorEvents"] = input.canRefresh
+    ? web.research.flatMap((r) => r.event ? [r.event] : [])
+        .filter((e) => mentionsEvent(input.message, e.title))
+        .map((e) => ({
+          id: e.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48),
+          title: e.title,
+          date: e.date,
+          ...(e.location ? { location: e.location } : {}),
+          ...(e.notes ? { notes: e.notes } : {}),
+          locked: true as const,
+        }))
+    : [];
+  for (const e of researchedAnchors) {
+    const existing = (prior.anchorEvents || []).find((a) => matchesTripEvent(a.title, e.title));
+    if (existing?.date && existing.date >= currentDate()) {
+      prior.anchorEvents = (prior.anchorEvents || []).map((a) => a === existing
+        ? { ...a, location: a.location || e.location, notes: a.notes || e.notes }
+        : a);
+      continue;
+    }
+    prior.anchorEvents = mergeAnchorEvents(
+      (prior.anchorEvents || []).filter((a) => a !== existing),
+      [{ ...e, id: existing?.id || e.id }],
+    );
+  }
+  Object.assign(prior, nextEngagementState(prior, recent, false));
 
   const deadlineAt = Date.now() + 30_000;
   const { sharedLinks, webResearch, areaPins: _pins, ...known } = prior;
@@ -204,7 +235,7 @@ export async function runTripChatTurn(input: {
     const d = Object.fromEntries(Object.entries(patch.dates).filter(([, v]) => v != null));
     patch.dates = { ...prior.dates, ...d };
   }
-  const profile = syncMultiCity(mergeTripProfile(prior, patch), prior);
+  let profile = syncMultiCity(mergeTripProfile(prior, patch), prior);
   if (patch.destination && patch.destination !== prior.destination) profile.destinations = patch.destinations?.length ? patch.destinations : [patch.destination];
   if (patch.origin) profile.origins = patch.origins?.length ? patch.origins : [patch.origin];
   if (patch.origin && prior.flightLegs?.length) {
@@ -213,6 +244,34 @@ export async function runTripChatTurn(input: {
   }
   if (unlock.has("area") && voice.object.newArea?.trim()) profile.preferredArea = voice.object.newArea.trim();
   profile.skippedCategories = prior.skippedCategories;
+  const capturedGroup = captureSharedPreferences(profile.groupProfile, input.message);
+  if (capturedGroup) profile.groupProfile = capturedGroup;
+  profile.engagement = prior.engagement;
+  if (prior.intakeScope) profile.intakeScope = prior.intakeScope;
+  if (extract.object?.groupProfile?.corrected && patch.groupProfile) {
+    profile = { ...profile, groupProfile: patch.groupProfile };
+  }
+
+  // A newly requested event schedules the city where it happens, unless bookings or strict dates hold the trip.
+  let eventDatesChanged = false;
+  if (input.canRefresh && !voice.object.pickDates) {
+    const relevant = (profile.anchorEvents || []).filter((a) => {
+      const old = (input.profile.anchorEvents || []).find((p) => p.title.trim().toLowerCase() === a.title.trim().toLowerCase());
+      return unlock.has("dates") || unlock.has("destination")
+        || !old || old.date !== a.date
+        || mentionsEvent(input.message, a.title);
+    });
+    const flightLocked = booked.flight && !unlock.has("flight");
+    const stayLocked = booked.stay && !unlock.has("stay");
+    const strictLocked = input.profile.dates?.flexibility === "strict" && !unlock.has("dates");
+    if (relevant.length && !flightLocked && !stayLocked && !strictLocked) {
+      const aligned = alignEventCityDates(profile, { anchors: relevant });
+      if (aligned !== profile) {
+        profile = aligned;
+        eventDatesChanged = true;
+      }
+    }
+  }
 
   const out = voice.object;
   // The model sometimes skips placeSearch; a clear request for places still gets a live search.
@@ -231,18 +290,36 @@ export async function runTripChatTurn(input: {
     reply: bot,
     profile,
     refreshSearch: false,
+    eventDatesChanged,
     placeSearch: out.placeSearch && out.placeSearch.query.trim() ? { ...out.placeSearch, query: out.placeSearch.query.trim().slice(0, 160) } : null,
     dateOptions: out.dateOptions || /\b(other|different|more|another|earlier|later)\b[^.?!]*\bdates?\b|\bdates?\b[^.?!]*\b(other|different|options)\b|^more!?$/i.test(input.message.trim()),
     otherOptions: out.otherOptions || /\b(other|more|different|another)\s+(options|ones|places|restaurants|spots|stays|hotels|flights)\b|^more!?$/i.test(input.message.trim()),
     removeRequest: out.removeRequest || inferRemoval(input.message),
     pickDates: out.pickDates && /^\d{4}-\d{2}-\d{2}$/.test(out.pickDates.depart) && /^\d{4}-\d{2}-\d{2}$/.test(out.pickDates.ret) ? out.pickDates : null,
-    flightSearch: input.canRefresh && (out.flightSearch || Boolean(patch.origin && patch.origin !== prior.origin) || Boolean(profile.origin && /\b(flight|fly|flying)\b/i.test(input.message) && /\bfrom\b/i.test(input.message)) || unlock.has("flight") || unlock.has("dates")),
-    staySearch: input.canRefresh && (unlock.has("stay") || unlock.has("area") || unlock.has("dates") || unlock.has("destination")),
+    flightSearch: input.canRefresh && ((eventDatesChanged && !booked.flight) || out.flightSearch || Boolean(patch.origin && patch.origin !== prior.origin) || Boolean(profile.origin && /\b(flight|fly|flying)\b/i.test(input.message) && /\bfrom\b/i.test(input.message)) || unlock.has("flight") || unlock.has("dates")),
+    staySearch: input.canRefresh && ((eventDatesChanged && !booked.stay) || unlock.has("stay") || unlock.has("area") || unlock.has("dates") || unlock.has("destination")),
     unlock: [...unlock],
     booked,
     newArea: voice.object.newArea?.trim() || null,
     addToPlan: out.addToPlan.filter((a) => a.title.trim() && /^\d{4}-\d{2}-\d{2}$/.test(a.date)).slice(0, 5),
   };
+}
+
+function eventTitleKey(title: string): string {
+  return title.toLowerCase().replace(/^the\s+/, "").replace(/\b20\d{2}\b/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function matchesTripEvent(a: string, b: string): boolean {
+  const x = eventTitleKey(a);
+  const y = eventTitleKey(b);
+  return x === y || (x.length >= 4 && y.length >= 4 && (x.includes(y) || y.includes(x)));
+}
+
+function mentionsEvent(message: string, title: string): boolean {
+  const generic = new Set(["the", "and", "for", "with", "phase", "fair", "festival", "conference", "event", "expo", "exhibition", "show"]);
+  const words = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  const said = new Set(words(message));
+  return words(title).some((w) => w.length >= 3 && !generic.has(w) && !/^\d+$/.test(w) && said.has(w));
 }
 
 /** Explicit cancellation or change requests unlock the matching anchors even if the model misses it. */

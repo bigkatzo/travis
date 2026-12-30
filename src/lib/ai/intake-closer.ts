@@ -1178,8 +1178,7 @@ export function isBadSuggestionChip(chip: string): boolean {
   if (/^(what|where|when|how|why|which|do you|are you|can you|would you)\b/i.test(t)) {
     return true;
   }
-  // Current date is Dec 2026 - never suggest 2025 (or earlier) Carnival/year chips.
-  if (/\b20(0\d|1\d|2[0-5])\b/.test(t)) return true;
+  if ((t.match(/\b20\d{2}\b/g) || []).some((year) => Number(year) < new Date().getFullYear())) return true;
   if (/\bGot it\b|\bUnderstood\b/i.test(t)) return true;
   return false;
 }

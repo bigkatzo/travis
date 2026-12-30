@@ -134,6 +134,33 @@ export function itinerarySeedFromProfile(profile: TripProfile): {
     wishList: profile.wishList,
   });
 
+  // Suggestions for celebrations the traveler openly shared; surprises stay private to the Captain.
+  if (!profile.skippedCategories?.includes("activities") && !profile.groupProfile?.keyPeople.some((k) => k.surprise)) {
+    for (const k of profile.groupProfile?.keyPeople || []) {
+      const occasion = `${k.occasion || ""} ${k.role}`;
+      const start = profile.dates.start;
+      const end = profile.dates.end;
+      if (!k.date || !start || !end || k.date < start || k.date > end) continue;
+      let title = "";
+      if (/birthday|cumplea/i.test(occasion)) title = "Birthday dinner";
+      else if (/anniversary|aniversario/i.test(occasion)) title = "Anniversary dinner";
+      else if (/bachelor/i.test(occasion)) title = /bachelorette/i.test(occasion) ? "Bachelorette night out" : "Bachelor night out";
+      else if (/honeymoon/i.test(occasion)) title = "Honeymoon dinner";
+      if (!title) continue;
+      const words = /dinner/i.test(title) ? /birthday|anniversary|honeymoon|celebration dinner/i : /bachelor|night out/i;
+      if (slots.some((s) => s.dayDate === k.date && words.test(s.title))) continue;
+      slots.push({
+        id: slugId("celebration", `${title} ${k.date}`),
+        dayDate: k.date,
+        slotLabel: "Evening",
+        title,
+        locked: false,
+        kind: "wish",
+        status: "open",
+      });
+    }
+  }
+
   const exploreItems: ExploreItemInsert[] = slots.map((slot) => ({
     category: "activity",
     provider: "intake",

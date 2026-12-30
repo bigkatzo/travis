@@ -9,6 +9,7 @@
  */
 
 import { generateText, isStepCount, Output, streamText, type ModelMessage } from "ai";
+import { withCurrentDate } from "@/lib/ai/current-date";
 import type { z } from "zod";
 import {
   meterAiCallCostMicrocents,
@@ -379,7 +380,7 @@ export async function generateStructured<T>(options: {
     try {
       const result = await generateText({
         model,
-        system: options.system,
+        system: withCurrentDate(options.system),
         prompt: options.prompt,
         output: Output.object({ schema: options.schema }),
         ...(typeof options.maxOutputTokens === "number"
@@ -511,7 +512,7 @@ export async function generateTravisText(options: {
     try {
       const result = await generateText({
         model,
-        system: options.system,
+        system: withCurrentDate(options.system),
         prompt: options.prompt,
         ...(typeof options.maxOutputTokens === "number"
           ? { maxOutputTokens: options.maxOutputTokens }
@@ -603,7 +604,7 @@ export async function streamTravisChat(options: {
     try {
       const result = streamText({
         model,
-        system: options.system,
+        system: withCurrentDate(options.system),
         messages: options.messages,
         tools: options.tools,
         stopWhen: isStepCount(5),

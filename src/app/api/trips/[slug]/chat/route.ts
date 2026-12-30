@@ -6,6 +6,7 @@ import { POST as planFromChatRoute } from "@/app/api/trips/plan-from-chat/route"
 import { presentSearchResults, runTripChatTurn, sanitizeTripChat, type TripChatItem } from "@/lib/ai/trip-chat";
 import { alternativeDatePairs, bookedKinds, cardsForExplore, datesAreStrict, findPlaces, pinnedEventDates, pairKey, mergeExclusions, removeExploreMatches, dropExcludedNewItems, searchFlightDateOptions, searchTripFlights, searchTripStays, type ChatCard, type DatePairOption } from "@/lib/ai/trip-chat-search";
 import { buildTripBrief, createEmptyTripProfile, mergeTripProfile, tripBriefToSearchMessage, type TripProfile } from "@/lib/ai/trip-profile";
+import { buildCityItinerary, legsForStops, returnsHome, type CityStop } from "@/lib/ai/multi-city";
 import { GUEST_CREATE_ENABLED } from "@/lib/create-trip/guest-create";
 import { enforceIpRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { resolveTripBySlugOrId } from "@/lib/trips/access";
@@ -60,6 +61,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sl
 
   const body = (await request.json().catch(() => ({}))) as { message?: unknown; items?: unknown; plan?: unknown; refresh?: unknown; clientTimeZone?: unknown; here?: unknown };
   const profile = mergeTripProfile(createEmptyTripProfile(), (meta.intakeProfile || {}) as Partial<TripProfile>);
+  const savedGroupProfile = profile.groupProfile;
+  // A surprise planned by the Captain must not reach the person being surprised.
+  if (!isCaptainMember(member) && profile.groupProfile?.keyPeople.some((k) => k.surprise)) {
+    delete profile.groupProfile;
+  }
   if (!profile.destination && trip.destination) profile.destination = trip.destination;
   if (!profile.dates.start && trip.startDate) profile.dates = { ...profile.dates, start: trip.startDate, end: trip.endDate || undefined };
 
@@ -77,11 +83,15 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sl
         headers,
         body: JSON.stringify({
           message: tripBriefToSearchMessage(brief),
+          ...(profile.groupProfile ? { groupProfile: profile.groupProfile } : {}),
           tripId: trip.id,
           currency: brief.currency,
           flightType: profile.flightType,
           flightLegs: profile.flightLegs,
           cityStops: profile.cityStops,
+          ...(profile.skippedCategories?.length ? { skippedCategories: profile.skippedCategories } : {}),
+          ...(profile.origins?.length ? { origins: profile.origins } : {}),
+          ...(profile.dates?.flexibility ? { dateFlexibility: profile.dates.flexibility } : {}),
           clientTimeZone: typeof body.clientTimeZone === "string" ? body.clientTimeZone : undefined,
         }),
       }));
@@ -138,12 +148,58 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sl
     const shownNames = history.flatMap((m) => (m.cards || []).map((c) => c.title));
     const lastCards = [...history].reverse().find((m) => m.role === "assistant" && m.cards?.length)?.cards || [];
     const planDates = ((meta.plan as { dates?: { anchorDepart?: string; anchorReturn?: string } } | undefined)?.dates) || {};
-    const anchorPair: DatePairOption | null = planDates.anchorDepart && planDates.anchorReturn
+    let anchorPair: DatePairOption | null = planDates.anchorDepart && planDates.anchorReturn
       ? { depart: planDates.anchorDepart, ret: planDates.anchorReturn }
       : trip.startDate && trip.endDate ? { depart: String(trip.startDate).slice(0, 10), ret: String(trip.endDate).slice(0, 10) } : null;
     const shownPairs = new Set<string>(Array.isArray(meta.travisShownDatePairs) ? (meta.travisShownDatePairs as string[]) : []);
     if (anchorPair) shownPairs.add(pairKey(anchorPair));
     let nextProfileEarly = turn.profile;
+    if (captain && turn.eventDatesChanged && nextProfileEarly.dates.start && nextProfileEarly.dates.end) {
+      const { start, end } = nextProfileEarly.dates;
+      const oldPlan = (meta.plan || {}) as Record<string, unknown>;
+      const oldDates = (oldPlan.dates || {}) as Record<string, unknown>;
+      const oldCities = Array.isArray(oldPlan.cityItinerary) ? oldPlan.cityItinerary as CityStop[] : [];
+      const itinerary = buildCityItinerary({
+        stops: nextProfileEarly.cityStops || [],
+        legs: nextProfileEarly.flightLegs,
+        start,
+        end,
+      });
+      const home = nextProfileEarly.origin || nextProfileEarly.origins?.[0] || nextProfileEarly.flightLegs?.[0]?.origin || "";
+      const legs = home
+        ? legsForStops(itinerary, home, returnsHome(nextProfileEarly.flightLegs, home))
+        : nextProfileEarly.flightLegs;
+      const planPatch = {
+        ...oldPlan,
+        dates: {
+          ...oldDates,
+          anchorDepart: start,
+          anchorReturn: end,
+          matrix: [{ id: "d0", depart: start, nights: nextProfileEarly.dates.nights ?? 1, return: end, isAnchor: true, offsetDays: 0 }],
+        },
+        cityItinerary: itinerary.map((stop, i) => {
+          const old = oldCities[i];
+          return old && old.city === stop.city ? { ...old, ...stop } : stop;
+        }),
+        flightLegs: legs,
+      };
+      const oldBrief = meta.tripBrief as { profile?: TripProfile } & Record<string, unknown> | undefined;
+      const briefPatch = oldBrief ? {
+        tripBrief: {
+          ...oldBrief,
+          startDate: start,
+          endDate: end,
+          nights: nextProfileEarly.dates.nights,
+          datesLabel: start + " → " + end,
+          ...(oldBrief.profile ? { profile: { ...oldBrief.profile, dates: nextProfileEarly.dates, flightLegs: nextProfileEarly.flightLegs, anchorEvents: nextProfileEarly.anchorEvents } } : {}),
+        },
+      } : {};
+      await saveMeta(db, trip.id, { plan: planPatch, ...briefPatch });
+      meta.plan = planPatch;
+      await db.update(schema.trips).set({ startDate: start, endDate: end }).where(eq(schema.trips.id, trip.id));
+      anchorPair = { depart: start, ret: end };
+      turn.dateOptions = false;
+    }
 
     // Picking a shown date option updates the trip dates and refreshes flights and stays for them.
     let picked = false;
@@ -165,7 +221,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sl
 
     // Other dates: search a few genuinely different pairs of the same length, keep the trip dates as they are.
     let dateOptionsDone = false;
-    if (captain && turn.dateOptions && !turn.placeSearch && anchorPair && (lastCards.some((c) => c.kind === "flight") || /\bdates?\b/i.test(message) || [...history].reverse().some((m) => m.role === "assistant" && (m.refs || []).some((r) => r.startsWith("flight:"))))) {
+    if (turn.dateOptions && !turn.placeSearch && anchorPair && (lastCards.some((c) => c.kind === "flight") || /\bdates?\b/i.test(message) || [...history].reverse().some((m) => m.role === "assistant" && (m.refs || []).some((r) => r.startsWith("flight:"))))) {
       const pairs = alternativeDatePairs(anchorPair, [...shownPairs], 3, false, pinnedEventDates(nextProfileEarly));
       const found = await searchFlightDateOptions({ db, tripId: trip.id, memberId: member.id, meta, profile: nextProfileEarly, pairs }).catch(() => ({ options: [], cards: [], flights: [] }));
       results.dateOptions = { tripDates: anchorPair, sameTripLength: true, options: found.options };
@@ -237,7 +293,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sl
 
     // Flexible dates: show the trip dates plus a couple of alternatives of the same length.
     const flexibleDates = anchorPair && !datesAreStrict(nextProfile, message) && !picked;
-    if (turn.flightSearch && flexibleDates && captain) {
+    if (turn.flightSearch && flexibleDates) {
       const pairs = [anchorPair!, ...alternativeDatePairs(anchorPair!, [pairKey(anchorPair!)], 2, false, pinnedEventDates(nextProfile))];
       const found = await searchFlightDateOptions({ db, tripId: trip.id, memberId: member.id, meta, profile: nextProfile, pairs }).catch(() => ({ options: [], cards: [], flights: [] }));
       results.flights = { dateOptions: found.options, tripDates: anchorPair };
@@ -248,13 +304,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sl
     }
 
     if (turn.flightSearch) {
-      const replace = !(booked.flight && !unlocked.has("flight"));
-      const found = await searchTripFlights({ db, tripId: trip.id, memberId: member.id, meta, profile: nextProfile, replace })
+      // Any traveler can suggest flights; only the Captain's search replaces the list, and others append.
+      const replace = captain && !(booked.flight && !unlocked.has("flight"));
+      const found = await searchTripFlights({ db, tripId: trip.id, memberId: member.id, meta, profile: nextProfile, replace, append: !captain })
         .catch(() => ({ flights: [], problem: "flight search failed", origin: nextProfile.origin || null, destination: null }));
       results.flights = { ...found, savedToExplore: replace && found.flights.length > 0, bookedFlightKept: !replace };
       if (replace) refs.push(...found.flights.map((f) => f.ref));
       exploreUpdated = exploreUpdated || (replace && found.flights.length > 0);
-      if (nextProfile.origin) {
+      if (captain && nextProfile.origin) {
         const plan = (meta.plan || {}) as Record<string, unknown>;
         const origin = (plan.origin || {}) as Record<string, unknown>;
         if (origin.raw !== nextProfile.origin) {
@@ -266,7 +323,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sl
     }
 
     if (turn.staySearch && !(booked.stay && !unlocked.has("stay"))) {
-      const stays = await searchTripStays({ db, tripId: trip.id, memberId: member.id, meta, profile: nextProfile, area: turn.newArea, append: turn.otherOptions && !unlocked.has("stay") && !unlocked.has("area"), excludeNames: shownNames }).catch(() => []);
+      const stays = await searchTripStays({ db, tripId: trip.id, memberId: member.id, meta, profile: nextProfile, area: turn.newArea, append: !captain || (turn.otherOptions && !unlocked.has("stay") && !unlocked.has("area")), excludeNames: shownNames }).catch(() => []);
       results.stays = { area: turn.newArea || nextProfile.preferredArea || null, items: stays };
       refs.push(...stays.map((x) => x.ref));
       exploreUpdated = exploreUpdated || stays.length > 0;
@@ -309,8 +366,13 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sl
       await db.update(schema.trips)
         .set({ metadata: sql`jsonb_set(coalesce(${schema.trips.metadata}, '{}'::jsonb), '{travisChats}', coalesce(${schema.trips.metadata}->'travisChats', '{}'::jsonb) || ${JSON.stringify({ [member.id]: messages })}::jsonb)` })
         .where(eq(schema.trips.id, trip.id));
-      if (nextProfile.dietary && JSON.stringify(nextProfile.dietary) !== JSON.stringify(profile.dietary)) {
-        await saveMeta(db, trip.id, { intakeProfile: { ...profile, dietary: nextProfile.dietary } });
+      const dietaryChanged = Boolean(nextProfile.dietary && JSON.stringify(nextProfile.dietary) !== JSON.stringify(profile.dietary));
+      if (dietaryChanged) {
+        await saveMeta(db, trip.id, { intakeProfile: {
+          ...profile,
+          ...(savedGroupProfile ? { groupProfile: savedGroupProfile } : {}),
+          dietary: nextProfile.dietary,
+        } });
       }
     }
     return json({ ok: true, reply, refreshSearch: false, exploreUpdated, addToPlan: turn.addToPlan });

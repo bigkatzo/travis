@@ -26,6 +26,22 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
+function briefGroupLabel(group?: TripBrief["profile"]["groupProfile"]): string {
+  if (!group) return "";
+  const k = group.keyPeople?.[0];
+  if (k) {
+    const role = k.role.trim();
+    const person = k.person.trim();
+    const same = (a: string, c: string) => a.toLowerCase() === c.toLowerCase();
+    const label = !person || same(person, role) || /^(my|our)\s/i.test(person) && person.toLowerCase().includes(role.toLowerCase())
+      ? role
+      : `${person}, ${role}`;
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  }
+  const r = group.relationship?.trim() || "";
+  return r ? r.charAt(0).toUpperCase() + r.slice(1) : "";
+}
+
 /**
  * Minimal Trip Brief Approval Card shown inside /app/create chat
  * when intake-chat returns readyForApproval.
@@ -77,7 +93,16 @@ export function TripBriefApprovalCard({
               .filter((v) => v && v !== "Flexibility TBD")
               .join(" · ")}
           />
-          <Row label="Travelers" value={brief.travelersLabel} />
+          <Row
+            label="Travelers"
+            value={[brief.travelersLabel, briefGroupLabel(brief.profile?.groupProfile)]
+              .filter((v, i, arr): v is string =>
+                Boolean(v && v.trim()) &&
+                (i === 0 || !String(arr[0] || "").toLowerCase().includes(String(v).toLowerCase())))
+              .map((v, i) => (i === 1 && v.length > 40 ? "" : v))
+              .filter(Boolean)
+              .join(" · ")}
+          />
           <Row label="Rooms" value={noStays ? NR : brief.roomsLabel} />
           <Row label="Vibe" value={noActivities && brief.vibePurpose === "Vibe TBD" ? NR : brief.vibePurpose} />
           <Row label="Stay" value={noStays ? NR : brief.stayStyle} />

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { preload } from "react-dom";
+import { isMadridWeddingCover, isPlaceholderCover } from "@/lib/trip-covers";
 import { BookingCheckoutSheet } from "@/components/booking/BookingCheckoutSheet";
 import { EditTripSheet } from "@/components/app/EditTripSheet";
 
@@ -15,6 +17,7 @@ export function PlanWorkspaceEmbed({
   tab,
   profileId,
   canEdit = false,
+  coverImageUrl,
 }: {
   tripId: string;
   /** Optional plan tab deep link (`votes`, `explore`, …). */
@@ -23,9 +26,20 @@ export function PlanWorkspaceEmbed({
   profileId?: string | null;
   /** Captain-only Edit trip control. */
   canEdit?: boolean;
+  coverImageUrl?: string | null;
 }) {
   const [editOpen, setEditOpen] = useState(false);
   const params = new URLSearchParams();
+  // Start loading the saved cover while the workspace bundle is still loading.
+  if (
+    coverImageUrl &&
+    coverImageUrl.startsWith("https://") &&
+    !isPlaceholderCover(coverImageUrl) &&
+    !isMadridWeddingCover(coverImageUrl)
+  ) {
+    preload(coverImageUrl, { as: "image", fetchPriority: "high" });
+    params.set("cover", coverImageUrl);
+  }
   params.set("trip", tripId);
   if (tab) params.set("tab", tab);
   if (profileId) {

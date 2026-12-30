@@ -153,19 +153,46 @@ async function priceDuffelFlight(item: ExploreItem): Promise<Quote> {
   }
 
   const expired = "This flight offer expired. Search again for a fresh fare.";
+  // Groups over 9 are booked as one Duffel order per party; price every party offer.
+  const storedOffer = ((item.metadata || {}) as Record<string, unknown>).offer as { splitBooking?: { parties?: Array<{ offerId?: string; passengers?: number }> } } | undefined;
+  const splitParties = (storedOffer?.splitBooking?.parties || []).filter((p) => typeof p.offerId === "string" && /^off_[A-Za-z0-9]+$/.test(p.offerId));
   let offer;
-  try {
-    offer = await refreshFlightOffer(offerId);
-  } catch (error) {
-    throw providerFailure(error, expired);
-  }
-  if (offer.id !== offerId) throw new OfferPricingError(409, "offer_expired", expired);
-  if (offer.expiresAt && Date.parse(offer.expiresAt) <= Date.now()) {
-    throw new OfferPricingError(409, "offer_expired", expired);
+  let splitPartyQuotes: Array<{ offerId: string; passengers: number; amountCents: number }> | null = null;
+  if (splitParties.length > 1) {
+    const refreshed = [];
+    for (const party of splitParties) {
+      try {
+        refreshed.push(await refreshFlightOffer(party.offerId!));
+      } catch (error) {
+        throw providerFailure(error, expired);
+      }
+    }
+    for (const [i, r] of refreshed.entries()) {
+      if (r.id !== splitParties[i]!.offerId) throw new OfferPricingError(409, "offer_expired", expired);
+      if (r.expiresAt && Date.parse(r.expiresAt) <= Date.now()) throw new OfferPricingError(409, "offer_expired", expired);
+    }
+    offer = refreshed[0]!;
+    splitPartyQuotes = refreshed.map((r, i) => ({
+      offerId: r.id,
+      passengers: splitParties[i]!.passengers ?? r.rawPassengerIds.length,
+      amountCents: majorToCents(r.totalAmount),
+    }));
+  } else {
+    try {
+      offer = await refreshFlightOffer(offerId);
+    } catch (error) {
+      throw providerFailure(error, expired);
+    }
+    if (offer.id !== offerId) throw new OfferPricingError(409, "offer_expired", expired);
+    if (offer.expiresAt && Date.parse(offer.expiresAt) <= Date.now()) {
+      throw new OfferPricingError(409, "offer_expired", expired);
+    }
   }
 
   const currency = quoteCurrency(offer.totalCurrency);
-  const offerAmountCents = majorToCents(offer.totalAmount);
+  const offerAmountCents = splitPartyQuotes
+    ? splitPartyQuotes.reduce((n, p) => n + p.amountCents, 0)
+    : majorToCents(offer.totalAmount);
   const refund = offer.conditions.refundBeforeDeparture;
   let cancellationLabel = "Refund terms not provided";
   if (refund) {
@@ -197,6 +224,7 @@ async function priceDuffelFlight(item: ExploreItem): Promise<Quote> {
     metadataJson: {
       exploreItemId: item.id,
       duffelOfferId: offer.id,
+      ...(splitPartyQuotes ? { splitParties: splitPartyQuotes } : {}),
       expiresAt: offer.expiresAt,
       dateLabel: dateRange(first?.segments?.[0]?.departingAt, last?.segments?.[0]?.departingAt),
       travelersLabel: travelers ? `${travelers} ${travelers === 1 ? "traveler" : "travelers"}` : null,
@@ -259,6 +287,7 @@ async function priceNuiteeStay(item: ExploreItem, preferredOfferId?: string | nu
       priceDifferencePercent: prebook.priceDifferencePercent,
       cancellationChanged: prebook.cancellationChanged,
       boardChanged: prebook.boardChanged,
+      ...(prebook.payableAtProperty ? { payableAtProperty: prebook.payableAtProperty } : {}),
       dateLabel: dateRange(prebook.checkin, prebook.checkout),
     },
     refundableUntil,

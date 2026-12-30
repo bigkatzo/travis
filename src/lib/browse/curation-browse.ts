@@ -1,3 +1,4 @@
+import { matchesDealbreaker, placeMatchesInterest, selectGroupSearches } from "@/lib/ai/trip-group";
 /**
  * Browse ranked curation sources for a destination after login.
  * Bounded pages/time; Redis-cached; failures never block trip creation.
@@ -324,6 +325,8 @@ async function browseOneSource(input: {
 }
 
 export type BrowseProfileHints = {
+  /** Generic terms derived from the private group profile; no names or backstory. */
+  groupHints?: import("@/lib/ai/trip-group").GroupSearchHints;
   vibe?: string[];
   interests?: string[];
   neighborhoods?: string[];
@@ -526,7 +529,11 @@ export async function browseCurationForTrip(input: {
   }
 
   const hints = profileHintsFrom(input.profile);
-  const profileKey = hints.join("|");
+  const groupHints = input.profile?.groupHints;
+  const profileKey = [
+    ...hints,
+    ...(groupHints ? [groupHints.stays || "", groupHints.food || "", groupHints.activities || "", ...groupHints.interests, JSON.stringify(groupHints.searches || []), ...(groupHints.dealbreakers || [])] : []),
+  ].join("|");
   const cacheKey = browseCacheKey({
     destination,
     country: input.country,
@@ -568,9 +575,17 @@ export async function browseCurationForTrip(input: {
   const webLane = (async () => {
     const found = await searchWeb(
       [
-        `best hotels to stay in ${destination} ${hint}`,
-        `best restaurants in ${destination} ${diet} ${hint}`,
-        `best things to do in ${destination} ${(input.profile?.interests || []).slice(0, 3).join(" ")}`,
+        groupHints?.stays ? `best ${groupHints.stays} in ${destination}` : `best hotels to stay in ${destination} ${hint}`,
+        groupHints?.food ? `best ${groupHints.food} in ${destination} ${diet}` : `best restaurants in ${destination} ${diet} ${hint}`,
+        groupHints?.activities
+          ? "best things to do in " + destination + " " + groupHints.activities
+          : `best things to do in ${destination} ${(input.profile?.interests || []).slice(0, 3).join(" ")}`,
+        ...(groupHints ? selectGroupSearches(groupHints) : [])
+          .filter((x) =>
+            !(x.category === "food" && x.query === groupHints?.food) &&
+            x.query !== groupHints?.activities)
+          .slice(0, 2)
+          .map((x) => "best " + x.query + " in " + destination),
       ],
       { maxResults: 10, timeoutMs: 6000 },
     );
@@ -593,8 +608,9 @@ export async function browseCurationForTrip(input: {
 
   const web = await webLane;
   const attempts: BrowseSourceAttempt[] = settled.map((s) => s.attempt);
-  const places = rankBrowsePlacesForGroup(
-    mergeBrowsePlaces([...settled.flatMap((s) => s.places), ...web.places]),
+  const mergedPlaces = mergeBrowsePlaces([...settled.flatMap((s) => s.places), ...web.places]);
+  const places = prioritizeGroupPlaces(rankBrowsePlacesForGroup(
+    groupHints ? mergedPlaces.filter((p) => !matchesDealbreaker(p, groupHints.dealbreakers)) : mergedPlaces,
     {
       preferLuxury: input.profile?.spendingStyle === "luxury_only",
       preferBudget:
@@ -604,9 +620,11 @@ export async function browseCurationForTrip(input: {
         input.profile?.interests?.length ||
           input.profile?.occasion?.match(/bachelor|wedding|birthday/i),
       ),
-      interests: input.profile?.interests,
+      interests: groupHints
+        ? [...new Set([...groupHints.interests, ...(input.profile?.interests || [])])]
+        : input.profile?.interests,
     },
-  );
+  ), groupHints);
   const costMicrocents = settled.reduce((sum, s) => sum + s.costMicrocents, web.costMicrocents);
 
   const blocked = attempts.flatMap((a) =>
@@ -642,6 +660,22 @@ export async function browseCurationForTrip(input: {
     await cacheSet(cacheKey, result, CURATION_BROWSE_TTL_SECONDS);
   }
   return result;
+}
+
+function prioritizeGroupPlaces(
+  places: BrowseExtractedPlace[],
+  hints?: import("@/lib/ai/trip-group").GroupSearchHints,
+): BrowseExtractedPlace[] {
+  if (!hints) return places;
+  const terms = [...new Set([...hints.interests, ...(hints.searches || []).map((x) => x.interest)])];
+  if (!terms.length) return places;
+  const matched: BrowseExtractedPlace[] = [];
+  const other: BrowseExtractedPlace[] = [];
+  for (const p of places) {
+    if (p.kind !== "stay" && terms.some((i) => placeMatchesInterest(p, i))) matched.push(p);
+    else other.push(p);
+  }
+  return [...matched, ...other];
 }
 
 /** Curated stays with real source attribution for ranking / Explore. */
@@ -692,6 +726,8 @@ export function curatedFoodAndActivityNames(
     },
   );
   // Mix: up to 8 food + 4 activities (or whatever is available).
+  ranked.splice(0, ranked.length, ...prioritizeGroupPlaces(ranked, profile?.groupHints)
+    .filter((p) => !matchesDealbreaker(p, profile?.groupHints?.dealbreakers)));
   const food = ranked.filter((p) => p.kind === "food").slice(0, 8);
   const activities = ranked.filter((p) => p.kind === "activity").slice(0, 4);
   const rest = ranked

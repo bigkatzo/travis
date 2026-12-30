@@ -255,10 +255,12 @@ function JoinArrivalScreen({
   onJoin: () => void;
 }) {
   const reduce = useReducedMotion();
-  const coverSrc = resolveTripCover({
-    coverImageUrl: trip.coverImageUrl,
-    destination: trip.destination,
-  });
+  const coverSrc = isMadridShareCode(code)
+    ? trip.coverImageUrl || MADRID_WEDDING_COVER
+    : resolveTripCover({
+        coverImageUrl: trip.coverImageUrl,
+        destination: trip.destination,
+      });
   const range = formatTripRange(trip.startDate, trip.endDate);
   const travelers = travelerCountLabel(members.length || trip.groupSize || 0);
   const authNext = `/app/auth?next=${encodeURIComponent(`/t/${code}`)}`;

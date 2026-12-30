@@ -1,4 +1,5 @@
 import type { TripProfile } from "@/lib/ai/trip-profile";
+import { explicitlyFullPlanning, nextIntakeScope, updateEngagement } from "@/lib/ai/engagement";
 
 export type TripCategory = "flights" | "stays" | "activities";
 
@@ -33,11 +34,16 @@ function catOf(word: string): TripCategory | null {
 const ALL: TripCategory[] = ["flights", "stays", "activities"];
 
 /** Categories dismissed or re-enabled by one user message. */
-export function detectCategoryIntent(text: string): {
+export function detectCategoryIntent(text: string, allowDirect = true): {
   skip: TripCategory[];
   enable: TripCategory[];
 } {
-  const t = String(text || "").toLowerCase();
+  // Duration statements such as "we only want to stay for three nights"
+  // do not limit the trip to finding accommodation.
+  const t = String(text || "").toLowerCase().replace(
+    /\b(?:only|just)\s+(?:(?:want|need|plan|going|would like|can|will)\s+(?:to\s+)?)?stay(?:ing)?\s+(?:for\s+)?(?:\d+|one|two|three|four|five|six|seven|a|a few|a couple of)\s+(?:days?|nights?|weeks?)\b/gi,
+    "",
+  );
   const skip = new Set<TripCategory>();
   const enable = new Set<TripCategory>();
   if (!t.trim()) return { skip: [], enable: [] };
@@ -54,6 +60,16 @@ export function detectCategoryIntent(text: string): {
   if (only) {
     const keep = catOf(only[1]!);
     if (keep) for (const c of ALL) if (c !== keep) skip.add(c);
+  }
+  // "only interested in travel" / "just travel" / "travel only": keep flights + stays, skip activities.
+  if (
+    /\b(?:only|just|solely)\s+(?:interested in|care about|want|need|here for|looking for)?\s*(?:the\s+)?(?:travel|logistics|transport(?:ation)?|getting there and staying)\b|\btravel\s+only\b|\bs[oó]lo\s+(?:el\s+)?viaje\b/i.test(
+      t,
+    ) &&
+    !skip.has("flights") &&
+    !skip.has("stays")
+  ) {
+    skip.add("activities");
   }
 
   const dismiss = new RegExp(
@@ -78,6 +94,43 @@ export function detectCategoryIntent(text: string): {
     skip.add("flights");
   }
 
+  // Other ways to limit the request: "all I need is flights", "solo quiero vuelos".
+  const extraCategories: Array<[TripCategory, string]> = [
+    ["flights", "flights?|airfare|plane tickets?|vuelos?|avi[oó]n"],
+    ["stays", "hotels?|stays?|lodging|accommodations?|airbnbs?|rooms?|place to stay|somewhere to stay|alojamiento|hospedaje"],
+    ["activities", "activities|activity|things to do|tours?|experiences|restaurants?|actividades|restaurantes"],
+  ];
+  const normalized = t.replace(/’/g, "'");
+  const requested = new Set<TripCategory>();
+  for (const [category, words] of extraCategories) {
+    const prefix = "(?:\\b(?:only|just)\\s+(?:(?:i|we)\\s+)?(?:(?:need|want|care about|interested in|looking for|searching for|am looking for|are looking for|want to (?:find|book|see))\\s+)?|\\ball (?:i|we) (?:need|want|care about)(?: is| are)?\\s+|\\b(?:i|we) (?:only (?:care (?:about|for)|am interested in|are interested in)|(?:care only (?:about|for)|(?:am|are) interested only in))\\s+|\\bs[oó]lo\\s+(?:(?:quiero|queremos|necesito|necesitamos|busco|buscamos|me interesa|me interesan|nos interesa|nos interesan)\\s+)?)";
+    const pattern = new RegExp(prefix + "(?:the\\s+|a\\s+|an\\s+|some\\s+|my\\s+|cheapest\\s+|cheap\\s+|good\\s+|el\\s+|los\\s+|un\\s+|una\\s+)*(?:" + words + ")\\b", "i");
+    if (pattern.test(normalized)) requested.add(category);
+  }
+  // "just stay for three nights" describes duration, not a request for hotels.
+  const durationOnly = /\b(?:only|just)\s+stay(?:ing)?\s+(?:for\s+)?(?:\d+|one|two|three|four|five|a few|a couple|in\b)/i.test(normalized);
+  if (durationOnly) {
+    requested.delete("stays");
+    skip.delete("stays");
+  }
+
+  if (requested.size) {
+    if (only) {
+      const existing = catOf(only[1]!);
+      if (existing && !durationOnly) requested.add(existing);
+    }
+    // Include coordinated categories: "only flights and hotels".
+    for (const [category, words] of extraCategories) {
+      if (new RegExp("\\b(?:and|or|y|plus)\\s+(?:the\\s+|a\\s+|some\\s+)?(?:" + words + ")\\b", "i").test(normalized)) {
+        requested.add(category);
+      }
+    }
+    for (const category of ALL) {
+      if (requested.has(category)) skip.delete(category);
+      else skip.add(category);
+    }
+  }
+
   const reenable = new RegExp(
     "(?:actually|also)\\s+(?:i\\s+)?(?:want|need|add|include|look at)?\\s*(?:the\\s+)?(" +
       CAT_WORDS +
@@ -92,6 +145,17 @@ export function detectCategoryIntent(text: string): {
     const c = catOf(m[1] || m[2] || m[3] || "");
     if (c && !skip.has(c)) enable.add(c);
   }
+  if (explicitlyFullPlanning(t)) {
+    for (const category of ALL) if (!skip.has(category)) enable.add(category);
+  } else if (!requested.size && !only) {
+    // Allow the traveler to bring another category up later in their own words.
+    const later = /\b(?:find|show|recommend|suggest|need|want|look for|help (?:me|us) with|any good|where (?:should|can) (?:i|we)|can you|could you|also|now|actualmente|tambi[eé]n|recomienda)\b/i;
+    if (later.test(normalized)) {
+      for (const [category, words] of extraCategories) {
+        if (!skip.has(category) && new RegExp("\\b(?:" + words + ")\\b", "i").test(normalized)) enable.add(category);
+      }
+    }
+  }
   return { skip: [...skip], enable: [...enable] };
 }
 
@@ -99,16 +163,38 @@ export function detectCategoryIntent(text: string): {
 export function nextSkippedCategories(
   prior: TripProfile,
   messages: Array<{ role: string; content: string }>,
+  allowDirect = true,
 ): TripCategory[] {
   const set = new Set<TripCategory>(
     (prior.skippedCategories || []) as TripCategory[],
   );
   const last =
     [...messages].reverse().find((m) => m.role === "user")?.content || "";
-  const intent = detectCategoryIntent(last);
+  // A normal request for a flight or hotel later in the conversation should not
+  // turn an existing full trip into a single-category request.
+  const first = messages.filter((m) => m.role === "user").length <= 1 && !prior.engagement;
+  const intent = detectCategoryIntent(last, first && allowDirect);
   for (const c of intent.skip) set.add(c);
   for (const c of intent.enable) set.delete(c);
   return ALL.filter((c) => set.has(c));
+}
+
+/** Compute scope and engagement together before the intake or trip reply. */
+export function nextEngagementState(
+  prior: TripProfile,
+  messages: Array<{ role: string; content: string }>,
+  allowDirect = true,
+) {
+  const skippedCategories = nextSkippedCategories(prior, messages, allowDirect);
+  const intakeScope = nextIntakeScope(prior, messages, skippedCategories);
+  const first = messages.filter((m) => m.role === "user").length <= 1 && !prior.engagement;
+  const intent = detectCategoryIntent([...messages].reverse().find((m) => m.role === "user")?.content || "", first && allowDirect);
+  const reopened = (prior.skippedCategories || []).some((c) => !skippedCategories.includes(c));
+  const state = updateEngagement({ ...prior, intakeScope }, messages, {
+    limited: intent.skip.length > 0 && skippedCategories.length >= 2,
+    reopened,
+  });
+  return { skippedCategories, ...state };
 }
 
 const STAY_ASK =

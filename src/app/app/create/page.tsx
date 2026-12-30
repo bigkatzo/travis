@@ -608,12 +608,16 @@ function CreateTripPage({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: searchMessage,
+          ...(activeBrief.profile?.groupProfile ? { groupProfile: activeBrief.profile.groupProfile } : {}),
           flightType: activeBrief.profile?.flightType,
           flightLegs: activeBrief.profile?.flightLegs,
           cityStops: activeBrief.profile?.cityStops?.map((c) => {
             const area = activeBrief.profile?.cityAreas?.find((a) => a.city.trim().toLowerCase() === c.city.trim().toLowerCase())?.area;
             return area ? { ...c, area } : c;
           }),
+          ...(activeBrief.profile?.skippedCategories?.length ? { skippedCategories: activeBrief.profile.skippedCategories } : {}),
+          ...(activeBrief.profile?.origins?.length ? { origins: activeBrief.profile.origins } : {}),
+          ...(activeBrief.profile?.dates?.flexibility ? { dateFlexibility: activeBrief.profile.dates.flexibility } : {}),
           clientTimeZone:
             typeof Intl !== "undefined"
               ? Intl.DateTimeFormat().resolvedOptions().timeZone

@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { properCityName } from "@/lib/ai/multi-city";
 import { stripEmDashes } from "@/lib/ai/text-sanitize";
 import {
   resolveAreaPhotos,
@@ -379,6 +380,53 @@ const CURATED: Record<string, CuratedGuide> = {
     ],
   },
 };
+
+/** The final question decides the topic, even when the opening reacts to something else. */
+export function areaDiscussion(reply?: string | null): string | null {
+  const text = String(reply || "").replace(/’/g, "'").trim();
+  const sentences = (text.match(/[^.!?]+[.!?]*/g) || []).map((s) => s.trim()).filter(Boolean);
+  if (!sentences.length) return null;
+  const last = sentences[sentences.length - 1]!;
+  let focus = last.includes("?") ? last : text;
+  if (
+    last.includes("?") &&
+    sentences.length > 1 &&
+    /^(?:so[, ]+)?(?:which (?:one|of (?:these|those|them))|which do you (?:like|prefer)|does (?:that|this)|sounds? (?:good|right)|what do you think|how does (?:that|this) sound|shall we go with)\b/i.test(last)
+  ) {
+    focus = sentences[sentences.length - 2] + " " + last;
+  }
+  const area =
+    /\b(?:neighbou?rhoods?|barrios?|districts?|home\s*base|parts? of (?:the )?(?:city|town))\b/i.test(focus)
+    || /\b(?:where|which (?:area|part|side|spot)|what (?:area|part|side))\b[^.!?]*\b(?:stay|staying|base|based|sleep)\b/i.test(focus)
+    || /\b(?:base|based|basing)\s+(?:you|us|yourselves|yourself|your group|the group|everyone|in|around)\b/i.test(focus)
+    || /\b(?:your|our|the|a|next)\s+base\b/i.test(focus)
+    || /\b(?:which|what)\s+(?:area|zone)\b/i.test(focus)
+    || /\b(?:choose|pick|compare|show|these|those)\b[^.!?]*\b(?:areas?|bases?)\b/i.test(focus)
+    || /\b(?:d[oó]nde|en qu[eé] (?:zona|barrio))\b[^.!?]*\b(?:qued\w*|aloj\w*|hosped\w*)/i.test(focus)
+    || /\bzonas?\b[^.!?]*\b(?:quedarse|alojarse|hospedarse)\b/i.test(focus);
+  if (!area) return null;
+  const otherTopic =
+    /\b(?:street food|restaurants?|dining|eat|eating|restaurantes|comer)\b/i.test(focus)
+    || /\b(?:fly|flying)\s+(?:out|from|into)\b/i.test(focus)
+    || /\bwhat(?:'s| is) drawing you\b/i.test(focus);
+  if (otherTopic && !/\b(?:stay|staying|base|based|home base|sleep|aloj\w*|hosped\w*)\b/i.test(focus)) return null;
+  return focus;
+}
+
+export function mentionsCity(text: string, city: string): boolean {
+  const proper = properCityName(city);
+  const names = [proper, city];
+  const extra: Record<string, string[]> = {
+    "Hong Kong": ["HK", "HKG"],
+    "New York": ["NYC"],
+    Singapore: ["SG"],
+    Guangzhou: ["GZ"],
+  };
+  names.push(...(extra[proper] || []));
+  const words = (s: string) => " " + s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+  const haystack = words(text);
+  return names.filter(Boolean).some((name) => words(name).trim().length > 0 && haystack.includes(words(name)));
+}
 
 /** Normalize a destination string to a curated guide key when available. */
 export function areaGuideKeyForDestination(destination?: string | null): string | null {

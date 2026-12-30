@@ -1,5 +1,6 @@
 import { connection, type NextRequest, NextResponse } from "next/server";
 import { runIntakeChatTurn } from "@/lib/ai/intake-chat";
+import { withUserTimeZone } from "@/lib/ai/current-date";
 import {
   createEmptyTripProfile,
   mergeTripProfile,
@@ -96,13 +97,13 @@ export async function POST(req: NextRequest) {
       headerHint?.source === "vercel_geo"
         ? headerHint
         : originHintFromTimezone(body.clientTimeZone) || headerHint;
-    const response = await runIntakeChatTurn({
+    const response = await withUserTimeZone(body.clientTimeZone, () => runIntakeChatTurn({
       messages,
       profile,
       forceApproval: Boolean(body.forceApproval),
       originHintCity: originHint?.city || null,
       originHintCountryCode: originHint?.countryCode || null,
-    });
+    }));
 
     return finalizeAnonAiCredit({
       guard: creditGuard,
