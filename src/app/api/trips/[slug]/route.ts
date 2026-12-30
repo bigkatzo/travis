@@ -1,4 +1,9 @@
 import { inferTripCurrencies } from "@/lib/fx-currencies";
+import { cleanOrigins, tripOrigins } from "@/lib/trips/edit-trip-origins";
+import { applyEditTrip, editTripNeedsSearch } from "@/lib/trips/edit-trip";
+import { isUnresolvedOriginRaw } from "@/lib/ai/trip-planner";
+import { logGate } from "@/lib/ai/query-gate";
+import { TRAVEL_CURRENCIES } from "@/lib/fx-currencies";
 import { groupContext, stripGroupProfile, type TripGroupProfile } from "@/lib/ai/trip-group";
 import { connection } from "next/server";
 import { type NextRequest, NextResponse } from "next/server";
@@ -25,6 +30,9 @@ import {
   updateTripAsCaptain,
 } from "@/lib/trips/mutate";
 import { loadTripExploreBySlug } from "@/lib/trips/persist";
+import { redactCrewPayload } from "@/lib/trips/crew";
+import type { GuestRosterEntry } from "@/lib/ai/traveler-mix";
+import { tripDateView } from "@/lib/trips/trip-dates";
 import { resolveTripBySlugOrId } from "@/lib/trips/access";
 
 const HEADERS = { "Cache-Control": "no-store" };
@@ -33,6 +41,7 @@ type PatchBody = {
   title?: string;
   destination?: string | null;
   origin?: string | null;
+  origins?: unknown;
   startDate?: string | null;
   endDate?: string | null;
   travelers?: number;
@@ -137,7 +146,17 @@ export async function GET(
       publicMeta.intakeProfile = intake;
     }
     // Group details and surprises stay on the server and in the Captain's chat.
-    const body = stripGroupProfile({ ...visible, trip: { ...visible.trip, metadata: publicMeta } });
+    const full = (payload.trip.metadata || {}) as Record<string, unknown>;
+    const stripped = stripGroupProfile({ ...visible, trip: { ...visible.trip, metadata: publicMeta } });
+    const body = full.crewProfiles
+      ? redactCrewPayload(
+          stripped,
+          Array.isArray(full.guestRoster) ? full.guestRoster as GuestRosterEntry[] : [],
+          isCaptainMember(membership),
+        )
+      : stripped;
+    const dateView = await tripDateView(db, { ...payload, trip: { ...payload.trip, metadata: full } }, membership?.id);
+    if (!membership) dateView.proposals = dateView.proposals.map((p) => ({ ...p, proposedBy: null, myVote: null }));
 
     return NextResponse.json(
       {
@@ -145,6 +164,7 @@ export async function GET(
         configured: true,
         demo: false,
         ...body,
+        dateView,
         viewer: membership
           ? {
               memberId: membership.id,
@@ -200,6 +220,58 @@ export async function PATCH(
       return fail(403, "Only the Captain can edit this trip");
     }
 
+    const requestedStart = body.plan?.dates?.anchorDepart ?? body.startDate;
+    const requestedEnd = body.plan?.dates?.anchorReturn ?? body.endDate;
+    if (
+      (requestedStart && requestedStart !== trip.startDate) ||
+      (requestedEnd && requestedEnd !== trip.endDate)
+    ) {
+      const { tripDatesLocked } = await import("@/lib/trips/trip-dates");
+      if (await tripDatesLocked(db, trip)) {
+        return fail(409, "Flights are booked. Only the captain can unlock these dates.");
+      }
+    }
+
+    let editedOrigins: string[] | undefined;
+    if (body.origins !== undefined) {
+      if (
+        !Array.isArray(body.origins) ||
+        body.origins.length > 8 ||
+        body.origins.some((o) => typeof o !== "string" || !o.trim() || o.trim().length > 160)
+      ) {
+        return fail(400, "Choose valid departure cities.");
+      }
+      editedOrigins = cleanOrigins(body.origins);
+      const previousOrigins = tripOrigins((trip.metadata || {}) as Record<string, unknown>);
+      if (!editedOrigins.length) {
+        if (previousOrigins.length) return fail(400, "Add at least one departure city.");
+      } else {
+        body.origin = editedOrigins[0];
+      }
+      const start = body.startDate ?? trip.startDate;
+      const end = body.endDate ?? trip.endDate;
+      const validDate = (d: string) =>
+        /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+        !Number.isNaN(Date.parse(d)) &&
+        new Date(d).toISOString().slice(0, 10) === d;
+      if ((start || end) && (!start || !end || !validDate(start) || !validDate(end) || end <= start)) {
+        return fail(400, "Choose an end date after the start date.");
+      }
+      if (
+        body.travelers !== undefined &&
+        (!Number.isInteger(body.travelers) || body.travelers < 1 || body.travelers > 30)
+      ) {
+        return fail(400, "Choose between 1 and 30 guests.");
+      }
+      if (
+        body.currency !== undefined &&
+        body.currency !== trip.currency &&
+        !(TRAVEL_CURRENCIES as readonly string[]).includes(body.currency)
+      ) {
+        return fail(400, "Choose a supported currency.");
+      }
+    }
+
     let planSnapshot: TripPlanSnapshot | undefined;
     if (body.plan && body.recommendations) {
       const inferred = inferTripCurrencies({
@@ -227,14 +299,19 @@ export async function PATCH(
           requiresAuth: true,
         });
       }
-      const limited = await enforceIpRateLimit(request, RATE_LIMITS.planFromChat);
-      if (limited) return limited;
-
       const meta = (trip.metadata || {}) as Record<string, unknown>;
       let existingPlan: TripQueryPlan | null = null;
       if (meta.plan && typeof meta.plan === "object") {
         const parsed = TripQueryPlanSchema.safeParse(meta.plan);
         if (parsed.success) existingPlan = parsed.data;
+      }
+
+      const editInput = editedOrigins ? { ...body, origins: editedOrigins } : null;
+      const needsSearch = editInput && existingPlan
+        ? editTripNeedsSearch(trip, meta, existingPlan, editInput)
+        : true;
+      if (editInput && existingPlan) {
+        logGate("edit trip " + trip.id, needsSearch ? "fired" : "unchanged");
       }
 
       const message = buildReplanMessage({
@@ -248,44 +325,71 @@ export async function PATCH(
         notes: body.notes,
       });
 
-      try {
-        const savedGroup = groupContext({
-          groupProfile: (meta.intakeProfile as { groupProfile?: TripGroupProfile } | undefined)?.groupProfile,
-        });
-        const { plan } = await planFromChat({
-          message,
-          existingPlan: existingPlan ?? undefined,
-          tripId: trip.id,
-          currency: body.currency ?? trip.currency,
-          ...(savedGroup ? { groupProfile: savedGroup } : {}),
-        });
-        const priorFlights = (meta.plan || {}) as { flightType?: string; flightLegs?: unknown; cityStops?: unknown };
-        if (priorFlights.flightType) {
-          Object.assign(plan, { flightType: priorFlights.flightType, flightLegs: priorFlights.flightLegs, cityStops: priorFlights.cityStops });
-        }
-        // Captain replan is post-login; enable curation browse.
-        const briefDates = (meta.tripBrief as { profile?: { dates?: { label?: string; flexibility?: string } } } | undefined)?.profile?.dates;
-        const result = await runSearchOrchestrator(plan, {
-          ...(savedGroup ? { groupProfile: savedGroup } : {}),
-          hideTestInventory: process.env.NODE_ENV === "production",
-          enableCurationBrowse: true,
-          flightDatesStrict: briefDates?.flexibility === "strict",
-          flightDateText: briefDates?.label || "",
-        });
-        planSnapshot = {
-          plan: result.plan,
-          recommendations: result.recommendations,
-          dateMatrix: result.dateMatrix,
-          advocacyHighlights: result.advocacyHighlights,
-        };
-      } catch (error) {
-        if (error instanceof TripDraftIncompleteError) {
-          return fail(422, error.message, {
-            code: error.code,
-            missingFields: error.missingFields,
+      if (needsSearch) {
+        const limited = await enforceIpRateLimit(request, RATE_LIMITS.planFromChat);
+        if (limited) return limited;
+
+        try {
+          const savedGroup = groupContext({
+            groupProfile: (meta.intakeProfile as { groupProfile?: TripGroupProfile } | undefined)?.groupProfile,
           });
+          let plan: TripQueryPlan;
+          if (editInput && existingPlan) {
+            plan = applyEditTrip(trip, meta, existingPlan, editInput);
+          } else {
+            const planned = await planFromChat({
+              message,
+              existingPlan: existingPlan ?? undefined,
+              tripId: trip.id,
+              currency: body.currency ?? trip.currency,
+              ...(savedGroup ? { groupProfile: savedGroup } : {}),
+            });
+            plan = planned.plan;
+            const priorFlights = (meta.plan || {}) as { flightType?: string; flightLegs?: unknown; cityStops?: unknown };
+            if (priorFlights.flightType) {
+              Object.assign(plan, { flightType: priorFlights.flightType, flightLegs: priorFlights.flightLegs, cityStops: priorFlights.cityStops });
+            }
+            if (editedOrigins?.length) {
+              plan.origins = [...editedOrigins];
+              if (!isUnresolvedOriginRaw(editedOrigins[0]!) && plan.origin.raw !== editedOrigins[0]) {
+                plan.origin = { raw: editedOrigins[0]!, label: editedOrigins[0]!, countryCode: null, duffel: null, nuitee: null, confidence: 0, alternatives: [] };
+              }
+            }
+            }
+          // Captain replan is post-login; enable curation browse.
+          const briefDates = (meta.tripBrief as { profile?: { dates?: { label?: string; flexibility?: string } } } | undefined)?.profile?.dates;
+          const result = await runSearchOrchestrator(plan, {
+            ...(savedGroup ? { groupProfile: savedGroup } : {}),
+            hideTestInventory: process.env.NODE_ENV === "production",
+            enableCurationBrowse: true,
+            flightDatesStrict: briefDates?.flexibility === "strict",
+            flightDateText: briefDates?.label || "",
+            ...(editedOrigins ? {
+              origins: editedOrigins,
+              dateExplicit: editInput && (
+                (body.startDate && body.startDate !== trip.startDate) ||
+                (body.endDate && body.endDate !== trip.endDate)
+              ) ? true : undefined,
+            } : {}),
+          });
+          if (editedOrigins?.length) {
+            result.plan = { ...result.plan, origins: [...editedOrigins] };
+          }
+          planSnapshot = {
+            plan: result.plan,
+            recommendations: result.recommendations,
+            dateMatrix: result.dateMatrix,
+            advocacyHighlights: result.advocacyHighlights,
+          };
+        } catch (error) {
+          if (error instanceof TripDraftIncompleteError) {
+            return fail(422, error.message, {
+              code: error.code,
+              missingFields: error.missingFields,
+            });
+          }
+          throw error;
         }
-        throw error;
       }
     }
 
@@ -293,6 +397,14 @@ export async function PATCH(
       title: body.title,
       destination: body.destination,
       origin: body.origin,
+      ...(editedOrigins?.length ? {
+        origins: editedOrigins,
+        editedDates:
+          body.startDate && body.endDate &&
+          (body.startDate !== trip.startDate || body.endDate !== trip.endDate)
+            ? { start: body.startDate, end: body.endDate }
+            : null,
+      } : {}),
       startDate: body.startDate,
       endDate: body.endDate,
       travelers: body.travelers,

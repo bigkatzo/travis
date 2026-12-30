@@ -62,7 +62,8 @@ export async function POST(
 
     const result = await joinTripBySlug(requireDb(), {
       slug,
-      displayName,
+      // A named profile keeps its own name when a signed-in friend taps it.
+      displayName: memberId && !body.displayName ? "" : displayName,
       userId: actor?.kind === "user" ? actor.userId : null,
       rawGuestCookie: rawGuest,
       memberId,

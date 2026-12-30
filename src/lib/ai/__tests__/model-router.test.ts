@@ -49,7 +49,7 @@ describe("Travis model router", () => {
     expect(attemptTimeoutsForRole("shaping")).toEqual([8_000, 8_000, 8_000]);
     expect(attemptTimeoutsForRole("extract")).toEqual([5_000, 6_000, 6_000]);
     expect(maxOutputTokensForRole("voice")).toBe(1024);
-    expect(maxOutputTokensForRole("extract")).toBe(1024);
+    expect(maxOutputTokensForRole("extract")).toBe(1536);
     expect(maxOutputTokensForRole("shaping")).toBe(1536);
     expect(isGemini25Model("google/gemini-2.5-flash")).toBe(true);
     expect(isGemini25Model("google/gemini-2.5-flash-lite")).toBe(true);

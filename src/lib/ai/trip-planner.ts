@@ -92,207 +92,25 @@ function nightsBetween(depart: string, ret: string): number {
   return Math.max(1, Math.round(ms / 86_400_000));
 }
 
-function todayUtcIso(): string {
-  return formatIso(new Date());
-}
+import {
+  currentDate,
+  ensureFutureDateRange,
+  syncDateLabelToRange,
+  ensureYearOnMonthLabel,
+  resolveFuzzyMonthRange,
+  guardDraftDates,
+} from "@/lib/brain/dates";
 
-const MONTH_INDEX: Record<string, number> = {
-  january: 0,
-  jan: 0,
-  february: 1,
-  feb: 1,
-  march: 2,
-  mar: 2,
-  april: 3,
-  apr: 3,
-  may: 4,
-  june: 5,
-  jun: 5,
-  july: 6,
-  jul: 6,
-  august: 7,
-  aug: 7,
-  september: 8,
-  sep: 8,
-  sept: 8,
-  october: 9,
-  oct: 9,
-  november: 10,
-  nov: 10,
-  december: 11,
-  dec: 11,
+export {
+  ensureFutureDateRange,
+  syncDateLabelToRange,
+  ensureYearOnMonthLabel,
+  resolveFuzzyMonthRange,
+  guardDraftDates,
 };
 
-/**
- * Bump a date range into the next valid future year when the LLM or heuristic
- * resolved a yearless month into a past range (e.g. "mid February" on Dec 28, 2026
- * must become 2027-02-*, never 2026-02-*).
- */
-export function ensureFutureDateRange(
-  start: string,
-  end: string,
-  today: string = todayUtcIso(),
-): { start: string; end: string; bumped: boolean } {
-  if (!IsoDate.safeParse(start).success || !IsoDate.safeParse(end).success) {
-    return { start, end, bumped: false };
-  }
-  let depart = start;
-  let ret = end;
-  let bumped = false;
-  while (depart < today) {
-    const startDate = parseIso(depart);
-    const endDate = parseIso(ret);
-    startDate.setUTCFullYear(startDate.getUTCFullYear() + 1);
-    endDate.setUTCFullYear(endDate.getUTCFullYear() + 1);
-    depart = formatIso(startDate);
-    ret = formatIso(endDate);
-    bumped = true;
-    if (startDate.getUTCFullYear() > parseIso(today).getUTCFullYear() + 5) break;
-  }
-  if (ret <= depart) {
-    ret = addDays(depart, Math.max(1, nightsBetween(start, end)));
-  }
-  return { start: depart, end: ret, bumped };
-}
-
-/**
- * Keep a human date label aligned with a resolved ISO start.
- * "February 2026" + start 2027-02-14 -> "February 2027"
- * "in February" / "February" + start 2027-02-14 -> "February 2027"
- */
-export function syncDateLabelToRange(
-  label: string | undefined,
-  start: string,
-): string | undefined {
-  if (!label?.trim()) return label;
-  if (!IsoDate.safeParse(start).success) return label;
-  const year = start.slice(0, 4);
-  const trimmed = label.trim();
-  if (/\b20\d{2}\b/.test(trimmed)) {
-    return trimmed.replace(/\b20\d{2}\b/, year);
-  }
-  if (
-    /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b/i.test(
-      trimmed,
-    )
-  ) {
-    return `${trimmed} ${year}`;
-  }
-  return trimmed;
-}
-
-const MONTH_NAME_RE =
-  /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b/i;
-
-/**
- * Ensure a bare month label includes the next upcoming year even when start
- * ISO dates are not set yet. "February" on Dec 28 2026 -> "February 2027".
- */
-export function ensureYearOnMonthLabel(
-  label: string | undefined,
-  options: { today?: string; start?: string } = {},
-): string | undefined {
-  if (!label?.trim()) return label;
-  const trimmed = label.trim().replace(/\u2014/g, "-");
-  if (!MONTH_NAME_RE.test(trimmed)) return trimmed;
-  if (options.start && IsoDate.safeParse(options.start).success) {
-    return syncDateLabelToRange(trimmed, options.start);
-  }
-  if (/\b20\d{2}\b/.test(trimmed)) {
-    // Past year on a yearless-intent label still gets bumped via fuzzy resolve.
-    const fuzzy = resolveFuzzyMonthRange(trimmed, { today: options.today });
-    if (fuzzy?.label) return fuzzy.label;
-    return trimmed;
-  }
-  const fuzzy = resolveFuzzyMonthRange(trimmed, { today: options.today });
-  if (fuzzy?.label) return fuzzy.label;
-  return trimmed;
-}
-
-/**
- * Resolve fuzzy month language ("mid February", "in May") into a future ISO range.
- * Yearless mentions always land on the next upcoming occurrence
- * (e.g. "February" on Dec 28, 2026 -> February 2027, never February 2026).
- */
-export function resolveFuzzyMonthRange(
-  text: string,
-  options: { today?: string; nights?: number } = {},
-): { start: string; end: string; label: string } | null {
-  const today = options.today ?? todayUtcIso();
-  const lower = text.toLowerCase();
-  const monthMatch =
-    lower.match(
-      /\b(early|mid|late|end of)?\s*(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b/,
-    ) || null;
-  if (!monthMatch) return null;
-
-  const qualifier = (monthMatch[1] || "").trim();
-  const monthKey = monthMatch[2]!.toLowerCase();
-  const monthIndex = MONTH_INDEX[monthKey];
-  if (monthIndex == null) return null;
-
-  const explicitYear = lower.match(/\b(20\d{2})\b/)?.[1];
-  const todayDate = parseIso(today);
-
-  let day = 15;
-  if (qualifier === "early") day = 5;
-  else if (qualifier === "mid") day = 14;
-  else if (qualifier === "late" || qualifier === "end of") day = 22;
-
-  const nights = options.nights && options.nights > 0 ? options.nights : 4;
-
-  const build = (y: number) => {
-    const start = formatIso(new Date(Date.UTC(y, monthIndex, day)));
-    const end = addDays(start, nights);
-    return { start, end };
-  };
-
-  let year: number;
-  if (explicitYear) {
-    year = Number(explicitYear);
-  } else {
-    // Next upcoming occurrence of this month relative to today.
-    const thisYear = build(todayDate.getUTCFullYear());
-    year =
-      thisYear.start < today
-        ? todayDate.getUTCFullYear() + 1
-        : todayDate.getUTCFullYear();
-  }
-
-  let range = build(year);
-  const guarded = ensureFutureDateRange(range.start, range.end, today);
-  range = { start: guarded.start, end: guarded.end };
-
-  const monthLabel = monthKey.charAt(0).toUpperCase() + monthKey.slice(1);
-  const label = [qualifier, monthLabel, range.start.slice(0, 4)]
-    .filter(Boolean)
-    .join(" ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  return { start: range.start, end: range.end, label };
-}
-
-/** Apply future-year guard to any draft-like date pair. */
-import { adjustProposedDates } from "@/lib/ai/date-proposal";
-
-export function guardDraftDates<
-  T extends { anchorDepart: string; anchorReturn: string },
->(draft: T, today: string = todayUtcIso(), message?: string): T {
-  const future = ensureFutureDateRange(
-    draft.anchorDepart,
-    draft.anchorReturn,
-    today,
-  );
-  // Proposed or default dates: keep them far enough ahead, and roll a yearless month forward.
-  const adjusted = message === undefined ? { ...future, changed: false } : adjustProposedDates(future.start, future.end, message, today);
-  const guarded = { start: adjusted.start, end: adjusted.end, bumped: future.bumped || adjusted.changed };
-  if (!guarded.bumped) return draft;
-  return {
-    ...draft,
-    anchorDepart: guarded.start,
-    anchorReturn: guarded.end,
-  };
+function todayUtcIso(): string {
+  return currentDate();
 }
 
 /**

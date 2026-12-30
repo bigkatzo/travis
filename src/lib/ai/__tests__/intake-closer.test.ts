@@ -1,3 +1,13 @@
+import { vi } from "vitest";
+import { intakeModel } from "@/lib/ai/__tests__/intake-model-mock";
+
+vi.mock("@/lib/ai/gateway", async (original) => {
+  return (await import("@/lib/ai/__tests__/intake-model-mock")).mockGateway(original);
+});
+vi.mock("@/lib/browse/research", async (original) => {
+  return (await import("@/lib/ai/__tests__/intake-model-mock")).mockResearch(original);
+});
+
 import { describe, expect, it } from "vitest";
 import {
   CLOSER_HARD_CAP_TURN,
@@ -45,6 +55,7 @@ import {
   userSignalsApproval,
 } from "@/lib/ai/trip-profile";
 import { extractObjectToPatch } from "@/lib/ai/intake-roles";
+import { intakeReadiness } from "@/lib/ai/engagement";
 
 describe("intake closer state machine", () => {
   it("counts user turns only", () => {
@@ -538,6 +549,7 @@ describe("intake closer state machine", () => {
     expect(first.assistantMessage).not.toMatch(/cab|ride-share|car service/i);
     expect(first.assistantMessage).not.toContain("\u2014");
 
+    Object.assign(intakeModel, { reply: "I would recommend a shared villa for your crew. Who is coming along?" });
     const rushed = await runIntakeChatTurn({
       messages: [
         {
@@ -566,6 +578,17 @@ describe("intake closer state machine", () => {
       occasion: "carnival",
       travelerMix: computeTravelerMix({ shared: 7, travelerCount: 7 }),
     });
+    const unconfirmed = await runIntakeChatTurn({
+      messages: [
+        { role: "user", content: "Going to brazil in february, 7 of the boys, carnival party" },
+        { role: "assistant", content: "I'd base you in Ipanema. Want me to build it?" },
+        { role: "user", content: "Let's dive in" },
+      ],
+      profile: withRooming,
+    });
+    expect(unconfirmed.readyToBuild).toBe(false);
+    expect(unconfirmed.readiness?.missing).toContain("duration");
+
     const closed = await runIntakeChatTurn({
       messages: [
         {
@@ -575,7 +598,7 @@ describe("intake closer state machine", () => {
         { role: "assistant", content: first.assistantMessage },
         {
           role: "user",
-          content: "Shared villa under one roof, NYC hub",
+          content: "Shared villa under one roof, flying from NYC, February 10 to February 16, 2027",
         },
         { role: "assistant", content: "I'd base you in Ipanema. Want me to build it?" },
         { role: "user", content: "Let's dive in" },
@@ -592,6 +615,7 @@ describe("intake closer state machine", () => {
   });
 
   it("re-shows a refined area guide when user asks for nightlife or Santa Teresa", async () => {
+    Object.assign(intakeModel, { reply: "Ipanema and Lapa are lively neighborhoods in Rio, which neighborhood suits you best?" });
     const first = await runIntakeChatTurn({
       messages: [
         {
@@ -603,6 +627,7 @@ describe("intake closer state machine", () => {
     expect(first.areaGuide).not.toBeNull();
     expect(first.profile.orientedCity?.toLowerCase()).toMatch(/rio/);
 
+    Object.assign(intakeModel, { reply: "Santa Teresa has hillside streets and a quieter neighborhood feel, would you stay there?" });
     const second = await runIntakeChatTurn({
       messages: [
         {
@@ -615,10 +640,8 @@ describe("intake closer state machine", () => {
       profile: first.profile,
     });
     expect(second.readyToBuild).toBe(false);
-    expect(second.areaGuide).not.toBeNull();
-    expect(second.areaGuide!.areas[0]?.name.toLowerCase()).toMatch(
-      /santa teresa/,
-    );
+    // The city guide is shown once; follow-up questions about an area are answered in chat.
+    expect(second.areaGuide).toBeNull();
     expect(second.assistantMessage.toLowerCase()).toMatch(/santa teresa/);
     expect(second.assistantMessage).not.toMatch(
       /immediately brings|incredible experience/i,
@@ -636,6 +659,7 @@ describe("intake closer state machine", () => {
       vibe: "nightlife",
       orientedCity: "Rio de Janeiro",
     });
+    Object.assign(intakeModel, { reply: "How does your crew know each other?" });
     const turn = await runIntakeChatTurn({
       messages: [
         { role: "user", content: "7 boys rio carnival february" },
@@ -663,7 +687,7 @@ describe("intake closer state machine", () => {
       preferredArea: "Ipanema",
       travelerMix: computeTravelerMix({ shared: 7, travelerCount: 7 }),
     });
-    // Local heuristic path has no voice aha flag: stay in chat (no auto trip card).
+    // Without confirmation, stay in chat.
     const proposed = await runIntakeChatTurn({
       messages: [
         { role: "user", content: "7 boys rio carnival february" },
@@ -680,13 +704,52 @@ describe("intake closer state machine", () => {
     expect(proposed.readyToBuild).toBe(false);
     expect(proposed.readyForApproval).toBe(false);
 
-    const closed = await runIntakeChatTurn({
+    const unconfirmed = await runIntakeChatTurn({
       messages: [
         { role: "user", content: "7 boys rio carnival february" },
         { role: "assistant", content: "I'd base you in Ipanema. Want me to build it?" },
         { role: "user", content: "Let's dive in" },
       ],
       profile: juicy,
+    });
+    expect(unconfirmed.readyToBuild).toBe(false);
+    expect(unconfirmed.readiness?.missing).toContain("duration");
+
+    const dated = mergeTripProfile(juicy, {
+      dates: { start: "2027-02-10", end: "2027-02-16", nights: 6 },
+    });
+    Object.assign(intakeModel, {
+      reply: "I'd base you in Ipanema for your six nights. Want me to build it?",
+      flags: "ready=false; aha=true; guide=false; focus=-",
+    });
+    const offerMessages = [
+      { role: "user" as const, content: "7 boys rio carnival, February 10 to February 16, 2027" },
+      { role: "assistant" as const, content: "Are you all sharing?" },
+      { role: "user" as const, content: "yes, shared villa" },
+      { role: "assistant" as const, content: "What activities are you interested in?" },
+      { role: "user" as const, content: "beach and nightlife" },
+      { role: "assistant" as const, content: "What food do you enjoy?" },
+      { role: "user" as const, content: "street food" },
+      { role: "assistant" as const, content: "What pace do you prefer?" },
+      { role: "user" as const, content: "late nights" },
+      { role: "assistant" as const, content: "What is your budget?" },
+      { role: "user" as const, content: "moderate budget" },
+    ];
+    const offer = await runIntakeChatTurn({ messages: offerMessages, profile: dated });
+    expect(offer.readyToBuild).toBe(false);
+    expect(offer.readiness?.nextAction).toBe("confirm_build");
+
+    Object.assign(intakeModel, {
+      reply: "I'm putting your Rio trip together now.",
+      flags: "ready=true; aha=false; guide=false; focus=-",
+    });
+    const closed = await runIntakeChatTurn({
+      messages: [
+        ...offerMessages,
+        { role: "assistant", content: offer.assistantMessage },
+        { role: "user", content: "Let's dive in" },
+      ],
+      profile: offer.profile,
     });
     expect(closed.readyToBuild).toBe(true);
   });
@@ -708,11 +771,12 @@ describe("intake closer state machine", () => {
       orientedCity: "Rio de Janeiro",
       preferredArea: "Ipanema",
     });
+    Object.assign(intakeModel, { reply: "How many nights will you stay, and where are you flying from?" });
     const turn = await runIntakeChatTurn({
       messages: [
         {
           role: "user",
-          content: "Rio in February with 5 friends, carnival energy",
+          content: "Rio in February, 5 of us, carnival energy",
         },
         {
           role: "assistant",
@@ -854,6 +918,7 @@ describe("intake closer state machine", () => {
 
 describe("low-info conversationalist intake (founder philosophy)", () => {
   it("asks about people/occasion after terse Madrid headcount, never readyToBuild", async () => {
+    Object.assign(intakeModel, { reply: "Who is in your group, and what is the occasion?" });
     const turn = await runIntakeChatTurn({
       messages: [{ role: "user", content: "7 of us going to Madrid in May." }],
     });
@@ -878,6 +943,7 @@ describe("low-info conversationalist intake (founder philosophy)", () => {
       attendees: { travelerCount: 7, childrenAges: [] },
       audience: "friends",
     });
+    Object.assign(intakeModel, { extract: { occasion: "wedding" }, reply: "A wedding in Madrid sounds fun. Are you bringing a partner?" });
     const turn = await runIntakeChatTurn({
       messages: [
         { role: "user", content: "7 of us going to Madrid in May." },
@@ -891,6 +957,7 @@ describe("low-info conversationalist intake (founder philosophy)", () => {
     });
     expect(turn.readyToBuild).toBe(false);
     expect(turn.profile.occasion || turn.profile.purpose).toMatch(/wedding/i);
+    expect(turn.profile.engagement?.level).not.toBe("low");
     expect(turn.assistantMessage.toLowerCase()).toMatch(
       /married|fianc|partner|who|crew|room|into|eat|chill|adventure/i,
     );
@@ -906,6 +973,7 @@ describe("low-info conversationalist intake (founder philosophy)", () => {
       purpose: "wedding",
       audience: "friends",
     });
+    Object.assign(intakeModel, { extract: { travelerMix: { couples: 1, solos: 0, shared: 5 } }, reply: "Are you two into long dinners or a more adventurous week?" });
     const turn = await runIntakeChatTurn({
       messages: [
         { role: "user", content: "7 of us going to Madrid in May." },
@@ -918,6 +986,7 @@ describe("low-info conversationalist intake (founder philosophy)", () => {
     });
     expect(turn.readyToBuild).toBe(false);
     expect(turn.profile.travelerMix?.couples || turn.profile.attendees.couples).toBeGreaterThanOrEqual(1);
+    expect(turn.profile.attendees.travelerCount).toBe(7);
     expect(turn.assistantMessage.toLowerCase()).toMatch(
       /into|eat|chill|adventure|guess|room|read/i,
     );
@@ -951,7 +1020,15 @@ describe("premature login close", () => {
   });
 
   it("does not close on generic enthusiasm before an offer", () => {
-    for (const text of ["let's go", "do it", "dive in", "build it", "Let's dive in"]) {
+    // An explicit "build it" skips optional questions, but still requires all trip details.
+    expect(shouldForceClose({ profile: ready, userTurnCount: 2, userText: "build it" })).toBe(true);
+    expect(intakeReadiness(ready, [
+      { role: "user", content: "Madrid in May with 6 friends" },
+      { role: "assistant", content: "Which neighborhood feels right?" },
+      { role: "user", content: "build it" },
+    ]).nextAction).toBe("ask_required");
+
+    for (const text of ["let's go", "do it", "dive in", "Let's dive in"]) {
       expect(
         shouldForceClose({
           profile: ready,

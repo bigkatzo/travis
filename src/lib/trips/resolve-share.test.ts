@@ -41,10 +41,12 @@ describe("/t/<code> resolution", () => {
     for (const code of ["mad-9k4x7p2q", "MADR27", "rafa-maia-madrid-2027"]) {
       expect(classifyShareCode(code).kind).toBe("madrid_demo");
       const res = await visit(`/t/${code}`);
-      expect(res.headers.get("x-middleware-rewrite")).toContain("/plan/index.html");
+      expect(res.status).toBe(307);
+      expect(new URL(res.headers.get("location")!).pathname).toBe("/demo/madrid");
     }
     const section = await visit("/t/mad-9k4x7p2q/tab");
-    expect(section.headers.get("x-middleware-rewrite")).toContain("/plan/index.html");
+    expect(section.status).toBe(307);
+    expect(new URL(section.headers.get("location")!).pathname).toBe("/demo/madrid/tab");
   });
 
   it("resolves stored share codes and slugs", async () => {

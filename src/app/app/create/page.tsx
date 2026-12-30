@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useId, useRef, useState } from "react";
+import type { TripDateCard } from "@/lib/brain/dates";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   deleteChatDraft,
@@ -55,6 +56,7 @@ import {
   ANON_CREDIT_LIMIT_MESSAGE,
 } from "@/lib/security/anon-credits-shared";
 import type { TripPlanSnapshot } from "@/lib/trips/explore-persist";
+import { TRIP_STARTERS as STARTERS } from "@/lib/create-trip/starter-chips";
 
 type Step =
   | "compose"
@@ -63,21 +65,6 @@ type Step =
   | "searching"
   | "login_gate"
   | "error";
-
-const SAMPLE =
-  "Family trip to Madrid for Rafa and Maia's wedding at Castillo de Viñuelas, late May 2027. 7 of us: Arik, Batya, Adina, Eitan & Gabi, Noy & Sebas. Need flights TLV-MAD, stays near Chamberí / Malasaña, a Toledo day trip, and group dinners. Mix of couples and shared rooms.";
-
-const STARTERS = [
-  { label: "Madrid wedding · 7", prompt: SAMPLE },
-  {
-    label: "We want to ski",
-    prompt: "We want to ski with 6 friends",
-  },
-  {
-    label: "Eurotrip",
-    prompt: "Eurotrip for 4 friends, 2 weeks",
-  },
-] as const;
 
 /** Client-only thinking copy while login is up (no provider fetches yet). */
 const LOGIN_THINKING_BEATS = [
@@ -160,6 +147,8 @@ function CreateTripPage({
   const [areaGuide, setAreaGuide] = useState<AreaGuideWithPhotos | null>(null);
   // Multi-city: keep each city's area card on the message that introduced it.
   const [areaGuidesByMessage, setAreaGuidesByMessage] = useState<Record<string, AreaGuideWithPhotos>>({});
+  const [intakeDateCards, setIntakeDateCards] = useState<Record<string, TripDateCard>>({});
+  const [intakeDateView, setIntakeDateView] = useState<{ id: string; depart: string; return: string } | null>(null);
   const [areaGuideMessageId, setAreaGuideMessageId] = useState<string | null>(
     null,
   );
@@ -351,6 +340,8 @@ function CreateTripPage({
         id: assistantId,
       };
       setMessages([...nextMessages, assistantMsg]);
+      const intakeDateCard = (turn as typeof turn & { dateCard?: TripDateCard }).dateCard;
+      if (intakeDateCard) setIntakeDateCards((prev) => ({ ...prev, [assistantId]: intakeDateCard }));
       if (nextGuide) {
         setAreaGuide(nextGuide);
         setAreaGuideMessageId(assistantId);
@@ -608,6 +599,14 @@ function CreateTripPage({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: searchMessage,
+          dateLabel: activeBrief.profile?.dates?.label || "",
+          userDateMessages: (lastSnapshot.current?.messages ?? messages)
+            .filter((m) => m.role === "user")
+            .slice(-80)
+            .map((m) => m.content.slice(0, 2000)),
+          ...(activeBrief.profile?.prefetchId
+            ? { prefetchId: activeBrief.profile.prefetchId, intakeProfile: activeBrief.profile }
+            : {}),
           ...(activeBrief.profile?.groupProfile ? { groupProfile: activeBrief.profile.groupProfile } : {}),
           flightType: activeBrief.profile?.flightType,
           flightLegs: activeBrief.profile?.flightLegs,
@@ -707,6 +706,13 @@ function CreateTripPage({
         );
       }
 
+      if (intakeDateView) {
+        try {
+          sessionStorage.setItem("travis:intake-date-view:" + slug, JSON.stringify(intakeDateView));
+        } catch {
+          // The trip still opens on its anchor dates.
+        }
+      }
       window.location.assign(`/t/${encodeURIComponent(slug)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Search failed");
@@ -972,7 +978,36 @@ function CreateTripPage({
           >
             <TravisChatThread
               messages={messages.map((m) =>
-                m.id &&
+                m.id && m.role === "assistant" && intakeDateCards[m.id]
+                  ? {
+                      ...m,
+                      inlineCard: (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {intakeDateCards[m.id]!.options.map((option, index) => {
+                            const selected = intakeDateView
+                              ? intakeDateView.depart === option.depart && intakeDateView.return === option.return
+                              : index === 0;
+                            return (
+                              <button
+                                key={option.id}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() => setIntakeDateView({ id: option.id, depart: option.depart, return: option.return })}
+                                className="rounded-full border px-3 py-1.5 text-[13px] font-semibold"
+                                style={{
+                                  borderColor: option.cheapest ? "#19C76B" : "var(--line, rgba(128,128,128,.3))",
+                                  background: selected ? "var(--deep-forest, #14352b)" : option.cheapest ? "rgba(25,199,107,.14)" : "var(--card)",
+                                  color: selected ? "#fff" : "inherit",
+                                }}
+                              >
+                                {option.label}{option.delta ? " · " + option.delta : ""}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ),
+                    }
+                  : m.id &&
                 ((m.id === areaGuideMessageId && areaGuide) || areaGuidesByMessage[m.id]) &&
                 m.role === "assistant"
                   ? {

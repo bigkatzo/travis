@@ -11,6 +11,9 @@ import type {
 import type { OrchestratorRecommendations } from "@/lib/ai/search-orchestrator";
 import { isFreeCancel, type NormalizedFlightOffer } from "@/lib/providers/duffel";
 import type { NormalizedStayOption } from "@/lib/providers/nuitee";
+import { flightHubLabel, flightHubsFor } from "@/lib/providers/flight-hubs";
+import { isGenericInterest } from "@/lib/trips/activity-interests";
+import { exclusiveFlightBadges, flightBadgeFacts, showTestFlightInventory } from "@/lib/trips/flight-badges";
 
 
 function isVaguePlacePhrase(title: string): boolean {
@@ -80,10 +83,10 @@ function toMinor(amount: number | string | null | undefined): number | null {
 
 function formatIsoDuration(iso: string | null | undefined): string {
   if (!iso) return "";
-  const match = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?/i);
+  const match = iso.match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/i);
   if (!match) return iso;
-  const h = Number(match[1] ?? 0);
-  const m = Number(match[2] ?? 0);
+  const h = Number(match[1] ?? 0) * 24 + Number(match[2] ?? 0);
+  const m = Number(match[3] ?? 0);
   if (h && m) return `${h}h ${m}m`;
   if (h) return `${h}h`;
   if (m) return `${m}m`;
@@ -114,6 +117,34 @@ function formatDateLabel(depart: string, ret: string): string {
 function planNights(plan: TripQueryPlan): number {
   const anchor = plan.dates.matrix.find((d) => d.isAnchor) || plan.dates.matrix[0];
   return Math.max(1, anchor?.nights || 1);
+}
+
+/** AI fit rank and one short grounded reason, present only when the analysis picked this option. */
+function aiFit(option: unknown): { aiRank?: number; aiReason?: string } {
+  const o = (option || {}) as { aiRank?: unknown; aiReason?: unknown };
+  if (typeof o.aiRank !== "number" || !Number.isFinite(o.aiRank)) return {};
+  const reason = typeof o.aiReason === "string" ? o.aiReason.replace(/\u2014/g, ",").replace(/\s+/g, " ").trim().slice(0, 140) : "";
+  return { aiRank: o.aiRank, ...(reason ? { aiReason: reason } : {}) };
+}
+
+function arrivalAirportNote(offer: NormalizedFlightOffer, plan: TripQueryPlan): { arrivalNote?: string } {
+  const out = offer.slices[0];
+  const actual = out?.segments?.[out.segments.length - 1]?.destination || out?.destination;
+  if (!actual) return {};
+  const dest = plan.destination;
+  const place = (dest?.raw || dest?.label || "").split(",")[0]!.trim();
+  const nearby = dest?.duffel?.nearby;
+  if (nearby && actual === dest.duffel?.iataCode) {
+    return { arrivalNote: "Lands at " + nearby.airportName + " (" + actual + "), about " + nearby.distanceKm + " km from " + place };
+  }
+  if (dest?.duffel?.iataCode && actual !== dest.duffel.iataCode) {
+    const fallback = nearby?.alternatives.includes(actual) || flightHubsFor(dest.duffel.iataCode).includes(actual);
+    if (fallback) {
+      const label = flightHubLabel(actual);
+      return { arrivalNote: "Lands at " + label + (place ? ", then ground transfer to " + place : "") };
+    }
+  }
+  return {};
 }
 
 function flightUiShape(
@@ -174,6 +205,7 @@ function flightUiShape(
         date: (first?.departingAt || "").slice(0, 10),
       };
     }),
+    ...(offer.isTestInventory ? { isTestInventory: true } : {}),
     fareNote: buckets.includes("best_refundable_value")
       ? (freeCancel ? "Free cancel friendly" : "Refundable with fee")
       : buckets.includes("cheapest")
@@ -200,6 +232,8 @@ function flightUiShape(
         }
       : {}),
     ...(offer.departureHub ? { departureHub: offer.departureHub } : {}),
+    ...arrivalAirportNote(offer, plan),
+    ...aiFit(offer),
     confirmed: true,
     statusLabel: "Live fare",
     freeCancel,
@@ -246,6 +280,8 @@ function stayUiShape(
   return {
     id: `stay-${stay.hotelId}`,
     hotelId: stay.hotelId,
+    checkIn: plan.dates.anchorDepart,
+    checkOut: plan.dates.anchorReturn,
     name: stay.name || "Stay",
     area: stay.city || plan.destination.label || "",
     hood: stay.city || plan.destination.label || "",
@@ -268,9 +304,10 @@ function stayUiShape(
     freeCancel: hasRfn,
     refundableDelta: stay.refundableDelta,
     confirmed: false,
-    whyThisPick,
-    note: whyThisPick,
-    editorialCue: whyThisPick,
+    whyThisPick: aiFit(stay).aiReason || whyThisPick,
+    note: aiFit(stay).aiReason || whyThisPick,
+    ...aiFit(stay),
+    editorialCue: aiFit(stay).aiReason || whyThisPick,
     buckets,
     rankBadges: buckets.map((b) => {
       if (b === "best_overall") return "Best";
@@ -284,6 +321,24 @@ function stayUiShape(
  * Flatten ranked buckets into unique explore_items, preserving bucket tags.
  */
 export function recommendationsToExploreItems(
+  snapshot: TripPlanSnapshot,
+): ExploreItemInsert[] {
+  const items = buildExploreItems(snapshot);
+  const badges = exclusiveFlightBadges(items);
+  return items.map((item) => {
+    const rankBadges = badges.get(item);
+    if (!rankBadges) return item;
+    return {
+      ...item,
+      metadata: {
+        ...item.metadata,
+        ui: { ...((item.metadata.ui || {}) as Record<string, unknown>), rankBadges },
+      },
+    };
+  });
+}
+
+function buildExploreItems(
   snapshot: TripPlanSnapshot,
 ): ExploreItemInsert[] {
   const cities = snapshot.recommendations.cities;
@@ -441,7 +496,8 @@ function singleCityExploreItems(
       `place:${(pin.name || "place").toLowerCase().replace(/\s+/g, "-")}`;
     if (!pin.name || seenPlaces.has(externalId)) return;
     // Vague interest phrases with no coordinates are not places.
-    if (pin.lat == null && pin.lng == null && isVaguePlacePhrase(pin.name)) return;
+    if (pin.lat == null && pin.lng == null && (isVaguePlacePhrase(pin.name) ||
+      isGenericInterest(pin.name, { destination: plan.destination?.label || plan.destination?.raw, interests: plan.activities?.interests || [] }))) return;
     seenPlaces.add(externalId);
     const category = pin.exploreCategory === "activity" || pin.exploreCategory === "food"
       ? pin.exploreCategory
@@ -532,6 +588,11 @@ function singleCityExploreItems(
     for (const item of alt.items || []) {
       if (item.category !== "flight") continue;
       if (items.some((x) => x.category === "flight" && x.externalId === item.externalId)) continue;
+      items.push(item);
+    }
+  }
+  for (const item of recommendations.dateOptionStays || []) {
+    if (item.category === "stay" && !items.some((x) => x.category === "stay" && x.externalId === item.externalId)) {
       items.push(item);
     }
   }
@@ -668,6 +729,9 @@ export function exploreItemsToLivePayload(input: {
     best_refundable_value: [],
   };
 
+  // Always recompute after merging every leg and date option, including saved trips.
+  const flightBadges = exclusiveFlightBadges(input.exploreItems, { trip: input.trip });
+  const showTests = showTestFlightInventory();
   for (const item of input.exploreItems) {
     const meta = item.metadata || {};
     if (item.category === "flight") {
@@ -683,7 +747,23 @@ export function exploreItemsToLivePayload(input: {
         ),
         buckets: meta.buckets || [],
       };
-      flights.push({ ...ui, exploreItemId: item.id });
+      const badgeFacts = flightBadgeFacts(item);
+      const testInventory = Boolean(badgeFacts.test);
+      if (testInventory && !showTests) continue;
+      flights.push({
+        ...ui,
+        ...(meta.flightLeg && !ui.flightLeg ? { flightLeg: meta.flightLeg } : {}),
+        ...(meta.oneTicket && !ui.oneTicket ? { oneTicket: true } : {}),
+        ...(badgeFacts.aiRank != null ? { aiRank: badgeFacts.aiRank } : {}),
+        ...(testInventory ? { isTestInventory: true } : {}),
+        ...(meta.datePair ? { datePair: meta.datePair } : {}),
+        ...(typeof meta.shiftDays === "number" ? { shiftDays: meta.shiftDays } : {}),
+        freeCancel: badgeFacts.refundable,
+        badgeFacts,
+        rankBadges: flightBadges.get(item) || [],
+        showTestBadge: process.env.NODE_ENV === "development" && testInventory,
+        exploreItemId: item.id,
+      });
       const buckets = (meta.buckets as FlightBucketKey[] | undefined) || [];
       for (const b of buckets) {
         if (flightBuckets[b] && ui.id) flightBuckets[b].push(String(ui.id));
@@ -702,7 +782,7 @@ export function exploreItemsToLivePayload(input: {
         ),
         buckets: meta.buckets || [],
       };
-      stays.push({ ...ui, exploreItemId: item.id });
+      stays.push({ ...ui, ...(meta.datePair ? { datePair: meta.datePair } : {}), exploreItemId: item.id });
       const buckets = (meta.buckets as StayBucketKey[] | undefined) || [];
       for (const b of buckets) {
         if (stayBuckets[b] && ui.id) stayBuckets[b].push(String(ui.id));

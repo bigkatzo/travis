@@ -1,3 +1,13 @@
+import { vi } from "vitest";
+import { intakeModel } from "@/lib/ai/__tests__/intake-model-mock";
+
+vi.mock("@/lib/ai/gateway", async (original) => {
+  return (await import("@/lib/ai/__tests__/intake-model-mock")).mockGateway(original);
+});
+vi.mock("@/lib/browse/research", async (original) => {
+  return (await import("@/lib/ai/__tests__/intake-model-mock")).mockResearch(original);
+});
+
 import { describe, expect, it } from "vitest";
 import {
   extractProfilePatchFromText,
@@ -44,6 +54,7 @@ describe("live QA: local-heuristic origin vs destination", () => {
   });
 
   it("never overwrites an already-extracted destination with origin", async () => {
+    Object.assign(intakeModel, { reply: "Got it. Aspen is great for skiing, do you want powder days or a mix of ski and downtime?" });
     const turn = await runIntakeChatTurn({
       messages: [
         {
@@ -88,6 +99,7 @@ describe("live QA: traveler mix across turns", () => {
   });
 
   it("asks the natural rooming probe once destination/vibe are known", async () => {
+    Object.assign(intakeModel, { reply: "Are the boys sharing rooms or getting their own?", chips: ["Sharing rooms", "Own rooms"] });
     const turn = await runIntakeChatTurn({
       messages: [
         {

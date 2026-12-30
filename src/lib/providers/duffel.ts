@@ -12,6 +12,7 @@ import {
   withRateLimit,
 } from "@/lib/cache/redis";
 import { getDuffelAccessToken, isDuffelConfigured } from "@/lib/providers/env";
+import { prefetchSearch, withPrefetchRateLimit } from "@/lib/cache/intake-prefetch-cache";
 import { providerFetch } from "@/lib/providers/http";
 
 const DUFFEL_BASE = "https://api.duffel.com";
@@ -69,6 +70,8 @@ export type NormalizedFlightOffer = {
   paymentRequirements: DuffelPaymentRequirements | null;
   expiresAt: string | null;
   rawPassengerIds: string[];
+  /** Only present if the provider actually reports remaining seats. */
+  seatsLeft?: number;
   /** Duffel Airways (ZZ) synthetic test inventory. */
   isTestInventory: boolean;
   /** Present on view=itineraries responses: single_ticket covers all slices, split_ticket covers one slice. */
@@ -413,7 +416,7 @@ async function duffelRequest<T>(
   const isSafeToRetry =
     (options.method ?? "GET").toUpperCase() === "GET" ||
     path.startsWith("/air/offer_requests");
-  return withRateLimit(DUFFEL_RATE_LIMIT, () =>
+  return withPrefetchRateLimit(DUFFEL_RATE_LIMIT, () =>
     providerFetch<T>({
       provider: "duffel",
       url: url.toString(),
@@ -427,8 +430,11 @@ async function duffelRequest<T>(
       },
       ...(isSafeToRetry ? { retry: { retryOn429: true, maxAttempts: 3 } } : {}),
     }),
+    isSafeToRetry,
   );
 }
+
+
 
 export function flightSearchCacheKey(input: FlightSearchInput): string {
   const sliceKey = input.slices
@@ -697,6 +703,10 @@ async function searchFlightsSingle(
  * and only itineraries every party can get are returned, with the summed group total.
  */
 export async function searchFlights(input: FlightSearchInput): Promise<NormalizedFlightOffer[]> {
+  return prefetchSearch("flights", "search", input, () => searchFlightsDirect(input));
+}
+
+async function searchFlightsDirect(input: FlightSearchInput): Promise<NormalizedFlightOffer[]> {
   const parties = splitDuffelParties(input.passengers);
   if (!parties) {
     throw new Error("This group is too large to quote: more than 27 travelers, or more infants than adults.");
@@ -1088,6 +1098,10 @@ async function searchMultiCityFlightsSingle(
 
 /** Multi-city search with the same party split as searchFlights for groups over 9. */
 export async function searchMultiCityFlights(input: FlightSearchInput): Promise<MultiCityFlightSearchResult> {
+  return prefetchSearch("flights", "multi-city", input, () => searchMultiCityFlightsDirect(input));
+}
+
+async function searchMultiCityFlightsDirect(input: FlightSearchInput): Promise<MultiCityFlightSearchResult> {
   const parties = splitDuffelParties(input.passengers);
   if (!parties) {
     throw new Error("This group is too large to quote: more than 27 travelers, or more infants than adults.");

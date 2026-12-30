@@ -1,3 +1,13 @@
+import { vi } from "vitest";
+import { intakeModel } from "@/lib/ai/__tests__/intake-model-mock";
+
+vi.mock("@/lib/ai/gateway", async (original) => {
+  return (await import("@/lib/ai/__tests__/intake-model-mock")).mockGateway(original);
+});
+vi.mock("@/lib/browse/research", async (original) => {
+  return (await import("@/lib/ai/__tests__/intake-model-mock")).mockResearch(original);
+});
+
 import { describe, expect, it } from "vitest";
 import {
   contextChipsForBeat,
@@ -119,20 +129,21 @@ describe("TripProfile extraction", () => {
   });
 });
 
-describe("intake meta.fallbackReason", () => {
+describe("intake unavailable gateway", () => {
   it("reports ai-gateway-not-configured when offline", async () => {
-    const turn = await runIntakeChatTurn({
+    intakeModel.configured = false;
+    await expect(runIntakeChatTurn({
       messages: [{ role: "user", content: "Tulum with the friends" }],
-    });
-    expect(turn.meta.usedLlm).toBe(false);
-    expect(turn.meta.fallbackReason).toBe("ai-gateway-not-configured");
-    expect(turn.meta.latencyMs).toBe(0);
-    expect(turn.meta.costMicrocents).toBe(0);
+    })).rejects.toThrow("ai-gateway-not-configured");
+    // No canned reply and no model request when the gateway is unavailable.
+    expect(intakeModel.structured).toHaveLength(0);
+    expect(intakeModel.voice).toHaveLength(0);
   });
 });
 
 describe("intake local voice", () => {
   it("does not open with Got it / Understood / echo filler", async () => {
+    Object.assign(intakeModel, { reply: "Got it. Rio is lively during Carnival, which neighborhood would you like to stay in?" });
     const turn = await runIntakeChatTurn({
       messages: [
         {
@@ -164,6 +175,7 @@ describe("intake local voice", () => {
 
 describe("Tulum with the friends intake turn", () => {
   it("does not ask Where are we headed and keeps concierge chips", async () => {
+    Object.assign(intakeModel, { reply: "Understood. Tulum has La Veleta for quiet stays and cenotes nearby, which vibe suits your friends?", chips: ["Beach clubs + cenotes", "Quiet villa week", "Mix of both"] });
     const turn = await runIntakeChatTurn({
       messages: [{ role: "user", content: "Tulum with the friends" }],
     });
@@ -187,9 +199,11 @@ describe("Tulum with the friends intake turn", () => {
   });
 
   it("drops destination chip walls after vibe is known", async () => {
+    Object.assign(intakeModel, { chips: ["Beach clubs + cenotes", "Quiet villa week", "Mix of both"] });
     const first = await runIntakeChatTurn({
       messages: [{ role: "user", content: "Tulum with the friends" }],
     });
+    Object.assign(intakeModel, { extract: { vibe: "chill_beach", stayStyle: "villa" }, reply: "A quiet villa sounds good. Where are you all flying from?", chips: [] });
     const second = await runIntakeChatTurn({
       messages: [
         { role: "user", content: "Tulum with the friends" },

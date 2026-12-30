@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { LiveMapApp } from "@/components/trip-companion/LiveMapApp";
+import { getPublicMapboxToken } from "@/lib/providers/env";
 
 export const metadata: Metadata = {
   title: "Live Map",
@@ -7,5 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default function MapPage() {
-  return <LiveMapApp />;
+  return <LiveMapApp mapboxToken={getPublicMapboxToken()} />;
 }

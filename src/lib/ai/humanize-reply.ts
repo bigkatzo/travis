@@ -6,7 +6,15 @@
 
 import { humanizeString } from "humanize-ai-lib";
 import { stripEmDashes } from "@/lib/ai/text-sanitize";
-import { enforceFirstPersonVoice } from "@/lib/ai/intake-closer";
+export function enforceFirstPersonVoice(text: string): string {
+  return text
+    .replace(/\bTravis will\b/gi, "I'll")
+    .replace(/\bTravis can\b/gi, "I can")
+    .replace(/\bTravis is going to\b/gi, "I'm going to")
+    .replace(/\bTravis is\b/gi, "I'm")
+    .replace(/\bLet Travis\b/gi, "Let me")
+    .replace(/\bAsk Travis\b/gi, "Ask me");
+}
 
 const ROBOTIC_OPENERS =
   /^(Got it|Got that|Understood|Noted|Sounds great|Great choice|Great|Absolutely|Certainly|Of course|Sure thing|Perfect|Awesome|Fantastic|Amazing|Wonderful|Excellent|Alright|Okay|OK|Captain)[,:!.]?\s+/i;
@@ -77,6 +85,11 @@ function recapitalize(text: string): string {
 }
 
 function stripAiFillers(text: string): string {
+  const apology = /^(?:(?:my|our) (?:sincere )?apologies|apologies|(?:i'm |i am )?(?:so |very )?sorry(?: about that| for (?:that|the confusion|asking))?|sorry about that)(?:[,.!]+|\s*[,])\s*/i;
+  if (apology.test(text.trim())) {
+    const rest = text.trim().replace(apology, "").trim();
+    if (rest) text = rest;
+  }
   let out = text.replace(ROBOTIC_OPENERS, "");
   for (const re of INLINE_FILLERS) {
     out = out.replace(re, "");

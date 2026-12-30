@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { TravisBrandSplash } from "@/components/app/AppSplash";
+import { TripLoadingSkeleton } from "@/components/app/TripLoadingSkeleton";
 import { NOINDEX_ROBOTS } from "@/lib/seo";
 import { isValidShareCodeFormat, MADRID_SHARE_CODE } from "@/lib/share-code";
 import {
@@ -48,7 +48,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 function Fallback() {
-  return <TravisBrandSplash className="min-h-dvh w-full" />;
+  return <TripLoadingSkeleton />;
 }
 
 async function SectionGate({ params }: Props) {

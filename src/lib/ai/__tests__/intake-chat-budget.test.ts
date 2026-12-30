@@ -87,14 +87,26 @@ describe("intake-chat parallel roles never burn the full 60s on LLM failure", ()
     generateStructured.mockRejectedValue(new Error("structured boom"));
     generateTravisText.mockRejectedValue(new Error("text boom"));
 
-    const before = Date.now();
-    const turn = await runIntakeChatTurn({
-      messages: [{ role: "user", content: "Aspen with friends" }],
+    let releaseExtract!: () => void;
+    const extractionGate = new Promise<void>((resolve) => { releaseExtract = resolve; });
+    let voiceStartedBeforeExtractionFinished = false;
+    let extractionFinished = false;
+    generateStructured.mockImplementation(async () => {
+      await extractionGate;
+      extractionFinished = true;
+      throw new Error("structured boom");
     });
+    generateTravisText.mockImplementation(async () => {
+      if (!extractionFinished) voiceStartedBeforeExtractionFinished = true;
+      releaseExtract();
+      throw new Error("text boom");
+    });
+    const before = Date.now();
+    await expect(runIntakeChatTurn({
+      messages: [{ role: "user", content: "Aspen with friends" }],
+    })).rejects.toThrow("intake voice unavailable: text boom");
     const elapsed = Date.now() - before;
-
-    expect(turn.meta.model).toBe("local-heuristic");
-    expect(turn.assistantMessage.length).toBeGreaterThan(0);
+    expect(voiceStartedBeforeExtractionFinished).toBe(true);
     expect(elapsed).toBeLessThan(5_000);
 
     // extract (+ optional early shaping) use structured; voice uses plain text
@@ -115,7 +127,7 @@ describe("intake-chat parallel roles never burn the full 60s on LLM failure", ()
     expect(extractArgs).toBeTruthy();
     expect(extractArgs!.useGatewayFallbacks).toBe(false);
     expect(extractArgs!.perModelTimeoutMs?.[0]).toBeLessThanOrEqual(8_000);
-    expect(extractArgs!.maxOutputTokens).toBe(1024);
+    expect(extractArgs!.maxOutputTokens).toBe(1536);
     expect(extractArgs!.deadlineAt).toBeGreaterThanOrEqual(
       before + TOTAL_LLM_BUDGET_MS - 50,
     );
@@ -123,7 +135,8 @@ describe("intake-chat parallel roles never burn the full 60s on LLM failure", ()
     const shapingArgs = structuredCalls.find(
       (c) =>
         c.models[0] === "google/gemini-2.5-flash" &&
-        c.maxOutputTokens === 1536,
+        c.maxOutputTokens === 1536 &&
+        c.perModelTimeoutMs?.[0] === 8_000,
     );
     if (shapingArgs) {
       expect(shapingArgs.useGatewayFallbacks).toBe(false);
@@ -138,17 +151,12 @@ describe("intake-chat parallel roles never burn the full 60s on LLM failure", ()
     expect(voiceArgs.useGatewayFallbacks).toBe(false);
   });
 
-  it("returns local-heuristic when parallel roles fail", async () => {
+  it("reports an error instead of a canned reply when parallel roles fail", async () => {
     generateStructured.mockRejectedValue(new Error("structured timed out"));
     generateTravisText.mockRejectedValue(new Error("text timed out"));
 
-    const turn = await runIntakeChatTurn({
+    await expect(runIntakeChatTurn({
       messages: [{ role: "user", content: "ski trip with friends" }],
-    });
-
-    expect(turn.meta.model).toBe("local-heuristic");
-    expect(turn.meta.fallbackReason).toMatch(
-      /extract-failed|voice-failed|roles-failed/,
-    );
+    })).rejects.toThrow("intake voice unavailable: text timed out");
   });
 });

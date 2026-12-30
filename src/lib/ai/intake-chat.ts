@@ -15,35 +15,31 @@ import {
   type AreaGuideWithPhotos,
 } from "@/lib/ai/area-guide";
 import {
+  assistantOffersBuild,
   closerSuggestionChips,
   countUserTurns,
   enforceFirstPersonVoice,
   extractPreferredAreaFromText,
-  isPlausiblePreferredArea,
-  userStatedTripSpan,
   hasCloserEssentials,
   hasEnoughCuratedJuice,
   hasGroupDynamics,
-  looksLikeAhaSynthesis,
-  looksLikeGroupSynthesis,
   isBadSuggestionChip,
   isBuildSuggestionChip,
+  isPlausiblePreferredArea,
+  looksLikeAhaSynthesis,
+  looksLikeGroupSynthesis,
   missingCoreJuice,
   prioritizeJuiceAsks,
-  shouldForceClose,
-  shouldSoftPropose,
+  signalsBuildOfferConfirm,
   signalsNeighborhoodOrStayConfirm,
   signalsTakeTheLead,
   unaskedMissingCoreJuice,
+  userDeclinesBuild,
+  userSignalsExplicitBuild,
+  userStatedTripSpan,
   type CoreJuiceKey,
   type IntakeChatMessageLike,
-} from "@/lib/ai/intake-closer";
-import {
-  assistantOffersBuild,
-  userDeclinesBuild,
-  signalsBuildOfferConfirm,
-  userSignalsExplicitBuild,
-} from "@/lib/ai/intake-closer";
+} from "@/lib/brain/readiness";
 import {
   chipMentionsSkipped,
   nextSkippedCategories,
@@ -51,6 +47,8 @@ import {
   stripSkippedCategoryAsks,
 } from "@/lib/ai/intake-categories";
 import { captureSharedPreferences } from "@/lib/ai/trip-group";
+import { INTAKE_CONVERSATION_RULES, INTAKE_READINESS_RULES, intakeReadiness, type IntakeReadiness } from "@/lib/ai/engagement";
+import { unknownPartyFields, withoutUnconfirmedParty } from "@/lib/ai/intake-party";
 import { detectFlightType, nextFlightIntent } from "@/lib/ai/flight-intent";
 import { alignEventCityDates, pendingAreaCities, properCityName, sameCityKey, syncMultiCity, tripStartForEvent } from "@/lib/ai/multi-city";
 import { humanizeTravisReply } from "@/lib/ai/humanize-reply";
@@ -91,6 +89,7 @@ import {
 } from "@/lib/ai/taste-engine";
 import {
   computeTravelerMix,
+  emptyTravelerMix,
   extractGuestRosterFromText,
   inferTravelerMixFromText,
   isPlaceholderGuestName,
@@ -253,10 +252,25 @@ export type IntakeChatRequest = {
   /** Best-effort departure city from request geo (one-tap confirm). */
   originHintCity?: string | null;
   originHintCountryCode?: string | null;
+  /** Compact analysis of earlier background searches. */
+  marketSummary?: Record<string, unknown> | null;
 };
+
+function publicReadiness(readiness: IntakeReadiness) {
+  return {
+    nextAction: readiness.nextAction,
+    ...(readiness.field ? { field: readiness.field } : {}),
+    reason: readiness.reason,
+    missing: readiness.missing,
+    required: readiness.required,
+    curation: readiness.curation,
+    ...(readiness.insight ? { insight: { topic: readiness.insight.topic, facts: readiness.insight.facts, priority: readiness.insight.priority } } : {}),
+  };
+}
 
 export type IntakeChatResponse = {
   assistantMessage: string;
+  readiness?: ReturnType<typeof publicReadiness>;
   profile: TripProfile;
   profilePatch: Partial<TripProfile>;
   missingFields: string[];
@@ -2249,255 +2263,6 @@ export function contextChipsForBeat(
   }
 }
 
-/** Destination trade-offs a real concierge would surface. */
-function conciergeInsight(profile: TripProfile): string | null {
-  const dest = destKey(profile);
-  if (/tulum/.test(dest)) {
-    return "The main fork is beachfront hotel-zone energy versus a private villa in Aldea Zama or La Veleta, usually flying CUN (TQO if the routing is clean).";
-  }
-  if (/cancun/.test(dest)) {
-    return "I'd keep you beach-close without living inside the strip rush.";
-  }
-  if (/cabo/.test(dest)) {
-    return "Cabo works best when we decide early: quiet corridor vs marina evenings.";
-  }
-  if (/lisbon|lisboa/.test(dest)) {
-    return "Baixa is convenient, Chiado is lively at night, Príncipe Real is the calmer walkable base.";
-  }
-  if (/madrid/.test(dest)) {
-    return "Chamberí or Malasaña keeps you walkable without Sol chaos.";
-  }
-  if (/paris/.test(dest)) {
-    return "Le Marais or the 11th gives food and evenings without tourist-trap pricing.";
-  }
-  if (/kyoto/.test(dest)) {
-    return "For short stays I'd choose a quiet ryokan or a boutique near Gion over hopping neighborhoods.";
-  }
-  if (/tokyo/.test(dest)) {
-    return "Shinjuku or Shibuya as a base; Kyoto only if you have seven-plus nights.";
-  }
-  if (/ibiza/.test(dest)) {
-    return "I'd decide early whether beach days or late nights set the pace.";
-  }
-  if (/bali/.test(dest)) {
-    return "Canggu for cafes and ease, Uluwatu if you want cliffs and quieter evenings.";
-  }
-  if (/aspen|chamonix|niseko/.test(dest)) {
-    return "Ski-in lodging is worth it if powder days are the point.";
-  }
-  return null;
-}
-
-function stageReadyToPitch(profile: TripProfile): boolean {
-  const dest = profile.destination || profile.destinations[0];
-  const hasGroup =
-    Boolean(profile.audience) ||
-    Boolean(profile.attendees.travelerCount) ||
-    (profile.attendees.couples || 0) + (profile.attendees.solos || 0) > 0;
-  return Boolean(dest && hasGroup && profile.vibe);
-}
-
-function nextQuestion(profile: TripProfile): {
-  message: string;
-  suggestions: string[];
-  beat: ChipBeat;
-} {
-  const missing = missingSearchFields(profile);
-  const dest = profile.destination || profile.destinations[0] || "";
-  const insight = conciergeInsight(profile);
-
-  if (missing.includes("destination") && !profile.destinationOpen) {
-    if (/ski|snow/i.test(JSON.stringify(profile))) {
-      return {
-        message:
-          "A ski trip. Do you already have a mountain in mind, or should I narrow a few?",
-        suggestions: contextChipsForBeat("destination", profile),
-        beat: "destination",
-      };
-    }
-    return {
-      message:
-        "Where should we plan for? A city works, or say you are open and I will suggest angles.",
-      suggestions: contextChipsForBeat("destination", profile),
-      beat: "destination",
-    };
-  }
-
-  if (dest && !profile.destinationOpen && !profile.vibe) {
-    if (/tulum/.test(dest.toLowerCase())) {
-      return {
-        message: insight
-          ? `${insight} Are you leaning beach clubs and later nights, or a quieter villa and cenotes pace?`
-          : "Are you leaning beach clubs and later nights, or a quieter villa and cenotes pace?",
-        suggestions: contextChipsForBeat("vibe", profile),
-        beat: "vibe",
-      };
-    }
-    if (isBeachDest(dest)) {
-      return {
-        message:
-          "Should the days stay social and beach-led, or quieter with a private villa pace?",
-        suggestions: contextChipsForBeat("vibe", profile),
-        beat: "vibe",
-      };
-    }
-    if (isSkiDest(dest, profile.vibe)) {
-      return {
-        message: "Powder-first days, a softer apres pace, or a balanced mix?",
-        suggestions: contextChipsForBeat("vibe", profile),
-        beat: "vibe",
-      };
-    }
-    if (/kyoto/.test(dest.toLowerCase())) {
-      return {
-        message:
-          "Temples and slow walks, a food-led itinerary, or a quieter ryokan-centered stay?",
-        suggestions: contextChipsForBeat("vibe", profile),
-        beat: "vibe",
-      };
-    }
-    if (/lisbon|lisboa/i.test(dest)) {
-      return {
-        message:
-          "Food-led evenings, walkable culture, or a quieter residential base?",
-        suggestions: contextChipsForBeat("vibe", profile),
-        beat: "vibe",
-      };
-    }
-    return {
-      message:
-        "What pace fits best: relaxed, food-forward, livelier nights, or a mix?",
-      suggestions: contextChipsForBeat("vibe", profile),
-      beat: "vibe",
-    };
-  }
-
-  if (missing.includes("travelers")) {
-    return {
-      message:
-        "How many people are coming? I'll sort private rooms vs shared once I know the crew.",
-      suggestions: contextChipsForBeat("travelers", profile),
-      beat: "travelers",
-    };
-  }
-
-  const roomingOpen =
-    Boolean(profile.needsRoomingProbe) ||
-    (Boolean(profile.attendees.travelerCount || profile.travelerMix?.travelerCount) &&
-      !(
-        (profile.travelerMix?.couples || 0) +
-          (profile.travelerMix?.solos || 0) +
-          (profile.travelerMix?.shared || 0) >
-        0
-      ) &&
-      (profile.audience === "friends" ||
-        profile.archetype === "friends_weekend" ||
-        profile.archetype === "ski" ||
-        profile.archetype === "bachelor_bachelorette" ||
-        profile.purpose === "boys_trip" ||
-        profile.purpose === "girls_trip"));
-
-  // Ask rooming as soon as headcount is known (before dates/origin) so Turn 1/2
-  // never skips the natural share-vs-private question.
-  if (roomingOpen) {
-    return {
-      message: roomingProbeMessage({
-        travelerCount:
-          profile.travelerMix?.travelerCount ||
-          profile.attendees.travelerCount,
-        purpose: String(profile.purpose || ""),
-        vibe: String(profile.vibe || profile.archetype || ""),
-        destination: dest,
-      }),
-      suggestions: contextChipsForBeat("rooming", profile),
-      beat: "rooming",
-    };
-  }
-
-  if (missing.includes("dates")) {
-    return {
-      message: "Roughly how long, and when are you hoping to go?",
-      suggestions: contextChipsForBeat("dates", profile),
-      beat: "dates",
-    };
-  }
-
-  if (missing.includes("origin")) {
-    if (/tulum|cancun|cabo/i.test(dest)) {
-      return {
-        message:
-          "Where is everyone flying from? That also decides whether CUN or TQO is the cleaner arrival.",
-        suggestions: contextChipsForBeat("origin", profile),
-        beat: "origin",
-      };
-    }
-    return {
-      message: "Where is everyone flying from?",
-      suggestions: contextChipsForBeat("origin", profile),
-      beat: "origin",
-    };
-  }
-
-  if (stageReadyToPitch(profile) && !profile.stayStyle) {
-    if (/tulum/i.test(dest)) {
-      return {
-        message:
-          "For the stay, would you rather an Aldea Zama villa, a beachfront boutique, or split the week?",
-        suggestions: contextChipsForBeat("stay", profile),
-        beat: "stay",
-      };
-    }
-    if (/lisbon|lisboa/i.test(dest)) {
-      return {
-        message:
-          "For the base, Príncipe Real, a Chiado boutique, or something simpler in Baixa?",
-        suggestions: contextChipsForBeat("stay", profile),
-        beat: "stay",
-      };
-    }
-    if (/kyoto/i.test(dest)) {
-      return {
-        message:
-          "Quiet ryokan, a boutique near Gion, or a practical downtown hotel?",
-        suggestions: contextChipsForBeat("stay", profile),
-        beat: "stay",
-      };
-    }
-    return {
-      message: insight
-        ? `${insight} Boutique hotel, private apartment, or a mix?`
-        : `For ${dest || "the trip"}, boutique hotel, private apartment, or a mix?`,
-      suggestions: contextChipsForBeat("stay", profile),
-      beat: "stay",
-    };
-  }
-
-  if (!profile.budget?.tier) {
-    return {
-      message: "What budget comfort feels right: smart spend, balanced, or a bit of luxury?",
-      suggestions: contextChipsForBeat("budget", profile),
-      beat: "budget",
-    };
-  }
-
-  if (stageReadyToPitch(profile)) {
-    return {
-      message: insight
-        ? `${insight} Shall I lock the brief, or refine one piece first?`
-        : `I have a clear angle. Shall I lock the brief, or refine one piece first?`,
-      suggestions: contextChipsForBeat("lockin", profile),
-      beat: "lockin",
-    };
-  }
-
-  const brief = buildTripBrief(profile);
-  return {
-    message: `Here is what I have: ${brief.route}, ${brief.datesLabel}, ${brief.travelersLabel}. Say got it when you want me to search, or tell me what to refine.`,
-    suggestions: contextChipsForBeat("lockin", profile),
-    beat: "lockin",
-  };
-}
-
 function sanitizeSuggestionChips(
   suggestions: string[],
   profile: TripProfile,
@@ -2674,100 +2439,16 @@ function applyHardClose(input: {
   profile: TripProfile;
   patch: Partial<TripProfile>;
 } {
-  const userTurnCount = countUserTurns(input.request.messages);
-  const refiningAreas = signalsAreaGuideRefine(input.last);
-  const takeLead = signalsTakeTheLead(input.last);
-  // Broad "sounds good" mid-chat is NOT a hard close - only dive-in / build language.
-  const forceClose = shouldForceClose({
-    profile: input.profile,
-    userTurnCount,
-    userText: input.last,
-    forceApproval: input.request.forceApproval,
-    // Take-the-lead / build always wins over refine phrasing.
-    refiningAreas: refiningAreas && !takeLead,
-    messages: input.request.messages,
-  });
-  // Never readyToBuild without people/group understanding (except forceApproval).
-  const voiceConfirms =
-    Boolean(input.voiceReady) &&
-    !/\btake the lead\b/i.test(input.last) &&
-    !userDeclinesBuild(input.last) &&
-    Boolean(input.profile.destination || input.profile.destinations[0]) &&
-    (signalsBuildOfferConfirm(input.last) ||
-      userSignalsExplicitBuild(input.last) ||
-      /\b(?:build|create|go|do it|yes|yeah|yep|sure|ok(?:ay)?|proceed|search|find|show me|let'?s)\b/i.test(input.last));
-  const said = input.assistantMessage || "";
-  // If Travis already says it is doing it, build now instead of waiting for another ok.
-  const commitsNow =
-    !/\btake the lead\b/i.test(input.last) &&
-    !userDeclinesBuild(input.last) &&
-    Boolean(input.profile.destination || input.profile.destinations[0]) &&
-    Boolean(input.profile.dates.start || input.profile.dates.label || input.profile.dates.nights) &&
-    !said.includes("?") &&
-    (Boolean(input.voiceReady) ||
-      /\b(?:i'?ll|i will|i'?m|i am|let me|let'?s)\s+(?:go ahead and\s+)?(?:now\s+)?(?:get|secure|build|building|create|creating|put|putting|lock|locking|set|setting|start|starting|find|finding|search|searching|pull|pulling|look|looking|book|plan|planning|make|making|line|lining|grab|grabbing|handle|handling)\b/i.test(said));
-  const skippedCats = input.profile.skippedCategories || [];
-  const p = { ...input.profile, ...nextEngagementState(input.request.profile || createEmptyTripProfile(), input.request.messages) };
-  const narrowComplete =
-    skippedCats.length >= 2 &&
-    !said.includes("?") &&
-    !/\btake the lead\b/i.test(input.last) &&
-    !userDeclinesBuild(input.last) &&
-    Boolean(p.destination || p.destinations[0]) &&
-    Boolean(p.dates.start || p.dates.label) &&
-    (skippedCats.includes("flights") || Boolean(p.origin || p.origins?.[0])) &&
-    (skippedCats.includes("stays") || Boolean((p.dates.start && p.dates.end) || p.dates.nights));
-  const ahaNow =
-    Boolean(input.voiceAha) &&
-    !/\btake the lead\b/i.test(input.last) &&
-    !userDeclinesBuild(input.last) &&
-    shouldSoftPropose({
-      profile: input.profile,
-      userTurnCount,
-      userText: input.last,
-      refiningAreas: refiningAreas && !takeLead,
-      messages: input.request.messages,
-      voiceAha: true,
-    });
-  const offeredNow =
-    assistantOffersBuild(said) &&
-    !/\btake the lead\b/i.test(input.last) &&
-    !userDeclinesBuild(input.last) &&
-    Boolean(p.destination || p.destinations[0]) &&
-    Boolean(p.dates.start || p.dates.label || p.dates.nights);
-  const needsFlightOrigin =
-    !skippedCats.includes("flights") &&
-    !p.originFlexible &&
-    !(p.origin || p.origins?.[0]) &&
-    (skippedCats.length >= 2 || p.flightType === "one_way");
-  const needsFlightDate =
-    !skippedCats.includes("flights") &&
-    p.flightType === "one_way" &&
-    !(p.dates.start || p.dates.label);
-  const quickComplete =
-    (p.intakeScope?.mode === "business" || p.intakeScope?.mode === "quick" || p.engagement?.score === 0) &&
-    !userDeclinesBuild(input.last) &&
-    Boolean(p.destination || p.destinations[0]) &&
-    Boolean(p.dates.start || p.dates.label || p.dates.nights) &&
-    Boolean(p.dates.end || p.dates.nights) &&
-    (Boolean(input.voiceReady) || Boolean(input.voiceAha) || !said.includes("?"));
-  const readyToBuild =
-    forceClose ||
-    (!needsFlightOrigin && !needsFlightDate && (offeredNow || ahaNow || voiceConfirms || commitsNow || narrowComplete || quickComplete)) ||
-    (Boolean(input.request.forceApproval) &&
-      hasCloserEssentials(input.profile));
+  const state = nextEngagementState(input.request.profile || createEmptyTripProfile(), input.request.messages);
+  const readiness = intakeReadiness(
+    { ...input.profile, ...state },
+    input.request.messages,
+    { forceApproval: input.request.forceApproval },
+  );
+  const readyToBuild = readiness.nextAction === "build";
 
   const voiceAha = Boolean(input.voiceAha);
-  const softPropose =
-    !readyToBuild &&
-    shouldSoftPropose({
-      profile: input.profile,
-      userTurnCount,
-      userText: input.last,
-      refiningAreas: refiningAreas && !takeLead,
-      messages: input.request.messages,
-      voiceAha,
-    });
+  const softPropose = readiness.nextAction === "confirm_build";
 
   if (!readyToBuild) {
     const llmReply = input.assistantMessage?.trim() || "";
@@ -2778,7 +2459,7 @@ function applyHardClose(input: {
       (looksLikeAhaSynthesis(llmReply) ||
         looksLikeGroupSynthesis(llmReply, input.profile));
 
-    if (softPropose && synthesisReady) {
+    if (softPropose && (synthesisReady || assistantOffersBuild(llmReply) || voiceAha)) {
       const propose = llmReply;
       return {
         readyToBuild: false,
@@ -2812,13 +2493,8 @@ function applyHardClose(input: {
     };
   }
 
-  // Expert takes the wheel: fill soft stay defaults when missing.
   let profile = input.profile;
   let patch = { ...input.patch };
-  if (!profile.stayStyle && /rio|carnival/i.test(String(profile.destination || ""))) {
-    patch = { ...patch, stayStyle: "boutique_hotel" };
-    profile = mergeTripProfile(profile, { stayStyle: "boutique_hotel" });
-  }
 
   // Keep the LLM's own closing reply when present. Never force slang overwrite.
   const llmReply = input.assistantMessage?.trim();
@@ -2894,6 +2570,9 @@ function buildIntakePrompt(request: IntakeChatRequest, prior: TripProfile): stri
   return JSON.stringify({
     messages: request.messages,
     profile: prior,
+    readiness: publicReadiness(intakeReadiness(prior, request.messages, { forceApproval: request.forceApproval })),
+    ...(request.marketSummary ? { marketSummary: request.marketSummary } : {}),
+    readinessRules: INTAKE_READINESS_RULES + " " + INTAKE_CONVERSATION_RULES,
     forceApproval: Boolean(request.forceApproval),
     userTurnCount,
     /** Background goals to learn eventually. NOT a script or questionnaire. */
@@ -2906,7 +2585,7 @@ function buildIntakePrompt(request: IntakeChatRequest, prior: TripProfile): stri
       "gatheringGoals are background context only: learn them naturally over turns. Do NOT dump them as a form, chip wall, or Budget-af / Smart saver / Luxury only script.",
       "Pick up the user's actual words. Ask ONE natural follow-up. If they get excited about a topic (food, nightlife, a place), go deeper on THAT before moving on.",
       "Move to the next missing goal only when the current topic is covered or they give a short answer / change subject.",
-      "Style: 'Seven, love it. Who's the crew?' Dig into people before logistics. Soft assumptions they can correct.",
+      "Style: 'Seven, love it. Who's the crew?' Dig into people before logistics.",
       "HARD BAN: Understood / Got it / Noted / Sounds great / immediately brings X to mind / is an incredible experience / vibrant / diverse experiences / offers something for everyone / whether you're looking for. Never echo the user.",
       "HARD BAN canned field questions and preset chips: Budget af / Smart saver / Luxury only, Flying from NYC, Ski weekend, Wedding is fixed, generic adventure-or-chill when they already named a vibe.",
       "HARD BAN micro-logistics A-or-B: never ask cabs vs car service, same-night transitions, or Lapa vs Zona Sul as a binary.",
@@ -3211,7 +2890,7 @@ function mergeExtractWithLocal(
   // Explicit local dates always win over fuzzy LLM mid-month.
   const localExplicit =
     Boolean(localPatch.dates?.start && localPatch.dates?.end) &&
-    Boolean(parseNaturalMonthDayRange(last, new Date().toISOString().slice(0, 10)) ||
+    Boolean(parseNaturalMonthDayRange(last, currentDate()) ||
       /\d{4}-\d{2}-\d{2}/.test(last));
   if (localExplicit && localPatch.dates) {
     combined.dates = {
@@ -3337,6 +3016,8 @@ async function runParallelIntakeRoles(
     runVoiceRole({
       messages: request.messages,
       originHintCity: request.originHintCity,
+      forceApproval: request.forceApproval,
+      ...(request.marketSummary ? { marketSummary: request.marketSummary } : {}),
       prior: mergeTripProfile(prior, localEarly),
       gatheringGoals: filterGoalsForSkipped(
         missingCoreJuice(mergeTripProfile(prior, localEarly), request.messages),
@@ -3800,10 +3481,160 @@ function applyConversationState(
 }
 
 /** Run one intake-chat turn. */
+function datesFromAcceptedProposal(
+  proposal: string,
+  current: TripProfile["dates"],
+): TripProfile["dates"] {
+  const today = currentDate();
+  const range = parseNaturalMonthDayRange(proposal, today);
+  if (range) {
+    const nights = Math.max(1, Math.round((Date.parse(range.end) - Date.parse(range.start)) / 86_400_000));
+    return { ...current, start: range.start, end: range.end, label: range.label, nights };
+  }
+  // Day-first ranges such as "8–15 January".
+  const dayFirst = proposal.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s*(?:-|–|to|through)\s*(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([A-Za-z]+)(?:,?\s+(20\d{2}))?/);
+  if (dayFirst) {
+    const suffix = dayFirst[4] ? " " + dayFirst[4] : "";
+    const converted = parseNaturalMonthDayRange(dayFirst[3] + " " + dayFirst[1] + " to " + dayFirst[3] + " " + dayFirst[2] + suffix, today);
+    if (converted) {
+      const nights = Math.max(1, Math.round((Date.parse(converted.end) - Date.parse(converted.start)) / 86_400_000));
+      return { ...current, start: converted.start, end: converted.end, label: converted.label, nights };
+    }
+  }
+  const single = parseNaturalSingleDay(proposal, today);
+  if (single) {
+    const end = current.nights
+      ? new Date(Date.parse(single + "T00:00:00Z") + current.nights * 86_400_000).toISOString().slice(0, 10)
+      : undefined;
+    return { ...current, start: single, end };
+  }
+  const month = resolveFuzzyMonthRange(proposal, { today, nights: current.nights });
+  if (month) {
+    return {
+      ...current,
+      start: month.start,
+      end: current.nights ? month.end : undefined,
+      label: month.label,
+    };
+  }
+  return current;
+}
+
 export async function runIntakeChatTurn(
   request: IntakeChatRequest,
 ): Promise<IntakeChatResponse> {
-  return applyConversationState(await runIntakeChatTurnRaw(request), request);
+  const result = applyConversationState(await runIntakeChatTurnRaw(request), request);
+  let profile = result.profile;
+  const readiness = intakeReadiness(profile, request.messages, { forceApproval: request.forceApproval });
+  const changed: Partial<TripProfile> = {};
+
+  if (readiness.acceptedDateProposal) {
+    changed.dates = datesFromAcceptedProposal(readiness.acceptedDateProposal, profile.dates || {});
+  }
+  if (readiness.partySize && request.messages.some((m) => m.role === "user")) {
+    const stored =
+      profile.travelerMix?.travelerCount ||
+      profile.attendees?.travelerCount ||
+      0;
+    if (stored !== readiness.partySize) {
+      const attendees = {
+        ...profile.attendees,
+        childrenAges: profile.attendees?.childrenAges || [],
+        travelerCount: readiness.partySize,
+      };
+      // Drop a defaulted or mismatched room mix rather than carry an incorrect party size.
+      if ((attendees.couples || 0) * 2 + (attendees.solos || 0) + (attendees.shared || 0) !== readiness.partySize) {
+        attendees.couples = 0;
+        attendees.solos = 0;
+        attendees.shared = 0;
+      }
+      changed.attendees = attendees;
+    }
+  }
+  if (Object.keys(changed).length) {
+    profile = { ...profile, ...changed };
+    if (changed.attendees && profile.travelerMix && profile.travelerMix.travelerCount !== readiness.partySize) {
+      profile = { ...profile, travelerMix: undefined };
+    }
+  }
+
+  const unknownParty = !readiness.partySize && request.messages.some((m) => m.role === "user");
+  if (unknownParty) {
+    const cleaned = withoutUnconfirmedParty(profile, undefined);
+    const incoming = request.profile || createEmptyTripProfile();
+    const incomingClean = withoutUnconfirmedParty(incoming, undefined);
+    const patchProfile = { ...createEmptyTripProfile(), ...result.profilePatch } as TripProfile;
+    const patchClean = withoutUnconfirmedParty(patchProfile, undefined);
+    if (cleaned !== profile || incomingClean !== incoming || patchClean !== patchProfile) {
+      profile = cleaned;
+      const fields = unknownPartyFields(result.profile);
+      if (!fields.travelerMix && (incoming.travelerMix || result.profilePatch?.travelerMix)) {
+        fields.travelerMix = emptyTravelerMix();
+      }
+      if (result.profilePatch?.audience === "solo" || incoming.audience === "solo") fields.audience = undefined;
+      if (!fields.groupProfile) {
+        const inherited = withoutUnconfirmedParty(
+          { ...incoming, groupProfile: result.profilePatch?.groupProfile || incoming.groupProfile },
+          undefined,
+        );
+        if (inherited.groupProfile !== (result.profilePatch?.groupProfile || incoming.groupProfile)) {
+          fields.groupProfile = inherited.groupProfile;
+        }
+      }
+      Object.assign(changed, fields);
+    }
+  } else if (readiness.partySize && readiness.partySize > 1) {
+    const cleaned = withoutUnconfirmedParty(profile, readiness.partySize);
+    if (cleaned !== profile) {
+      profile = cleaned;
+      changed.groupProfile = cleaned.groupProfile;
+    }
+  }
+
+  const readyToBuild = readiness.nextAction === "build";
+  const readyForApproval =
+    readiness.nextAction === "confirm_build"
+      ? result.readyForApproval
+      : readyToBuild;
+  const buildOffered = readyToBuild
+    ? false
+    : readiness.nextAction === "confirm_build"
+      ? assistantOffersBuild(result.assistantMessage) || readyForApproval
+      : false;
+  profile = { ...profile, buildOffered };
+
+  let tripBrief = result.tripBrief;
+  if (readyToBuild && !tripBrief) tripBrief = buildTripBrief(profile);
+  if (tripBrief) {
+    const fresh = Object.keys(changed).length ? buildTripBrief(profile) : null;
+    tripBrief = {
+      ...tripBrief,
+      ...(fresh && changed.dates ? { startDate: fresh.startDate, endDate: fresh.endDate, nights: fresh.nights, datesLabel: fresh.datesLabel } : {}),
+      ...(fresh && changed.attendees ? { travelerCount: fresh.travelerCount, travelersLabel: fresh.travelersLabel, couples: fresh.couples, solos: fresh.solos, roomsLabel: fresh.roomsLabel } : {}),
+      profile: {
+        ...tripBrief.profile,
+        engagement: profile.engagement,
+        ...(profile.intakeScope ? { intakeScope: profile.intakeScope } : {}),
+        ...changed,
+        ...(changed.attendees && !profile.travelerMix ? { travelerMix: undefined } : {}),
+        buildOffered,
+      },
+    };
+  }
+
+  return {
+    ...result,
+    readiness: publicReadiness(readiness),
+    readyToBuild,
+    readyForApproval,
+    profile,
+    profilePatch: { ...result.profilePatch, ...changed, buildOffered },
+    tripBrief,
+    suggestions:
+      readiness.nextAction === "ask_required" || readiness.nextAction === "ask_curation" || readiness.nextAction === "ask_insight"
+        ? (result.suggestions || []).filter((chip) => !isBuildSuggestionChip(chip))
+        : result.suggestions,
+  };
 }
 
 function publicEventKey(title: string): string {
@@ -3822,6 +3653,9 @@ async function runIntakeChatTurnRaw(
     ? mergeTripProfile(createEmptyTripProfile(), request.profile)
     : createEmptyTripProfile();
   Object.assign(prior, nextEngagementState(prior, request.messages));
+  if (request.messages.some((m) => m.role === "user")) {
+    Object.assign(prior, withoutUnconfirmedParty(prior, intakeReadiness(prior, request.messages).partySize));
+  }
   prior.origins = (prior.origins || []).filter(isPlausibleOrigin);
   if (prior.origin && !isPlausibleOrigin(prior.origin)) prior.origin = prior.origins[0];
   const hintCity = request.originHintCity?.trim();

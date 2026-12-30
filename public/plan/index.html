@@ -43,6 +43,28 @@
       } catch (e) {}
     })();
   </script>
+  <style>
+    #tripLoadingSkeleton {
+      position: fixed; inset: 0; z-index: 12000;
+      box-sizing: border-box; overflow: hidden;
+      background: #171921;
+      padding: max(24px, env(safe-area-inset-top)) 20px 24px;
+    }
+    #tripLoadingSkeleton .trip-loading-inner {
+      max-width: 960px; margin: 0 auto;
+      display: flex; flex-direction: column; gap: 16px;
+    }
+    #tripLoadingSkeleton .trip-loading-block {
+      background: #222531; border-radius: 18px; height: 96px;
+      animation: tripLoadingPulse 1.6s ease-in-out infinite;
+    }
+    #tripLoadingSkeleton .trip-loading-cover { height: 42dvh; min-height: 220px; border-radius: 24px; }
+    #tripLoadingSkeleton .trip-loading-line { height: 24px; width: 40%; border-radius: 8px; margin-top: 8px; }
+    @keyframes tripLoadingPulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+    @media (prefers-reduced-motion: reduce) {
+      #tripLoadingSkeleton .trip-loading-block { animation: none; }
+    }
+  </style>
   <title>Madrid · Travis</title>
   <meta name="description" content="Plan trips with friends. Vote on flights and stays, build a shared itinerary, and split travel expenses." />
   <script>
@@ -2131,6 +2153,10 @@
       border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: 0.01em;
       background: color-mix(in srgb, var(--travis-green, #19C76B) 14%, var(--card));
       color: var(--text); border: 1px solid color-mix(in srgb, var(--travis-green, #19C76B) 35%, var(--line));
+    }
+    .flight-test-badge {
+      display: inline-flex; align-items: center; vertical-align: middle; margin-left: 2px; padding: 1px 5px;
+      border: 1px solid var(--line); border-radius: 4px; font-size: 10px; font-weight: 600; line-height: 14px; color: var(--muted);
     }
     .rank-badge.free-cancel,
     .photo-badge.free-cancel {
@@ -6497,6 +6523,7 @@
         text-align: left;
         transition: background 0.18s, color 0.18s;
       }
+      a.desk-rail-item { text-decoration: none; }
       .desk-rail-item svg {
         width: 22px; height: 22px; flex-shrink: 0;
         stroke-width: 1.8;
@@ -7110,6 +7137,22 @@
       -webkit-tap-highlight-color: transparent;
     }
 
+    @media (min-width: 1024px) {
+      body:has(#homeMapOverlay:not([hidden])) #deskRail .desk-rail-nav > [data-nav].active {
+        color: var(--muted);
+        background: transparent;
+        box-shadow: none;
+      }
+      body:has(#homeMapOverlay:not([hidden])) #deskRail .desk-rail-nav > [data-nav].active:hover {
+        color: var(--text);
+        background: color-mix(in srgb, var(--travis-green) 8%, transparent);
+      }
+      body:has(#homeMapOverlay:not([hidden])) #deskRail .desk-rail-nav > [data-nav].active svg {
+        stroke-width: 1.8;
+        color: inherit;
+      }
+    }
+
     /* Floating live map button: only on the Home trip summary. */
     .home-map-fab {
       position: fixed; z-index: 121;
@@ -7131,19 +7174,92 @@
       .home-map-fab { right: 30px; bottom: 104px; z-index: 129; }
       body:has(.travis-fab[aria-pressed="true"]) .home-map-fab { display: none !important; }
     }
-    .home-map-overlay { position: fixed; inset: 0; z-index: 950; background: var(--bg, #F6F5EF); }
+    .home-map-overlay { position: fixed; inset: 0; z-index: 950; background: #171921; color-scheme: dark; }
     .home-map-overlay[hidden] { display: none !important; }
-    .home-map-overlay iframe { width: 100%; height: 100%; border: 0; display: block; }
+    .home-map-overlay iframe { position: relative; z-index: 1; width: 100%; height: 100%; border: 0; display: block; background: transparent; }
+    .home-map-overlay.is-loading iframe { opacity: 0; }
+    .home-map-loading { position: absolute; inset: 0; z-index: 0; overflow: hidden; background: #171921; }
+    .home-map-loading[hidden] { display: none !important; }
+    .home-map-loading i { position: absolute; display: block; width: 30px; height: 30px; border-radius: 999px; background: #292d3b; }
+    .home-map-loading i:nth-child(1) { left: 32%; top: 38%; }
+    .home-map-loading i:nth-child(2) { left: 58%; top: 30%; width: 58px; }
+    .home-map-loading i:nth-child(3) { left: 48%; top: 62%; }
+    .home-map-loading::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 20%, rgba(255,255,255,.035) 45%, transparent 70%); animation: home-map-shimmer 1.6s infinite; }
+    @keyframes home-map-shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+    @media (prefers-reduced-motion: reduce) { .home-map-loading::after { animation: none; } }
     .home-map-close {
-      position: absolute; z-index: 2; top: calc(76px + env(safe-area-inset-top, 0px)); right: 12px;
-      width: 40px; height: 40px; border-radius: 999px; border: 1px solid rgba(0,0,0,0.08);
-      background: rgba(255,255,255,0.94); color: #171921; font-size: 20px; line-height: 1; cursor: pointer;
-      box-shadow: 0 6px 18px rgba(0,0,0,0.16);
+      position: absolute; z-index: 2; top: calc(16px + env(safe-area-inset-top, 0px)); right: 16px;
+      width: 44px; height: 44px; border-radius: 999px; border: 1px solid rgba(255,255,255,.12);
+      background: #222531; color: #f3f4f6; font-size: 22px; line-height: 1; cursor: pointer;
+      box-shadow: 0 6px 18px rgba(0,0,0,.3);
+    }
+    .home-map-close:focus-visible { outline: 2px solid #19C76B; outline-offset: 2px; }
+    @media (max-width: 700px) {
+      .home-map-close { top: calc(10px + env(safe-area-inset-top, 0px)); right: 10px; width: 40px; height: 42px; }
     }
   </style>
   <link rel="stylesheet" href="/plan/vendor/leaflet.css" />
-  </head>
+  <link rel="stylesheet" href="/plan/trip-dates.css">
+</head>
 <body>
+  <script>
+    (function () {
+      var leaving = false;
+      function show() {
+        if (document.getElementById("tripLoadingSkeleton")) return;
+        var el = document.createElement("div");
+        el.id = "tripLoadingSkeleton";
+        el.setAttribute("role", "status");
+        el.setAttribute("aria-label", "Loading trip");
+        el.setAttribute("aria-busy", "true");
+        el.innerHTML = '<div class="trip-loading-inner" aria-hidden="true"><div class="trip-loading-block trip-loading-cover"></div><div class="trip-loading-block trip-loading-line"></div><div class="trip-loading-block"></div><div class="trip-loading-block"></div></div>';
+        (document.body || document.documentElement).appendChild(el);
+      }
+      function hide() {
+        var el = document.getElementById("tripLoadingSkeleton");
+        if (el) el.remove();
+      }
+      var ready = false;
+      window.__travisTripLoading = {
+        show: show,
+        leave: function () {
+          leaving = true;
+          show();
+        },
+        finish: function () {
+          ready = true;
+          if (!leaving) hide();
+        },
+        restore: function () {
+          leaving = false;
+          if (ready) hide(); else show();
+        }
+      };
+      window.addEventListener("pageshow", function (e) {
+        if (e.persisted && leaving) window.__travisTripLoading.restore();
+      });
+      try {
+        var q = new URLSearchParams(location.search);
+        var path = location.pathname;
+        if (window.top && window.top !== window) {
+          try { path = window.top.location.pathname; } catch (err) {}
+        }
+        var code = "";
+        if (q.get("live") === "1" && q.get("trip")) code = q.get("trip");
+        else if (/^\/demo\/madrid(?:\/|$)/.test(path) || q.get("demo") === "local") return;
+        else {
+          var match = path.match(/^\/t\/([A-Za-z0-9_-]+)(?:\/(?:explore|plan|tab|votes))?\/?$/i);
+          code = match ? match[1] : (q.get("trip") || "");
+        }
+        var key = String(code).toLowerCase().replace(/[\s_-]+/g, "");
+        if (code && !/^(rafamaiamadrid2027|tripdemomadrid|madrid2027|mad9k4x7p2q|madr27)$/.test(key)) {
+          document.title = "Travis";
+          show();
+        }
+      } catch (err) {}
+    })();
+  </script>
+
 
   <div id="splash" class="splash" role="button" tabindex="0" aria-label="Travis. Tap to continue">
     <video class="splash-bg" id="splashBgVideo" autoplay muted playsinline loop style="display:none" aria-hidden="true"></video>
@@ -7202,6 +7318,14 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M17 5h3v2a3 3 0 0 1-3 3"/><path d="M7 5H4v2a3 3 0 0 0 3 3"/></svg>
           <span class="desk-rail-label">Votes</span>
         </button>
+        <button type="button" class="desk-rail-item" id="deskRailMap" aria-label="Map" aria-haspopup="dialog" aria-controls="homeMapOverlay" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>
+          <span class="desk-rail-label">Map</span>
+        </button>
+        <a class="desk-rail-item" id="deskRailKeys" href="/keys" target="_top" aria-label="Keys">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8"/><path d="m16.5 6.5 3.5 3.5"/><path d="m13.5 9.5 2.5 2.5"/></svg>
+          <span class="desk-rail-label">Keys</span>
+        </a>
       </nav>
       <div class="desk-rail-more">
         <div class="desk-rail-sec">Trip</div>
@@ -7356,9 +7480,9 @@
           </div>
           <div class="sort-wrap">
             <span class="count-label" id="fltCount" hidden></span>
-            <div id="fltSort" class="travis-select travis-select--plain" data-travis-select data-variant="plain" data-align="end" data-value="price-asc" data-options='[{"value":"price-asc","label":"Cheapest"},{"value":"nonstop-first","label":"Nonstop first"},{"value":"votes-desc","label":"Most voted"}]'>
+            <div id="fltSort" class="travis-select travis-select--plain" data-travis-select data-variant="plain" data-align="end" data-value="recommended" data-options='[{"value":"recommended","label":"Best for you"},{"value":"price-asc","label":"Cheapest"},{"value":"nonstop-first","label":"Nonstop first"},{"value":"votes-desc","label":"Most voted"}]'>
               <button type="button" class="travis-select-trigger" aria-haspopup="listbox" aria-expanded="false" aria-label="Sort flights">
-                <span class="travis-select-label">Cheapest</span><span class="travis-select-chev" aria-hidden="true">⌄</span>
+                <span class="travis-select-label">Best for you</span><span class="travis-select-chev" aria-hidden="true">⌄</span>
               </button>
             </div>
           </div>
@@ -7648,6 +7772,7 @@
   <script src="/plan/vendor/fflate.min.js"></script>
   <script src="/plan/demo-local.js"></script>
   <script type="module" src="/plan/app.js"></script>
+  <script src="/plan/crew-photos.js" defer></script>
 
   <!-- Live map: floating icon shown only on Home (trip summary) -->
   <button type="button" class="home-map-fab" id="homeMapFab" aria-label="Open live map" hidden>
@@ -7655,6 +7780,7 @@
   </button>
   <div class="home-map-overlay hidden" id="homeMapOverlay" hidden role="dialog" aria-label="Live map">
     <button type="button" class="home-map-close" id="homeMapClose" aria-label="Close live map">&times;</button>
+    <div class="home-map-loading" id="homeMapLoading" role="status" aria-label="Loading map"><i></i><i></i><i></i></div>
     <iframe id="homeMapFrame" title="Live map" allow="geolocation"></iframe>
   </div>
   <script>
@@ -7662,20 +7788,39 @@
       var fab = document.getElementById("homeMapFab");
       var overlay = document.getElementById("homeMapOverlay");
       var frame = document.getElementById("homeMapFrame");
+      var loading = document.getElementById("homeMapLoading");
       var home = document.getElementById("view-home");
       if (!fab || !overlay || !home) return;
-      function sync() {
-        var onHome = !home.classList.contains("hidden");
-        fab.hidden = !onHome;
-        if (!onHome && !overlay.hidden) close();
+      var railMap = document.getElementById("deskRailMap");
+      var openedFromRail = false;
+      var loadedUrl = "";
+      function syncRailMap() {
+        if (!railMap) return;
+        var open = !overlay.hidden;
+        railMap.classList.toggle("active", open);
+        railMap.setAttribute("aria-expanded", open ? "true" : "false");
+      }
+      function setLoading(on) {
+        overlay.classList.toggle("is-loading", on);
+        loading.hidden = !on;
+        overlay.setAttribute("aria-busy", on ? "true" : "false");
       }
       function close() {
+        if (overlay.hidden) return;
         overlay.hidden = true;
         overlay.classList.add("hidden");
         overlay.removeAttribute("aria-modal");
-        frame.removeAttribute("src");
+        if (openedFromRail && railMap && railMap.getClientRects().length) railMap.focus({ preventScroll: true });
+        else if (!fab.hidden) fab.focus({ preventScroll: true });
+        openedFromRail = false;
+        syncRailMap();
       }
-      fab.addEventListener("click", function () {
+      function sync() {
+        var onHome = !home.classList.contains("hidden");
+        fab.hidden = !onHome;
+        if (!onHome && !overlay.hidden && !openedFromRail) close();
+      }
+      function openLiveMap() {
         var live = "";
         try {
           var q = new URLSearchParams(location.search);
@@ -7683,12 +7828,42 @@
           var code = q.get("live") === "1" ? q.get("trip") : (m ? m[1] : "");
           if (code && !/^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027)$/i.test(code)) live = "?trip=" + encodeURIComponent(code);
         } catch (e) {}
-        frame.src = "/map" + (live ? live + "&embed=1" : "?embed=1");
+        var url = "/map" + (live ? live + "&embed=1" : "?embed=1");
         overlay.hidden = false;
         overlay.classList.remove("hidden");
         overlay.setAttribute("aria-modal", "true");
+        if (loadedUrl !== url || frame.getAttribute("src") !== url) {
+          loadedUrl = url;
+          setLoading(true);
+          frame.src = url;
+        } else {
+          try { frame.contentWindow.postMessage({ type: "travis-map-open" }, location.origin); } catch (e) {}
+        }
+        syncRailMap();
+        document.getElementById("homeMapClose").focus({ preventScroll: true });
+      }
+      fab.addEventListener("click", function () {
+        openedFromRail = false;
+        openLiveMap();
       });
+      if (railMap) railMap.addEventListener("click", function () {
+        openedFromRail = true;
+        openLiveMap();
+      });
+      new MutationObserver(syncRailMap).observe(overlay, { attributes: true, attributeFilter: ["hidden"] });
       document.getElementById("homeMapClose").addEventListener("click", close);
+      window.addEventListener("message", function (e) {
+        if (e.origin !== location.origin || e.source !== frame.contentWindow || !e.data) return;
+        if (e.data.type === "travis-map-ready") setLoading(false);
+        if (e.data.type === "travis-map-close") close();
+      });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && !overlay.hidden) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          close();
+        }
+      }, true);
       new MutationObserver(sync).observe(home, { attributes: true, attributeFilter: ["class"] });
       sync();
     })();

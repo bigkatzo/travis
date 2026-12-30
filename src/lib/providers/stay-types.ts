@@ -37,6 +37,10 @@ export type StayRate = {
 };
 
 export type StayOption = {
+  /** Provider details retained for matching, when the provider returns them. */
+  description?: string;
+  facilities?: string[];
+  chain?: string;
   provider: "nuitee" | "travala";
   hotelId: string;
   offerId: string | null;

@@ -63,6 +63,10 @@ function resolveActiveTripId() {
 
 function navigateTop(href) {
   try {
+    if (typeof window.__travisLeaveTrip === "function") window.__travisLeaveTrip();
+    else window.__travisTripLoading?.leave();
+  } catch {}
+  try {
     const target = window.top || window;
     target.location.href = href;
   } catch {
@@ -278,8 +282,18 @@ export function createTripSwitcherController(activeTrip, opts = {}) {
   const onSelectActive =
     typeof opts?.onSelectActive === "function" ? opts.onSelectActive : null;
 
+  function displayedTrip() {
+    const current = trips.find((t) => t.active);
+    if (current) return current;
+    const id = resolveActiveTripId();
+    if (id !== MADRID_CANONICAL_ID && !ACTIVE_PLAN_IDS.has(id)) {
+      return { shortName: activeTrip?.name && activeTrip.name !== "Your trip" ? (activeTrip.location || activeTrip.name) : "Trip", cover: activeTrip?.coverUrl || null };
+    }
+    return trips[0] || { shortName: "Madrid" };
+  }
+
   function shortName() {
-    return shortLabel(trips.find((t) => t.active) || trips[0] || { shortName: "Madrid" });
+    return shortLabel(displayedTrip());
   }
 
   function syncDocumentTitle(label) {
@@ -300,7 +314,7 @@ export function createTripSwitcherController(activeTrip, opts = {}) {
     });
     syncDocumentTitle(label);
     const railThumb = document.getElementById("tripSwRailThumb");
-    const active = trips.find((t) => t.active) || trips[0];
+    const active = displayedTrip();
     if (railThumb && active) {
       if (active.cover) {
         railThumb.innerHTML = `<img src="${esc(active.cover)}" alt="" />`;

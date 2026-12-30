@@ -1,10 +1,12 @@
-import { earliestProposedStart } from "@/lib/ai/date-proposal";
+import { addDaysIso, currentDate, proposedDateFloor } from "@/lib/brain/dates";
 /**
  * Multi-city flights: combined Duffel offer_requests (view=itineraries, include_split_ticket=true)
  * returning both whole-route single_ticket offers and per-leg split_ticket one-way offers,
  * across flexible sample dates spread across the traveler's range.
  */
 import { resolveLocation } from "@/lib/ai/search-orchestrator";
+import { createDateSearchRound, searchDatePair, type DateSearchRound } from "@/lib/brain/query-planner";
+import { currentPrefetchContext } from "@/lib/cache/intake-prefetch-cache";
 import { buildCityItinerary, cityName, isMultiCity, legsForStops, normalizeCityStops, returnsHome } from "@/lib/ai/multi-city";
 import { rankFlightOffers } from "@/lib/ai/trip-planner";
 import type { TripQueryPlan } from "@/lib/ai/trip-planner";
@@ -14,7 +16,7 @@ import { recommendationsToExploreItems, type ExploreItemInsert } from "@/lib/tri
 
 const DAY = 86_400_000;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
-export const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
+export const addDays = addDaysIso;
 
 export type RouteLeg = { index: number; origin: string; destination: string; date: string };
 export type FlightLegTag = { index: number; count: number; origin: string; destination: string; date: string; shiftDays: number };
@@ -77,9 +79,8 @@ export function flexibleShifts(input: {
 }): number[] {
   if (input.strict) return [0];
   const count = Math.max(1, input.count ?? 3);
-  const today = new Date().toISOString().slice(0, 10);
-  // Proposed date options stay at least about 10 days out, unless the trip itself starts sooner.
-  const floor = input.start < earliestProposedStart(today) ? today : earliestProposedStart(today);
+  const today = currentDate();
+  const floor = proposedDateFloor(input.start, today);
   const pinned = (input.pinned || []).filter((d) => ISO.test(d) && d >= input.start && d <= input.end);
 
   const isValid = (s: number) => {
@@ -195,6 +196,7 @@ export async function searchMultiCityLegFlights(input: {
   hideTestInventory?: boolean;
   perSearch?: number;
   maxConnections?: number | null;
+  round?: DateSearchRound;
 }): Promise<LegFlightSearch> {
   const { plan, legs } = input;
   const perSearch = input.perSearch ?? 3;
@@ -226,6 +228,7 @@ export async function searchMultiCityLegFlights(input: {
     return { items: [], legs, shifts: input.shifts, calls: 0, status };
   }
 
+  const round = input.round || createDateSearchRound(currentPrefetchContext()?.id || "trip-" + plan.tripId);
   // One combined Duffel offer_request per date shift (covers all legs + single-ticket + split-ticket).
   const shiftResults = await Promise.all(
     input.shifts.map(async (shift) => {
@@ -235,12 +238,19 @@ export async function searchMultiCityLegFlights(input: {
         departureDate: addDays(leg.date, shift),
       }));
       try {
-        const res = await searchMultiCityFlights({
+        const multiInput = {
           slices,
           passengers,
           cabinClass: plan.flights.cabinClass,
           maxConnections,
-        });
+        };
+        const res = await searchDatePair(
+          round,
+          "flights",
+          { depart: slices[0]!.departureDate, return: slices[slices.length - 1]!.departureDate },
+          multiInput,
+          () => searchMultiCityFlights(multiInput),
+        );
         const singleTickets = input.hideTestInventory
           ? res.singleTickets.filter((o) => !o.isTestInventory)
           : res.singleTickets;

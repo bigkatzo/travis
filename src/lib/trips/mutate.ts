@@ -2,6 +2,8 @@
  * Captain-scoped trip update / delete helpers for /api/trips/[slug].
  */
 import { eq } from "drizzle-orm";
+import { syncEditedTripMetadata } from "@/lib/trips/edit-trip";
+import { savedFlightSearchStatus } from "@/lib/trips/flight-search-status";
 import type { TravisDb } from "@/db";
 import { schema } from "@/db";
 import type { TripQueryPlan } from "@/lib/ai/trip-planner";
@@ -13,11 +15,14 @@ import {
 } from "@/lib/trips/explore-persist";
 import { resolveTripBySlugOrId } from "@/lib/trips/access";
 import type { TripMemberRow } from "@/lib/trips/membership";
+import { supportsCrewProfiles, updateStoredCrew } from "@/lib/trips/crew-persist";
 
 export type TripPatchInput = {
   title?: string;
   destination?: string | null;
   origin?: string | null;
+  origins?: string[];
+  editedDates?: { start: string; end: string } | null;
   startDate?: string | null;
   endDate?: string | null;
   travelers?: number;
@@ -85,14 +90,25 @@ export async function updateTripAsCaptain(
   }
   if (input.planSnapshot) {
     meta.plan = input.planSnapshot.plan;
+    if (input.planSnapshot.plan.dates.system) meta.tripDateState = input.planSnapshot.plan.dates.system;
     meta.dateMatrix = input.planSnapshot.dateMatrix;
     meta.advocacyHighlights = input.planSnapshot.advocacyHighlights;
     meta.perPerson = input.planSnapshot.recommendations.perPerson;
+    const flightSearchStatus = savedFlightSearchStatus(input.planSnapshot);
+    if (flightSearchStatus) meta.flightSearchStatus = flightSearchStatus;
+    else delete meta.flightSearchStatus;
     if (input.planSnapshot.plan?.party?.travelers) {
       meta.travelerCount = input.planSnapshot.plan.party.travelers;
     }
   }
 
+  if (input.origins?.length) {
+    Object.assign(meta, syncEditedTripMetadata(meta, input.origins, input.editedDates || null));
+  }
+
+  const crewChanged =
+    supportsCrewProfiles(meta) &&
+    (input.guestRoster !== undefined || input.travelers !== undefined || Boolean(input.planSnapshot));
   const patch: Partial<typeof schema.trips.$inferInsert> = {
     metadata: meta,
     updatedAt: new Date(),
@@ -110,11 +126,47 @@ export async function updateTripAsCaptain(
   }
   if (input.status) patch.status = input.status;
 
-  const [updated] = await db
-    .update(schema.trips)
-    .set(patch)
-    .where(eq(schema.trips.id, tripId))
-    .returning();
+  let updated: typeof schema.trips.$inferSelect | undefined;
+  if (crewChanged) {
+    updated = await db.transaction(async (tx) => {
+      const [latest] = await tx.select().from(schema.trips)
+        .where(eq(schema.trips.id, tripId)).for("update");
+      if (!latest) throw new Error("Trip not found");
+      const latestMeta = (latest.metadata || {}) as Record<string, unknown>;
+      const initial = (existing.metadata || {}) as Record<string, unknown>;
+      // Preserve concurrent chat and claim updates.
+      const merged: Record<string, unknown> = { ...latestMeta };
+      for (const [key, value] of Object.entries(meta)) {
+        if (JSON.stringify(value) !== JSON.stringify(initial[key])) merged[key] = value;
+      }
+      for (const key of Object.keys(initial)) {
+        if (!(key in meta)) delete merged[key];
+      }
+      merged.guestRoster = latestMeta.guestRoster || [];
+      if (latestMeta.crewRemoved) merged.crewRemoved = latestMeta.crewRemoved;
+      const travelers =
+        typeof input.travelers === "number" && input.travelers > 0
+          ? Math.floor(input.travelers)
+          : Number(merged.travelerCount) || input.planSnapshot?.plan?.party?.travelers;
+      const crew = await updateStoredCrew(tx, tripId, merged, {
+        travelers,
+        guestRoster: input.guestRoster,
+        captainName: captain.displayName || undefined,
+        usePlanParty: Boolean(input.planSnapshot),
+      });
+      const [row] = await tx.update(schema.trips)
+        .set({ ...patch, metadata: { ...merged, ...crew } })
+        .where(eq(schema.trips.id, tripId))
+        .returning();
+      return row;
+    });
+  } else {
+    [updated] = await db
+      .update(schema.trips)
+      .set(patch)
+      .where(eq(schema.trips.id, tripId))
+      .returning();
+  }
 
   const travelers =
     typeof input.travelers === "number" && input.travelers > 0

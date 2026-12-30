@@ -28,6 +28,18 @@ export type GuestRosterEntry = {
   id: string;
   name: string;
   travelerType: TravelerType;
+  /** Generated profiles describe one person, even when sharing a couple room. */
+  individual?: boolean;
+  ageGroup?: "adult" | "child" | "infant";
+  age?: number;
+  relationship?: string;
+  rooming?: TravelerType;
+  roomingGroup?: string;
+  interests?: string[];
+  placeholder?: boolean;
+  shortLabel?: string;
+  source?: "chat" | "manual";
+  surprise?: boolean;
   /** Partner first name when travelerType is couple. */
   partnerName?: string;
   notes?: string;
@@ -634,7 +646,7 @@ export function buildTravelerMixPromptBlock(input: {
 
 /** Display label for a roster seat (couple shows both names). */
 export function rosterSeatLabel(entry: GuestRosterEntry): string {
-  if (entry.travelerType === "couple" && entry.partnerName) {
+  if (entry.travelerType === "couple" && entry.partnerName && !entry.individual) {
     return `${entry.name} & ${entry.partnerName}`;
   }
   return entry.name;
@@ -642,5 +654,5 @@ export function rosterSeatLabel(entry: GuestRosterEntry): string {
 
 /** Party size for a roster seat (couple = 2). */
 export function rosterSeatPartySize(entry: GuestRosterEntry): number {
-  return entry.travelerType === "couple" ? 2 : 1;
+  return entry.travelerType === "couple" && !entry.individual ? 2 : 1;
 }

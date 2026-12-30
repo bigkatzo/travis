@@ -1,12 +1,21 @@
+import { travelerSpecifiedTiming } from "@/lib/brain/dates";
 import { originHintFromHeaders, originHintFromTimezone } from "@/lib/geo/request-origin-hint";
 import { connection } from "next/server";
 import { NextResponse } from "next/server";
 import { AiGatewayAuthError, type IntelligenceTier } from "@/lib/ai/gateway";
 import { planFromChat } from "@/lib/ai/plan-from-chat";
 import { runSearchOrchestrator } from "@/lib/ai/search-orchestrator";
-import { alternativeDatePairs, datesAreStrict, flightItemsForPair, planOf } from "@/lib/ai/trip-chat-search";
-import { monthRangeFromText } from "@/lib/ai/multi-city-flights";
-import type { TripProfile } from "@/lib/ai/trip-profile";
+import { datesAreStrict } from "@/lib/ai/trip-chat-search";
+import { createEmptyTripProfile, mergeTripProfile, type TripProfile } from "@/lib/ai/trip-profile";
+import { validPrefetchId, withPrefetchContext, type PrefetchContext } from "@/lib/cache/intake-prefetch-cache";
+import {
+  alignPlanWithPrefetch,
+  claimPrefetch,
+  finalizePrefetchedBuild,
+  loadCategoryStores,
+  loadPrefetchSnapshot,
+  prefetchSnapshotProfile,
+} from "@/lib/ai/intake-prefetch";
 import { groupContext, sanitizeGroupProfile } from "@/lib/ai/trip-group";
 import {
   TripDraftIncompleteError,
@@ -23,6 +32,8 @@ import { readGuestCookie } from "@/lib/trips/membership";
 const HEADERS = { "Cache-Control": "no-store" };
 
 type Body = {
+  prefetchId?: string;
+  intakeProfile?: TripProfile;
   message?: string;
   groupProfile?: unknown;
   flightType?: string;
@@ -31,6 +42,8 @@ type Body = {
   skippedCategories?: Array<"flights" | "stays" | "activities">;
   origins?: string[];
   dateFlexibility?: string;
+  dateLabel?: string;
+  userDateMessages?: string[];
   existingPlan?: TripQueryPlan;
   tripId?: string;
   currency?: string;
@@ -194,6 +207,21 @@ export async function POST(req: Request) {
       }
     }
 
+    let prefetchId = validPrefetchId(body.prefetchId) ? body.prefetchId : null;
+    let prefetchStores: Awaited<ReturnType<typeof loadCategoryStores>> = {};
+    let prefetchSnapshot: Awaited<ReturnType<typeof loadPrefetchSnapshot>> = null;
+    if (prefetchId) {
+      if (await claimPrefetch(prefetchId, session?.user?.id)) {
+        [prefetchStores, prefetchSnapshot] = await Promise.all([
+          loadCategoryStores(prefetchId),
+          loadPrefetchSnapshot(prefetchId),
+        ]);
+        Object.assign(plan, alignPlanWithPrefetch(plan, prefetchStores));
+      } else {
+        prefetchId = null;
+      }
+    }
+
     const skippedCategories = Array.isArray(body.skippedCategories)
       ? body.skippedCategories.filter((c): c is "flights" | "stays" | "activities" =>
           c === "flights" || c === "stays" || c === "activities",
@@ -220,46 +248,21 @@ export async function POST(req: Request) {
     const isMultiCityPlan =
       planWithFlightType.flightType === "multi_city" || planWithFlightType.flightType === "open_jaw";
 
-    // Run flexible alternative date flight searches in parallel with the main orchestrator.
-    const preParsedPlan = planOf({ plan });
-    const altPairs =
-      preParsedPlan &&
-      !skipFlights &&
-      !strictDates &&
-      !isMultiCityPlan &&
-      preParsedPlan.dates.anchorDepart &&
-      preParsedPlan.dates.anchorReturn
-        ? alternativeDatePairs(
-            { depart: preParsedPlan.dates.anchorDepart, ret: preParsedPlan.dates.anchorReturn },
-            [`${preParsedPlan.dates.anchorDepart}/${preParsedPlan.dates.anchorReturn}`],
-            2,
-            false,
-            (preParsedPlan.activities?.lockedAnchors || []).map((a) => String(a.date || "")).filter(Boolean),
-            monthRangeFromText(message, preParsedPlan.dates.anchorDepart),
-          )
-        : [];
-    const altProfileLike = preParsedPlan
-      ? ({
-          origin: preParsedPlan.origin.raw,
-          destination: preParsedPlan.destination.raw,
-          ...(planWithFlightType.flightType ? { flightType: planWithFlightType.flightType } : {}),
-        } as TripProfile)
+    // One search round covers the anchor and every candidate; reuse its results for cards.
+    const originalUserDates = Array.isArray(body.userDateMessages)
+      ? body.userDateMessages.filter((m): m is string => typeof m === "string").slice(-80).map((m) => m.slice(0, 2000))
       : null;
+    const dateExplicit = body.existingPlan || strictDates
+      ? true
+      : originalUserDates
+        ? travelerSpecifiedTiming(originalUserDates)
+        : undefined;
+    const storedLabel = typeof body.dateLabel === "string"
+      ? body.dateLabel.slice(0, 200)
+      : body.intakeProfile?.dates?.label || "";
 
-    const altFlightsPromise =
-      preParsedPlan && altProfileLike && altPairs.length > 0
-        ? Promise.all(
-            altPairs.map((pair) =>
-              flightItemsForPair(preParsedPlan, altProfileLike, pair, `alt-${pair.depart}`),
-            ),
-          ).catch((err) => {
-            console.error("[travis/plan-from-chat/date-options]", err);
-            return null;
-          })
-        : Promise.resolve(null);
-
-    const [result, altFound] = await Promise.all([
-      runSearchOrchestrator(plan, {
+    const runBuildSearch = async () => {
+      const result = await runSearchOrchestrator(plan, {
         ...(groupProfile ? { groupProfile } : {}),
         ...(skipFlights ? { skipFlights: true } : {}),
         ...(skippedCategories.includes("stays") ? { skipStays: true } : {}),
@@ -269,21 +272,60 @@ export async function POST(req: Request) {
           body.hideTestInventory ?? process.env.NODE_ENV === "production",
         enableCurationBrowse: true,
         flightDatesStrict: strictDates,
-        flightDateText: message,
-      }),
-      altFlightsPromise,
-    ]);
+        flightDateText: storedLabel || message,
+        ...(dateExplicit !== undefined ? { dateExplicit } : {}),
+      });
+      return { result };
+    };
+    const savedStays = prefetchStores.stays;
+    const savedStayInput = savedStays?.entries
+      .map((e) => e.input as { checkin?: string; guestNationality?: string; minRatesOnly?: boolean; aiSearch?: string })
+      .find((i) => i && !i.minRatesOnly && !i.aiSearch && i.guestNationality);
+    const stayNationality =
+      savedStays && savedStayInput &&
+      savedStays.plan.dates.anchorDepart === plan.dates.anchorDepart &&
+      savedStays.plan.dates.anchorReturn === plan.dates.anchorReturn &&
+      savedStays.plan.party.travelers === plan.party.travelers &&
+      savedStays.plan.destination.raw === plan.destination.raw
+        ? savedStayInput.guestNationality
+        : undefined;
 
-    if (altFound && altPairs.length) {
-      result.recommendations.dateOptionFlights = altFound.map((f, i) => ({
-        depart: altPairs[i]!.depart,
-        ret: altPairs[i]!.ret,
-        items: f.items,
-      }));
+    let buildContext: PrefetchContext | null = null;
+    const built = prefetchId
+      ? await withPrefetchContext(prefetchId, "build", async (context) => {
+          if (stayNationality) context.stayGuestNationality = stayNationality;
+          buildContext = context;
+          return runBuildSearch();
+        })
+      : await runBuildSearch();
+    const { result } = built;
+
+    let finalAnalysis: Awaited<ReturnType<typeof finalizePrefetchedBuild>> | null = null;
+    if (prefetchId && buildContext) {
+      const context = buildContext as PrefetchContext;
+      try {
+        const supplied = body.intakeProfile && typeof body.intakeProfile === "object" ? body.intakeProfile : null;
+        const storedProfile = prefetchStores && prefetchSnapshot?.profile
+          ? prefetchSnapshot.profile
+          : supplied || prefetchSnapshotProfile(prefetchStores, plan);
+        const profile = mergeTripProfile(createEmptyTripProfile(), storedProfile);
+        profile.skippedCategories = skippedCategories;
+        finalAnalysis = await finalizePrefetchedBuild({
+          context,
+          result,
+          profile,
+          stores: prefetchStores,
+          reuseSnapshot: prefetchSnapshot,
+        });
+      } catch (error) {
+        console.warn("[travis/plan-from-chat] analysis failed", error instanceof Error ? error.message : "unknown");
+      }
     }
+    const analysisUsage = finalAnalysis && !finalAnalysis.reusedAnalysis ? finalAnalysis.analysis?.usage || [] : [];
+    const analysisCost = analysisUsage.reduce((sum, u) => sum + u.costMicrocents, 0);
 
     const browseCost = result.browse?.costMicrocents ?? 0;
-    const totalCost = (meta.costMicrocents ?? 0) + browseCost;
+    const totalCost = (meta.costMicrocents ?? 0) + browseCost + analysisCost;
 
     return NextResponse.json(
       {
@@ -294,6 +336,21 @@ export async function POST(req: Request) {
         advocacyHighlights: result.advocacyHighlights,
         providerStatus: result.providerStatus,
         flightHubNote: result.recommendations.flightHubNote,
+        ...(finalAnalysis?.analysis ? {
+          analysis: {
+            counts: finalAnalysis.analysis.counts,
+            market: finalAnalysis.analysis.market,
+            selected: finalAnalysis.analysis.selected,
+            curated: finalAnalysis.analysis.curated,
+            insights: finalAnalysis.analysis.insights,
+            usage: analysisUsage,
+            reused: finalAnalysis.reusedAnalysis,
+            cache: {
+              hits: (buildContext as PrefetchContext | null)?.hits ?? 0,
+              misses: (buildContext as PrefetchContext | null)?.misses ?? 0,
+            },
+          },
+        } : {}),
         browse: result.browse,
         meta: {
           usedLlm: meta.usedLlm,

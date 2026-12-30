@@ -5,6 +5,17 @@
 
 export const GUIDE_IMPORT_KEY = "travis_guide_imports_v1";
 
+function guideImportStorageKey() {
+  const id = (typeof window !== "undefined" && window.__TRAVIS_ACTIVE_TRIP_ID) ||
+    (typeof location !== "undefined" && new URLSearchParams(location.search).get("trip")) ||
+    "rafa-maia-madrid-2027";
+  const aliases = ["rafa-maia-madrid-2027", "trip_demo_madrid", "madrid-2027", "mad-9k4x7p2q", "madr27"];
+  const tid = aliases.includes(String(id)) || aliases.includes(String(id).toLowerCase())
+    ? "rafa-maia-madrid-2027"
+    : String(id);
+  return "travis_trip_" + tid + "_guide_imports_v1";
+}
+
 const DEMO_PHOTOS = {
   dining: "/plan/activities/1555396273-367ea4eb4db5.jpg",
   plated: "/plan/activities/1414235077428-338989a2e8.jpg",
@@ -68,7 +79,12 @@ export function emptyGuideImports() {
 
 export function loadGuideImports() {
   try {
-    const raw = JSON.parse(localStorage.getItem(GUIDE_IMPORT_KEY) || "null");
+    const key = guideImportStorageKey();
+    let text = localStorage.getItem(key);
+    if (text == null && key === "travis_trip_rafa-maia-madrid-2027_guide_imports_v1") {
+      text = localStorage.getItem(GUIDE_IMPORT_KEY);
+    }
+    const raw = JSON.parse(text || "null");
     if (!raw || typeof raw !== "object") return emptyGuideImports();
     return {
       version: 1,
@@ -84,7 +100,7 @@ export function loadGuideImports() {
 export function saveGuideImports(store) {
   try {
     localStorage.setItem(
-      GUIDE_IMPORT_KEY,
+      guideImportStorageKey(),
       JSON.stringify({
         version: 1,
         food: (store.food || []).filter(validSpot).slice(0, 80),

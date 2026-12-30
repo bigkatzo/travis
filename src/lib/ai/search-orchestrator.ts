@@ -5,6 +5,9 @@
  */
 
 import type { FlightLeg } from "@/lib/ai/flight-intent";
+import { addDaysIso, buildTripDateState, currentDate, earliestProposedStart, shiftTripRoute, tripDateMatrix, type TripDateMode, type TripDateState } from "@/lib/brain/dates";
+import { cheapestOfferPrice, buildAlternativeDateItems, createDateSearchRound, dateSearchSignature, searchDatePair, selectStayDatePairs, type DateSearchRound } from "@/lib/brain/query-planner";
+import { currentPrefetchContext } from "@/lib/cache/intake-prefetch-cache";
 import { groupSearchHints, matchesDealbreaker, placeMatchesInterest, selectGroupSearches, type GroupPlaceSearch, type TripGroupProfile } from "@/lib/ai/trip-group";
 import { buildCityItinerary, cityName, isMultiCity, legsForStops, normalizeCityStops, returnsHome, type CityStop, type CityStopInput } from "@/lib/ai/multi-city";
 import { flexibleShifts, monthRangeFromText, routeLegsOfPlan, searchMultiCityLegFlights } from "@/lib/ai/multi-city-flights";
@@ -56,6 +59,10 @@ import {
   flightSearchDestinations,
 } from "@/lib/providers/flight-hubs";
 import { lookupLocalIataPlace } from "@/lib/providers/place-aliases";
+import { summarizeFlightSearch, type FlightSearchStatus } from "@/lib/trips/flight-search-status";
+import { resolveNearbyAirport } from "@/lib/providers/nearby-airports";
+import { isGenericInterest } from "@/lib/trips/activity-interests";
+import { findNamedOsmPlace, searchTripInterests } from "@/lib/trips/interest-places";
 import {
   geocode,
   isGoogleMapsConfigured,
@@ -95,6 +102,7 @@ export type CuratedPlacePin = Omit<NormalizedPlacePin, "source"> & {
     | "friend_rec"
     | "editorial"
     | "engine"
+    | "openstreetmap"
     | "social_tastemaker";
   discoveryTier?: "iconic" | "insider" | "friend_pick";
   bookingChannel?: BookingChannel;
@@ -460,12 +468,15 @@ export async function resolveFriendRecommendations(input: {
   recommendations: string[];
   destination: string;
   country?: string;
+  interests?: string[];
 }): Promise<CuratedPlacePin[]> {
   const city = input.destination;
   const country = input.country;
   const out: CuratedPlacePin[] = [];
 
   for (const placeName of input.recommendations) {
+    // Interests are search queries, never places recommended by a friend.
+    if (isGenericInterest(placeName, { destination: city, interests: input.interests })) continue;
     const q = `${placeName} ${city}`.trim();
     if (isGoogleMapsConfigured()) {
       try {
@@ -480,6 +491,22 @@ export async function resolveFriendRecommendations(input: {
       }
     }
 
+    const osm = await findNamedOsmPlace(placeName, city, country).catch(() => null);
+    if (osm) {
+      out.push(tagFriendRecommendationPin({
+        placeId: osm.placeId,
+        name: osm.name,
+        address: osm.address,
+        lat: osm.lat,
+        lng: osm.lng,
+        rating: null,
+        types: osm.types,
+        source: "geocode",
+      }, placeName, city, country));
+      continue;
+    }
+
+    // An unresolved recommendation stays a recommendation, without an invented booking link.
     const handoff = buildCuratedPickHandoff({
       name: placeName,
       city,
@@ -581,10 +608,12 @@ export type OrchestratorRecommendations = {
   diningHandoffs: CuratedPickHandoff[];
   /** Set when production offers came from a nearby hub airport. */
   flightHubNote?: string | null;
+  flightSearchStatus?: FlightSearchStatus;
   /** Multi-city: one-way flights for every leg, each item tagged with its leg and its own date. */
   legFlights?: Array<import("@/lib/trips/explore-persist").ExploreItemInsert>;
   /** Flights for alternative date pairs when dates are flexible, each item carrying its own dates. */
   dateOptionFlights?: Array<{ depart: string; ret: string; items: Array<import("@/lib/trips/explore-persist").ExploreItemInsert> }>;
+  dateOptionStays?: Array<import("@/lib/trips/explore-persist").ExploreItemInsert>;
   /** Per-city stays and places on a multi-city trip. */
   cities?: Array<CityStop & {
     plan: TripQueryPlan;
@@ -689,6 +718,31 @@ export async function resolveLocation(
     nuitee = nuiteePlaces[0];
   }
 
+  const nearLabel = nuitee
+    ? [nuitee.displayName, nuitee.formattedAddress].filter(Boolean).join(", ")
+    : undefined;
+  let nearby: Awaited<ReturnType<typeof resolveNearbyAirport>> = null;
+  if (!city?.iataCode && kind !== "stay_destination" && !(nuitee?.types || []).includes("country")) {
+    try {
+      nearby = await resolveNearbyAirport(query, { label: nearLabel, countryHint });
+    } catch (error) {
+      console.warn("[travis/resolve-location]", query, error instanceof Error ? error.message : "unknown");
+    }
+  }
+  if (nearby) {
+    city = {
+      type: "airport",
+      name: nearby.airportName,
+      iataCode: nearby.iataCode,
+      iataCityCode: null,
+      iataCountryCode: nearby.destinationCountryCode,
+      cityName: nearby.cityName,
+      airportCodes: [nearby.iataCode],
+      latitude: nearby.latitude,
+      longitude: nearby.longitude,
+    };
+  }
+
   const alternatives = [
     ...duffelFiltered.slice(0, 3).map((p) => ({
       label: p.name,
@@ -718,6 +772,17 @@ export async function resolveLocation(
               : city.iataCode
                 ? [city.iataCode]
                 : [],
+          ...(nearby
+            ? {
+                nearby: {
+                  airportName: nearby.airportName,
+                  cityName: nearby.cityName,
+                  countryCode: nearby.countryCode,
+                  distanceKm: nearby.distanceKm,
+                  alternatives: nearby.alternatives,
+                },
+              }
+            : {}),
         }
       : null,
     nuitee: nuitee
@@ -1189,7 +1254,113 @@ type OrchestratorOptions = {
   skipActivities?: boolean;
   /** Departure cities when travelers fly from different places. */
   origins?: string[];
+  /** True when the traveler chose the dates; false when Travis proposed them. */
+  dateExplicit?: boolean;
+  /** Internal: search only this plan's anchor, for one city or one custom date. */
+  dateOnly?: boolean;
+  dateRound?: DateSearchRound;
 };
+
+function prepareTripDates(plan: TripQueryPlan, options: OrchestratorOptions): TripDateState {
+  const existing = plan.dates.system;
+  const legacyStrict = plan.dates.flexibilityDays === 0 && options.flightDatesStrict === undefined && !existing;
+  if (options.dateOnly) {
+    return buildTripDateState({
+      anchorDepart: plan.dates.anchorDepart,
+      anchorReturn: plan.dates.anchorReturn,
+      mode: "strict",
+      explicit: true,
+      preserveAnchor: true,
+    });
+  }
+  if (
+    existing?.anchor &&
+    existing.anchor.depart === plan.dates.anchorDepart &&
+    existing.anchor.return === plan.dates.anchorReturn &&
+    !(options.flightDatesStrict && existing.mode !== "strict" && !existing.unlockedByCaptain) &&
+    !(options.flightDatesStrict === false && existing.mode === "strict")
+  ) {
+    // Saved candidates stay stable across reads; drop any that have since passed.
+    const today = currentDate();
+    return {
+      ...existing,
+      candidates: existing.candidates.filter((c) => c.depart >= today && c.depart >= (existing.explicit ? today : earliestProposedStart(today))),
+    };
+  }
+
+  let mode: TripDateMode = "flexible";
+  let window: { start: string; end: string } | null = null;
+  if (options.flightDatesStrict || legacyStrict || existing?.mode === "strict" && options.flightDatesStrict !== false) {
+    mode = "strict";
+  } else if (existing?.mode === "window" && existing.window) {
+    mode = "window";
+    window = existing.window;
+  } else {
+    const text = options.flightDateText || "";
+    // A fuzzy month is a window. Exact ISO dates in a brief are not.
+    const month = text && !/\d{4}-\d{2}-\d{2}/.test(text) ? monthRangeFromText(text, plan.dates.anchorDepart) : null;
+    if (month && plan.dates.anchorDepart >= month.start && plan.dates.anchorDepart <= month.end) {
+      mode = "window";
+      const nights = Math.round((Date.parse(plan.dates.anchorReturn) - Date.parse(plan.dates.anchorDepart)) / 86400000);
+      const lastDeparture = addDaysIso(month.end, -nights);
+      window = {
+        start: month.start,
+        end: lastDeparture >= plan.dates.anchorDepart ? lastDeparture : plan.dates.anchorDepart,
+      };
+      // Very early/late wording narrows the departure window.
+      const lower = text.toLowerCase();
+      if (/\bearly\b/.test(lower)) window.end = [addDaysIso(month.start, 9), window.end].sort()[0]!;
+      else if (/\bmid\b/.test(lower)) {
+        window.start = addDaysIso(month.start, 9);
+        window.end = [addDaysIso(month.start, 19), window.end].sort()[0]!;
+      } else if (/\blate\b/.test(lower)) window.start = addDaysIso(month.start, 19);
+      if (window.end < window.start) window = null;
+      if (!window) mode = "flexible";
+    }
+  }
+
+  const explicit = options.dateExplicit ?? existing?.explicit ?? true;
+  const state = buildTripDateState({
+    anchorDepart: plan.dates.anchorDepart,
+    anchorReturn: plan.dates.anchorReturn,
+    mode,
+    window,
+    flexibilityDays: plan.dates.flexibilityDays,
+    events: plan.activities?.lockedAnchors || [],
+    customPicks: existing?.customPicks || [],
+    explicit,
+    preserveAnchor: options.dateExplicit === undefined && !existing,
+    vibe: plan.vibe || [],
+    countryCode: plan.destination.countryCode,
+    destination: plan.destination.label || plan.destination.raw,
+    lockedByBooking: existing?.lockedByBooking,
+    unlockedByCaptain: existing?.unlockedByCaptain,
+  });
+  return state;
+}
+
+function applyTripDates(plan: TripQueryPlan, options: OrchestratorOptions): void {
+  const state = prepareTripDates(plan, options);
+  if (options.dateOnly) {
+    plan.dates = { ...plan.dates, system: state };
+    return;
+  }
+  if (state.anchor) {
+    plan.dates = {
+      ...plan.dates,
+      anchorDepart: state.anchor.depart,
+      anchorReturn: state.anchor.return,
+      matrix: tripDateMatrix(state),
+    };
+  }
+  state.searchSignature = dateSearchSignature({ ...plan, dates: { ...plan.dates, system: state } });
+  plan.dates.system = state;
+}
+
+function dateScope(plan: TripQueryPlan): string {
+  const context = currentPrefetchContext();
+  return context ? context.id : "trip-" + plan.tripId;
+}
 
 /**
  * Search a trip. Multi-city trips get one flight chain plus stays and
@@ -1205,10 +1376,17 @@ export async function runSearchOrchestrator(planInput: TripQueryPlan, options: O
   const stops = normalizeCityStops(input.cityStops, input.flightLegs, homeCity);
   if (stops.length < 2) return runSingleCitySearch(planInput, options);
 
-  const itinerary = buildCityItinerary({ stops, legs: input.flightLegs, start: input.dates.anchorDepart, end: input.dates.anchorReturn });
+  const multiPlan = structuredClone(input);
+  applyTripDates(multiPlan, {
+    ...options,
+    flightDatesStrict: options.flightDatesStrict ?? Boolean(input.dates.system?.mode === "strict"),
+  });
+  const moved = Math.round((Date.parse(multiPlan.dates.anchorDepart) - Date.parse(input.dates.anchorDepart)) / 86400000);
+  const initialLegs = moved ? shiftTripRoute({ flightLegs: input.flightLegs }, moved).flightLegs : input.flightLegs;
+  const itinerary = buildCityItinerary({ stops, legs: initialLegs, start: multiPlan.dates.anchorDepart, end: multiPlan.dates.anchorReturn });
   if (itinerary.length < 2) return runSingleCitySearch(planInput, options);
   const back = returnsHome(input.flightLegs, homeCity);
-  const legs = homeCity ? legsForStops(itinerary, homeCity, back) : input.flightLegs || [];
+  const legs = homeCity ? legsForStops(itinerary, homeCity, back) : initialLegs || [];
   const start = itinerary[0]!.checkIn;
   const end = itinerary[itinerary.length - 1]!.checkOut;
   const nights = itinerary.reduce((n, s) => n + s.nights, 0);
@@ -1224,13 +1402,11 @@ export async function runSearchOrchestrator(planInput: TripQueryPlan, options: O
   const places = await Promise.all(itinerary.map((s) => resolveLocation(s.city, "flight_destination")));
   // Flights: every leg of the route, searched on its own, for the trip dates and shifted options when flexible.
   const routeLegs = homeCity ? routeLegsOfPlan({ ...input, flightLegs: legs, cityStops: stops, cityItinerary: itinerary } as TripQueryPlan) : [];
-  const shifts = flexibleShifts({
-    start,
-    end,
-    strict: Boolean(options.flightDatesStrict),
-    range: monthRangeFromText(options.flightDateText || "", start),
-    pinned: (input.activities?.lockedAnchors || []).map((a) => String((a as { date?: string }).date || "")).filter(Boolean),
-  });
+  const multiDates = multiPlan.dates.system!;
+  const shifts = options.dateOnly
+    ? [0]
+    : [0, ...multiDates.candidates.map((c) => c.offsetDays)].slice(0, 5);
+  const multiRound = options.dateRound || createDateSearchRound(dateScope(input));
   const mcOrigins = [...new Set((options.origins?.length ? options.origins : (input as MultiCityPlan & { origins?: string[] }).origins || []).map((o) => String(o || "").trim()).filter(Boolean))].slice(0, 4);
   const legFlightsPromise = routeLegs.length >= 2 && !options.skipFlights
     ? (mcOrigins.length > 1
@@ -1242,7 +1418,7 @@ export async function runSearchOrchestrator(planInput: TripQueryPlan, options: O
                 ...(i === 0 ? { origin: hub } : {}),
                 ...(i === routeLegs.length - 1 && cityName(leg.destination).toLowerCase() === homeCity.toLowerCase() ? { destination: hub } : {}),
               }));
-              const res = await searchMultiCityLegFlights({ plan: input, legs: hubLegs, shifts, hideTestInventory: options.hideTestInventory }).catch((err) => {
+              const res = await searchMultiCityLegFlights({ plan: multiPlan, legs: hubLegs, shifts, hideTestInventory: options.hideTestInventory, round: multiRound }).catch((err) => {
                 console.error("[travis/multi-city/flights]", hub, err);
                 return null;
               });
@@ -1279,7 +1455,7 @@ export async function runSearchOrchestrator(planInput: TripQueryPlan, options: O
             (input as MultiCityPlan & { origins?: string[] }).origins = mcOrigins;
             return { ...base, items, status: found.flatMap((r) => r.status) };
           })
-        : searchMultiCityLegFlights({ plan: input, legs: routeLegs, shifts, hideTestInventory: options.hideTestInventory }).catch((err) => {
+        : searchMultiCityLegFlights({ plan: multiPlan, legs: routeLegs, shifts, hideTestInventory: options.hideTestInventory, round: multiRound }).catch((err) => {
             console.error("[travis/multi-city/flights]", err);
             return null;
           }))
@@ -1300,6 +1476,7 @@ export async function runSearchOrchestrator(planInput: TripQueryPlan, options: O
     };
     return runSingleCitySearch(sub, {
       ...options,
+      dateOnly: true,
       userRecommendations: i === 0 ? options.userRecommendations : [],
       skipFlights: true,
     }).catch((err) => {
@@ -1322,7 +1499,11 @@ export async function runSearchOrchestrator(planInput: TripQueryPlan, options: O
   const flight = first.recommendations.perPerson.cheapestFlight;
   const plan: MultiCityPlan = {
     ...first.plan,
-    dates: window(start, end, nights),
+    dates: {
+      ...window(start, end, nights),
+      flexibilityDays: input.dates.flexibilityDays,
+      system: options.dateOnly ? input.dates.system : multiDates,
+    },
     flightType: input.flightType,
     flightLegs: legs,
     cityStops: stops,
@@ -1335,6 +1516,15 @@ export async function runSearchOrchestrator(planInput: TripQueryPlan, options: O
       ...first.recommendations,
       ...(legFlights ? { legFlights: legFlights.items, flightLegsSearched: legFlights.legs, flightDateShifts: legFlights.shifts } : {}),
       cities,
+      flightSearchStatus: summarizeFlightSearch(
+        (legFlights?.status || []).map((s) => ({
+          provider: "duffel",
+          status: s.error ? "error" : s.offers ? "ok" : "empty",
+          error: s.error || undefined,
+        })),
+        legFlights?.items.length || 0,
+        { skipped: options.skipFlights },
+      ),
       perPerson: {
         cheapestFlight: flight,
         cheapestStay: staySum || null,
@@ -1370,7 +1560,7 @@ export function stayVibeQuery(plan: TripQueryPlan, groupStays?: string): string 
 
 async function runSingleCitySearch(
   planInput: TripQueryPlan,
-  options: {
+  options: OrchestratorOptions & {
     groupProfile?: TripGroupProfile;
     skipFlights?: boolean;
     skipStays?: boolean;
@@ -1387,6 +1577,8 @@ async function runSingleCitySearch(
   } = {},
 ): Promise<OrchestratorResult> {
   const plan = await resolvePlanPlaces(planInput);
+  applyTripDates(plan, options);
+  const dateRound = options.dateRound || createDateSearchRound(dateScope(plan));
   const providerStatus: ProviderUnitResult<unknown>[] = [];
   const flightsByDate: Record<string, NormalizedFlightOffer[]> = {};
   const staysByDate: Record<string, NormalizedStayOption[]> = {};
@@ -1462,19 +1654,36 @@ async function runSingleCitySearch(
   ];
 
   const destCandidates = flightSearchDestinations(destIata);
+  // Nearby-airport destinations: try one neighboring commercial airport only if the first has no offers.
+  const nearbyDestination = plan.destination.duffel?.nearby;
+  if (destIata && nearbyDestination?.alternatives?.length) {
+    const extra = nearbyDestination.alternatives.find((code) => !destCandidates.includes(code));
+    if (extra && destCandidates.length < 2) destCandidates.push(extra);
+  }
   let usedFlightDestination: string | null = destIata ?? null;
+  let hiddenTestFlights = 0;
 
   const flightPlan = options.flightWindow ? { ...plan, dates: options.flightWindow } : plan;
-  let flightResults = await Promise.all(
-    (options.skipFlights ? [] : flightPlan.dates.matrix).map((pair) =>
+  let flightResults = await mapPool(
+    (options.skipFlights ? [] : flightPlan.dates.matrix.slice(0, 5)),
+    5,
+    (pair) =>
       settledUnit("duffel", pair.id, async () => {
-        if (!isDuffelConfigured() || !originIata || destCandidates.length === 0) {
-          throw new Error("Duffel not configured or places unresolved");
+        if (!isDuffelConfigured()) {
+          throw new Error("Flight search is not configured");
+        }
+        if (!originIata || destCandidates.length === 0) {
+          const missing = [
+            !originIata ? plan.origin.raw || plan.origin.label || "the departure city" : null,
+            !destCandidates.length ? plan.destination.raw || plan.destination.label || "the destination" : null,
+          ].filter(Boolean).join(" or ");
+          throw new Error("Could not find an airport for " + missing);
         }
         let best: NormalizedFlightOffer[] = [];
         let bestDestination: string | null = null;
         for (const destination of destCandidates) {
-          const offers = await searchFlights({
+          if (destination !== destCandidates[0] && dateRound.flightCalls >= 5) break;
+          const flightInput = {
             slices: await buildFlightSlices({
               plan: flightPlan,
               originIata,
@@ -1485,10 +1694,12 @@ async function runSingleCitySearch(
             passengers,
             cabinClass: plan.flights.cabinClass,
             maxConnections: plan.flights.maxConnections ?? undefined,
-          });
+          };
+          const offers = await searchDatePair(dateRound, "flights", pair, flightInput, () => searchFlights(flightInput));
           const filtered = options.hideTestInventory
             ? offers.filter((o) => !o.isTestInventory)
             : offers;
+          hiddenTestFlights += offers.length - filtered.length;
           if (filtered.length > 0) {
             best = filtered;
             bestDestination = destination;
@@ -1503,7 +1714,6 @@ async function runSingleCitySearch(
         if (bestDestination) usedFlightDestination = bestDestination;
         return best.map((o) => ({ ...o, departureHub: plan.origin.label || plan.origin.raw }));
       }),
-    ),
   );
 
   // Different departure cities: search each other hub to the same destination and dates, in parallel (max 4 hubs).
@@ -1515,11 +1725,13 @@ async function runSingleCitySearch(
     const resolvedHubs = await Promise.all(otherHubs.map(async (name) => ({ name, iata: (await resolveLocation(name, "flight_origin").catch(() => null))?.duffel?.iataCode ?? null })));
     const seenIata = new Set([originIata].filter(Boolean));
     const hubs = resolvedHubs.filter((h) => h.iata && !seenIata.has(h.iata) && seenIata.add(h.iata));
-    const hubResults = await Promise.all(
-      hubs.flatMap((hub) =>
-        flightPlan.dates.matrix.map((pair) =>
+    const hubPairs = flightPlan.dates.matrix.flatMap((pair) => hubs.map((hub) => ({ hub, pair })));
+    const hubResults = await mapPool(
+      hubPairs.slice(0, Math.max(0, 5 - dateRound.flightCalls)),
+      5,
+      ({ hub, pair }) =>
           settledUnit("duffel", pair.id, async () => {
-            const offers = await searchFlights({
+            const hubInput = {
               slices: await buildFlightSlices({
                 plan: flightPlan,
                 originIata: hub.iata!,
@@ -1530,12 +1742,11 @@ async function runSingleCitySearch(
               passengers,
               cabinClass: plan.flights.cabinClass,
               maxConnections: plan.flights.maxConnections ?? undefined,
-            });
+            };
+            const offers = await searchDatePair(dateRound, "flights", pair, hubInput, () => searchFlights(hubInput));
             const filtered = options.hideTestInventory ? offers.filter((o) => !o.isTestInventory) : offers;
             return filtered.map((o) => ({ ...o, departureHub: hub.name }));
           }),
-        ),
-      ),
     );
     flightResults = [...flightResults, ...hubResults];
     (plan as TripQueryPlan & { origins?: string[] }).origins = hubNames;
@@ -1551,8 +1762,18 @@ async function runSingleCitySearch(
           longitude: plan.destination.nuitee?.longitude ?? undefined,
         };
 
-  const stayResults = options.skipStays ? [] : await mapPool(
+  const dateFlightOffers: Record<string, NormalizedFlightOffer[]> = {};
+  for (const unit of flightResults) {
+    if (unit.datePairId && unit.status === "ok") {
+      dateFlightOffers[unit.datePairId] = [...(dateFlightOffers[unit.datePairId] || []), ...(unit.results as NormalizedFlightOffer[])];
+    }
+  }
+  const stayDatePairs = selectStayDatePairs(
     plan.dates.matrix,
+    Object.fromEntries(Object.entries(dateFlightOffers).map(([id, offers]) => [id, cheapestOfferPrice(offers)])),
+  );
+  const stayResults = options.skipStays ? [] : await mapPool(
+    stayDatePairs,
     NUITEE_DATE_CONCURRENCY,
     (pair) =>
       settledUnit(
@@ -1562,11 +1783,11 @@ async function runSingleCitySearch(
           if (!isNuiteeConfigured() && !isTravalaConfigured()) {
             throw new Error("No stay providers configured");
           }
-          const aggregated = await searchAllStays({
+          const stayInput = {
             checkin: pair.depart,
             checkout: pair.return,
             currency: plan.currency,
-            guestNationality: inferGuestNationality({
+            guestNationality: currentPrefetchContext()?.stayGuestNationality ?? inferGuestNationality({
               origin: plan.origin.raw,
               currency: plan.currency,
             }),
@@ -1587,14 +1808,23 @@ async function runSingleCitySearch(
               ...(isNuiteeConfigured() ? (["nuitee"] as const) : []),
               ...(isTravalaConfigured() ? (["travala"] as const) : []),
             ],
-          });
-          return aggregated.stays;
+          } satisfies Parameters<typeof searchAllStays>[0];
+          const aggregated = await searchDatePair(
+            dateRound,
+            "stays",
+            pair,
+            stayInput,
+            async () => (await searchAllStays(stayInput)).stays,
+          );
+          return aggregated;
         },
       ),
   );
 
   const pinUnit = settledUnit("nuitee:min-rates", plan.dates.matrix[0]?.id, async () => {
+    if (currentPrefetchContext()?.mode === "prefetch") throw new Error("Map pins run when the trip is built");
     if (options.skipStays) throw new Error("Stays skipped by the traveler");
+    if (options.dateOnly) throw new Error("Map pins run when the trip is built");
     if (!isNuiteeConfigured() || !plan.dates.matrix[0]) {
       throw new Error("Nuitee map pins unavailable");
     }
@@ -1614,7 +1844,7 @@ async function runSingleCitySearch(
       longitude: stayCoords.longitude,
       minRatesOnly: true,
       limit: 30,
-      guestNationality: inferGuestNationality({
+      guestNationality: currentPrefetchContext()?.stayGuestNationality ?? inferGuestNationality({
         origin: plan.origin.raw,
         currency: plan.currency,
       }),
@@ -1742,14 +1972,28 @@ async function runSingleCitySearch(
       recommendations: friendRecNames,
       destination: cityLabel,
       country: countryCode,
+      interests: plan.activities?.interests || [],
     });
   });
 
-  const [pinResult, placesResult, friendResult, browseResult] = await Promise.all([
+  const interestUnit = settledUnit("interest_places", undefined, async () => {
+    if (options.skipActivities || currentPrefetchContext()?.mode === "prefetch") return [];
+    return searchTripInterests({
+      plan,
+      destination: cityLabel,
+      country: countryCode,
+      extra: friendRecNames.filter((n) => isGenericInterest(n, { destination: cityLabel, interests: plan.activities?.interests || [] })),
+      latitude: plan.destination.nuitee?.latitude,
+      longitude: plan.destination.nuitee?.longitude,
+    });
+  });
+
+  const [pinResult, placesResult, friendResult, browseResult, interestResult] = await Promise.all([
     pinUnit,
     placesUnit,
     friendUnit,
     browsePromise,
+    interestUnit,
   ]);
 
   for (const unit of flightResults) {
@@ -1805,7 +2049,7 @@ async function runSingleCitySearch(
         checkin: vibeAnchor.depart,
         checkout: vibeAnchor.return,
         currency: plan.currency,
-        guestNationality: inferGuestNationality({
+        guestNationality: currentPrefetchContext()?.stayGuestNationality ?? inferGuestNationality({
           origin: plan.origin.raw,
           currency: plan.currency,
         }),
@@ -1886,7 +2130,7 @@ async function runSingleCitySearch(
 
   // Map curated stay names onto Nuitee hotelIds and pull priced inventory.
   let curatedStayMatches: CuratedStayHotelMatch[] = [];
-  if (enableBrowse && !options.skipStays && browsedStayNames.length && isNuiteeConfigured()) {
+  if (enableBrowse && !options.skipStays && !options.dateOnly && browsedStayNames.length && isNuiteeConfigured()) {
     curatedStayMatches = await matchCuratedStayHotelIds({
       stayNames: browsedStayNames,
       stayCitations,
@@ -1903,7 +2147,7 @@ async function runSingleCitySearch(
         plan.dates.matrix.find((p) => p.isAnchor)?.id ?? plan.dates.matrix[0]?.id,
         async () => {
           const byDate: Record<string, NormalizedStayOption[]> = {};
-          await mapPool(plan.dates.matrix.slice(0, 3), 2, async (pair) => {
+          await mapPool(stayDatePairs.slice(0, 1), 2, async (pair) => {
             const stays = await searchStays({
               checkin: pair.depart,
               checkout: pair.return,
@@ -1953,7 +2197,9 @@ async function runSingleCitySearch(
     hideTestInventory: options.hideTestInventory,
     maxConnections: plan.flights.maxConnections,
   });
-  const stayRankContext = await enrichStayRankContext(
+  const stayRankContext = currentPrefetchContext()?.mode === "prefetch"
+    ? buildStayRankContext(plan)
+    : await enrichStayRankContext(
     {
       ...buildStayRankContext(plan),
       curatedStayNames: browsedStayNames,
@@ -2042,9 +2288,41 @@ async function runSingleCitySearch(
   // Prefer friend picks, then picks for these travelers, then browsed citations and engine Places.
   const seenPlaceKeys = new Set<string>();
   const places: CuratedPlacePin[] = [];
+  const interestPlaces: CuratedPlacePin[] = (interestResult.status === "ok" ? interestResult.results : [])
+    .filter((p): p is Awaited<ReturnType<typeof searchTripInterests>>[number] => Boolean(p))
+    .map((p) => ({
+      placeId: p.placeId,
+      name: p.name,
+      address: p.address,
+      lat: p.lat,
+      lng: p.lng,
+      rating: p.rating,
+      types: p.types,
+      ...(p.photo ? { photo: p.photo } : {}),
+      source: p.source,
+      matchedInterest: p.matchedInterest,
+      exploreCategory: p.exploreCategory,
+      editorialCue: "",
+      curatedFromBrowse: false,
+      bookableInEngine: false,
+      ...(p.handoff?.mapsUrl ? {
+        handoff: {
+          name: p.name,
+          city: cityLabel,
+          country: countryCode,
+          bookableInEngine: false,
+          bookingChannel: "walk_in" as BookingChannel,
+          bookingUrl: "",
+          mapsUrl: p.handoff.mapsUrl,
+          source: "engine" as const,
+        },
+      } : {}),
+    }));
+  const interestByName = new Set(interestPlaces.map((p) => p.name.toLowerCase()));
+
   // Rotate between interests so one traveler's interest does not fill the top of the list.
   const lanes = new Map<string, CuratedPlacePin[]>();
-  for (const pin of enginePlaces) {
+  for (const pin of [...interestPlaces, ...enginePlaces]) {
     if (!pin.matchedInterest) continue;
     const lane = lanes.get(pin.matchedInterest) || [];
     lane.push(pin);
@@ -2060,9 +2338,11 @@ async function runSingleCitySearch(
     const browsed = browsedByKey.get((p.placeId || p.name || "").toLowerCase());
     return browsed ? { ...browsed, exploreCategory: p.exploreCategory, matchedInterest: p.matchedInterest } : p;
   });
-  for (const pin of [...friendPicks, ...firstPersonalized, ...browsedPlaces, ...enginePlaces]) {
+  for (const pin of [...friendPicks, ...firstPersonalized, ...interestPlaces, ...browsedPlaces, ...enginePlaces]) {
     const key = (pin.placeId || pin.name || "").toLowerCase();
     if (!key || seenPlaceKeys.has(key)) continue;
+    const sameName = (pin.name || "").toLowerCase();
+    if (!friendPicks.includes(pin) && interestByName.has(sameName) && places.some((p) => (p.name || "").toLowerCase() === sameName)) continue;
     seenPlaceKeys.add(key);
     if (!friendPicks.includes(pin) && groupHints && matchesDealbreaker(pin, groupHints.dealbreakers)) continue;
     places.push(pin);
@@ -2106,19 +2386,52 @@ async function runSingleCitySearch(
 
   const diningHandoffs = places
     .map((p) => p.handoff)
-    .filter((h): h is CuratedPickHandoff => Boolean(h));
+    .filter((h): h is CuratedPickHandoff => Boolean(h && h.bookingUrl)) ;
 
   const flightHubNote = flightHubFallbackNote(destIata, usedFlightDestination);
+  for (const unit of flightResults) {
+    if (unit.error) console.error("[travis/flights]", unit.datePairId, unit.status, unit.error);
+  }
+  const flightSearchStatus = summarizeFlightSearch(
+    flightResults,
+    Object.values(flightsByDate).reduce((n, offers) => n + offers.length, 0),
+    { skipped: options.skipFlights, hiddenTestInventory: hiddenTestFlights },
+  );
+
+  const alternativeDateItems = options.dateOnly || currentPrefetchContext()?.mode === "prefetch"
+    ? []
+    : await Promise.all(plan.dates.matrix.filter((p) => !p.isAnchor).map(async (pair) => ({
+        depart: pair.depart,
+        ret: pair.return,
+        items: (flightsByDate[pair.id]?.length || staysByDate[pair.id]?.length)
+          ? await buildAlternativeDateItems({
+              plan,
+              pair,
+              flights: flightsByDate[pair.id] || [],
+              stays: staysByDate[pair.id] || [],
+              hideTestInventory: options.hideTestInventory,
+            })
+          : [],
+      })));
 
   return {
     plan,
     recommendations: {
+      ...(alternativeDateItems.length ? {
+        dateOptionFlights: alternativeDateItems.map((a) => ({
+          depart: a.depart,
+          ret: a.ret,
+          items: a.items.filter((i) => i.category === "flight"),
+        })),
+        dateOptionStays: alternativeDateItems.flatMap((a) => a.items.filter((i) => i.category === "stay")),
+      } : {}),
       flights: flightBuckets,
       stays: stayBuckets,
       places,
       friendPicks,
       diningHandoffs,
       flightHubNote,
+      flightSearchStatus,
       perPerson: {
         cheapestFlight:
           typeof cheapestFlight === "number"

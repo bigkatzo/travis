@@ -616,7 +616,7 @@ export function GlassSearch({
                 <span aria-hidden className="pointer-events-none absolute inset-0 flex items-center overflow-hidden font-medium whitespace-pre">
                   <span className="invisible">{query}</span>
                   <span className="rounded-[5px] bg-current/15">{completion}</span>
-                  <span className="truncate font-normal opacity-50"> — {top.layer.label}</span>
+                  <span className="truncate font-normal opacity-50"> · {top.layer.label}</span>
                 </span>
               )}
             </div>

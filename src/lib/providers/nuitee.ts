@@ -13,6 +13,7 @@ import {
   withRateLimit,
 } from "@/lib/cache/redis";
 import { getNuiteeApiKey, isNuiteeConfigured } from "@/lib/providers/env";
+import { prefetchSearch, withPrefetchRateLimit } from "@/lib/cache/intake-prefetch-cache";
 import { ProviderHttpError, providerFetch } from "@/lib/providers/http";
 
 const DATA_BASE = "https://api.liteapi.travel/v3.0";
@@ -66,6 +67,10 @@ export type NormalizedStayRate = {
 };
 
 export type NormalizedStayOption = {
+  /** Provider details retained for matching, when the provider returns them. */
+  description?: string;
+  facilities?: string[];
+  chain?: string;
   hotelId: string;
   name: string | null;
   address: string | null;
@@ -194,6 +199,10 @@ export type RoomTypeRaw = {
 };
 
 type HotelRatesRaw = {
+  description?: string | null;
+  hotelFacilities?: unknown;
+  facilities?: unknown;
+  chain?: string | null;
   hotelId?: string | number;
   name?: string | null;
   address?: string | null;
@@ -215,6 +224,11 @@ type HotelRatesRaw = {
 
 /** Top-level hotels[] when includeHotelData: true (join by id === data[].hotelId). */
 export type HotelsMetaRaw = {
+  description?: string | null;
+  hotelDescription?: string | null;
+  hotelFacilities?: unknown;
+  facilities?: unknown;
+  chain?: string | null;
   id?: string | number;
   name?: string | null;
   main_photo?: string | null;
@@ -420,10 +434,34 @@ export function joinHotelsMetadata(
           : typeof item.longitude === "number"
             ? item.longitude
             : null,
+      hotelDescription: item.hotelDescription ?? meta.hotelDescription ?? meta.description ?? item.description ?? null,
+      hotelFacilities: item.hotelFacilities ?? meta.hotelFacilities ?? item.facilities ?? meta.facilities,
+      chain: item.chain ?? meta.chain ?? null,
       main_photo: meta.main_photo ?? item.main_photo ?? null,
       mainPhoto: meta.main_photo ?? item.mainPhoto ?? null,
     };
   });
+}
+
+function hotelMatchDetails(raw: HotelRatesRaw): Pick<NormalizedStayOption, "description" | "facilities" | "chain"> {
+  const description = raw.hotelDescription || raw.description;
+  const source = raw.hotelFacilities ?? raw.facilities;
+  const facilities = Array.isArray(source)
+    ? source.flatMap((f) => {
+        if (typeof f === "string") return [f];
+        if (f && typeof f === "object") {
+          const name = (f as { name?: unknown; facility?: unknown });
+          if (typeof name.name === "string") return [name.name];
+          if (typeof name.facility === "string") return [name.facility];
+        }
+        return [];
+      })
+    : [];
+  return {
+    ...(description ? { description: description.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() } : {}),
+    ...(facilities.length ? { facilities } : {}),
+    ...(raw.chain ? { chain: raw.chain } : {}),
+  };
 }
 
 export function normalizeStayOption(raw: HotelRatesRaw): NormalizedStayOption {
@@ -467,6 +505,7 @@ export function normalizeStayOption(raw: HotelRatesRaw): NormalizedStayOption {
     longitude: typeof raw.longitude === "number" ? raw.longitude : null,
     mainPhoto: raw.mainPhoto ?? raw.main_photo ?? null,
     rates,
+    ...hotelMatchDetails(raw),
     refundableDelta: computeRefundableDelta(rates),
     currency: rates.find((r) => r.currency)?.currency ?? null,
   };
@@ -496,7 +535,7 @@ async function nuiteeRequest<T>(
   }
 
   const isBookingMutation = path.includes("/rates/book") || path.includes("/rates/prebook");
-  return withRateLimit(NUITEE_RATE_LIMIT, () =>
+  return withPrefetchRateLimit(NUITEE_RATE_LIMIT, () =>
     providerFetch<T>({
       provider: "nuitee",
       url: url.toString(),
@@ -519,8 +558,12 @@ async function nuiteeRequest<T>(
           }
         : {}),
     }),
+    !isBookingMutation,
   );
 }
+
+
+
 
 function buildOccupancies(input: StaySearchInput): OccupancyInput[] {
   if (input.occupancies?.length) return input.occupancies;
@@ -727,6 +770,31 @@ export async function searchNuiteePlaces(textQuery: string): Promise<
 }
 
 export async function searchStays(input: StaySearchInput): Promise<NormalizedStayOption[]> {
+  return prefetchSearch("stays", "search", input, async (paged) => {
+    if (!paged || input.minRatesOnly || input.hotelIds?.length) return searchStaysPage(input);
+    const pageSize = input.aiSearch ? 200 : (input.limit ?? DEFAULT_SEARCH_LIMIT);
+    const firstInput = input.aiSearch ? { ...input, limit: pageSize } : input;
+    const all = [...await searchStaysPage(firstInput)];
+    let page = all.length;
+    // Keep every returned hotel; stop when a page is short, repeats, or reaches the page bound.
+    for (let n = 1; n < 3 && page >= pageSize && pageSize > 0; n += 1) {
+      let next: NormalizedStayOption[];
+      try {
+        next = await searchStaysPage({ ...firstInput, offset: (input.offset || 0) + n * pageSize });
+      } catch (error) {
+        console.warn("[travis/intake-prefetch] next hotel page failed", error instanceof Error ? error.message : "unknown");
+        break;
+      }
+      const seen = new Set(all.map((h) => h.hotelId));
+      const fresh = next.filter((h) => !seen.has(h.hotelId));
+      all.push(...fresh);
+      page = fresh.length ? next.length : 0;
+    }
+    return all;
+  });
+}
+
+async function searchStaysPage(input: StaySearchInput): Promise<NormalizedStayOption[]> {
   if (!isNuiteeConfigured()) {
     throw new Error("NUITEE_API_KEY / NUITEE_SANDBOX_API_KEY not configured");
   }

@@ -11,6 +11,8 @@ import {
   type VoteValue,
 } from "@/lib/trips/membership";
 import { isMadridDemoCode } from "@/lib/trips/resolve-share";
+import { redactCrewPayload } from "@/lib/trips/crew";
+import type { GuestRosterEntry } from "@/lib/ai/traveler-mix";
 
 const HEADERS = { "Cache-Control": "no-store" };
 const VOTE_VALUES = new Set<string>(["yes", "maybe", "no"]);
@@ -84,14 +86,23 @@ async function snapshotResponse(db: TravisDb, trip: Trip, member: TripMemberRow)
   ]);
 
   const snapshot = buildVoteSnapshot(rows);
+  const meta = (trip.metadata || {}) as Record<string, unknown>;
+  const roster = meta.crewProfiles && Array.isArray(meta.guestRoster) ? meta.guestRoster as GuestRosterEntry[] : [];
+  const visible = roster.length
+    ? redactCrewPayload(
+        { members, votes: snapshot.votes },
+        roster.filter((g) => member.role === "captain" || g.memberId !== member.id),
+        member.role === "captain",
+      )
+    : { members, votes: snapshot.votes };
   return json({
     ok: true,
     configured: true,
     tripId: trip.id,
     slug: trip.slug,
     memberId: member.id,
-    members,
-    votes: snapshot.votes,
+    members: visible.members,
+    votes: visible.votes,
     tallies: snapshot.tallies,
     storeMeta: { demo: false, postgres: true },
   });
@@ -190,6 +201,17 @@ export async function POST(
           target: [schema.votes.exploreItemId, schema.votes.memberId],
           set: { value: voteValue, note, updatedAt: new Date() },
         });
+    }
+
+    const proposals = ((trip.metadata || {}) as Record<string, unknown>).dateProposals as Record<string, unknown> | undefined;
+    if (proposals?.[exploreItemId] && !clear) {
+      const { applyDateConsensus, DateActionError } = await import("@/lib/trips/trip-dates");
+      try {
+        await applyDateConsensus(db, trip.id, exploreItemId);
+      } catch (error) {
+        if (error instanceof DateActionError) return json({ ok: false, error: error.message, voteSaved: true }, error.status);
+        throw error;
+      }
     }
 
     return await snapshotResponse(db, trip, member);

@@ -110,11 +110,11 @@ describe("brief vibe labels", () => {
     const profile = mergeTripProfile(createEmptyTripProfile(), {
       destination: "Madrid",
       vibe: "food_culture",
-      purpose: "lively_central",
+      occasion: "lively_central",
     });
     const brief = buildTripBrief(profile);
-    expect(brief.vibePurpose).toContain("food culture");
-    expect(brief.vibePurpose).toContain("lively central");
+    expect(brief.vibePurpose.toLowerCase()).toContain("food culture");
+    expect(brief.vibePurpose.toLowerCase()).toContain("lively central");
     expect(brief.vibePurpose).not.toContain("_");
   });
 });
@@ -221,13 +221,21 @@ describe("follow-up review fixes", () => {
 
   it("does not print undefined in the vibe label", () => {
     const profile = mergeTripProfile(createEmptyTripProfile(), {
-      archetype: "food_culture",
+      occasion: "food_culture",
       purpose: null as never,
       vibe: "nightlife",
     });
     const brief = buildTripBrief(profile);
-    expect(brief.vibePurpose).toBe("food culture · nightlife");
+    expect(brief.vibePurpose).toBe("Food culture · nightlife");
     expect(brief.vibePurpose).not.toContain("undefined");
+
+    const withoutOccasion = buildTripBrief(mergeTripProfile(createEmptyTripProfile(), {
+      archetype: "food_culture",
+      purpose: null as never,
+      vibe: "nightlife",
+    }));
+    expect(withoutOccasion.vibePurpose).toBe("Nightlife");
+    expect(withoutOccasion.vibePurpose).not.toContain("undefined");
   });
 
   it("drops a vague friend pick with no coordinates", () => {

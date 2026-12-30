@@ -120,7 +120,22 @@ export type AnchorEvent = {
   notes?: string;
 };
 
+export type DecisionInsight = {
+  id: string;
+  topic: "nonstop" | "dates" | "time" | "area" | "refundable_flights" | "refundable_stays" | "board";
+  facts: Record<string, string | number | boolean | null>;
+  optionIds: string[];
+  priority: number;
+  status: "unasked" | "asked" | "answered";
+  askedTurn?: number;
+  answer?: string;
+};
+
 export type TripProfile = {
+  /** Tradeoffs derived from real search results, with conversation state. */
+  decisionInsights?: DecisionInsight[];
+  /** Random capability id for this intake session's prefetched searches; survives login with the draft. */
+  prefetchId?: string;
   purpose?: TripPurpose | string;
   vibe?: TripVibe | string;
   /** Savvy-friend trip archetype from the taste engine. */

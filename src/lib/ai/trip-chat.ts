@@ -4,6 +4,8 @@
  */
 import { z } from "zod";
 import { captureSharedPreferences } from "@/lib/ai/trip-group";
+import { travelerCuration } from "@/lib/ai/traveler-curation";
+import type { GuestRosterEntry } from "@/lib/ai/traveler-mix";
 import { researchForTurn } from "@/lib/browse/research";
 import { alignEventCityDates, syncMultiCity } from "@/lib/ai/multi-city";
 import { currentDate } from "@/lib/ai/current-date";
@@ -26,7 +28,7 @@ export type TripChatMessage = {
   cards?: ChatCard[];
 };
 
-export type ChatCard = { ref: string; kind: "flight" | "stay" | "food" | "activity"; title: string; sub: string; tag?: string; price?: string; thumb?: string };
+export type ChatCard = { ref: string; kind: "flight" | "stay" | "food" | "activity" | "dates"; options?: import("@/lib/brain/dates").TripDateCard["options"]; title: string; sub: string; tag?: string; price?: string; thumb?: string };
 
 export type TripChatItem = { id: string; kind: string; name: string; detail?: string };
 
@@ -101,6 +103,9 @@ How to converse:
 - placeSearch: when they ask for places to eat, drink, see or do (a restaurant tonight, a museum tomorrow, coffee near me now, vegan-friendly restaurants). query is what to look for, including any dietary need. when is now, tonight, tomorrow, or trip when no timing is given. nearMe true only when they say near me or nearby. Otherwise null. The search runs right after your reply and the results are shown with it, so do not promise to look later or keep an eye out.
 - When the traveler wants to attend an event in one city of a multi-city trip, arrange that city's stay around the event. If it is not the first city, start the trip earlier by the total nights in the preceding cities. Keep each city's stated nights.
 - Saved preferences such as dietary needs stay in known and apply to later searches.
+- photoOffer: when true, after answering, add one short, light sentence offering that the captain can add photos of the travelers so each gets an illustrated profile picture. The photo buttons appear under your reply, so do not explain steps, do not list travelers, and never bring it up again.
+- travelerCuration: only present for the captain when engagement allows it. If present, answer the captain first, then you may ask ONE light conversational question about that topic. Never use a form or a list, never interrupt an urgent request, and never repeat a skipped question. If travelerCuration is null, do not raise questions about travelers' names or personal details.
+- When comparing or recommending trip dates, use trip.dateOptions and, when present, trip.bestDateSaving. This saving is per person and comes from real search results. Never infer a saving when it is null.
 - Group: known.groupProfile holds who is traveling, key people and their occasions, individual interests and the group's backstory. Use it when choosing recommendations and writing placeSearch queries, including each person's interests and activities, shared interests, restaurant styles, dining and activity budgets, activity vibe, pace, must-dos and dealbreakers, while respecting what the traveler asks for right now (a quick coffee near me stays a coffee search). Put a birthday dinner on the birthday, suggest romantic or private plans for honeymooners, and a night out for a bachelor, when relevant. Never invent people or occasions, and never re-ask something already known about the group. If the traveler volunteers new details about the people, remember them. Keep surprises discreet.
 - addToPlan: only when they ask to add or schedule something. date is YYYY-MM-DD inside or next to the trip. Never schedule over anchor events.
 - dateOptions: true when they ask to see other, different or more dates, or earlier or later dates, without saying to change the trip dates. Otherwise false.
@@ -108,6 +113,7 @@ How to converse:
 - pickDates: when they choose one of the date options already shown (for example "let's do December 27 to January 3"), that pair as YYYY-MM-DD. Otherwise null.
 - removeRequest: when they ask to remove or exclude things: names of specific options, kinds such as hostels, layovers or stops (noLayovers), or a price cap like nothing over $500 (maxPrice, per person for flights). Otherwise null.
 - chips: 0 to 3 short replies the traveler might tap next, about what was just discussed. Never questions from you.
+- When groupConsensus is provided, cite real vote counts and consensus picks when recommending or comparing options. Never invent votes.
 - No long em dashes.`;
 
 export async function runTripChatTurn(input: {
@@ -120,6 +126,10 @@ export async function runTripChatTurn(input: {
   plan: unknown[];
   canRefresh: boolean;
   booked?: { flight: boolean; stay: boolean };
+  groupConsensus?: Record<string, unknown> | null;
+  crew?: GuestRosterEntry[];
+  /** One-time light offer to add traveler photos for illustrated avatars. */
+  photoOffer?: boolean;
 }) {
   const messages: TripChatMessage[] = [...input.history, { role: "user", content: input.message, author: input.author }];
   const recent = messages.slice(-30);
@@ -192,9 +202,14 @@ export async function runTripChatTurn(input: {
         ...(sharedLinks?.length ? { sharedLinks } : {}),
         ...(webResearch?.length ? { webResearch: webResearch.map(({ topic, facts }) => ({ topic, facts })) } : {}),
         canRefresh: input.canRefresh,
-        today: new Date().toISOString().slice(0, 10),
+        travelerCuration: input.canRefresh
+          ? travelerCuration(prior, messages, { captain: true, inTrip: true, roster: input.crew })
+          : null,
+        ...(input.photoOffer ? { photoOffer: true } : {}),
+        today: currentDate(),
         items: input.items,
         plan: input.plan,
+        ...(input.groupConsensus ? { groupConsensus: input.groupConsensus } : {}),
       }),
       tier: "structured",
       models: modelsForRole("voice"),

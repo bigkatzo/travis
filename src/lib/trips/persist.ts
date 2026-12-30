@@ -2,6 +2,7 @@
  * Postgres trip create / list / load for Wave 1 guest-captain wiring.
  */
 import { desc, eq, inArray } from "drizzle-orm";
+import { savedFlightSearchStatus } from "@/lib/trips/flight-search-status";
 import type { TravisDb, TravisTx } from "@/db";
 import { schema } from "@/db";
 import { generateShareCode, shareCodeMatchKey } from "@/lib/share-code";
@@ -14,6 +15,8 @@ import {
   type TripPlanSnapshot,
 } from "@/lib/trips/explore-persist";
 import type { GuestRosterEntry, TravelerMix } from "@/lib/ai/traveler-mix";
+import { mapMetadataCrew } from "@/lib/trips/crew";
+import { syncCrewMembers } from "@/lib/trips/crew-persist";
 import {
   rosterSeatLabel,
   rosterSeatPartySize,
@@ -159,17 +162,29 @@ export async function createTripWithCaptain(
   };
   if (input.planSnapshot) {
     metadata.plan = input.planSnapshot.plan;
+    if (input.planSnapshot.plan.dates.system) metadata.tripDateState = input.planSnapshot.plan.dates.system;
     metadata.dateMatrix = input.planSnapshot.dateMatrix;
     metadata.advocacyHighlights = input.planSnapshot.advocacyHighlights;
     metadata.perPerson = input.planSnapshot.recommendations.perPerson;
+    const flightSearchStatus = savedFlightSearchStatus(input.planSnapshot);
+    if (flightSearchStatus) metadata.flightSearchStatus = flightSearchStatus;
   }
   metadata.travelerCount = travelers;
   const rosterFromMeta = Array.isArray(metadata.guestRoster)
     ? (metadata.guestRoster as GuestRosterEntry[])
     : [];
-  const guestRoster = input.guestRoster?.length
+  const suppliedRoster = input.guestRoster?.length
     ? input.guestRoster
     : rosterFromMeta;
+  const hasIntake = Boolean(
+    (metadata.intakeProfile && typeof metadata.intakeProfile === "object") ||
+    (metadata.tripBrief && typeof metadata.tripBrief === "object"),
+  );
+  const guestRoster = hasIntake
+    ? mapMetadataCrew(metadata, { partySize: travelers, captainName: displayName, existing: suppliedRoster })
+    : suppliedRoster;
+  metadata.crewProfiles = hasIntake;
+
   const travelerMix =
     input.travelerMix ||
     (metadata.travelerMix as TravelerMix | undefined) ||
@@ -227,7 +242,12 @@ export async function createTripWithCaptain(
 
     // Persist mapped roster as open guest seats for Netflix-style claim on /t/<slug>.
     // Columns are additive; if the migration is not applied yet, insert without them.
-    if (guestRoster.length) {
+    if (hasIntake) {
+      metadata.guestRoster = await tx.transaction(async (nested) =>
+        syncCrewMembers(nested, trip.id, guestRoster),
+      );
+      await tx.update(schema.trips).set({ metadata }).where(eq(schema.trips.id, trip.id));
+    } else if (guestRoster.length) {
       const rosterRows = guestRoster.map((g) => ({
         tripId: trip.id,
         userId: null as string | null,
@@ -284,7 +304,7 @@ export async function createTripWithCaptain(
         .returning();
     }
 
-    return { trip, member, exploreItems: insertedExplore };
+    return { trip: hasIntake ? { ...trip, metadata } : trip, member, exploreItems: insertedExplore };
   });
 }
 
@@ -368,16 +388,21 @@ export async function listTripsForActor(
   return trips
     .filter((trip) => trip.status !== "archived")
     .map((trip) => {
+    const meta = (trip.metadata || {}) as Record<string, unknown>;
+    const hidden = new Set(
+      meta.crewProfiles && (roleByTrip.get(trip.id) || "captain") !== "captain" && Array.isArray(meta.guestRoster)
+        ? (meta.guestRoster as GuestRosterEntry[]).filter((g) => g.surprise && g.memberId).map((g) => g.memberId)
+        : [],
+    );
     const tripMembers = members
       .filter((m) => m.tripId === trip.id)
       .map((m, i) => ({
-        id: m.id,
-        displayName: m.displayName,
+        id: hidden.has(m.id) ? "hidden-member-" + (i + 1) : m.id,
+        displayName: hidden.has(m.id) ? "Traveler" : m.displayName,
         role: m.role,
-        avatarUrl: m.avatarUrl,
+        avatarUrl: hidden.has(m.id) ? null : m.avatarUrl,
         color: MEMBER_COLORS[i % MEMBER_COLORS.length]!,
       }));
-    const meta = (trip.metadata || {}) as Record<string, unknown>;
     return {
       id: trip.id,
       slug: trip.slug,
@@ -436,7 +461,7 @@ export async function loadTripExploreBySlug(
       avatarUrl: m.avatarUrl,
       userId: m.userId,
     })),
-    exploreItems: exploreItems.map((item) => ({
+    exploreItems: exploreItems.filter((item) => item.provider !== "date_proposal").map((item) => ({
       id: item.id,
       category: item.category,
       provider: item.provider,

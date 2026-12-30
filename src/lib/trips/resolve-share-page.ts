@@ -10,6 +10,8 @@ import { findActorMembership, resolveActorFrom } from "@/lib/trips/membership";
 import { resolveShareLink } from "@/lib/trips/resolve-share";
 import { plannedTravelerCount } from "@/lib/media/trip-cover";
 import { findTripByShareCode } from "@/lib/trips/share-lookup";
+import { publicCrewHint } from "@/lib/trips/crew";
+import type { GuestRosterEntry } from "@/lib/ai/traveler-mix";
 
 export type ResolvedTripView = {
   id: string;
@@ -38,7 +40,12 @@ export type ResolvedTripView = {
     displayName: string;
     travelerType?: string | null;
     partnerLabel?: string | null;
+    hint?: string | null;
+    placeholder?: boolean;
+    shortLabel?: string;
+    avatarUrl?: string | null;
   }>;
+  crewProfiles?: boolean;
   viewer: { memberId: string; displayName: string; role: string } | null;
   suggestedName: string;
   signedIn: boolean;
@@ -85,17 +92,37 @@ export async function loadResolvedTripView(
     1,
   );
 
+  const managed = meta.crewProfiles === true;
+  const roster: GuestRosterEntry[] = managed && Array.isArray(meta.guestRoster)
+    ? meta.guestRoster as GuestRosterEntry[]
+    : [];
+  const profileFor = (id: string) => roster.find((g) => g.memberId === id);
+  const order = (id: string) => {
+    const i = roster.findIndex((g) => g.memberId === id);
+    return i < 0 ? roster.length : i;
+  };
   const openSeats = members
     .filter((m) => m.role === "guest" && !m.claimedAt && !m.userId)
-    .map((m) => ({
-      id: m.id,
-      displayName: m.displayName,
-      travelerType:
-        "travelerType" in m
-          ? ((m as { travelerType?: string | null }).travelerType ?? null)
-          : null,
-      partnerLabel: null as string | null,
-    }));
+    .filter((m) => !profileFor(m.id)?.surprise)
+    .sort((a, b) => order(a.id) - order(b.id))
+    .map((m) => {
+      const g = profileFor(m.id);
+      return {
+        id: m.id,
+        displayName: m.displayName,
+        travelerType:
+          "travelerType" in m
+            ? ((m as { travelerType?: string | null }).travelerType ?? null)
+            : null,
+        partnerLabel: null as string | null,
+        avatarUrl: m.avatarUrl ?? null,
+        ...(managed ? {
+          hint: publicCrewHint(g),
+          placeholder: Boolean(g?.placeholder),
+          ...(g?.shortLabel ? { shortLabel: g.shortLabel } : {}),
+        } : {}),
+      };
+    });
 
   return {
     id: trip.id,
@@ -108,14 +135,15 @@ export async function loadResolvedTripView(
     status: trip.status,
     travelerCount,
     coverImageUrl: typeof meta.coverImageUrl === "string" ? meta.coverImageUrl : null,
+    crewProfiles: managed,
     members: members.map((m, i) => ({
-      id: m.id,
-      displayName: m.displayName,
+      id: profileFor(m.id)?.surprise ? "hidden-member-" + (i + 1) : m.id,
+      displayName: profileFor(m.id)?.surprise ? "Traveler" : m.displayName,
       role: m.role,
-      avatarUrl: m.avatarUrl,
+      avatarUrl: profileFor(m.id)?.surprise ? null : m.avatarUrl,
       color: MEMBER_COLORS[i % MEMBER_COLORS.length]!,
       travelerType:
-        "travelerType" in m
+        !profileFor(m.id)?.surprise && "travelerType" in m
           ? ((m as { travelerType?: string | null }).travelerType ?? null)
           : null,
       claimed: Boolean(m.claimedAt || (m.userId && m.role !== "guest")),

@@ -13,6 +13,7 @@ import {
 import { findTripMembership, isUuid, resolveTripBySlugOrId } from "@/lib/trips/access";
 import { ensureGuestOwnerUser } from "@/lib/trips/persist";
 import { isUniqueViolation } from "@/lib/webhooks/verify";
+import { isPlaceholderGuestName, type GuestRosterEntry } from "@/lib/ai/traveler-mix";
 
 type Trip = typeof schema.trips.$inferSelect;
 type Member = typeof schema.tripMembers.$inferSelect;
@@ -64,6 +65,113 @@ export async function joinTripBySlug(
 
   const userId = input.userId || null;
   const existingGuest = verifyGuestIdentity(input.rawGuestCookie);
+
+  if ((trip.metadata as Record<string, unknown> | null)?.crewProfiles === true) {
+    try {
+      return await db.transaction(async (tx): Promise<JoinTripResult> => {
+        const [locked] = await tx.select().from(schema.trips)
+          .where(eq(schema.trips.id, trip.id)).for("update");
+        if (!locked) return { ok: false, status: 404, error: "Trip not found" };
+        const meta = { ...((locked.metadata || {}) as Record<string, unknown>) };
+        const roster = Array.isArray(meta.guestRoster) ? meta.guestRoster as GuestRosterEntry[] : [];
+
+        for (const id of [userId, existingGuest?.guestId]) {
+          if (!id) continue;
+          const existing = await findTripMembership(tx, trip.id, id);
+          if (existing) return { ok: true, trip: locked, member: existing, alreadyJoined: true, cookieValue: null };
+        }
+        const legacy = verifyGuestSession(input.rawGuestCookie);
+        if (!userId && legacy && legacy.tripId === trip.id && isUuid(legacy.memberId)) {
+          const [seat] = await tx.select().from(schema.tripMembers)
+            .where(and(eq(schema.tripMembers.tripId, trip.id), eq(schema.tripMembers.id, legacy.memberId))).limit(1);
+          if (seat && !seat.userId && guestTokenMatches(legacy.token, seat.guestTokenHash)) {
+            return { ok: true, trip: locked, member: seat, alreadyJoined: true, cookieValue: null };
+          }
+        }
+
+        const members = await tx.select().from(schema.tripMembers)
+          .where(eq(schema.tripMembers.tripId, trip.id));
+        const open = members.filter((m) => m.role === "guest" && !m.userId && !m.claimedAt);
+        let seat: Member | undefined;
+        if (input.memberId) {
+          const requested = members.find((m) => m.id === input.memberId);
+          if (!requested || requested.role === "captain") {
+            return { ok: false, status: 404, error: "Roster seat not found" };
+          }
+          if (!open.includes(requested)) {
+            return { ok: false, status: 409, error: "That profile is already claimed" };
+          }
+          seat = requested;
+        } else {
+          // "I'm someone else": match the entered name, then use an unnamed profile if one remains.
+          const key = displayName.toLocaleLowerCase();
+          seat = open.find((m) => {
+            const g = roster.find((r) => r.memberId === m.id);
+            return !g?.placeholder && m.displayName.trim().toLocaleLowerCase() === key;
+          }) || open.find((m) => roster.some((r) => r.memberId === m.id && r.placeholder));
+        }
+
+        const entry = seat ? roster.find((r) => r.memberId === seat!.id) : undefined;
+        const placeholder = Boolean(entry?.placeholder || (seat && isPlaceholderGuestName(seat.displayName)));
+        let chosenName = displayName;
+        if (seat && entry && !placeholder) chosenName = seat.displayName;
+        else if (seat && !chosenName) chosenName = seat.displayName;
+        if (placeholder && input.memberId && (!displayName || isPlaceholderGuestName(displayName))) {
+          return { ok: false, status: 400, error: "Enter your name to continue" };
+        }
+
+        const guest = userId ? null : resolveGuestIdentity(input.rawGuestCookie, chosenName);
+        const actorId = userId ?? guest!.identity.guestId;
+        const cookieValue = guest?.cookieValue ?? null;
+        if (guest) await ensureGuestOwnerUser(tx, actorId, chosenName);
+
+        let member: Member | undefined;
+        if (seat) {
+          [member] = await tx.update(schema.tripMembers)
+            .set({ userId: actorId, displayName: chosenName, claimedAt: new Date(), role: "member" })
+            .where(and(
+              eq(schema.tripMembers.id, seat.id),
+              eq(schema.tripMembers.tripId, trip.id),
+              isNull(schema.tripMembers.userId),
+              isNull(schema.tripMembers.claimedAt),
+            ))
+            .returning();
+          if (!member) throw new Error("That profile is already claimed");
+        } else {
+          [member] = await tx.insert(schema.tripMembers).values({
+            tripId: trip.id,
+            userId: actorId,
+            displayName: chosenName,
+            role: "member",
+            partySize: 1,
+            claimedAt: new Date(),
+          }).returning();
+        }
+        if (!member) throw new Error("Could not join this trip");
+        const joined = member;
+        if (seat) {
+          meta.guestRoster = roster.map((g) => {
+            if (g.memberId !== seat!.id) return g;
+            const next: GuestRosterEntry = { ...g, claimStatus: "claimed" };
+            if (placeholder) {
+              next.name = joined.displayName;
+              delete next.placeholder;
+              delete next.shortLabel;
+            }
+            return next;
+          });
+          await tx.update(schema.trips).set({ metadata: meta }).where(eq(schema.trips.id, trip.id));
+        }
+        return { ok: true, trip: { ...locked, metadata: meta }, member: joined, alreadyJoined: false, cookieValue };
+      });
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      const id = userId || existingGuest?.guestId;
+      const existing = id ? await findTripMembership(db, trip.id, id) : null;
+      if (existing) return { ok: true, trip, member: existing, alreadyJoined: true, cookieValue: null };
+      return { ok: false, status: 409, error: "Already a member of this trip" };
+    }
+  }
 
   // Claim an open roster seat by id (Captain-mapped guest).
   if (input.memberId && isUuid(input.memberId)) {

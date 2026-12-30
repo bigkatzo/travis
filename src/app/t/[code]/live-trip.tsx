@@ -20,14 +20,20 @@ function formatRange(start: string | null, end: string | null) {
 }
 
 /** Server-resolved Postgres trip: join prompt for visitors, workspace for members. */
-export function LiveTrip({ trip, tab }: { trip: ResolvedTripView; tab?: string | null }) {
+export function LiveTrip(props: { trip: ResolvedTripView; tab?: string | null }) {
+  return <LiveTripContent key={props.trip.id} {...props} />;
+}
+
+function LiveTripContent({ trip, tab }: { trip: ResolvedTripView; tab?: string | null }) {
   const [memberId, setMemberId] = useState<string | null>(trip.viewer?.memberId ?? null);
   const [name, setName] = useState(trip.suggestedName);
   const [selectedSeat, setSelectedSeat] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stage, setStage] = useState<"splash" | "picker" | "name">("splash");
   const openSeats = trip.openSeats || [];
-  const useProfilePicker = openSeats.length > 0;
+  const managed = Boolean(trip.crewProfiles);
+  const useProfilePicker = managed ? false : openSeats.length > 0;
 
   if (memberId) {
     const canEdit = trip.viewer?.role === "captain";
@@ -71,6 +77,17 @@ export function LiveTrip({ trip, tab }: { trip: ResolvedTripView; tab?: string |
 
   async function join(e: FormEvent) {
     e.preventDefault();
+    if (managed) {
+      if (stage === "splash") {
+        setError(null);
+        setStage(openSeats.length ? "picker" : "name");
+        return;
+      }
+      const displayName = name.trim();
+      if (!displayName) return;
+      await joinWithPayload(selectedSeat ? { memberId: selectedSeat, displayName } : { displayName });
+      return;
+    }
     if (useProfilePicker && selectedSeat) {
       await joinWithPayload({ memberId: selectedSeat, displayName: name.trim() || undefined });
       return;
@@ -130,10 +147,15 @@ export function LiveTrip({ trip, tab }: { trip: ResolvedTripView; tab?: string |
                   <span
                     key={m.id}
                     title={m.displayName}
-                    className="grid h-8 w-8 place-items-center rounded-full border-2 border-white/35 text-[11px] font-bold"
+                    className="grid h-8 w-8 place-items-center overflow-hidden rounded-full border-2 border-white/35 text-[11px] font-bold"
                     style={{ background: m.color }}
                   >
-                    {m.displayName.slice(0, 1).toUpperCase()}
+                    {m.avatarUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={m.avatarUrl} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      m.displayName.slice(0, 1).toUpperCase()
+                    )}
                   </span>
                 ))}
               </div>
@@ -144,7 +166,86 @@ export function LiveTrip({ trip, tab }: { trip: ResolvedTripView; tab?: string |
           ) : null}
 
           <form className="mt-6" onSubmit={(e) => void join(e)}>
-            {useProfilePicker ? (
+            {managed ? (
+              stage === "picker" ? (
+                <>
+                  <p className="text-sm font-semibold text-white/85">Who are you?</p>
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    {openSeats.map((seat) => (
+                      <button
+                        key={seat.id}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setError(null);
+                          if (seat.placeholder) {
+                            setSelectedSeat(seat.id);
+                            setName(trip.suggestedName);
+                            setStage("name");
+                          } else {
+                            setSelectedSeat(seat.id);
+                            void joinWithPayload({ memberId: seat.id });
+                          }
+                        }}
+                        className="flex flex-col items-center gap-2 rounded-2xl border border-white/20 bg-black/25 px-3 py-4 text-center transition hover:bg-black/35 active:scale-[0.98] disabled:opacity-50"
+                      >
+                        <span className="grid h-12 w-12 place-items-center overflow-hidden rounded-full bg-white/15 text-base font-bold">
+                          {seat.avatarUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={seat.avatarUrl} alt="" className="h-full w-full object-cover" />
+                          ) : seat.placeholder && seat.shortLabel ? seat.shortLabel : seat.displayName.slice(0, 1).toUpperCase()}
+                        </span>
+                        <span className="text-sm font-semibold leading-tight">{seat.displayName}</span>
+                        {seat.hint ? <span className="text-[11px] font-medium text-white/60">{seat.hint}</span> : null}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setSelectedSeat(null);
+                      setName(trip.suggestedName);
+                      setError(null);
+                      setStage("name");
+                    }}
+                    className="mt-3 h-11 w-full rounded-full border border-white/25 text-sm font-semibold text-white transition hover:bg-white/10 disabled:opacity-50"
+                  >
+                    I&apos;m someone else
+                  </button>
+                </>
+              ) : stage === "name" ? (
+                <>
+                  <label htmlFor="join-name" className="block text-sm font-semibold text-white/85">Your name</label>
+                  <input
+                    id="join-name"
+                    className="mt-2 h-12 w-full rounded-2xl border border-white/25 bg-black/30 px-4 text-base font-semibold text-white outline-none placeholder:text-white/45 focus:border-[#19C76B]"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="How friends see you"
+                    autoComplete="nickname"
+                    maxLength={48}
+                    disabled={busy}
+                    required
+                    autoFocus
+                  />
+                  {openSeats.length ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setSelectedSeat(null);
+                        setError(null);
+                        setStage("picker");
+                      }}
+                      className="mt-2 text-sm font-medium text-white/75 underline-offset-2 hover:underline"
+                    >
+                      Back
+                    </button>
+                  ) : null}
+                </>
+              ) : null
+            ) : useProfilePicker ? (
               <>
                 <p className="text-sm font-semibold text-white/85">Who are you?</p>
                 <div className="mt-3 grid grid-cols-2 gap-2">
@@ -211,16 +312,18 @@ export function LiveTrip({ trip, tab }: { trip: ResolvedTripView; tab?: string |
                 {error}
               </p>
             ) : null}
-            <button
+            {(!managed || stage !== "picker") ? <button
               type="submit"
               disabled={
                 busy ||
-                (useProfilePicker ? !selectedSeat : !name.trim())
+                (managed
+                  ? stage === "name" && !name.trim()
+                  : useProfilePicker ? !selectedSeat : !name.trim())
               }
               className="mt-3 h-12 w-full rounded-full bg-[#19C76B] text-[15px] font-bold text-[#071A12] transition hover:brightness-105 active:scale-[0.985] disabled:opacity-50"
             >
               {busy ? "Joining…" : "Join trip"}
-            </button>
+            </button> : null}
           </form>
           {!trip.signedIn ? (
             <p className="mt-4 text-center text-sm text-white/70">

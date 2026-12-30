@@ -39,4 +39,47 @@ FLAGS: ready=false; aha=false; guide=false; focus=-`;
 FLAGS: ready=false; aha=true; guide=false; focus=-`;
     expect(isWeakOrTruncatedVoice(parseDelimitedVoice(aha), aha)).toBe(false);
   });
+
+  it("strips markdown code fences and bold labels safely", () => {
+    const fenced = [
+      "\x60\x60\x60text",
+      "**REPLY:** Madrid in May is unbeatable. Where are you flying from?",
+      "**CHIP1:** Mexico City",
+      "**FLAGS:** ready=false; aha=false; guide=false; focus=Chamberi; group=false",
+      "\x60\x60\x60",
+    ].join("\n");
+    const parsed = parseDelimitedVoice(fenced);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.reply).toBe("Madrid in May is unbeatable. Where are you flying from?");
+    expect(parsed!.suggestions).toEqual(["Mexico City"]);
+    expect(parsed!.areaFocus).toBe("Chamberi");
+    expect(isWeakOrTruncatedVoice(parsed, fenced)).toBe(false);
+  });
+
+  it("salvages JSON output and clean plain-text replies without FLAGS", () => {
+    const jsonRaw = JSON.stringify({
+      reply: "Seven friends for a Madrid wedding sounds epic. Where are you all flying from?",
+      suggestions: ["Mexico City", "New York"],
+      ready: false,
+      aha: false,
+    });
+    const parsedJson = parseDelimitedVoice(jsonRaw);
+    expect(parsedJson).not.toBeNull();
+    expect(parsedJson!.reply).toContain("Where are you all flying from?");
+    expect(parsedJson!.suggestions).toEqual(["Mexico City", "New York"]);
+    expect(isWeakOrTruncatedVoice(parsedJson, jsonRaw)).toBe(false);
+
+    const plainRaw = "Seven friends in Madrid for a wedding sounds awesome. Who is coming along?";
+    const parsedPlain = parseDelimitedVoice(plainRaw);
+    expect(parsedPlain).not.toBeNull();
+    expect(parsedPlain!.reply).toBe(plainRaw);
+    expect(isWeakOrTruncatedVoice(parsedPlain, plainRaw)).toBe(false);
+  });
+
+  it("returns null on empty or truncated garbage", () => {
+    expect(parseDelimitedVoice("")).toBeNull();
+    expect(parseDelimitedVoice("{broken json")).toBeNull();
+    const truncated = "REPLY: Madrid in May is";
+    expect(isWeakOrTruncatedVoice(parseDelimitedVoice(truncated), truncated)).toBe(true);
+  });
 });

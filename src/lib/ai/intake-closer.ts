@@ -1041,15 +1041,7 @@ export function looksLikeMicroLogisticsQuestion(text: string): boolean {
 }
 
 /** Rewrite third-person Travis talk into first person. */
-export function enforceFirstPersonVoice(text: string): string {
-  return text
-    .replace(/\bTravis will\b/gi, "I'll")
-    .replace(/\bTravis can\b/gi, "I can")
-    .replace(/\bTravis is going to\b/gi, "I'm going to")
-    .replace(/\bTravis is\b/gi, "I'm")
-    .replace(/\bLet Travis\b/gi, "Let me")
-    .replace(/\bAsk Travis\b/gi, "Ask me");
-}
+export { enforceFirstPersonVoice } from "@/lib/ai/humanize-reply";
 
 /**
  * Local-heuristic closer only (when no LLM voice reply exists).

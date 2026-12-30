@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { GuestRosterEntry, TravelerType } from "@/lib/ai/traveler-mix";
 import { computeTravelerMix, rosterSeatLabel } from "@/lib/ai/traveler-mix";
+import { crewMixCounts } from "@/lib/trips/crew";
 
 type Props = {
   value: GuestRosterEntry[];
@@ -32,11 +33,7 @@ function emptyGuest(): GuestRosterEntry {
 export function GuestRosterEditor({ value, onChange, compact }: Props) {
   const [draft, setDraft] = useState<GuestRosterEntry>(emptyGuest);
 
-  const mix = computeTravelerMix({
-    couples: value.filter((g) => g.travelerType === "couple").length,
-    solos: value.filter((g) => g.travelerType === "solo").length,
-    shared: value.filter((g) => g.travelerType === "shared").length,
-  });
+  const mix = computeTravelerMix(crewMixCounts(value));
 
   function addGuest() {
     const name = draft.name.trim();

@@ -1,0 +1,510 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 40%);
+}
+.modal {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 24px 24px 0 0;
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: var(--shadow-float);
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.title {
+  font-family: var(--font-display), var(--font-body), sans-serif;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--foreground);
+}
+.close {
+  padding: 4px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+.label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--foreground);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.input, .control {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  border: 1px solid var(--input);
+  border-radius: 12px;
+  background-color: var(--card);
+  color: var(--foreground);
+  font-size: 14px;
+  outline: none;
+}
+.input, .control {
+  padding: 8px 12px;
+}
+.input::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+.input:focus, .control:focus, .originBox:focus-within {
+  border-color: var(--foreground);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 35%, transparent);
+}
+.modal button:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+.modal button:not(:disabled) {
+  cursor: pointer;
+}
+.dateButton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  font-weight: 600;
+}
+.dateText {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.dateButton:disabled {
+  color: var(--muted-foreground);
+  cursor: default;
+}
+.chevron {
+  color: var(--muted-foreground);
+  transition: transform 0.15s;
+}
+.expanded {
+  transform: rotate(180deg);
+}
+.calendar {
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+}
+.calendarHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.iconButton {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 20px;
+  line-height: 1;
+}
+.iconButton:hover:not(:disabled) {
+  background: var(--muted);
+}
+.iconButton:disabled {
+  opacity: 0.3;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px 0;
+  text-align: center;
+}
+.weekday {
+  padding: 3px 0 6px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+}
+.calendar .day {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 36px;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+}
+.calendar .inWindow {
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+.calendar .priced {
+  background: color-mix(in srgb, var(--heat) 22%, var(--card));
+}
+.calendar .day:hover:not(:disabled) {
+  background: var(--muted);
+}
+.calendar .inRange {
+  border-radius: 0;
+  background: color-mix(in srgb, #19c76b 25%, var(--card));
+}
+.calendar .endpoint {
+  background: var(--foreground);
+  color: var(--background);
+  font-weight: 700;
+}
+.calendar .day:disabled {
+  color: var(--muted-foreground);
+  opacity: 0.38;
+}
+.eventDot {
+  position: absolute;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #8b5cf6;
+}
+.calendarFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.done {
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 600;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.originBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 6px;
+  border: 1px solid var(--input);
+  border-radius: 12px;
+  background: var(--card);
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 3px 4px 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 600;
+}
+.chipName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chipDetail {
+  color: var(--muted-foreground);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.remove {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--foreground);
+}
+.remove:hover {
+  background: color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+.modal .originInput {
+  flex: 1 1 100px;
+  width: auto;
+  min-width: 90px;
+  height: 30px;
+  padding: 3px 6px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 14px;
+}
+.crewRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.crewName {
+  flex: 1 1 105px;
+  width: auto;
+}
+.crewChips {
+  margin-bottom: 8px;
+}
+.partner {
+  margin-top: 7px;
+}
+.segmented {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 42px;
+  padding: 3px;
+  border: 1px solid var(--input);
+  border-radius: 12px;
+  background: var(--muted);
+}
+.segment {
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 600;
+}
+.segment:hover {
+  background: var(--card);
+}
+.segment[aria-pressed="true"] {
+  background: var(--foreground);
+  color: var(--background);
+}
+.add {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--foreground);
+  color: var(--background);
+}
+.add:disabled {
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.smallAdd {
+  flex-basis: 30px;
+  width: 30px;
+  height: 30px;
+  margin-left: auto;
+  border-radius: 8px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px;
+}
+.stepper .iconButton {
+  background: var(--muted);
+}
+.count {
+  min-width: 2ch;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+}
+.selectWrap {
+  position: relative;
+}
+.select {
+  appearance: none;
+  padding-right: 34px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.select option {
+  background: var(--card);
+  color: var(--foreground);
+}
+.selectIcon {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--muted-foreground);
+}
+.error {
+  margin-top: 12px;
+  color: var(--destructive);
+  font-size: 13px;
+}
+.loading {
+  padding: 32px 0;
+  text-align: center;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 20px;
+}
+.save {
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--travis-green);
+  color: #062018;
+  font-size: 14px;
+  font-weight: 700;
+}
+.save:enabled:hover {
+  filter: brightness(0.96);
+}
+.save:disabled, .archive:disabled {
+  opacity: 0.5;
+}
+.archive {
+  align-self: center;
+  padding: 5px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--destructive);
+  font-size: 12px;
+  font-weight: 500;
+}
+.archive:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (min-width: 640px) {
+  .overlay { align-items: center; }
+  .modal { border-radius: 24px; }
+}
+@media (max-width: 370px) {
+  .modal { padding: 16px; }
+  .segment { padding: 5px 6px; }
+  .segmented { flex: 1; justify-content: space-between; }
+}
+
+.photoBlock {
+  margin: 0 0 10px;
+}
+.photoChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.photoChip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 60px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+}
+.photoChip:disabled {
+  cursor: default;
+}
+.photoFace {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  overflow: hidden;
+  border-radius: 50%;
+  border: 1.5px dashed color-mix(in srgb, var(--foreground) 28%, transparent);
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  color: var(--muted-foreground);
+}
+.photoFace img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.photoChip:hover .photoFace {
+  border-color: color-mix(in srgb, var(--foreground) 55%, transparent);
+}
+.photoBusy {
+  animation: crewPhotoPulse 1.1s ease-in-out infinite;
+}
+@keyframes crewPhotoPulse {
+  50% { opacity: 0.45; }
+}
+.photoName {
+  max-width: 60px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+}
+.photoNote {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #c13515;
+}

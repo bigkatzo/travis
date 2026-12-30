@@ -35,7 +35,7 @@ function calendarStorageKey() {
  */
 import { WEDDING_EVENTS, TRIP_DAYS, EXPLORE_ACTIVITIES, RECOMMENDATIONS } from "/plan/data.js";
 
-export const CAL_STORAGE_KEY = calendarStorageKey();
+export let CAL_STORAGE_KEY = calendarStorageKey();
 /** Default compact day-grid window (inclusive hour labels). */
 export const HOUR_START = 8;
 export const HOUR_END = 23;
@@ -60,11 +60,24 @@ export function emptyCalendarStore() {
   return { version: 1, entries: [], customActivities: [], extraDates: [], seedMarks: [] };
 }
 
+function currentCalendarStorageKey() {
+  try {
+    if (typeof window !== "undefined" && window.__TRAVIS_ACTIVE_TRIP_ID) {
+      const id = String(window.__TRAVIS_ACTIVE_TRIP_ID);
+      const aliases = ["rafa-maia-madrid-2027", "trip_demo_madrid", "madrid-2027", "mad-9k4x7p2q", "madr27"];
+      const tid = aliases.includes(id) || aliases.includes(id.toLowerCase()) ? "rafa-maia-madrid-2027" : id;
+      CAL_STORAGE_KEY = "travis_trip_" + tid + "_calendar_v1";
+    }
+  } catch {}
+  return CAL_STORAGE_KEY;
+}
+
 export function loadCalendarStore() {
   try {
+    currentCalendarStorageKey();
     let text = localStorage.getItem(CAL_STORAGE_KEY);
-    // Migrate pre-#48 unscoped calendar once into the trip-scoped key.
-    if (text == null) {
+    // Migrate pre-#48 unscoped calendar once, only into the Madrid demo it belonged to.
+    if (text == null && CAL_STORAGE_KEY === "travis_trip_rafa-maia-madrid-2027_calendar_v1") {
       const legacy = localStorage.getItem("travis_calendar_v1");
       if (legacy != null) {
         try { localStorage.setItem(CAL_STORAGE_KEY, legacy); } catch {}
@@ -93,6 +106,7 @@ export function loadCalendarStore() {
 
 export function saveCalendarStore(store) {
   try {
+    currentCalendarStorageKey();
     localStorage.setItem(
       CAL_STORAGE_KEY,
       JSON.stringify({

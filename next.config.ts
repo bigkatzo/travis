@@ -3,6 +3,10 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
+  // Style references for traveler avatars are read from disk inside the function.
+  outputFileTracingIncludes: {
+    "/api/trips/[slug]/crew/[memberId]/photo": ["./public/plan/avatars/**"],
+  },
   partialPrefetching: true,
   turbopack: {
     rules: {

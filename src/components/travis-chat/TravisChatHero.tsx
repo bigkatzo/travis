@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Travis } from "@/components/travis/Travis";
 import type { TravisExpression } from "@/lib/types";
+import { pickTripStarters, starterWeight, TRIP_STARTERS, type TripStarter } from "@/lib/create-trip/starter-chips";
 import { TravisChatComposer } from "./TravisChatComposer";
 
 type StarterChip = {
@@ -25,17 +26,11 @@ type Props = {
 };
 
 /** Fun, varied destination prompts for the Start Trip hero. */
-export const DEST_PLACEHOLDERS = [
-  "Madrid in May for 7 friends...",
-  "Two weeks in Madagascar with the crew...",
-  "Romantic long weekend in Paris...",
-  "Ski week in Aspen for 6...",
-  "Island hopping in Greece this July...",
-  "Tokyo food & ramen tour for 4...",
-  "Weekend escape in Tulum for 8...",
-  "Road trip along the Amalfi Coast...",
-  "New Year's Eve in Rio with the group...",
-] as const;
+export const DEST_PLACEHOLDERS: readonly string[] = TRIP_STARTERS.filter(
+  (chip) => !chip.months,
+)
+  .concat(TRIP_STARTERS.filter((chip) => chip.months))
+  .map((chip) => chip.label + "...");
 
 const ROTATE_MS = 3200;
 const DEST_PLACEHOLDER_SESSION_KEY = "travis.destPlaceholderStart";
@@ -57,7 +52,7 @@ function writeStartIndex(index: number) {
   try {
     sessionStorage.setItem(DEST_PLACEHOLDER_SESSION_KEY, String(index));
   } catch {
-    /* private mode / unavailable — rotation still works without persistence */
+    /* private mode / unavailable; rotation still works without persistence */
   }
 }
 
@@ -94,8 +89,37 @@ export function TravisChatHero({
   const [visible, setVisible] = useState(true);
   const isEmpty = value.trim().length === 0;
   const shouldRotate = !placeholder && isEmpty;
+  const pool = starters === TRIP_STARTERS ? TRIP_STARTERS : null;
+  const [selectionStore] = useState(() => {
+    let current: { chips: TripStarter[]; placeholders: string[] } | null = null;
+    return {
+      subscribe: () => () => {},
+      get: () => {
+        if (!current && pool) {
+          const now = new Date();
+          current = {
+            chips: pickTripStarters(3, now, pool),
+            placeholders: pool
+              .filter((chip) => starterWeight(chip, now) > 0)
+              .map((chip) => chip.label + "..."),
+          };
+        }
+        return current;
+      },
+    };
+  });
+  const selection = useSyncExternalStore(
+    selectionStore.subscribe,
+    selectionStore.get,
+    () => null,
+  );
+  const picked = selection?.chips ?? null;
+  const placeholders = selection?.placeholders ?? DEST_PLACEHOLDERS;
+  const renderedStarters: readonly StarterChip[] =
+    pool ? picked ?? pool.slice(0, 3) : starters;
+  const pendingStarters = pool !== null && picked === null;
   const livePlaceholder =
-    placeholder ?? DEST_PLACEHOLDERS[rotatingIndex % DEST_PLACEHOLDERS.length];
+    placeholder ?? placeholders[rotatingIndex % placeholders.length];
 
   useEffect(() => {
     // Defer past the first paint so SSR/hydration stay on index 0, then seed
@@ -116,13 +140,13 @@ export function TravisChatHero({
     const tick = window.setInterval(() => {
       if (cancelled) return;
       if (reduceMotion) {
-        setRotatingIndex((i) => (i + 1) % DEST_PLACEHOLDERS.length);
+        setRotatingIndex((i) => (i + 1) % placeholders.length);
         return;
       }
       setVisible(false);
       fadeTimer = window.setTimeout(() => {
         if (cancelled) return;
-        setRotatingIndex((i) => (i + 1) % DEST_PLACEHOLDERS.length);
+        setRotatingIndex((i) => (i + 1) % placeholders.length);
         setVisible(true);
       }, 180);
     }, ROTATE_MS);
@@ -131,7 +155,7 @@ export function TravisChatHero({
       window.clearInterval(tick);
       if (fadeTimer) window.clearTimeout(fadeTimer);
     };
-  }, [seeded, shouldRotate, reduceMotion]);
+  }, [seeded, shouldRotate, reduceMotion, placeholders.length]);
 
   const travisFloat = reduceMotion
     ? undefined
@@ -174,7 +198,7 @@ export function TravisChatHero({
       <div className="mt-8 w-full">
         {/*
           Keep a fixed placeholder string length class via min-height on composer;
-          only the placeholder text opacity crossfades — no layout shift.
+          only the placeholder text opacity crossfades, with no layout shift.
         */}
         <div
           className={
@@ -196,11 +220,15 @@ export function TravisChatHero({
         </div>
 
         {starters.length > 0 ? (
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            {starters.map((chip) => (
+          <div
+            className={`mt-4 flex flex-wrap justify-center gap-2${pendingStarters ? " invisible" : ""}`}
+            aria-hidden={pendingStarters || undefined}
+          >
+            {renderedStarters.map((chip) => (
               <button
                 key={chip.label}
                 type="button"
+                disabled={pendingStarters}
                 onClick={() => onChange(chip.prompt)}
                 className="rounded-full border border-[var(--border)] bg-[var(--card)] px-3.5 py-2 text-[13px] font-semibold text-[var(--foreground)] transition hover:border-[color-mix(in_srgb,var(--travis-green)_40%,var(--border))] hover:bg-[color-mix(in_srgb,var(--travis-green)_8%,var(--card))] active:scale-[0.98]"
               >

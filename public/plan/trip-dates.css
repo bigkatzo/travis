@@ -1,0 +1,28 @@
+.date-chip.date-chip-cheapest { background: color-mix(in srgb, #19C76B 14%, var(--card)); border-color: color-mix(in srgb, #19C76B 55%, var(--border, transparent)); color: var(--text); }
+.date-chip.active.date-chip-cheapest { box-shadow: inset 0 0 0 2px #19C76B; }
+.date-chip.date-chip-action { background: transparent; color: var(--muted); }
+.xcal-day.xcal-heat-day { border-radius: 10px; }
+.xcal-day.xcal-window { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.xcal-day.xcal-priced { background: color-mix(in srgb, var(--xcal-heat) 38%, var(--card)); color: var(--text); }
+.xcal-day.xcal-stay-day { background-image: linear-gradient(color-mix(in srgb, var(--text) 10%, transparent), color-mix(in srgb, var(--text) 10%, transparent)); }
+.xcal-day.xcal-selected { box-shadow: inset 0 0 0 2px var(--text); font-weight: 800; }
+.xcal-day.xcal-heat-day:disabled { background: transparent; color: color-mix(in srgb, var(--muted) 40%, transparent); opacity: .65; cursor: default; }
+.xcal-dots { position: absolute; bottom: 3px; left: 0; right: 0; display: flex; justify-content: center; gap: 3px; pointer-events: none; }
+.xcal-dot { display: inline-block; width: 4px; height: 4px; border-radius: 50%; flex: none; }
+.xcal-dot-anchor { background: var(--text); }
+.xcal-dot-event { background: #8B5CF6; }
+.xcal-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 10px; font-size: 11px; color: var(--muted); }
+.xcal-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.chat-date-card { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; width: 100%; }
+#dateProposals { display: grid; gap: 8px; margin: 12px 0; }
+.date-proposal { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px; border: 1px solid var(--line, var(--glass-border)); border-radius: 14px; background: var(--card); }
+.date-proposal > div:first-child { display: grid; gap: 3px; }
+.date-proposal > div:first-child span { color: var(--muted); font-size: 12px; }
+.date-proposal-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#dateProposals [aria-pressed='true'] { border-color: #19C76B; background: color-mix(in srgb, #19C76B 14%, var(--card)); }.date-chip.date-chip-preview { border: 1px dashed color-mix(in srgb, var(--text) 55%, transparent); background: color-mix(in srgb, var(--text) 6%, var(--card)); color: var(--text); }
+.date-chip.date-chip-pending { opacity: .7; cursor: progress; }
+.date-chip.date-chip-locked { display: inline-flex; align-items: center; gap: 6px; cursor: default; }
+.date-lock { display: inline-flex; opacity: .75; }
+.toast.date-undo-toast { opacity: 1; pointer-events: auto; transform: translateX(-50%); z-index: 3000; }
+.date-undo-toast button { border: 0; background: transparent; color: inherit; font: inherit; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; padding: 0; cursor: pointer; }
+.xcal-day.xcal-preview-day { outline: 1px solid color-mix(in srgb, var(--text) 30%, transparent); outline-offset: -1px; }

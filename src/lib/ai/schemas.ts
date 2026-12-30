@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import type { TripDateState } from "@/lib/brain/dates";
 
 export const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const Iata = z.string().regex(/^[A-Z]{3}$/);
@@ -18,6 +19,16 @@ export const ResolvedPlaceSchema = z.object({
       iataCode: Iata,
       type: z.enum(["city", "airport"]),
       airportCodes: z.array(Iata),
+      /** Set when the place itself has no airport and a nearby commercial airport is used. */
+      nearby: z
+        .object({
+          airportName: z.string(),
+          cityName: z.string(),
+          countryCode: z.string(),
+          distanceKm: z.number(),
+          alternatives: z.array(Iata).default([]),
+        })
+        .optional(),
     })
     .nullable(),
   nuitee: z
@@ -134,6 +145,7 @@ export const TripQueryPlanSchema = z.object({
   locale: z.string().default("en"),
   currency: CurrencyCode.default("USD"),
   origin: ResolvedPlaceSchema,
+  origins: z.array(z.string()).optional().catch(undefined),
   destination: ResolvedPlaceSchema,
   dates: z.object({
     anchorDepart: IsoDate,
@@ -141,6 +153,7 @@ export const TripQueryPlanSchema = z.object({
     flexibilityDays: z.number().int().min(0).max(3).default(0),
     allowShorterOrLongerStay: z.boolean().default(false),
     matrix: z.array(DatePairSchema).min(1).max(5),
+    system: z.custom<TripDateState>((v) => Boolean(v && typeof v === "object" && (v as TripDateState).version === 1)).optional(),
   }),
   party: z.object({
     travelers: z.number().int().min(1).max(30),
