@@ -1590,8 +1590,8 @@ export function extractProfilePatchFromText(
   }
 
   if (/\bwedding\b/i.test(lower)) patch.purpose = "wedding";
-  else if (/bachelor|boys trip/i.test(lower)) patch.purpose = "boys_trip";
-  else if (/bachelorette|girls trip|hen\b/i.test(lower)) {
+  else if (/\bbachelor(?:s|'s)?\b|\bboys'? trip\b/i.test(lower)) patch.purpose = "boys_trip";
+  else if (/\bbachelorette\b|\bgirls'? trip\b|\bhen (?:do|party|night|weekend)\b/i.test(lower)) {
     patch.purpose = "girls_trip";
   } else if (/\b(?:with my (?:girlfriend|gf|boyfriend|bf|partner|wife|husband|fianc[eé]e?)|my gf\b|with my gf\b)\b/i.test(lower)) {
     patch.purpose = "romantic_getaway";
@@ -1602,8 +1602,8 @@ export function extractProfilePatchFromText(
   else if (/family/i.test(lower)) patch.purpose = "family_trip";
   else if (/solo reset|solo trip/i.test(lower)) patch.purpose = "solo_reset";
 
-  if (/nightlife|party|clubs|beach clubs/i.test(lower)) patch.vibe = "nightlife";
-  else if (/food|wine|culinary|ramen|food-forward|food-led/i.test(lower)) {
+  if (/\b(?:nightlife|party|clubs|beach clubs)\b/i.test(lower)) patch.vibe = "nightlife";
+  else if (/\b(?:food|wine|culinary|ramen)\b/i.test(lower)) {
     patch.vibe = "food_and_wine";
   } else if (
     /quiet villa|villa week|chill|relax|slow wellness|cenotes?\s+pace|quiet ryokan/i.test(
@@ -1617,7 +1617,7 @@ export function extractProfilePatchFromText(
     patch.vibe = "luxury_minimalist";
   } else if (/museum|culture|design|temples|walkable culture/i.test(lower)) {
     patch.vibe = "culture_and_design";
-  } else if (/hike|adventure|nature|ski|powder/i.test(lower)) {
+  } else if (/\b(?:hik(?:e|es|ing)|adventure|nature|ski(?:ing)?|powder)\b/i.test(lower)) {
     patch.vibe = "nature_adventure";
   } else if (/social evenings|livelier nights|walkable nights/i.test(lower)) {
     patch.vibe = "nightlife";
@@ -2101,12 +2101,6 @@ function takeThree(chips: string[]): string[] {
         arr.findIndex((x) => x.toLowerCase() === c.toLowerCase()) === i,
     )
     .slice(0, 3);
-  while (cleaned.length < 3) {
-    const fillers = ["Open to ideas", "Not sure yet", "Tell me more"];
-    const next = fillers[cleaned.length];
-    if (next && !cleaned.includes(next)) cleaned.push(next);
-    else break;
-  }
   return cleaned.slice(0, 3);
 }
 
@@ -3210,6 +3204,9 @@ async function runParallelIntakeRoles(
   // Kick shaping as early as possible once a destination is known, in
   // parallel with extract + voice, so Area Guide turns finish in ~3-6s.
   const localEarly = extractProfilePatchFromText(last, prior);
+  // Keyword guesses never set the occasion or vibe; the model reads those from context.
+  delete localEarly.purpose;
+  delete localEarly.vibe;
   const earlyDest =
     prior.destination ||
     prior.destinations[0] ||
@@ -3530,12 +3527,9 @@ async function runParallelIntakeRoles(
     tripBrief: closed.tripBrief,
     suggestions: skipGuide
       ? closed.suggestions.filter((s) => !isBadSuggestionChip(s))
-      : sanitizeSuggestionChips(
-          voice?.suggestions?.length
-            ? voice.suggestions
-            : closerSuggestionChips(false, profile),
-          profile,
-        ).filter((s) => !isBuildSuggestionChip(s)),
+      : sanitizeSuggestionChips(voice?.suggestions || [], profile).filter(
+          (s) => !isBuildSuggestionChip(s),
+        ),
     areaGuide: guided.areaGuide,
     meta: {
       usedLlm: true,

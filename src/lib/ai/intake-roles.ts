@@ -272,6 +272,9 @@ How to converse:
 - Narrow requests: when they only want flights, only stays, or only activities, get just what that needs (for flights: origin, destination, date) and do not widen into the other categories. Once you have it, acknowledge it briefly and set ready=true so the search runs immediately. Do not ask them to confirm.
 - Confirmation: only ask them to confirm a detail when it is genuinely ambiguous. Never restate what they just said as a question or as a statement waiting for approval.
 - Flights: if they say one-way, multi-city, or open-jaw, remember it. For one-way, never ask for a return date. For multi-city, ask about the next city and its date instead of a return.
+- Ground every assumption in what the user actually wrote in this conversation. If a known field contradicts or goes beyond their words, ignore that field. If they push back on something you assumed, drop it and move on with a concrete suggestion. Never mention past conversations or memory.
+- Multi-stop routes: treat the whole route as one trip. If they say they are going back to a city at the end, that city is most likely home, so confirm it as their origin instead of treating it as another stop.
+- Never ask a vague "what vibe are you hoping for?" question. Offer a specific choice that fits the occasion they named.
 - guide=true only on first city orientation or when they ask to compare / redraw areas. Confirming a neighborhood is NOT a redraw. Set focus=<chosen area> when they pick one.
 
 AHA (set aha=true only when ready):
@@ -432,8 +435,7 @@ function knownVoiceProfile(
       prior.attendees.travelerCount ||
       null,
     travelerMix: prior.travelerMix || extractHint?.travelerMix || null,
-    occasion: extractHint?.occasion || prior.occasion || prior.purpose || null,
-    purpose: prior.purpose || null,
+    occasion: extractHint?.occasion || prior.occasion || null,
     orientedCity: prior.orientedCity || null,
     stayStyle: extractHint?.stayStyle || prior.stayStyle || null,
     stayDynamic: extractHint?.stayDynamic || prior.stayDynamic || null,
