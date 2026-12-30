@@ -126,6 +126,7 @@ export function stripSkippedCategoryAsks(
   if (!skipped.length || !reply) return reply;
   const sentences = reply.match(/[^.!?]+[.!?]*\s*/g) || [reply];
   const kept = sentences.filter((sentence) => {
+    if (skipped.includes("activities") && /\b(?:activities|things to do|experiences)\b/i.test(sentence)) return false;
     if (!sentence.includes("?")) return true;
     if (skipped.includes("stays") && STAY_ASK.test(sentence)) return false;
     if (skipped.includes("activities") && ACTIVITY_ASK.test(sentence)) return false;

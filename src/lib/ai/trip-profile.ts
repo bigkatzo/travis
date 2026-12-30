@@ -748,11 +748,21 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
     currencyForDestination(destination) ||
     "USD"
   ).toUpperCase();
+  const dayLabel = (iso: string) => {
+    const d = new Date(`${iso}T00:00:00Z`);
+    return Number.isNaN(d.getTime())
+      ? iso
+      : d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+  };
+  const oneWay = profile.flightType === "one_way";
   const datesLabel =
-    profile.dates.start && profile.dates.end
+    oneWay && profile.dates.start
+      ? dayLabel(profile.dates.start)
+      : profile.dates.start && profile.dates.end
       ? `${profile.dates.start} → ${profile.dates.end}`
-      : profile.dates.label ||
-        (profile.flightType === "one_way" && profile.dates.start ? profile.dates.start : "") ||
+      : profile.dates.start
+        ? dayLabel(profile.dates.start)
+        : profile.dates.label ||
         (profile.dates.nights ? `${profile.dates.nights} nights` : "Dates TBD");
   const flexibilityLabel = flexLabel(profile.dates.flexibility);
   const vibePurpose =
@@ -783,9 +793,14 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
       : profile.budget?.tier
         ? `${String(profile.budget.tier)} · ${currency}`
         : currency;
+  const skipStays = Boolean(profile.skippedCategories?.includes("stays"));
   const title =
     profile.title ||
-    (preferredArea
+    (oneWay && skipStays
+      ? `${origin.split(",")[0]!.trim()} to ${destination.split(",")[0]!.trim()} flight`
+      : skipStays
+      ? `${destination.split(",")[0]!.trim()} Trip`
+      : preferredArea
       ? `${preferredArea} · ${destination.split(",")[0]!.trim()} Trip`
       : `${destination.split(",")[0]!.trim()} Trip`);
   const activities = profile.activities.slice(0, 8);
@@ -861,7 +876,7 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
 
   return {
     title,
-    route: `${originLabel} → ${destination}`,
+    route: `${originLabel} → ${destination}${oneWay ? " · one way" : ""}`,
     datesLabel,
     flexibilityLabel,
     travelersLabel,
@@ -925,6 +940,8 @@ export function tripBriefToSearchMessage(brief: TripBrief): string {
       : undefined);
   if (startDate && endDate) {
     bits.push(`${startDate} to ${endDate}`);
+  } else if (startDate && brief.profile.dates.label) {
+    bits.push(brief.profile.dates.label);
   } else if (brief.datesLabel && brief.datesLabel !== "Dates TBD") {
     bits.push(brief.datesLabel);
   }

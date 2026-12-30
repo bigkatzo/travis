@@ -130,6 +130,11 @@ export function sanitizeLiveIntakeProfile(
   )) {
     mentionedDays.add(Number(match[1]));
   }
+  for (const match of userDates.matchAll(
+    /\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/gi,
+  )) {
+    mentionedDays.add(Number(match[1]));
+  }
   for (const match of userDates.matchAll(/\b(\d{1,2})(?:st|nd|rd|th)\b/gi)) {
     mentionedDays.add(Number(match[1]));
   }
@@ -626,6 +631,27 @@ export function parseNaturalMonthDayRange(
     end: guarded.end,
     label: `${monthLabel} ${guarded.start.slice(0, 4)}`,
   };
+}
+
+/** A single explicit day: "March 18", "18th of March", "18 March 2027". */
+export function parseNaturalSingleDay(text: string, today: string): string | null {
+  const months =
+    "january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec";
+  const a = text.match(new RegExp("\\b(" + months + ")\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s*(20\\d{2}))?\\b", "i"));
+  const b = a ? null : text.match(new RegExp("\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(" + months + ")(?:,?\\s*(20\\d{2}))?\\b", "i"));
+  const monthKey = (a?.[1] || b?.[2] || "").toLowerCase();
+  const day = Number(a?.[2] || b?.[1]);
+  const monthIndex = MONTH_TO_INDEX[monthKey];
+  if (monthIndex == null || !(day >= 1 && day <= 31)) return null;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const explicitYear = a?.[3] || b?.[3];
+  let year = Number(explicitYear || today.slice(0, 4));
+  let iso = `${year}-${pad(monthIndex + 1)}-${pad(day)}`;
+  if (!explicitYear && iso < today) {
+    year += 1;
+    iso = `${year}-${pad(monthIndex + 1)}-${pad(day)}`;
+  }
+  return iso;
 }
 
 /** Coerce recommendation values to clean strings (never "[object Object]"). */
@@ -2595,7 +2621,14 @@ function applyHardClose(input: {
       messages: input.request.messages,
       voiceAha: true,
     });
+  const offeredNow =
+    assistantOffersBuild(said) &&
+    !/\btake the lead\b/i.test(input.last) &&
+    !userDeclinesBuild(input.last) &&
+    Boolean(p.destination || p.destinations[0]) &&
+    Boolean(p.dates.start || p.dates.label || p.dates.nights);
   const readyToBuild =
+    offeredNow ||
     ahaNow ||
     forceClose ||
     voiceConfirms ||
@@ -2675,7 +2708,9 @@ function applyHardClose(input: {
 
   // Keep the LLM's own closing reply when present. Never force slang overwrite.
   const llmReply = input.assistantMessage?.trim();
-  let honestCloser = llmReply || "";
+  let honestCloser = (llmReply || "")
+    .replace(/[^.!?]*\b(?:want me to|shall i|should i|ready to)\b[^.!?]*\?\s*$/i, "")
+    .trim() || llmReply || "";
   // Closing means areaGuide is null: never claim we're dropping a neighborhood guide.
   honestCloser = enforceFirstPersonVoice(honestCloser)
     .replace(
@@ -2806,6 +2841,18 @@ async function finalizeLlmTurn(input: {
         label: localPatch.dates.label || patch.dates?.label,
       },
     };
+  }
+  if (!(patch.dates?.start && patch.dates?.end)) {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const userTexts = request.messages.filter((m) => m.role === "user").map((m) => m.content);
+    const hasRange = userTexts.some((t) => parseNaturalMonthDayRange(t, todayIso));
+    const latestDated = [...userTexts].reverse().find((t) =>
+      /\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b/i.test(t),
+    );
+    const single = hasRange || !latestDated ? null : parseNaturalSingleDay(latestDated, todayIso);
+    if (single) {
+      patch = { ...patch, dates: { ...(patch.dates || {}), start: single } };
+    }
   }
   // Prefer a year-qualified local month label over a bare LLM "February".
   if (
@@ -3564,7 +3611,7 @@ function applyConversationState(
   let assistantMessage = response.assistantMessage;
   let suggestions = response.suggestions || [];
   let areaGuide = response.areaGuide;
-  if (skipped.length && !response.readyToBuild) {
+  if (skipped.length) {
     assistantMessage = stripSkippedCategoryAsks(assistantMessage, skipped);
     suggestions = suggestions.filter((c) => !chipMentionsSkipped(c, skipped));
   }

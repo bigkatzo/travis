@@ -40,8 +40,14 @@ export function TripBriefApprovalCard({
   showNameField = false,
   hideActions = false,
 }: Props) {
-  const activities =
-    brief.activities.length > 0 ? brief.activities.join(", ") : "";
+  const skipped = brief.profile?.skippedCategories || [];
+  const noStays = skipped.includes("stays");
+  const noActivities = skipped.includes("activities");
+  const noFlights = skipped.includes("flights");
+  const NR = "Not relevant";
+  const activities = noActivities
+    ? NR
+    : brief.activities.length > 0 ? brief.activities.join(", ") : "";
 
   return (
     <div className="space-y-4">
@@ -55,7 +61,7 @@ export function TripBriefApprovalCard({
           </h2>
         </div>
         <div>
-          <Row label="Route" value={brief.route} />
+          <Row label="Route" value={noFlights ? `${brief.destination} · flights not relevant` : brief.route} />
           <Row
             label="Dates"
             value={[brief.datesLabel, brief.flexibilityLabel]
@@ -63,9 +69,9 @@ export function TripBriefApprovalCard({
               .join(" · ")}
           />
           <Row label="Travelers" value={brief.travelersLabel} />
-          <Row label="Rooms" value={brief.roomsLabel} />
-          <Row label="Vibe" value={brief.vibePurpose} />
-          <Row label="Stay" value={brief.stayStyle} />
+          <Row label="Rooms" value={noStays ? NR : brief.roomsLabel} />
+          <Row label="Vibe" value={noActivities && brief.vibePurpose === "Vibe TBD" ? NR : brief.vibePurpose} />
+          <Row label="Stay" value={noStays ? NR : brief.stayStyle} />
           <Row label="Budget" value={brief.budgetCurrency} />
           {activities ? (
             <Row label="Activities" value={activities} />

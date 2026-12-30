@@ -129,6 +129,15 @@ export default function CreateTripPage() {
     forceApproval?: boolean;
   } | null>(null);
 
+  /** Signed-in accounts without a name still go straight to building. */
+  function accountName(): string {
+    const named = pickCaptainName({ sessionName: session?.user?.name });
+    if (named || !session?.user) return named;
+    const local = String(session.user.email || "").split("@")[0]!.split(/[._+\-\d]/)[0] || "";
+    const fromEmail = local ? local[0]!.toUpperCase() + local.slice(1) : "";
+    return pickCaptainName({ sessionName: fromEmail }) || "Host";
+  }
+
   function sessionNamePrefill(): string {
     return pickCaptainName({ sessionName: session?.user?.name });
   }
@@ -137,7 +146,7 @@ export default function CreateTripPage() {
   function resolveCaptainName(fallback?: string | null): string {
     return pickCaptainName({
       captainName: captainName || fallback,
-      sessionName: session?.user?.name,
+      sessionName: accountName(),
     });
   }
 
@@ -154,7 +163,7 @@ export default function CreateTripPage() {
     const decision = decideCreateGate({
       isAuthenticated,
       captainName: nameOverride || captainName,
-      sessionName: session?.user?.name,
+      sessionName: accountName(),
     });
 
     if (decision.action === "need_name") {
@@ -724,7 +733,7 @@ export default function CreateTripPage() {
         resumeAction: draft.resumeAction,
         hasBrief: Boolean(draft.brief),
         captainName: draft.captainName || captainName,
-        sessionName: session?.user?.name,
+        sessionName: accountName(),
       });
 
       if (auto.create && draft.brief) {
