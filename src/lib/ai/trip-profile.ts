@@ -235,6 +235,10 @@ export type TripProfile = {
   skippedCategories?: Array<"flights" | "stays" | "activities">;
   /** Travis offered to build / move forward; the next confirmation closes intake. */
   buildOffered?: boolean;
+  /** Flight shape: round trip (default), one-way, multi-city, or open-jaw. */
+  flightType?: "round_trip" | "one_way" | "multi_city" | "open_jaw";
+  /** Legs for multi-city / open-jaw trips, in travel order. */
+  flightLegs?: Array<{ origin?: string; destination?: string; date?: string }>;
   orientedCity?: string;
   /**
    * Neighborhood / area the user confirmed (Ipanema, Laureles, Downtown Aspen).
@@ -913,6 +917,16 @@ export function tripBriefToSearchMessage(brief: TripBrief): string {
     bits.push(brief.datesLabel);
   }
   if (brief.nights) bits.push(`${brief.nights} nights`);
+  if (brief.profile.flightType && brief.profile.flightType !== "round_trip") {
+    bits.push(`flight type: ${brief.profile.flightType.replace(/_/g, " ")}`);
+  }
+  if (brief.profile.flightLegs && brief.profile.flightLegs.length >= 2) {
+    bits.push(
+      `legs: ${brief.profile.flightLegs
+        .map((l) => `${l.origin || "?"} to ${l.destination || "?"}${l.date ? ` on ${l.date}` : ""}`)
+        .join("; ")}`,
+    );
+  }
   if (brief.flexibilityDays > 0) {
     bits.push(`give or take ${brief.flexibilityDays} day${brief.flexibilityDays > 1 ? "s" : ""}`);
   }

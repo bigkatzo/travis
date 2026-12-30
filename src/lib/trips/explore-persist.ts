@@ -153,6 +153,8 @@ function flightUiShape(
     retArr: clockFromIso(retLast?.arrivingAt),
     retDur: formatIsoDuration(ret?.duration),
     weddingClash: false,
+    oneWay: offer.slices.length < 2,
+    sliceCount: offer.slices.length,
     fareNote: buckets.includes("best_refundable_value")
       ? "Free cancel friendly"
       : buckets.includes("cheapest")

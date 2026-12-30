@@ -139,6 +139,26 @@ export async function POST(req: Request) {
       }
     }
 
+    // Flight shape from intake (one-way, multi-city, open-jaw) travels in the search message.
+    {
+      const flightPlan = plan as typeof plan & {
+        flightType?: string;
+        flightLegs?: Array<{ origin?: string; destination?: string; date?: string }>;
+      };
+      const typeMatch = message.match(/flight type: (one way|multi city|open jaw|round trip)/i);
+      if (typeMatch) flightPlan.flightType = typeMatch[1]!.toLowerCase().replace(/ /g, "_");
+      const legsMatch = message.match(/legs: ([^\n]+)/i);
+      if (legsMatch) {
+        flightPlan.flightLegs = legsMatch[1]!
+          .split(";")
+          .map((part) => {
+            const m = part.trim().match(/^(.+?) to (.+?)(?: on (\d{4}-\d{2}-\d{2}))?$/i);
+            return m ? { origin: m[1]!.trim(), destination: m[2]!.trim(), ...(m[3] ? { date: m[3] } : {}) } : null;
+          })
+          .filter((l): l is { origin: string; destination: string; date?: string } => Boolean(l));
+      }
+    }
+
     // Auth already required above; browse is safe to enable.
     const result = await runSearchOrchestrator(plan, {
       hideTestInventory:

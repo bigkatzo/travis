@@ -2407,6 +2407,21 @@ let stayMarkers = {}, groupMarkers = [], selectedStayId = null, programmaticMove
 let previewIds = [], suppressCardScroll = false, regroupTimer = null;
 const CITY_BOUNDS = [[40.404, -3.724], [40.453, -3.676]];
 const CITY_CENTER = [40.4245, -3.7005];
+
+/** Live trips: center on this trip's own stays or destination, never the Madrid demo center. */
+function liveMapCenter() {
+  if (!live.enabled) return null;
+  const pts = (STAYS || []).filter(s => s && s.lat != null && s.lng != null);
+  if (pts.length) {
+    const lat = pts.reduce((a, s) => a + Number(s.lat), 0) / pts.length;
+    const lng = pts.reduce((a, s) => a + Number(s.lng), 0) / pts.length;
+    return [lat, lng];
+  }
+  const c = LIVE_EXPLORE?.trip?.metadata?.plan?.tripCenter;
+  if (c && c.latitude != null && c.longitude != null) return [Number(c.latitude), Number(c.longitude)];
+  return null;
+}
+
 const defaultZoom = () => 14;
 function loadScript(src) {
   return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
@@ -2535,7 +2550,7 @@ function fitSelectedAreas(animate) {
   if (!tripMap) return;
   const opt = { padding: [28, 28], animate: !!animate && !reducedMotion };
   fitProgrammatic(() => {
-    if (!state.areas.length) { tripMap.setView(CITY_CENTER, defaultZoom(), { animate: opt.animate }); return; }
+    if (!state.areas.length) { const livePts = live.enabled ? (STAYS || []).filter(s => s && s.lat != null && s.lng != null).map(s => [s.lat, s.lng]) : []; if (livePts.length >= 2) { tripMap.fitBounds(livePts, { ...opt, maxZoom: 15 }); return; } tripMap.setView(liveMapCenter() || (live.enabled ? [20, 0] : CITY_CENTER), live.enabled && !liveMapCenter() ? 2 : defaultZoom(), { animate: opt.animate }); return; }
     const pts = STAYS.filter(s => stayInSelectedAreas(s) && s.lat != null).map(s => [s.lat, s.lng]);
     if (pts.length >= 2) tripMap.fitBounds(pts, { ...opt, maxZoom: 16 });
     else if (pts.length === 1) tripMap.setView(pts[0], 16, { animate: opt.animate });
@@ -2834,8 +2849,8 @@ function renderMap() {
     });
     L.control.zoom({ position: "topright" }).addTo(tripMap);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(tripMap);
-    tripMap.setView(CITY_CENTER, defaultZoom());
-    L.marker([VENUE.lat, VENUE.lng], { icon: plainIcon(L, "venue", "★", 30), zIndexOffset: 900, title: VENUE.name })
+    tripMap.setView(liveMapCenter() || (live.enabled ? [20, 0] : CITY_CENTER), live.enabled && !liveMapCenter() ? 2 : defaultZoom());
+    if (!live.enabled) L.marker([VENUE.lat, VENUE.lng], { icon: plainIcon(L, "venue", "★", 30), zIndexOffset: 900, title: VENUE.name })
       .bindPopup('<div class="mp-title">' + esc(VENUE.name) + '</div><div class="mp-sub">Group meetup</div>', { maxWidth: 200 }).addTo(tripMap);
     tripMap.on("click", () => closePreview());
     tripMap.on("moveend zoomend", onMapMoved);
@@ -3851,7 +3866,7 @@ function activeFlightRoute() {
     const dest = plan?.destination?.duffel?.iataCode || "";
     return { origin: origin || "Origin", dest: dest || "Dest" };
   }
-  return { origin: "TLV", dest: "MAD" };
+  return { origin: "Origin", dest: "Dest" };
 }
 function primeLiveTripSplashFromBoot() {
   if (!isBootingLiveTrip()) return;
@@ -8184,8 +8199,8 @@ function renderFlights() {
     : "";
 
   const livePlan = LIVE_EXPLORE?.trip?.metadata?.plan;
-  const ORIGIN = (live.enabled && livePlan?.origin?.duffel?.iataCode) || "TLV";
-  const DEST = (live.enabled && livePlan?.destination?.duffel?.iataCode) || "MAD";
+  const ORIGIN = (live.enabled && livePlan?.origin?.duffel?.iataCode) || (live.enabled ? "" : "TLV");
+  const DEST = (live.enabled && livePlan?.destination?.duffel?.iataCode) || (live.enabled ? "" : "MAD");
   const leg = (label, dir, from, dep, to, arr, dur, stops, hub) => `
     <div class="f-leg ${dir}">
       <div class="f-leg-label"><span class="f-leg-ico" aria-hidden="true">${dir === "back" ? "←" : "→"}</span>${label}</div>
@@ -8227,7 +8242,7 @@ function renderFlights() {
 
         <div class="f-legs">
           ${leg("Outbound", "out", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub)}
-          ${leg("Return", "back", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub)}
+          ${f.oneWay || (!f.retDep && live.enabled) ? "" : leg("Return", "back", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub)}
         </div>
 
         <div class="f-price-desk" aria-hidden="true">

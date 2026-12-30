@@ -67,7 +67,7 @@ export function AreaGuideCard({
   const pins = useMemo(() => guide.areas.slice(0, 4), [guide.areas]);
 
   return (
-    <div className="w-full overflow-hidden rounded-[22px] border border-[color-mix(in_srgb,#073B30_12%,transparent)] bg-[#F6F5EF] text-[#073B30] shadow-[var(--shadow-soft)] dark:border-[color-mix(in_srgb,#F6F5EF_12%,transparent)] dark:bg-[#171921] dark:text-[#F6F5EF]">
+    <div className="flex max-h-[min(70dvh,560px)] w-full flex-col overflow-y-auto overscroll-contain rounded-[22px] border border-[color-mix(in_srgb,#073B30_12%,transparent)] bg-[#F6F5EF] text-[#073B30] shadow-[var(--shadow-soft)] dark:border-[color-mix(in_srgb,#F6F5EF_12%,transparent)] dark:bg-[#171921] dark:text-[#F6F5EF]">
       <div className="relative aspect-[2/1] w-full overflow-hidden bg-[color-mix(in_srgb,#073B30_8%,#F6F5EF)] dark:bg-[color-mix(in_srgb,#F6F5EF_8%,#171921)]">
         {guide.mapImageUrl && !mapFailed ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -152,7 +152,7 @@ export function AreaGuideCard({
           type="button"
           disabled={disabled}
           onClick={onTakeTheLead}
-          className="flex h-12 w-full items-center justify-center rounded-full bg-[#073B30] text-[15px] font-bold text-[#F6F5EF] transition hover:brightness-110 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#19C76B] dark:text-[#071A12]"
+          className="sticky bottom-0 flex h-12 w-full items-center justify-center rounded-full bg-[#073B30] text-[15px] font-bold text-[#F6F5EF] transition hover:brightness-110 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#19C76B] dark:text-[#071A12]"
         >
           You take the lead
         </button>

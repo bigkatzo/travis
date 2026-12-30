@@ -21,7 +21,7 @@ function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="ios-row">
       <span className="ios-label">{label}</span>
-      <span className="ios-value leading-snug">{value}</span>
+      <span className="ios-value min-w-0 break-words leading-snug">{value}</span>
     </div>
   );
 }

@@ -48,6 +48,7 @@ import {
   nextSkippedCategories,
   stripSkippedCategoryAsks,
 } from "@/lib/ai/intake-categories";
+import { nextFlightIntent } from "@/lib/ai/flight-intent";
 import { humanizeTravisReply } from "@/lib/ai/humanize-reply";
 import {
   buildIntakeChatSystemPrompt,
@@ -3797,10 +3798,13 @@ function applyConversationState(
   else if (response.readyForApproval || assistantOffersBuild(response.assistantMessage)) {
     buildOffered = true;
   }
+  const flight = nextFlightIntent(prior, request.messages);
   const profile: TripProfile = {
     ...response.profile,
     skippedCategories: skipped,
     buildOffered,
+    ...(flight.flightType ? { flightType: flight.flightType } : {}),
+    ...(flight.flightLegs?.length ? { flightLegs: flight.flightLegs } : {}),
   };
   let assistantMessage = response.assistantMessage;
   let suggestions = response.suggestions || [];
@@ -3820,6 +3824,8 @@ function applyConversationState(
       ...response.profilePatch,
       skippedCategories: skipped,
       buildOffered,
+      ...(flight.flightType ? { flightType: flight.flightType } : {}),
+      ...(flight.flightLegs?.length ? { flightLegs: flight.flightLegs } : {}),
     },
   };
 }

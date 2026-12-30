@@ -1069,6 +1069,66 @@ function browseMetaFromResult(
   };
 }
 
+
+/**
+ * Duffel slices for the trip's flight shape.
+ * round trip: out and back. one-way: outbound only.
+ * multi-city / open-jaw: legs from intake when they resolve, otherwise out and back.
+ */
+async function buildFlightSlices(input: {
+  plan: TripQueryPlan;
+  originIata: string;
+  destination: string;
+  depart: string;
+  ret: string;
+}): Promise<Array<{ origin: string; destination: string; departureDate: string }>> {
+  const extra = input.plan as TripQueryPlan & {
+    flightType?: string;
+    flightLegs?: Array<{ origin?: string; destination?: string; date?: string }>;
+  };
+  const type = extra.flightType || "round_trip";
+  const outbound = {
+    origin: input.originIata,
+    destination: input.destination,
+    departureDate: input.depart,
+  };
+  if (type === "one_way") return [outbound];
+  if ((type === "multi_city" || type === "open_jaw") && (extra.flightLegs?.length || 0) >= 2) {
+    const slices: Array<{ origin: string; destination: string; departureDate: string }> = [];
+    let lastDate = input.depart;
+    for (const leg of extra.flightLegs || []) {
+      if (!leg.origin || !leg.destination) continue;
+      const [from, to] = await Promise.all([
+        resolveLocation(leg.origin, "flight_origin"),
+        resolveLocation(leg.destination, "flight_destination"),
+      ]);
+      const fromIata = from.duffel?.iataCode;
+      const toIata = to.duffel?.iataCode;
+      if (!fromIata || !toIata) {
+        slices.length = 0;
+        break;
+      }
+      if (leg.date) lastDate = leg.date;
+      slices.push({ origin: fromIata, destination: toIata, departureDate: leg.date || lastDate });
+    }
+    if (slices.length >= 2) {
+      // Legs without dates after the first use the trip end for the last leg.
+      if (!extra.flightLegs?.[slices.length - 1]?.date && input.ret) {
+        slices[slices.length - 1] = { ...slices[slices.length - 1]!, departureDate: input.ret };
+      }
+      return slices;
+    }
+  }
+  return [
+    outbound,
+    {
+      origin: input.destination,
+      destination: input.originIata,
+      departureDate: input.ret,
+    },
+  ];
+}
+
 export async function runSearchOrchestrator(
   planInput: TripQueryPlan,
   options: {
@@ -1167,18 +1227,13 @@ export async function runSearchOrchestrator(
         let bestDestination: string | null = null;
         for (const destination of destCandidates) {
           const offers = await searchFlights({
-            slices: [
-              {
-                origin: originIata,
-                destination,
-                departureDate: pair.depart,
-              },
-              {
-                origin: destination,
-                destination: originIata,
-                departureDate: pair.return,
-              },
-            ],
+            slices: await buildFlightSlices({
+              plan,
+              originIata,
+              destination,
+              depart: pair.depart,
+              ret: pair.return,
+            }),
             passengers,
             cabinClass: plan.flights.cabinClass,
             maxConnections: plan.flights.maxConnections ?? undefined,

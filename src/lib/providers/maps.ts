@@ -1,3 +1,4 @@
+import { placePhotoProxyUrl } from "@/lib/providers/place-photos";
 /**
  * Google Maps Places / Geocoding + Mapbox geocoding helpers.
  * Server-only: never expose GOOGLE_MAPS_API_KEY or MAPBOX_ACCESS_TOKEN to the browser.
@@ -33,6 +34,8 @@ export type NormalizedPlacePin = {
   rating: number | null;
   types: string[];
   source: "google_places" | "stay" | "geocode";
+  /** Proxied Google Places photo when the place has one. */
+  photo?: string;
 };
 
 export type GeoJSONFeatureCollection = {
@@ -60,6 +63,7 @@ type GooglePlaceRaw = {
   location?: { latitude?: number; longitude?: number } | null;
   rating?: number | null;
   types?: string[] | null;
+  photos?: Array<{ name?: string }> | null;
 };
 
 type GoogleGeocodeResult = {
@@ -88,6 +92,9 @@ export function normalizeGooglePlace(raw: GooglePlaceRaw): NormalizedPlacePin {
     rating: typeof raw.rating === "number" ? raw.rating : null,
     types: raw.types ?? [],
     source: "google_places",
+    ...(raw.photos?.[0]?.name
+      ? { photo: placePhotoProxyUrl(raw.photos[0].name) }
+      : {}),
   };
 }
 
@@ -171,7 +178,7 @@ export async function searchPlaces(input: {
       headers: {
         "X-Goog-Api-Key": apiKey,
         "X-Goog-FieldMask":
-          "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.types",
+          "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.types,places.photos",
       },
       body,
     });
