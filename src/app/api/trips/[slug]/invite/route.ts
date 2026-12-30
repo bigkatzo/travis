@@ -1,4 +1,6 @@
 import { connection, type NextRequest, NextResponse } from "next/server";
+import { normalizeInviteEmail } from "./invite-email";
+
 import { isDatabaseConfigured, requireDb } from "@/db";
 import { renderTripInviteEmail } from "@/lib/email";
 import { sendTravisEmail } from "@/lib/mail";
@@ -13,19 +15,8 @@ import { isMadridDemoCode } from "@/lib/trips/resolve-share";
 
 const HEADERS = { "Cache-Control": "no-store" };
 
-const EMAIL_RE =
-  /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
-
 function json(data: Record<string, unknown>, status = 200) {
   return NextResponse.json(data, { status, headers: HEADERS });
-}
-
-export function normalizeInviteEmail(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  const email = raw.trim().toLowerCase();
-  if (!email || email.length > 254) return null;
-  if (!EMAIL_RE.test(email)) return null;
-  return email;
 }
 
 function formatDateRange(

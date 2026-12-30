@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { PlanWorkspaceEmbed } from "@/components/app/PlanWorkspaceEmbed";
 import { Travis } from "@/components/travis/Travis";
@@ -32,6 +32,22 @@ function LiveTripContent({ trip, tab }: { trip: ResolvedTripView; tab?: string |
   const [error, setError] = useState<string | null>(null);
   const [stage, setStage] = useState<"splash" | "picker" | "name">("splash");
   const openSeats = trip.openSeats || [];
+  // Personal invite link: open with that friend's profile ready.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("for");
+    if (!wanted || memberId) return;
+    const seat = (trip.openSeats || []).find((s) => s.id === wanted);
+    if (!seat) return;
+    setSelectedSeat(seat.id);
+    if (seat.placeholder) {
+      setName(trip.suggestedName);
+      setStage("name");
+    } else {
+      setName(seat.displayName);
+      setStage("picker");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const managed = Boolean(trip.crewProfiles);
   const useProfilePicker = managed ? false : openSeats.length > 0;
 
@@ -187,7 +203,9 @@ function LiveTripContent({ trip, tab }: { trip: ResolvedTripView; tab?: string |
                             void joinWithPayload({ memberId: seat.id });
                           }
                         }}
-                        className="flex flex-col items-center gap-2 rounded-2xl border border-white/20 bg-black/25 px-3 py-4 text-center transition hover:bg-black/35 active:scale-[0.98] disabled:opacity-50"
+                        className={`flex flex-col items-center gap-2 rounded-2xl border px-3 py-4 text-center transition hover:bg-black/35 active:scale-[0.98] disabled:opacity-50 ${
+                          selectedSeat === seat.id ? "border-[#19C76B] bg-black/40" : "border-white/20 bg-black/25"
+                        }`}
                       >
                         <span className="grid h-12 w-12 place-items-center overflow-hidden rounded-full bg-white/15 text-base font-bold">
                           {seat.avatarUrl ? (

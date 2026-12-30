@@ -4,6 +4,7 @@
 import { eq } from "drizzle-orm";
 import { syncEditedTripMetadata } from "@/lib/trips/edit-trip";
 import { savedFlightSearchStatus } from "@/lib/trips/flight-search-status";
+import { sameCityName } from "@/lib/ai/origin-intent";
 import type { TravisDb } from "@/db";
 import { schema } from "@/db";
 import type { TripQueryPlan } from "@/lib/ai/trip-planner";
@@ -99,6 +100,41 @@ export async function updateTripAsCaptain(
     else delete meta.flightSearchStatus;
     if (input.planSnapshot.plan?.party?.travelers) {
       meta.travelerCount = input.planSnapshot.plan.party.travelers;
+    }
+    // Initial build may replace a destination that was mistakenly saved as the departure city.
+    if (meta.briefOnly && !input.origins?.length) {
+      const built = input.planSnapshot.plan;
+      const profile = meta.intakeProfile as { origin?: string; origins?: string[]; destination?: string } | undefined;
+      const builtOrigin = built?.origin?.raw;
+      if (
+        profile?.origin && builtOrigin && built?.destination &&
+        sameCityName(profile.origin, profile.destination || built.destination.raw) &&
+        !sameCityName(profile.origin, builtOrigin)
+      ) {
+        const kept = (profile.origins || []).filter((o) => !sameCityName(o, profile.origin));
+        const origins = builtOrigin === "Flexible departure" ? kept : [...new Set([builtOrigin, ...kept])];
+        const fix = <T extends { origin?: string; origins?: string[] }>(p: T): T => ({
+          ...p,
+          origin: builtOrigin === "Flexible departure" ? undefined : builtOrigin,
+          origins,
+        });
+        meta.intakeProfile = fix(profile);
+        const brief = meta.tripBrief as { origin?: string; route?: string; summary?: string; destination?: string; profile?: typeof profile } | undefined;
+        if (brief) {
+          const oldCity = profile.origin.split(",")[0]!.trim();
+          const newCity = builtOrigin.split(",")[0]!.trim();
+          const dest = String(brief.destination || built.destination.raw).split(",")[0]!.trim();
+          meta.tripBrief = {
+            ...brief,
+            origin: builtOrigin,
+            ...(typeof brief.route === "string" && brief.route.startsWith(oldCity + " → ")
+              ? { route: newCity + brief.route.slice(oldCity.length) } : {}),
+            ...(typeof brief.summary === "string"
+              ? { summary: brief.summary.replace(oldCity + " to " + dest, newCity + " to " + dest) } : {}),
+            ...(brief.profile ? { profile: fix(brief.profile) } : {}),
+          };
+        }
+      }
     }
   }
 

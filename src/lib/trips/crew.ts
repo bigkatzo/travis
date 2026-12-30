@@ -668,6 +668,7 @@ export function redactCrewPayload<T>(value: T, roster: GuestRosterEntry[], isCap
           delete copy.dietary;
           delete copy.phoneNumber;
           delete copy.whatsappPhone;
+          delete (copy as { socials?: string }).socials;
           if (containsSecret(copy.partnerName)) delete copy.partnerName;
           if (containsSecret(copy.roomingGroup)) delete copy.roomingGroup;
           return [copy];

@@ -44,6 +44,8 @@ export type GuestRosterEntry = {
   partnerName?: string;
   notes?: string;
   dietary?: string;
+  /** Social handle or link the captain saved, e.g. Instagram. Private. */
+  socials?: string;
   /** WhatsApp / phone identity (E.164 when known). */
   phoneNumber?: string;
   whatsappPhone?: string;

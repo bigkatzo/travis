@@ -3978,6 +3978,7 @@ async function hydrateLiveExplore() {
     } catch { /* local view storage unavailable */ }
     applyTripChrome();
     try { renderDateStrip(); } catch { /* strip may not be mounted yet */ }
+    startAutoFlightRecovery();
     return json;
   } catch {
     if (workspaceLeft || requestSeq < workspaceAppliedSeq) return null;
@@ -6233,6 +6234,11 @@ function myTripControlsHtml() {
   }
   return '<div class="home-status">' + readinessHtml + personal + "</div>";
 }
+function homeCrewInviteHtml() {
+  if (!live.enabled || !live.slug || !isCaptainProfile(state.profileId)) return "";
+  if (summaryTravelers().length < 2) return "";
+  return '<a class="home-crew-invite" href="/t/' + encodeURIComponent(live.slug) + '/crew">Invite crew</a>';
+}
 function homePeopleHtml() {
   const partById = Object.fromEntries(getParticipation().list.map(p => [p.id, p]));
   return '<div class="home-people" role="list" aria-label="Travelers">' + summaryTravelers().map((p, i) => {
@@ -6296,8 +6302,27 @@ function homeNextHtml(events, actions, personal) {
   if (!rows.length) return "";
   return '<div class="home-section-label">Up next</div><div class="home-next">' + rows.join("") + "</div>";
 }
+function summaryEditTripOpener() {
+  try {
+    if (window.parent === window) return null;
+    const open = window.frameElement?.travisOpenEditTrip;
+    return typeof open === "function" ? open : null;
+  } catch {
+    return null;
+  }
+}
+window.addEventListener("travis:edit-trip-ready", () => {
+  if (typeof renderSummaries === "function") renderSummaries();
+});
+
 function wireHomeSummary(root) {
   if (!root) return;
+  root.querySelector("#homeEditTripBtn")?.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    const open = summaryEditTripOpener();
+    if (open) open();
+  });
   root.querySelector("#homeShareBtn")?.addEventListener("click", e => {
     e.preventDefault();
     e.stopPropagation();
@@ -6381,6 +6406,7 @@ function buildHomeSummaryHtml() {
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v14"/></svg>' +
         "<span>Share</span>" +
       "</button>" +
+      (summaryEditTripOpener() ? '<button type="button" class="home-share-pill home-edit-trip" id="homeEditTripBtn">Edit trip</button>' : "") +
       '<div class="home-hero-body">' +
         '<span class="home-countdown' + (cdCls ? " " + cdCls : "") + '" id="homeStatusPill">' + esc(status.label) + "</span>" +
         '<h1 class="home-hero-title">' + esc(tripName) + "</h1>" +
@@ -6399,6 +6425,7 @@ function buildHomeSummaryHtml() {
     "</div>" +
     homeRouteHtml() +
     homePeopleHtml() +
+    homeCrewInviteHtml() +
     homePicksHtml(picks) +
     homeNextHtml(events, actions, personal) +
     myTripControlsHtml()
@@ -9532,6 +9559,110 @@ function filterFlightsByDates(list) {
   return { list: [], flexible: false };
 }
 
+let flightRecoveryTrip = "";
+let flightRecoveryBusy = false;
+let flightRecoveryAttempted = false;
+let flightRecoveryError = "";
+let flightRecoveryDraft = "";
+let flightRecoveryNeedsOrigin = false;
+
+function flightRecoveryState() {
+  const trip = LIVE_EXPLORE?.trip;
+  const key = String(trip?.id || trip?.slug || "");
+  if (flightRecoveryTrip !== key) {
+    flightRecoveryTrip = key;
+    flightRecoveryBusy = false;
+    flightRecoveryAttempted = false;
+    flightRecoveryError = "";
+    flightRecoveryDraft = "";
+    flightRecoveryNeedsOrigin = false;
+  }
+  return trip || null;
+}
+
+function flightDepartureMissing(meta) {
+  const plan = meta?.plan;
+  if (!plan?.origin || !plan?.destination) return false;
+  if (meta.flightSearchStatus?.message === "Choose a departure city to see flights.") return true;
+  const multi = plan.flightType === "multi_city" || plan.flightType === "open_jaw";
+  const norm = v => String(v || "").split(",")[0].trim().toLowerCase();
+  if (multi && plan.cityStops?.[0]?.city) return norm(plan.origin.raw || plan.origin.label) === norm(plan.cityStops[0].city);
+  const a = plan.origin.duffel?.iataCode, b = plan.destination.duffel?.iataCode;
+  if (a && b) return String(a).toUpperCase() === String(b).toUpperCase();
+  return Boolean(norm(plan.origin.raw) && norm(plan.origin.raw) === norm(plan.destination.raw));
+}
+
+function shouldAutoRecoverFlights() {
+  const trip = flightRecoveryState();
+  if (!trip || !live.enabled || FLIGHTS.length || LIVE_EXPLORE?.viewer?.role !== "captain") return false;
+  const meta = trip.metadata || {};
+  if (flightRecoveryAttempted || flightRecoveryBusy || meta.flightRecoveryAttempted) return false;
+  if (meta.intakeProfile?.skippedCategories?.includes("flights")) return false;
+  const status = meta.flightSearchStatus;
+  if (!status || (status.status !== "error" && !flightDepartureMissing(meta))) return false;
+  if (status.message === "Flight search isn't set up right now." ||
+      status.message === "The flight provider refused the search. Access to flights may not be enabled.") return false;
+  return true;
+}
+
+async function recoverFlights(options = {}) {
+  const trip = flightRecoveryState();
+  if (!trip || flightRecoveryBusy) return;
+  const key = flightRecoveryTrip;
+  const slug = trip.slug || live.slug || live.tripId;
+  flightRecoveryAttempted = true;
+  flightRecoveryBusy = true;
+  flightRecoveryError = "";
+  renderFlights();
+  try {
+    let clientTimeZone;
+    try { clientTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* optional */ }
+    const res = await fetch("/api/trips/" + encodeURIComponent(slug) + "/flights/retry", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...options, ...(clientTimeZone ? { clientTimeZone } : {}) }),
+    });
+    const json = await res.json().catch(() => null);
+    if (flightRecoveryState() && flightRecoveryTrip !== key) return;
+    if (!res.ok || !json?.ok) throw new Error(json?.error || "Couldn't load flights. Try again.");
+    if (json.recovered) {
+      await hydrateLiveExplore();
+      flightRecoveryBusy = false;
+      renderAll();
+      return;
+    }
+    if (json.flightSearchStatus && LIVE_EXPLORE?.trip) {
+      LIVE_EXPLORE.trip.metadata = {
+        ...(LIVE_EXPLORE.trip.metadata || {}),
+        flightSearchStatus: json.flightSearchStatus,
+        ...(options.automatic ? { flightRecoveryAttempted: true } : {}),
+      };
+      if (json.flightSearchStatus.status === "skipped" &&
+          json.flightSearchStatus.message === "Choose a departure city to see flights.") {
+        flightRecoveryNeedsOrigin = true;
+      }
+    }
+  } catch (error) {
+    if (key !== flightRecoveryTrip) return;
+    flightRecoveryError = error?.message || "Couldn't load flights. Try again.";
+  } finally {
+    if (key === flightRecoveryTrip) {
+      flightRecoveryBusy = false;
+      renderFlights();
+    }
+  }
+}
+
+function startAutoFlightRecovery() {
+  if (!shouldAutoRecoverFlights()) return;
+  const key = flightRecoveryTrip;
+  setTimeout(() => {
+    if (flightRecoveryState() && key === flightRecoveryTrip && shouldAutoRecoverFlights()) {
+      recoverFlights({ automatic: true });
+    }
+  }, 0);
+}
+
 function renderFlights() {
   let list = FLIGHTS.map(f => ({ f, t: getTally(f.id) }));
   const dateFilter = filterFlightsByDates(list);
@@ -9562,6 +9693,42 @@ function renderFlights() {
       const flightMeta = LIVE_EXPLORE?.trip?.metadata || {};
       const flightStatus = flightMeta.flightSearchStatus;
       const unresolved = flightMeta.plan?.destination && !flightMeta.plan.destination.duffel;
+      flightRecoveryState();
+      const missingDeparture = flightRecoveryNeedsOrigin || flightDepartureMissing(flightMeta);
+      const captainCanRetry = LIVE_EXPLORE?.viewer?.role === "captain";
+      const autoRecover = shouldAutoRecoverFlights();
+      if (autoRecover) startAutoFlightRecovery();
+      if (flightRecoveryBusy || autoRecover || missingDeparture || flightStatus?.status === "error" || flightRecoveryError) {
+        if (flightRecoveryBusy || autoRecover) {
+          wrap.innerHTML = '<div class="empty" role="status">Finding flights…</div>';
+          return;
+        }
+        const message = flightRecoveryError || (missingDeparture
+          ? "Choose a departure city to see flights."
+          : captainCanRetry && flightStatus?.message === "The flight search failed because the flight provider returned an error. Ask Travis to search again."
+            ? "Couldn't load flights. Try again."
+            : flightStatus?.message || "Couldn't load flights right now.");
+        let controls = "";
+        if (captainCanRetry && missingDeparture) {
+          controls = '<form id="flightDepartureForm" class="flight-recovery">' +
+            '<input name="origin" type="text" aria-label="Departure city" placeholder="Departure city" autocomplete="off" maxlength="160" required value="' + esc(flightRecoveryDraft) + '">' +
+            '<button type="submit" class="empty-btn">Find flights</button></form>';
+        } else if (captainCanRetry) {
+          controls = '<div class="flight-recovery"><button type="button" class="empty-btn" id="retryFlightsBtn">Try again</button></div>';
+        }
+        wrap.innerHTML = '<div class="empty" role="status">' + esc(message) + controls + "</div>";
+        wrap.querySelector("#retryFlightsBtn")?.addEventListener("click", () => recoverFlights());
+        const form = wrap.querySelector("#flightDepartureForm");
+        if (form) {
+          form.querySelector("input")?.addEventListener("input", e => { flightRecoveryDraft = e.target.value; });
+          form.addEventListener("submit", e => {
+            e.preventDefault();
+            const origin = String(form.querySelector("input")?.value || "").trim();
+            if (origin) recoverFlights({ origin });
+          });
+        }
+        return;
+      }
       const flightMessage = flightStatus?.message || (!hasOrigin
         ? "No departure city set yet. Tell Travis where you are flying from to fetch live flights."
         : unresolved
@@ -14192,9 +14359,114 @@ document.querySelectorAll("[data-nav]").forEach(btn => {
   });
 });
 
+/* Mobile: the header Travis icon opens a side panel with the desktop rail options. */
+const mobileNav = (function initMobileNav() {
+  const panel = document.getElementById("mobileNavPanel");
+  const backdrop = document.getElementById("mobileNavBackdrop");
+  const body = document.getElementById("mobileNavBody");
+  const trigger = document.getElementById("brandHomeBtn");
+  const rail = document.getElementById("deskRail");
+  if (!panel || !backdrop || !body || !trigger || !rail) return null;
+  const desktop = window.matchMedia("(min-width: 1024px)");
+  let open = false;
+  let lastFocus = null;
+
+  function build() {
+    body.innerHTML = "";
+    const nav = rail.querySelector(".desk-rail-nav");
+    const more = rail.querySelector(".desk-rail-more");
+    if (nav) {
+      const clone = nav.cloneNode(true);
+      const overview = clone.querySelector('[data-nav="home"] .desk-rail-label');
+      if (overview) overview.textContent = "Overview";
+      body.appendChild(clone);
+    }
+    const extra = document.createElement("div");
+    extra.className = "desk-rail-more";
+    extra.innerHTML = '<a class="desk-rail-link" href="/app" target="_top">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg>' +
+      "All my trips</a>";
+    body.appendChild(extra);
+    if (more) body.appendChild(more.cloneNode(true));
+    body.querySelectorAll("[id]").forEach(el => el.removeAttribute("id"));
+    body.querySelectorAll("[aria-current]").forEach(el => { if (!el.classList.contains("active")) el.removeAttribute("aria-current"); });
+  }
+
+  function setOpen(next) {
+    if (next === open) return;
+    open = next;
+    if (open) {
+      build();
+      lastFocus = document.activeElement;
+      panel.hidden = false;
+      backdrop.hidden = false;
+      panel.setAttribute("aria-hidden", "false");
+      trigger.setAttribute("aria-expanded", "true");
+      requestAnimationFrame(() => {
+        panel.classList.add("is-open");
+        backdrop.classList.add("is-open");
+      });
+      document.getElementById("mobileNavClose")?.focus({ preventScroll: true });
+    } else {
+      panel.classList.remove("is-open");
+      backdrop.classList.remove("is-open");
+      panel.setAttribute("aria-hidden", "true");
+      trigger.setAttribute("aria-expanded", "false");
+      window.setTimeout(() => {
+        if (open) return;
+        panel.hidden = true;
+        backdrop.hidden = true;
+      }, 260);
+      if (lastFocus && typeof lastFocus.focus === "function" && lastFocus !== document.body) lastFocus.focus({ preventScroll: true });
+      else trigger.focus({ preventScroll: true });
+    }
+  }
+
+  function sourceFor(el) {
+    if (el.dataset.nav) return rail.querySelector('.desk-rail-item[data-nav="' + el.dataset.nav + '"]');
+    if (el.getAttribute("aria-label") === "Map") return document.getElementById("deskRailMap");
+    if (el.dataset.railAction) return rail.querySelector('[data-rail-action="' + el.dataset.railAction + '"]');
+    return null;
+  }
+
+  body.addEventListener("click", e => {
+    const item = e.target.closest(".desk-rail-item, .desk-rail-link");
+    if (!item || !body.contains(item)) return;
+    const source = sourceFor(item);
+    if (source) {
+      e.preventDefault();
+      setOpen(false);
+      source.click();
+      return;
+    }
+    // Plain links (Keys, All my trips, Terms, Privacy) navigate on their own.
+    setOpen(false);
+  });
+  backdrop.addEventListener("click", () => setOpen(false));
+  document.getElementById("mobileNavClose")?.addEventListener("click", () => setOpen(false));
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && open) {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+    }
+  }, true);
+  const onDesktop = () => { if (desktop.matches && open) setOpen(false); };
+  if (typeof desktop.addEventListener === "function") desktop.addEventListener("change", onDesktop);
+  trigger.setAttribute("aria-haspopup", "dialog");
+  trigger.setAttribute("aria-controls", "mobileNavPanel");
+  trigger.setAttribute("aria-expanded", "false");
+  return { isDesktop: () => desktop.matches, open: () => setOpen(true), close: () => setOpen(false), isOpen: () => open };
+})();
+
 document.getElementById("brandHomeBtn")?.addEventListener("click", (e) => {
   e.preventDefault();
   e.stopPropagation();
+  if (mobileNav && !mobileNav.isDesktop()) {
+    if (mobileNav.isOpen()) mobileNav.close();
+    else mobileNav.open();
+    return;
+  }
   toggleHomeFromBrand();
 });
 

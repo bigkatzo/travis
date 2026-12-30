@@ -48,6 +48,7 @@ import {
 } from "@/lib/ai/intake-categories";
 import { captureSharedPreferences } from "@/lib/ai/trip-group";
 import { INTAKE_CONVERSATION_RULES, INTAKE_READINESS_RULES, intakeReadiness, type IntakeReadiness } from "@/lib/ai/engagement";
+import { dropUnchosenOptions } from "@/lib/ai/unchosen-options";
 import { unknownPartyFields, withoutUnconfirmedParty } from "@/lib/ai/intake-party";
 import { detectFlightType, nextFlightIntent } from "@/lib/ai/flight-intent";
 import { alignEventCityDates, pendingAreaCities, properCityName, sameCityKey, syncMultiCity, tripStartForEvent } from "@/lib/ai/multi-city";
@@ -80,6 +81,7 @@ import { currentDate } from "@/lib/ai/current-date";
 import { adjustProposedDates } from "@/lib/ai/date-proposal";
 import { mergeAnchorEvents } from "@/lib/ai/trip-profile";
 import { isPlausibleOrigin, refersToCurrentLocation } from "@/lib/geo/request-origin-hint";
+import { dropDestinationAsOrigin, withoutDestinationFromPhrases } from "@/lib/ai/origin-intent";
 import {
   buildTasteSlice,
   detectTripArchetype,
@@ -1223,22 +1225,25 @@ function canonicalizeOriginPlace(rawPlace: string): string | undefined {
  */
 function extractOriginFromText(
   raw: string,
-  lower: string,
+  _lower: string,
 ): string | undefined {
-  const patterned = raw.match(
-    /\b(?:flying from|leaving from|departing from|out of|from)\s+([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24})?|[A-Za-z]{3})\b/,
+  const text = withoutDestinationFromPhrases(raw);
+  const patterned = new RegExp(
+    String.raw`\b(?:flying from|leaving from|departing from|out of|from)\s+([A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24}(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ÿ.'-]{1,24})?|[A-Za-z]{3})\b`,
+    "g",
   );
-  if (patterned?.[1]) {
-    const place = canonicalizeOriginPlace(patterned[1]);
+  for (const match of text.matchAll(patterned)) {
+    const place = canonicalizeOriginPlace(match[1]!);
     if (place) return place;
   }
 
   // Lowercase aliases after "from" / "out of" (e.g. "from cdmx", "out of nyc").
-  const lowerMatch = lower.match(
-    /\b(?:flying from|leaving from|departing from|out of|from)\s+([a-zà-ü][a-zà-ÿ.'-]{1,24}(?:\s+[a-zà-ü][a-zà-ÿ.'-]{1,24})?|[a-z]{3})\b/,
+  const lowercase = new RegExp(
+    String.raw`\b(?:flying from|leaving from|departing from|out of|from)\s+([a-zà-ü][a-zà-ÿ.'-]{1,24}(?:\s+[a-zà-ü][a-zà-ÿ.'-]{1,24})?|[a-z]{3})\b`,
+    "g",
   );
-  if (lowerMatch?.[1]) {
-    const place = canonicalizeOriginPlace(lowerMatch[1]);
+  for (const match of text.toLowerCase().matchAll(lowercase)) {
+    const place = canonicalizeOriginPlace(match[1]!);
     if (place) return place;
   }
 
@@ -2591,7 +2596,7 @@ function buildIntakePrompt(request: IntakeChatRequest, prior: TripProfile): stri
       "HARD BAN micro-logistics A-or-B: never ask cabs vs car service, same-night transitions, or Lapa vs Zona Sul as a binary.",
       "AHA moment: once the profile is rich (people + dynamics + basics filled or reasonably inferred), synthesize THIS group specifically (who they are, the trip you have in mind, 1-2 concrete details only this chat would know). Offer to build. No generic 'good read on this crew' line. readyToBuild stays false until they confirm.",
       `Soft-propose only after enough understanding and >=3 user turns (current userTurnCount=${userTurnCount}). Missing logistics alone must never force a form question.`,
-      "If they say 'You take the lead' / 'you pick' / 'take the wheel', it means 'I don't know, recommend something concrete on the current topic and keep gathering info'. Give a specific recommendation and ask the next natural question. NEVER offer the trip card or set readyToBuild from 'You take the lead'.",
+      "If they say 'You take the lead' / 'you pick' / 'take the wheel', decide for them: give a specific recommendation and do not ask another question. A broad or classic request is enough to curate iconic highlights mixed with local hidden gems. NEVER set readyToBuild from 'You take the lead' alone.",
       "When traveling with a girlfriend, partner, spouse, or specific friend, naturally ask about them and what they enjoy (food, pace, experiences) before building.",
       "If originHintCity is provided and origin is still missing, naturally ask once if they are flying out of that city.",
       "areaGuide for ANY city: 3-4 areas with real lat/lng, vibe, bestFor, stayStyle, photoQuery, plus whatsappPollOptions. Re-show a refined areaGuide when they ask to adjust neighborhoods.",
@@ -3132,11 +3137,15 @@ async function runParallelIntakeRoles(
     }
   }
 
-  let profile = sanitizeLiveIntakeProfile(
+  let profile = dropDestinationAsOrigin(sanitizeLiveIntakeProfile(
     mergeTripProfile(prior, patch),
     request.messages,
     prior,
-  );
+  ), request.messages);
+  const mergedBeforeOriginCheck = mergeTripProfile(prior, patch);
+  if (dropDestinationAsOrigin(mergedBeforeOriginCheck, request.messages) !== mergedBeforeOriginCheck) {
+    patch = { ...patch, origin: profile.origin, origins: [...profile.origins] };
+  }
   patch = {
     ...patch,
     dates: profile.dates,
@@ -3622,13 +3631,15 @@ export async function runIntakeChatTurn(
     };
   }
 
+  profile = dropUnchosenOptions(profile, request.messages);
+  if (tripBrief) tripBrief = { ...tripBrief, profile: dropUnchosenOptions(tripBrief.profile, request.messages) };
   return {
     ...result,
     readiness: publicReadiness(readiness),
     readyToBuild,
     readyForApproval,
     profile,
-    profilePatch: { ...result.profilePatch, ...changed, buildOffered },
+    profilePatch: dropUnchosenOptions({ ...result.profilePatch, ...changed, buildOffered }, request.messages),
     tripBrief,
     suggestions:
       readiness.nextAction === "ask_required" || readiness.nextAction === "ask_curation" || readiness.nextAction === "ask_insight"
@@ -3658,6 +3669,7 @@ async function runIntakeChatTurnRaw(
   }
   prior.origins = (prior.origins || []).filter(isPlausibleOrigin);
   if (prior.origin && !isPlausibleOrigin(prior.origin)) prior.origin = prior.origins[0];
+  Object.assign(prior, dropDestinationAsOrigin(prior, request.messages));
   const hintCity = request.originHintCity?.trim();
   const latestText = lastUserMessage(request.messages);
   if (hintCity && refersToCurrentLocation(latestText)) {

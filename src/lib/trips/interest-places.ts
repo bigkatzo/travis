@@ -1,3 +1,4 @@
+import { curationFocus } from "@/lib/ai/curation-stance";
 import { cacheGetOrSet, normalizeCacheKey } from "@/lib/cache/redis";
 import { isGoogleMapsConfigured, searchPlaces, type NormalizedPlacePin } from "@/lib/providers/maps";
 import { distanceKm, resolveDestinationPoint } from "@/lib/providers/nearby-airports";
@@ -63,6 +64,17 @@ export function collectTripInterestSearches(
         out.splice(4, 0, entry!);
       }
     }
+  }
+  // Broad or classic requests, and trips with no stated vibe, mix iconic highlights with local hidden gems.
+  // A specific profile keeps its own focus.
+  const focus = curationFocus(raw);
+  if (focus.mode === "mix") {
+    const mix = [
+      { interest: "iconic highlights", search: { query: "top attractions and landmarks", osmTerms: "attraction", tags: ["tourism:attraction", "tourism:museum", "historic"], category: "activity" as const } },
+      { interest: "local hidden gems", search: { query: "local hidden gems and neighborhood spots", osmTerms: "viewpoint", tags: ["tourism:viewpoint", "tourism:artwork", "amenity:marketplace"], category: "activity" as const } },
+    ];
+    const front = mix.filter((entry) => !seen.has(entry.search.query.toLowerCase()));
+    out.unshift(...front);
   }
   if (!out.length) {
     out.push({ interest: "sightseeing", search: interestSearch("sightseeing") });

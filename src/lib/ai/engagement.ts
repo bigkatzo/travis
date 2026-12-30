@@ -1,6 +1,7 @@
 
 import type { TripProfile } from "@/lib/ai/trip-profile";
 import { NAME_QUESTION, travelerCuration } from "@/lib/ai/traveler-curation";
+import { askedAboutFriends, friendsNamed, handsOffToTravis, shouldCurateNow, vibeSettled } from "@/lib/ai/curation-stance";
 
 export type IntakeScope = {
   mode: "full" | "partial" | "business" | "quick";
@@ -695,8 +696,11 @@ function baseIntakeReadiness(
   const available = (t: CurationTopic) => relevant.includes(t) && !known.has(t) && !asked.get(t);
   const another = curationMissing.find((t) => !asked.get(t)) || curationMissing[0] || "interests";
 
+  const curateNow = shouldCurateNow(messages);
+  const proposal = (reason: string): IntakeReadiness => ({ ...base, nextAction: "confirm_build", reason });
+
   if (limited) {
-    if (advice) return ask(another, "The traveler wants a recommendation; keep gathering without building.");
+    if (advice) return proposal("The traveler handed over the lead; propose a confident curated plan and ask once whether to build it.");
     return { ...base, nextAction: "confirm_build", reason: "Required details are known and the traveler chose a limited or quick plan." };
   }
 
@@ -710,6 +714,18 @@ function baseIntakeReadiness(
     if (current && (asked.get(current) || 0) < 2 && !available("purpose")) {
       return ask(current, "The traveler is excited about " + current + "; go deeper on that topic.");
     }
+  }
+
+  if (handsOffToTravis(messages) && !declined) {
+    return proposal("The traveler handed over the lead; propose a confident curated plan and ask once whether to build it.");
+  }
+  if (curateNow && !declined) {
+    const size = partySize || profile.travelerMix?.travelerCount || profile.attendees?.travelerCount || 0;
+    const engaged = score >= 2;
+    if (vibeSettled(messages) && size > 1 && engaged && !friendsNamed(profile) && !askedAboutFriends(messages)) {
+      return ask("key people", "The vibe is settled, so do not ask about it. The friends are still unknown: ask one natural, optional question about who is coming, such as their names or what they are like.");
+    }
+    return proposal("The traveler described the trip well enough; propose a confident curated plan without clarifying the vibe, and ask once whether to build it.");
   }
 
   if (askedTotal < (score >= 3 ? 5 : 3)) {
@@ -739,10 +755,11 @@ function baseIntakeReadiness(
     }
   }
 
-  if (declined || advice) {
-    return ask(another, declined
-      ? "The traveler wants to keep talking before building."
-      : "The traveler wants a recommendation; keep gathering without building.");
+  if (advice) {
+    return proposal("The traveler handed over the lead; propose a confident curated plan and ask once whether to build it.");
+  }
+  if (declined) {
+    return ask(another, "The traveler wants to keep talking before building.");
   }
   return { ...base, nextAction: "confirm_build", reason: "Required details and enough curation context are known." };
 }
@@ -753,7 +770,7 @@ export const INTAKE_READINESS_RULES =
   "ask_curation: react to what the traveler just said and ask ONE conversational question about readiness.field. If the traveler is excited about a topic, dig deeper into it. Never sound like a questionnaire. " +
   "On ask_required and ask_curation, set ready=false and aha=false and do not say you are building or starting the trip. " +
   "ask_insight: weave ONE natural question into your reply about readiness.insight, using only the real numbers in that insight. Phrase it yourself. Set ready=false and aha=false. " +
-  "confirm_build: give your short specific take on this trip and end by asking whether they want you to build it, using the words \"Want me to build it?\". Set ready=false and aha=true. " +
+  "confirm_build: give your short, confident, specific take on this trip: what you will plan and a few concrete picks. For a broad or classic request, or when no vibe was given, mix the iconic highlights with local hidden gems; for a specific profile, focus on it. Do not ask a clarifying or either/or question. End by asking whether they want you to build it, using the words \"Want me to build it?\". Set ready=false and aha=true. " +
   "build: say briefly that you are putting the trip together now, ask nothing, and set ready=true. " +
   "Never mention readiness, scores or internal fields to the traveler.";
 

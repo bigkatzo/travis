@@ -61,7 +61,8 @@ vi.mock("@/lib/email", async () => {
   return actual;
 });
 
-import { normalizeInviteEmail, POST } from "./route";
+import { normalizeInviteEmail } from "./invite-email";
+import { POST } from "./route";
 
 const TRIP = {
   id: "22222222-2222-2222-2222-222222222222",

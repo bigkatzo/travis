@@ -5364,6 +5364,9 @@
       border: 1px solid rgba(255,255,255,0.22); color: #fff;
       cursor: pointer; font: inherit;
     }
+    .home-edit-trip { left: 14px; right: auto; padding: 6px 12px; font-size: 12px; font-weight: 700; }
+    .flight-recovery { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
+    .flight-recovery input { min-width: 0; flex: 1 1 150px; max-width: 260px; border: 1px solid rgba(127,127,127,.35); border-radius: 999px; padding: 9px 14px; background: transparent; color: inherit; font: inherit; font-size: 16px; }
     .home-share-pill svg { width: 14px; height: 14px; flex-shrink: 0; }
     .home-share-pill:active { background: rgba(255,255,255,0.24); }
     .home-hero-title {
@@ -5463,6 +5466,10 @@
       font-size: 12px; font-weight: 700; letter-spacing: -0.01em;
       white-space: nowrap; max-width: 68px; overflow: hidden; text-overflow: ellipsis;
       text-align: center;
+    }
+    .home-crew-invite {
+      display: inline-flex; align-items: center; margin: 2px 0 10px;
+      font-size: 13px; font-weight: 750; color: var(--travis-green); text-decoration: none;
     }
     .home-person-out {
       font-size: 10px; font-weight: 700; color: var(--muted); letter-spacing: 0.02em;
@@ -7197,7 +7204,71 @@
     @media (max-width: 700px) {
       .home-map-close { top: calc(10px + env(safe-area-inset-top, 0px)); right: 10px; width: 40px; height: 42px; }
     }
-  </style>
+  
+    /* ---------- Mobile side panel (header Travis icon, below lg) ---------- */
+    .mnav-backdrop, .mnav-panel { display: none; }
+    @media (max-width: 1023px) {
+      .mnav-backdrop {
+        display: block; position: fixed; inset: 0; z-index: 940;
+        background: rgba(7, 26, 18, 0.38);
+        opacity: 0; transition: opacity 0.22s ease;
+      }
+      .mnav-backdrop.is-open { opacity: 1; }
+      .mnav-backdrop[hidden], .mnav-panel[hidden] { display: none; }
+      .mnav-panel {
+        display: flex; flex-direction: column;
+        position: fixed; top: 0; bottom: 0; left: 0; z-index: 941;
+        width: min(300px, 84vw);
+        box-sizing: border-box;
+        padding: calc(10px + env(safe-area-inset-top, 0px)) 10px calc(12px + env(safe-area-inset-bottom, 0px));
+        background: var(--card, #fff);
+        border-right: 1px solid var(--border);
+        box-shadow: 12px 0 40px rgba(7, 59, 48, 0.16);
+        transform: translateX(-102%);
+        transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+        overflow: hidden;
+      }
+      .mnav-panel.is-open { transform: translateX(0); }
+      .mnav-head {
+        display: flex; align-items: center; gap: 10px;
+        padding: 6px 6px 10px 8px;
+        font-size: 17px; font-weight: 800; color: var(--text);
+      }
+      .mnav-head img { width: 32px; height: 32px; }
+      .mnav-head span { flex: 1; }
+      .mnav-close {
+        width: 36px; height: 36px; border: 0; border-radius: 50%;
+        display: grid; place-items: center; cursor: pointer;
+        background: color-mix(in srgb, var(--travis-green) 10%, transparent); color: var(--text);
+      }
+      .mnav-close svg { width: 18px; height: 18px; }
+      .mnav-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+      .mnav-panel .desk-rail-nav { display: flex; flex-direction: column; gap: 4px; padding: 4px 2px 10px; }
+      .mnav-panel .desk-rail-item {
+        position: relative; display: flex; align-items: center; gap: 12px;
+        width: 100%; border: 0; background: transparent; color: var(--muted);
+        font-size: 15px; font-weight: 700; padding: 12px; border-radius: 14px;
+        cursor: pointer; text-align: left; text-decoration: none; box-sizing: border-box;
+      }
+      .mnav-panel .desk-rail-item svg { width: 22px; height: 22px; flex-shrink: 0; stroke-width: 1.8; }
+      .mnav-panel .desk-rail-item.active { color: var(--text); background: color-mix(in srgb, var(--travis-green) 14%, transparent); }
+      .mnav-panel .desk-rail-item.active svg { stroke-width: 2.35; color: var(--travis-green); }
+      .mnav-panel .desk-rail-more {
+        display: flex; flex-direction: column; gap: 2px;
+        margin-top: auto; padding: 6px 2px 4px; border-top: 1px solid var(--border);
+      }
+      .mnav-panel .desk-rail-sec {
+        margin: 10px 10px 4px; font-size: 11px; font-weight: 800;
+        letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+      }
+      .mnav-panel .desk-rail-link {
+        display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: transparent;
+        color: var(--muted); font-size: 14px; font-weight: 600; padding: 10px 12px; border-radius: 12px;
+        cursor: pointer; text-decoration: none; text-align: left; box-sizing: border-box;
+      }
+      .mnav-panel .desk-rail-link svg { width: 18px; height: 18px; flex-shrink: 0; }
+    }
+</style>
   <link rel="stylesheet" href="/plan/vendor/leaflet.css" />
   <link rel="stylesheet" href="/plan/trip-dates.css">
 </head>
@@ -7352,6 +7423,19 @@
         </a>
       </div>
     </div>
+  </aside>
+
+  <!-- Mobile side panel opened from the header Travis icon (below lg) -->
+  <div id="mobileNavBackdrop" class="mnav-backdrop" hidden></div>
+  <aside id="mobileNavPanel" class="mnav-panel" role="dialog" aria-modal="true" aria-label="Menu" aria-hidden="true" hidden>
+    <div class="mnav-head">
+      <img src="/brand/mascot/expressions/idle.svg" width="32" height="32" alt="" />
+      <span>Travis</span>
+      <button type="button" class="mnav-close" id="mobileNavClose" aria-label="Close menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="mnav-body" id="mobileNavBody"></div>
   </aside>
 
   <!-- Desktop floating Travis FAB -->
@@ -7772,7 +7856,6 @@
   <script src="/plan/vendor/fflate.min.js"></script>
   <script src="/plan/demo-local.js"></script>
   <script type="module" src="/plan/app.js"></script>
-  <script src="/plan/crew-photos.js" defer></script>
 
   <!-- Live map: floating icon shown only on Home (trip summary) -->
   <button type="button" class="home-map-fab" id="homeMapFab" aria-label="Open live map" hidden>

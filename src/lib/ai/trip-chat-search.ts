@@ -474,6 +474,9 @@ export async function searchTripFlights(input: {
   const origin = await airportFor(originName);
   const destination = await destinationAirport(plan, input.profile);
   if (!origin || !destination) return { flights: [], problem: !origin ? `could not find an airport for ${originName}` : "could not find the arrival airport", origin: originName, destination: plan.destination.raw };
+  if (origin.toUpperCase() === destination.toUpperCase()) {
+    return { flights: [], problem: "origin unknown", origin: null, destination: plan.destination.raw };
+  }
   const depart = plan.dates.anchorDepart;
   const ret = plan.dates.anchorReturn;
   const oneWay = input.profile.flightType === "one_way";

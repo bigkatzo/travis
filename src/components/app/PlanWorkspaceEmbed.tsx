@@ -86,6 +86,28 @@ function TripWorkspace({
     };
   }, [src]);
 
+  // The captain opens the existing editor from the Summary hero inside the frame.
+  useLayoutEffect(() => {
+    const frame = frameRef.current as (HTMLIFrameElement & { travisOpenEditTrip?: () => void }) | null;
+    if (!frame) return;
+    const notify = () => {
+      try {
+        const win = frame.contentWindow as (Window & typeof globalThis) | null;
+        if (win) win.dispatchEvent(new win.Event("travis:edit-trip-ready"));
+      } catch {
+        // Only the same-origin trip workspace can open the editor.
+      }
+    };
+    if (canEdit) frame.travisOpenEditTrip = () => setEditOpen(true);
+    else delete frame.travisOpenEditTrip;
+    notify();
+    frame.addEventListener("load", notify);
+    return () => {
+      frame.removeEventListener("load", notify);
+      delete frame.travisOpenEditTrip;
+    };
+  }, [canEdit, src]);
+
   return (
     <>
       <iframe
@@ -105,15 +127,6 @@ function TripWorkspace({
         }}
       />
       {loadedSrc !== src ? <TripLoadingSkeleton /> : null}
-      {canEdit ? (
-        <button
-          type="button"
-          onClick={() => setEditOpen(true)}
-          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-4 z-[110] rounded-full border border-black/10 bg-white/95 px-4 py-2.5 text-sm font-bold text-[#0F1714] shadow-[0_10px_30px_rgba(0,0,0,0.18)] backdrop-blur transition hover:bg-white"
-        >
-          Edit trip
-        </button>
-      ) : null}
       <EditTripSheet
         tripId={tripId}
         open={editOpen}

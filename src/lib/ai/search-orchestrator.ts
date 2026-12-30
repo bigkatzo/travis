@@ -59,7 +59,8 @@ import {
   flightSearchDestinations,
 } from "@/lib/providers/flight-hubs";
 import { lookupLocalIataPlace } from "@/lib/providers/place-aliases";
-import { summarizeFlightSearch, type FlightSearchStatus } from "@/lib/trips/flight-search-status";
+import { SAME_AIRPORT_ERROR, summarizeFlightSearch, type FlightSearchStatus } from "@/lib/trips/flight-search-status";
+import { sameCityName } from "@/lib/ai/origin-intent";
 import { resolveNearbyAirport } from "@/lib/providers/nearby-airports";
 import { isGenericInterest } from "@/lib/trips/activity-interests";
 import { findNamedOsmPlace, searchTripInterests } from "@/lib/trips/interest-places";
@@ -1635,8 +1636,21 @@ async function runSingleCitySearch(
         error: "disabled before login",
       } satisfies ProviderUnitResult<CurationBrowseResult | null>);
 
-  const originIata = plan.origin.duffel?.iataCode;
+  let originIata = plan.origin.duffel?.iataCode;
   const destIata = plan.destination.duffel?.iataCode;
+  // A group may include someone already at the destination and others flying in.
+  if (!options.skipFlights && originIata && destIata && originIata.toUpperCase() === destIata.toUpperCase()) {
+    const otherOrigins = options.origins?.length ? options.origins : ((plan as TripQueryPlan & { origins?: string[] }).origins || []);
+    for (const name of otherOrigins.slice(0, 4)) {
+      if (sameCityName(name, plan.origin.raw) || sameCityName(name, plan.origin.label)) continue;
+      const resolved = await resolveLocation(name, "flight_origin").catch(() => null);
+      if (resolved?.duffel?.iataCode && resolved.duffel.iataCode.toUpperCase() !== destIata.toUpperCase()) {
+        plan.origin = resolved;
+        originIata = resolved.duffel.iataCode;
+        break;
+      }
+    }
+  }
   const placeId = plan.destination.nuitee?.placeId;
   const adults = plan.party.adults;
   const childrenAges = plan.party.childrenAges;
@@ -1681,8 +1695,12 @@ async function runSingleCitySearch(
         }
         let best: NormalizedFlightOffer[] = [];
         let bestDestination: string | null = null;
-        for (const destination of destCandidates) {
-          if (destination !== destCandidates[0] && dateRound.flightCalls >= 5) break;
+        const differentDestinations = destCandidates.filter(
+          (destination) => destination.toUpperCase() !== originIata!.trim().toUpperCase(),
+        );
+        if (!differentDestinations.length) throw new Error(SAME_AIRPORT_ERROR);
+        for (const destination of differentDestinations) {
+          if (destination !== differentDestinations[0] && dateRound.flightCalls >= 5) break;
           const flightInput = {
             slices: await buildFlightSlices({
               plan: flightPlan,
@@ -1735,7 +1753,7 @@ async function runSingleCitySearch(
               slices: await buildFlightSlices({
                 plan: flightPlan,
                 originIata: hub.iata!,
-                destination: destCandidates[0]!,
+                destination: destCandidates.find((d) => d.toUpperCase() !== hub.iata!.toUpperCase()) ?? destCandidates[0]!,
                 depart: pair.depart,
                 ret: pair.return,
               }),
@@ -2390,7 +2408,7 @@ async function runSingleCitySearch(
 
   const flightHubNote = flightHubFallbackNote(destIata, usedFlightDestination);
   for (const unit of flightResults) {
-    if (unit.error) console.error("[travis/flights]", unit.datePairId, unit.status, unit.error);
+    if (unit.error && unit.error !== SAME_AIRPORT_ERROR) console.error("[travis/flights]", unit.datePairId, unit.status, unit.error);
   }
   const flightSearchStatus = summarizeFlightSearch(
     flightResults,
