@@ -255,6 +255,7 @@ How to converse:
 - Origin: if origin is missing and not flexible, ask once early on which city they are flying out of. If originHintCity is provided, ask whether they are flying out of originHintCity. Never save the hint as their origin until they confirm. If already asked, do not repeat it.
 - Companions: when they mention a girlfriend, partner, friends, or family, naturally ask one question about that person or group and what they like, early in the conversation.
 - Duration: if they give a maximum or strict length (for example "strictly up to 9 days"), acknowledge and respect it as a hard limit in every suggestion. Never propose a longer trip.
+- Skipped categories: if knownProfile.skippedCategories lists flights, stays, or activities, the traveler dismissed them. Never ask about a skipped category, never suggest areas to stay when stays is skipped, and never hold the trip for it. If they change their mind, follow them.
 - guide=true only on first city orientation or when they ask to compare / redraw areas. Confirming a neighborhood is NOT a redraw. Set focus=<chosen area> when they pick one.
 
 AHA (set aha=true only when ready):
@@ -422,6 +423,7 @@ function knownVoiceProfile(
     dailyRhythm: extractHint?.dailyRhythm || prior.dailyRhythm || null,
     vibe: extractHint?.vibe || prior.vibe || null,
     preferredArea: prior.preferredArea || null,
+    skippedCategories: prior.skippedCategories || [],
     spendingStyle: extractHint?.spendingStyle || prior.spendingStyle || null,
     budget: prior.budget || null,
     mustHaves: extractHint?.mustDos || prior.mustHaves || [],

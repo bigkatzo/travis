@@ -39,6 +39,15 @@ import {
   type CoreJuiceKey,
   type IntakeChatMessageLike,
 } from "@/lib/ai/intake-closer";
+import {
+  assistantOffersBuild,
+  userDeclinesBuild,
+} from "@/lib/ai/intake-closer";
+import {
+  chipMentionsSkipped,
+  nextSkippedCategories,
+  stripSkippedCategoryAsks,
+} from "@/lib/ai/intake-categories";
 import { humanizeTravisReply } from "@/lib/ai/humanize-reply";
 import {
   buildIntakeChatSystemPrompt,
@@ -2509,7 +2518,9 @@ async function attachAreaGuide(
   profile: TripProfile;
   profilePatch: Partial<TripProfile>;
 }> {
-  const areaGuide = await resolveAreaGuideForTurn({
+  const areaGuide = profile.skippedCategories?.includes("stays")
+    ? null
+    : await resolveAreaGuideForTurn({
     destination: profile.destination || profile.destinations[0],
     orientedCity: profile.orientedCity,
     llmGuide,
@@ -3401,6 +3412,7 @@ async function runParallelIntakeRoles(
       })
     : signalsExplicitAreaGuideRequest(last) || signalsAreaGuideRefine(last);
   const wantEarlyShape =
+    !nextSkippedCategories(prior, request.messages).includes("stays") &&
     Boolean(earlyDest) &&
     remainingLlmBudgetMs(startedAt) > 500 &&
     (!alreadyOriented || earlyRefine) &&
@@ -3427,9 +3439,9 @@ async function runParallelIntakeRoles(
       messages: request.messages,
       originHintCity: request.originHintCity,
       prior: mergeTripProfile(prior, localEarly),
-      gatheringGoals: missingCoreJuice(
-        mergeTripProfile(prior, localEarly),
-        request.messages,
+      gatheringGoals: filterGoalsForSkipped(
+        missingCoreJuice(mergeTripProfile(prior, localEarly), request.messages),
+        nextSkippedCategories(prior, request.messages),
       ),
       deadlineAt,
     }),
@@ -3585,6 +3597,7 @@ async function runParallelIntakeRoles(
   // Never shape when closing / take-the-lead; don't re-shape unless first
   // orientation or an explicit redraw/compare request.
   const showGuide =
+    !nextSkippedCategories(prior, request.messages).includes("stays") &&
     !voiceReady &&
     !takeLead &&
     (explicitGuideAsk ||
@@ -3740,7 +3753,8 @@ function withOriginHint(
   if (
     response.profile.origin ||
     response.profile.origins?.[0] ||
-    response.profile.originFlexible
+    response.profile.originFlexible ||
+    response.profile.skippedCategories?.includes("flights")
   ) {
     return out;
   }
@@ -3754,13 +3768,76 @@ function withOriginHint(
   };
 }
 
+function filterGoalsForSkipped<T extends string>(
+  goals: T[],
+  skipped: string[],
+): T[] {
+  return goals.filter((g) => {
+    if (skipped.includes("stays") && /stay|room|area|neighbo/i.test(g)) return false;
+    if (skipped.includes("activities") && /activit|taste|goal/i.test(g)) return false;
+    if (skipped.includes("flights") && /departure|origin|flight/i.test(g)) return false;
+    return true;
+  });
+}
+
+/**
+ * Record skipped categories and whether Travis offered to build, and stop
+ * asking about dismissed categories.
+ */
+function applyConversationState(
+  response: IntakeChatResponse,
+  request: IntakeChatRequest,
+): IntakeChatResponse {
+  const prior = request.profile || createEmptyTripProfile();
+  const skipped = nextSkippedCategories(prior, request.messages);
+  const last = lastUserMessage(request.messages);
+  let buildOffered = Boolean(prior.buildOffered);
+  if (response.readyToBuild) buildOffered = false;
+  else if (userDeclinesBuild(last)) buildOffered = false;
+  else if (response.readyForApproval || assistantOffersBuild(response.assistantMessage)) {
+    buildOffered = true;
+  }
+  const profile: TripProfile = {
+    ...response.profile,
+    skippedCategories: skipped,
+    buildOffered,
+  };
+  let assistantMessage = response.assistantMessage;
+  let suggestions = response.suggestions || [];
+  let areaGuide = response.areaGuide;
+  if (skipped.length && !response.readyToBuild) {
+    assistantMessage = stripSkippedCategoryAsks(assistantMessage, skipped);
+    suggestions = suggestions.filter((c) => !chipMentionsSkipped(c, skipped));
+  }
+  if (skipped.includes("stays")) areaGuide = null;
+  return {
+    ...response,
+    assistantMessage,
+    suggestions,
+    areaGuide,
+    profile,
+    profilePatch: {
+      ...response.profilePatch,
+      skippedCategories: skipped,
+      buildOffered,
+    },
+  };
+}
+
 /** Run one intake-chat turn. */
 export async function runIntakeChatTurn(
+  request: IntakeChatRequest,
+): Promise<IntakeChatResponse> {
+  return applyConversationState(await runIntakeChatTurnRaw(request), request);
+}
+
+async function runIntakeChatTurnRaw(
   request: IntakeChatRequest,
 ): Promise<IntakeChatResponse> {
   const prior = request.profile
     ? mergeTripProfile(createEmptyTripProfile(), request.profile)
     : createEmptyTripProfile();
+  prior.skippedCategories = nextSkippedCategories(prior, request.messages);
 
   if (!isAiGatewayConfigured()) {
     return withOriginHint(

@@ -228,6 +228,13 @@ export type TripProfile = {
    * City key already oriented with an inline Area Guide card this intake.
    * Prevents repeating the map/photo card every turn.
    */
+  /**
+   * Categories the traveler explicitly dismissed in chat (only flights, no stays...).
+   * Chat stops asking about them; trip creation may still add them as suggestions.
+   */
+  skippedCategories?: Array<"flights" | "stays" | "activities">;
+  /** Travis offered to build / move forward; the next confirmation closes intake. */
+  buildOffered?: boolean;
   orientedCity?: string;
   /**
    * Neighborhood / area the user confirmed (Ipanema, Laureles, Downtown Aspen).

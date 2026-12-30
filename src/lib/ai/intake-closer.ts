@@ -855,40 +855,57 @@ export function shouldForceClose(input: {
   refiningAreas?: boolean;
   messages?: IntakeChatMessageLike[];
 }): boolean {
-  if (!hasCloserEssentials(input.profile)) return false;
-  if (input.forceApproval) return true;
+  if (input.forceApproval) return hasCloserEssentials(input.profile) || hasDestination(input.profile);
   const text = input.userText || "";
-  const basics =
-    hasDestination(input.profile) &&
-    hasRoughDates(input.profile) &&
-    hasGroupDynamics(input.profile);
-  // A real "build the trip" request closes once the basics exist.
-  if (userSignalsExplicitBuild(text)) return basics;
-  // Generic enthusiasm ("let's go", "do it", "dive in", "build it") only confirms
-  // an offer Travis already made. "You take the lead" never closes intake.
-  if (
-    signalsBuildOfferConfirm(text) &&
-    previousAssistantOfferedBuild(input.messages)
-  ) {
-    return basics;
+  const hasDest = hasDestination(input.profile);
+  // An explicit "build the trip" request closes as soon as a destination exists.
+  if (userSignalsExplicitBuild(text)) return hasDest;
+  // A confirmation ("yes", "yes build it", "go ahead") closes once Travis offered
+  // to build or move forward, tracked in state or read from the last offer.
+  if (signalsBuildOfferConfirm(text) && buildOfferPending(input.profile, input.messages)) {
+    return hasDest;
   }
   return false;
 }
 
-/** Explicit request to build now: "Build my Malasana trip", "build the trip". */
+/** True when Travis already offered to build / move forward and the user has not declined. */
+export function buildOfferPending(
+  profile: TripProfile,
+  messages?: IntakeChatMessageLike[],
+): boolean {
+  if (previousAssistantOfferedBuild(messages)) return true;
+  return Boolean(profile.buildOffered);
+}
+
+/** Assistant reply offers to build, move forward, or asks to confirm the trip. */
+export function assistantOffersBuild(text?: string | null): boolean {
+  const t = String(text || "");
+  if (!t) return false;
+  return /\b(?:want me to (?:build|move forward|go ahead|start|put (?:it|this) together)|shall i (?:build|lock|move forward|go ahead|start)|should i (?:build|move forward|go ahead|start)|do i move forward|move forward with (?:the |this |your )?(?:[\wÀ-ÿ'&.\-]+\s+){0,3}(?:trip|plan)|ready (?:for me )?to build|ready to (?:build|move forward)|build (?:my|the|this|our|your) (?:[\wÀ-ÿ'&.\-]+\s+){0,4}trip|let'?s (?:build|dive in)|lock (?:it in|the brief)|want me to put)|\bmove forward\b[^?]*\?/i.test(t);
+}
+
+/** User declined an offer to build. */
+export function userDeclinesBuild(text?: string | null): boolean {
+  return /^(?:no|nope|not yet|wait|hold on|keep (?:going|chatting)|not now)\b/i.test(String(text || "").trim());
+}
+
+/** Explicit request to build now: "Build my Malasana trip", "build the trip", "yes build it". */
 export function userSignalsExplicitBuild(text: string): boolean {
   const t = String(text || "").trim();
+  if (!t || /\btake the lead\b/i.test(t)) return false;
   if (userSignalsBuildChip(t)) return true;
-  return /\bbuild (?:my|the|this|our) (?:[\wÀ-ÿ'&.\-]+\s+){0,4}trip\b/i.test(t);
+  if (/\bbuild (?:my|the|this|our|your) (?:[\wÀ-ÿ'&.\-]+\s+){0,4}trip\b/i.test(t)) return true;
+  // "yes build it", "ok build it", "please build the trip", "build it now"
+  return /^(?:(?:yes|yeah|yep|ok(?:ay)?|sure|please)[,!. ]+)?(?:let'?s )?build (?:it|this|that|the trip|my trip|our trip)(?: now| please)?[.!]*$/i.test(t);
 }
 
 /** Short confirmations of an offer to build. Not a build request on their own. */
 export function signalsBuildOfferConfirm(text: string): boolean {
   const t = String(text || "").trim();
   if (!t || /\btake the lead\b/i.test(t)) return false;
-  return /^(?:yes[,!. ]*|ok(?:ay)?[,!. ]*|sure[,!. ]*)?(?:let'?s (?:go|build(?: it)?|do it|dive in)|dive in|build it|do it|go for it|sounds good|perfect|yes|lock it in|ship it)[.!]*$/i.test(
-    t,
-  );
+  if (userSignalsExplicitBuild(t)) return true;
+  return /^(?:(?:yes|yeah|yep|yup|ok(?:ay)?|sure|please|absolutely|definitely)[,!. ]*)+(?:(?:let'?s )?(?:go|do it|build(?: it)?|move forward|go ahead|go for it|dive in|start))?[.!]*$/i.test(t)
+    || /^(?:(?:yes|yeah|yep|ok(?:ay)?|sure)[,!. ]*)?(?:let'?s (?:go|build(?: it)?|do it|dive in|move forward)|dive in|do it|go for it|go ahead|move forward|sounds good|perfect|lock it in|ship it|dale|vamos|s[ií])(?: please| now)?[.!]*$/i.test(t);
 }
 
 /** True when the assistant turn right before the latest user message offered to build. */
@@ -901,9 +918,7 @@ export function previousAssistantOfferedBuild(
   for (let i = index - 1; i >= 0; i -= 1) {
     const m = messages[i]!;
     if (m.role !== "assistant") continue;
-    return /\b(?:want me to build|shall i (?:build|lock)|ready (?:for me )?to build|build (?:my|the|this) (?:[\wÀ-ÿ'&.\-]+\s+){0,4}trip|let'?s dive in|lock the brief)\b/i.test(
-      m.content || "",
-    );
+    return assistantOffersBuild(m.content || "");
   }
   return false;
 }
