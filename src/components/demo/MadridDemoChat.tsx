@@ -136,7 +136,7 @@ export function MadridDemoChat() {
 
   function exit() {
     cancelled.current = true;
-    router.push("/app/create");
+    window.location.assign(`/app/create?new=${Date.now().toString(36)}`);
   }
 
   return (

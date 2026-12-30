@@ -12,6 +12,13 @@ import { resolveTripCover } from "@/lib/trip-covers";
 import { tripWorkspacePath } from "@/lib/trip-project";
 import type { Trip } from "@/lib/types";
 import { useSession } from "@/lib/auth-client";
+import {
+  chatDraftHref,
+  deleteChatDraft,
+  listChatDrafts,
+  newTripHref,
+  type ChatDraft,
+} from "@/lib/create-trip/chat-drafts";
 
 type HubMember = {
   id: string;
@@ -67,8 +74,10 @@ function TripCard({
   members,
   onArchive,
   demo = false,
+  draft = false,
   href,
 }: {
+  draft?: boolean;
   trip: Trip;
   members: HubMember[];
   onArchive?: (shareCode: string) => void;
@@ -98,6 +107,11 @@ function TripCard({
               Demo
             </span>
           ) : null}
+          {draft ? (
+            <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[12px] font-bold uppercase tracking-wide text-[#171921] shadow-[0_2px_8px_rgba(0,0,0,0.25)]">
+              Draft
+            </span>
+          ) : null}
           <p className="absolute bottom-3 left-4 right-4 truncate font-display text-lg font-bold text-white drop-shadow">
             {(trip.destination || trip.name).split(",")[0]}
           </p>
@@ -111,7 +125,10 @@ function TripCard({
             </p>
           </div>
           <div className="mt-auto flex items-center justify-between gap-3">
-            <div className="flex -space-x-2">
+            {draft ? (
+              <span className="text-sm font-semibold text-[#19C76B]">Continue chat</span>
+            ) : null}
+            <div className={draft ? "hidden" : "flex -space-x-2"}>
               {members.slice(0, 5).map((m) => (
                 <span
                   key={m.id}
@@ -149,7 +166,7 @@ function TripCard({
             onArchive(trip.shareCode);
           }}
         >
-          Archive
+          {draft ? "Delete" : "Archive"}
         </button>
       ) : null}
     </div>
@@ -243,6 +260,26 @@ function MadridDemoCard() {
   );
 }
 
+function chatDraftToTrip(d: ChatDraft): Trip {
+  const p = d.profile;
+  const dest = d.brief?.destination || p.destination || p.destinations?.[0] || "";
+  const first = d.messages.find((m) => m.role === "user")?.content || "Untitled trip";
+  return {
+    id: d.id,
+    shareCode: d.id,
+    ownerId: "",
+    name: d.brief?.title || dest || first,
+    destination: dest || "New trip",
+    startDate: d.brief?.startDate || p.dates?.start || undefined,
+    endDate: d.brief?.endDate || p.dates?.end || undefined,
+    groupSize: 1,
+    currency: d.brief?.currency || p.budget?.currency || "",
+    status: "planning",
+    invitePinEnabled: false,
+    createdAt: new Date(d.savedAt).toISOString(),
+  };
+}
+
 function AppHomePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -263,6 +300,34 @@ function AppHomePage() {
   const [apiLoading, setApiLoading] = useState(true);
 
   const signedIn = Boolean(session?.user || currentUser);
+  const userId = session?.user?.id || null;
+  const [drafts, setDrafts] = useState<ChatDraft[]>([]);
+  useEffect(() => {
+    const sync = () => setDrafts(listChatDrafts(userId));
+    sync();
+    window.addEventListener("pageshow", sync);
+    window.addEventListener("focus", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener("pageshow", sync);
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, [userId]);
+  const draftCards = drafts.map((d) => (
+    <TripCard
+      key={`draft:${d.id}`}
+      trip={chatDraftToTrip(d)}
+      members={[]}
+      draft
+      href={chatDraftHref(d.id)}
+      onArchive={(id) => {
+        if (!userId || !window.confirm("Delete this draft?")) return;
+        deleteChatDraft(userId, id);
+        setDrafts(listChatDrafts(userId));
+      }}
+    />
+  ));
 
   const loadApiTrips = useCallback(async () => {
     setApiLoading(true);
@@ -340,7 +405,7 @@ function AppHomePage() {
   useEffect(() => {
     if (!ready || !splashDone) return;
     if (searchParams.get("new") === "1") {
-      router.replace("/app/create");
+      window.location.replace(newTripHref());
       return;
     }
     if (searchParams.get("join") === "1") {
@@ -439,7 +504,7 @@ function AppHomePage() {
             <button
               type="button"
               className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-3.5 py-2 text-sm font-bold leading-none text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.25)] transition hover:brightness-105 active:scale-[0.985] sm:min-h-11 sm:px-5 sm:py-2.5"
-              onClick={() => router.push("/app/create")}
+              onClick={() => window.location.assign(newTripHref())}
             >
               <span className="sm:hidden">+ New</span>
               <span className="hidden sm:inline">+ New trip</span>
@@ -470,6 +535,7 @@ function AppHomePage() {
               Trips
             </h1>
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
+              {draftCards}
               <div className="flex flex-col items-center justify-center rounded-[1.5rem] border border-dashed border-[var(--border)] px-6 py-8 text-center">
                 <Travis size={72} expression="waiting" pose="hover" />
                 <h2 className="mt-3 font-display text-xl font-bold tracking-tight">Plan your first trip</h2>
@@ -480,7 +546,7 @@ function AppHomePage() {
                   <button
                     type="button"
                     className="inline-flex min-h-12 w-full shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-6 py-3.5 text-[15px] font-bold leading-none text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
-                    onClick={() => router.push("/app/create")}
+                    onClick={() => window.location.assign(newTripHref())}
                   >
                     Chat with Travis
                   </button>
@@ -496,6 +562,7 @@ function AppHomePage() {
               Trips
             </h1>
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
+              {draftCards}
               <MadridDemoCard />
               {trips.map((row) => (
                 <TripCard

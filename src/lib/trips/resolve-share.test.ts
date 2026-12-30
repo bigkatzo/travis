@@ -78,7 +78,7 @@ describe("/t/<code> resolution", () => {
   it("uses clean copy and the expected CTAs on the not found page", () => {
     const copy = tripNotFoundCopy();
     expect(copy.title).toBe("Trip not found");
-    expect(copy.primaryHref).toBe("/app/create");
+    expect(copy.primaryHref).toBe("/app/create?new=1");
     expect(copy.secondaryHref).toBe("/app");
     expect(JSON.stringify(copy)).not.toContain("\u2014");
   });

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Travis } from "@/components/travis/Travis";
 
-const CTA_HREF = "/app/create";
+const CTA_HREF = "/app/create?new=1";
 const SHOW_THRESHOLD = 0.35;
 const CLOSING_CTA_THRESHOLD = 0.85;
 const FOOTER_HIDE_OFFSET_PX = 24;

@@ -265,7 +265,7 @@ function panelHtml(trips) {
     <div class="sheet-grab trip-sw-grab" aria-hidden="true"></div>
     <div class="trip-sw-list" role="listbox" aria-label="Your trips">${rows}</div>
     <div class="trip-sw-actions">
-      <a class="trip-sw-action" href="/app/create" target="_top">${PLUS}<span>New trip</span></a>
+      <a class="trip-sw-action" href="/app/create?new=1" target="_top">${PLUS}<span>New trip</span></a>
       <button type="button" class="trip-sw-action" data-trip-sw-join>${KEY}<span>Join with code</span></button>
       <a class="trip-sw-action" href="/app" target="_top">${GRID}<span>All trips</span></a>
     </div>`;

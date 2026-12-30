@@ -1,7 +1,15 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useId, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  deleteChatDraft,
+  loadChatDraft,
+  markLoginHandoff,
+  newChatDraftId,
+  saveChatDraft,
+  takeLoginHandoff,
+} from "@/lib/create-trip/chat-drafts";
 import { motion, useReducedMotion } from "framer-motion";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { Travis } from "@/components/travis/Travis";
@@ -39,7 +47,6 @@ import {
   buildPendingCreateDraft,
   clearPendingCreateDraft,
   consumePendingCreateDraft,
-  peekPendingCreateDraft,
   savePendingCreateDraft,
 } from "@/lib/create-trip/pending-draft";
 import {
@@ -86,7 +93,50 @@ const SEARCH_BEATS = [
   "Building your trip",
 ] as const;
 
-export default function CreateTripPage() {
+function CreateTripRoute() {
+  const params = useSearchParams();
+  const fresh = params.get("new");
+  const draftId = params.get("draft");
+  const [visit, setVisit] = useState(0);
+  const hidden = useRef(false);
+  const hideTimer = useRef(0);
+  // Next keeps visited pages alive; start over when this one is shown again.
+  useEffect(() => {
+    window.clearTimeout(hideTimer.current);
+    if (hidden.current) {
+      hidden.current = false;
+      setVisit((v) => v + 1);
+    }
+    return () => {
+      hideTimer.current = window.setTimeout(() => {
+        hidden.current = true;
+      }, 0);
+    };
+  }, []);
+  return (
+    <CreateTripPage
+      key={`${fresh || ""}|${draftId || ""}|${visit}`}
+      startFresh={fresh !== null}
+      resumeDraftId={draftId}
+    />
+  );
+}
+
+export default function CreateTripPageSuspense() {
+  return (
+    <Suspense fallback={<TravisBrandSplash className="min-h-dvh w-full" />}>
+      <CreateTripRoute />
+    </Suspense>
+  );
+}
+
+function CreateTripPage({
+  startFresh,
+  resumeDraftId,
+}: {
+  startFresh: boolean;
+  resumeDraftId: string | null;
+}) {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
   const { ready } = useDemoStore();
@@ -114,6 +164,9 @@ export default function CreateTripPage() {
   const [turnError, setTurnError] = useState(false);
   const [captainName, setCaptainName] = useState("");
   const draftUiRestored = useRef(false);
+  const chatDraftId = useRef<string>(resumeDraftId || "");
+  const lastSnapshot = useRef<{ messages: TravisChatThreadMessage[]; profile: TripProfile } | null>(null);
+  const userId = session?.user?.id || null;
   const authResumeHandled = useRef(false);
   /** In-place OTP: queue create so the auth effect starts it once session is true. */
   const createAfterAuthRef = useRef<{
@@ -212,6 +265,7 @@ export default function CreateTripPage() {
     : { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 } };
 
   useEffect(() => {
+    if (step === "login_gate" && !isAuthenticated) markLoginHandoff();
     if (step !== "searching" && step !== "login_gate") return;
     const max =
       step === "login_gate"
@@ -221,7 +275,7 @@ export default function CreateTripPage() {
       setBeat((b) => Math.min(b + 1, max));
     }, 2200);
     return () => window.clearInterval(timer);
-  }, [step]);
+  }, [step, isAuthenticated]);
 
   function persistDraft(
     resumeAction: "create_trip" | "continue_chat",
@@ -235,10 +289,13 @@ export default function CreateTripPage() {
       reachedBrief?: boolean;
     },
   ) {
-    savePendingCreateDraft(
-      buildPendingCreateDraft({
-        messages: overrides?.messages ?? messages,
-        profile: overrides?.profile ?? profile,
+    if (savedTripSlug.current) return;
+    const snapMessages = overrides?.messages ?? lastSnapshot.current?.messages ?? messages;
+    const snapProfile = overrides?.profile ?? lastSnapshot.current?.profile ?? profile;
+    lastSnapshot.current = { messages: snapMessages, profile: snapProfile };
+    const payload = buildPendingCreateDraft({
+        messages: snapMessages,
+        profile: snapProfile,
         brief: overrides?.brief !== undefined ? overrides.brief : brief,
         composer: overrides?.composer !== undefined ? overrides.composer : "",
         chipSuggestions: overrides?.chipSuggestions ?? chipSuggestions,
@@ -247,8 +304,14 @@ export default function CreateTripPage() {
         reachedBrief:
           overrides?.reachedBrief ??
           (step === "brief" || step === "login_gate"),
-      }),
-    );
+      });
+    if (userId) {
+      if (!chatDraftId.current) chatDraftId.current = newChatDraftId();
+      saveChatDraft(userId, chatDraftId.current, payload);
+      return;
+    }
+    savePendingCreateDraft(payload);
+    if (resumeAction === "create_trip") markLoginHandoff();
   }
 
   async function runTurn(
@@ -260,6 +323,9 @@ export default function CreateTripPage() {
     if (turnInFlight.current) return;
     turnInFlight.current = true;
     setDrafting(true);
+    if (userId) {
+      persistDraft("continue_chat", { messages: nextMessages, profile: nextProfile, reachedBrief: false });
+    }
     setError(null);
     setTurnError(false);
     try {
@@ -327,7 +393,8 @@ export default function CreateTripPage() {
       persistDraft("continue_chat", {
         messages: [...nextMessages, assistantMsg],
         profile: turn.profile,
-        brief: showBrief ? turn.tripBrief ?? null : null,
+        brief: userId ? turn.tripBrief ?? null : showBrief ? turn.tripBrief ?? null : null,
+        chipSuggestions: Array.isArray(turn.suggestions) ? turn.suggestions.slice(0, 3) : [],
         reachedBrief: showBrief,
       });
     } catch (err) {
@@ -338,6 +405,7 @@ export default function CreateTripPage() {
           messages: nextMessages,
           profile: nextProfile,
         });
+        if (!userId) markLoginHandoff();
         setMessages([
           ...nextMessages,
           {
@@ -522,6 +590,7 @@ export default function CreateTripPage() {
 
         // Brief is attributed; clear pending draft so abandon still leaves My Trips.
         clearPendingCreateDraft();
+        if (userId && chatDraftId.current) deleteChatDraft(userId, chatDraftId.current);
       }
 
       // 2) Provider search only after auth + brief persist.
@@ -650,13 +719,13 @@ export default function CreateTripPage() {
     chipSuggestions?: string[];
     captainName?: string;
   }) {
-    setMessages(
-      draft.messages.map((m, i) => ({
-        role: m.role,
-        content: m.content,
-        id: m.id || `restored_${i}`,
-      })),
-    );
+    const restored = draft.messages.map((m, i) => ({
+      role: m.role,
+      content: m.content,
+      id: m.id || `restored_${i}`,
+    }));
+    setMessages(restored);
+    lastSnapshot.current = { messages: restored, profile: draft.profile };
     setProfile(draft.profile);
     setBrief(draft.brief);
     const lastUser = [...draft.messages].reverse().find((m) => m.role === "user");
@@ -678,17 +747,12 @@ export default function CreateTripPage() {
     if (sessionPending) return;
 
     if (!isAuthenticated) {
-      if (draftUiRestored.current) return;
-      const resume = peekPendingCreateDraft();
-      if (!resume) return;
-      draftUiRestored.current = true;
-      applyDraftToUi(resume.draft);
-      if (resume.draft.reachedBrief && resume.draft.brief) {
-        setStep("brief");
-      } else if (resume.draft.messages.length > 0) {
-        setStep("chat");
+      // A new visit always starts a fresh chat.
+      if (!draftUiRestored.current) {
+        draftUiRestored.current = true;
+        clearPendingCreateDraft();
+        takeLoginHandoff();
       }
-      // Zero plan-from-chat / POST /api/trips until login.
       return;
     }
 
@@ -723,9 +787,14 @@ export default function CreateTripPage() {
       resumeAction: "create_trip" | "continue_chat";
       reachedBrief?: boolean;
     }) => {
+      if (draftUiRestored.current && !lastSnapshot.current) return;
       if (!draftUiRestored.current) {
         draftUiRestored.current = true;
         applyDraftToUi(draft);
+      }
+      if (userId && draft.messages.length) {
+        if (!chatDraftId.current) chatDraftId.current = newChatDraftId();
+        saveChatDraft(userId, chatDraftId.current, buildPendingCreateDraft(draft));
       }
 
       const auto = shouldAutoCreateAfterAuth({
@@ -758,8 +827,34 @@ export default function CreateTripPage() {
     };
 
     // Confirm-link / new-tab / cross-device path: prefer localStorage, else fetch server-side draft keyed by verified email.
+    if (resumeDraftId && userId) {
+      clearPendingCreateDraft();
+      takeLoginHandoff();
+      const saved = loadChatDraft(userId, resumeDraftId);
+      if (saved) {
+        draftUiRestored.current = true;
+        const last = saved.messages[saved.messages.length - 1];
+        const orphan = last?.role === "user";
+        const kept = orphan ? saved.messages.slice(0, -1) : saved.messages;
+        if (kept.length === 0) {
+          setRaw(last?.content || "");
+          return;
+        }
+        applyDraftToUi({ ...saved, messages: kept, composer: orphan ? last.content : saved.composer });
+        setStep(saved.reachedBrief && saved.brief ? "brief" : "chat");
+      }
+      return;
+    }
+    if (startFresh && !lastSnapshot.current) {
+      clearPendingCreateDraft();
+      takeLoginHandoff();
+      fetch("/api/trips/intake-draft", { method: "DELETE" }).catch(() => {});
+      return;
+    }
+
+    const handoff = takeLoginHandoff();
     const localResume = consumePendingCreateDraft();
-    if (localResume) {
+    if (localResume && handoff) {
       fetch("/api/trips/intake-draft", { method: "DELETE" }).catch(() => {});
       resumeFromDraft(localResume.draft);
       return;
@@ -800,7 +895,14 @@ export default function CreateTripPage() {
               setStep("chat");
               return;
             }
+            if ((step === "chat" || step === "error") && userId) {
+              window.location.assign("/app");
+              return;
+            }
             if (step === "chat" || step === "error") {
+              lastSnapshot.current = null;
+              clearPendingCreateDraft();
+              takeLoginHandoff();
               setStep("compose");
               setMessages([]);
               setProfile(createEmptyTripProfile());
@@ -875,7 +977,10 @@ export default function CreateTripPage() {
               footer={
                 creditGated ? (
                   <AnonCreditGateCard
-                    onLoginClick={() => persistDraft("continue_chat")}
+                    onLoginClick={() => {
+                      persistDraft("continue_chat");
+                      markLoginHandoff();
+                    }}
                   />
                 ) : drafting ? null : (
                   <div className="flex w-full flex-col gap-2">

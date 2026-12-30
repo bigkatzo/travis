@@ -83,7 +83,7 @@ export function tripNotFoundCopy(): TripNotFoundCopy {
     title: "Trip not found",
     body: "This invite link is missing or expired. Start a new trip or open My Trips.",
     primaryLabel: "Create a trip",
-    primaryHref: "/app/create",
+    primaryHref: "/app/create?new=1",
     secondaryLabel: "My Trips",
     secondaryHref: "/app",
   };
