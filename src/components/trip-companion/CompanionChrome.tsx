@@ -3,6 +3,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { tripSubpagePath } from "@/lib/trip-companion/trip-nav";
+import { TripSubpageMenu, useTripContext } from "./TripSubpageNav";
 import "./companion.css";
 
 const LINKS = [
@@ -21,24 +23,36 @@ export function CompanionChrome({
   bare?: boolean;
 }) {
   const pathname = usePathname();
+  const trip = useTripContext();
   if (bare) return <div className="tc-shell">{children}</div>;
 
   return (
     <div className="tc-shell">
       <header className="tc-top">
-        <Link href="/app" className="tc-brand" aria-label="Travis">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/mascot/expressions/idle.svg" width={36} height={36} alt="" />
-          <div>
-            <strong>{title}</strong>
-            <span>Madrid demo</span>
-          </div>
-        </Link>
+        {trip ? (
+          <TripSubpageMenu trip={trip} className="tc-brand">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/mascot/expressions/idle.svg" width={36} height={36} alt="" />
+            <div>
+              <strong>{title}</strong>
+              <span>Madrid demo</span>
+            </div>
+          </TripSubpageMenu>
+        ) : (
+          <Link href="/app" className="tc-brand" aria-label="Travis">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/mascot/expressions/idle.svg" width={36} height={36} alt="" />
+            <div>
+              <strong>{title}</strong>
+              <span>Madrid demo</span>
+            </div>
+          </Link>
+        )}
         <nav className="tc-nav" aria-label="Companion routes">
           {LINKS.map((l) => (
             <Link
               key={l.href}
-              href={l.href}
+              href={tripSubpagePath(l.href, trip)}
               aria-current={pathname === l.href ? "page" : undefined}
             >
               {l.label}

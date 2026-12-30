@@ -5877,6 +5877,9 @@
       text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75), 0 2px 16px rgba(0, 0, 0, 0.6);
       padding: 0 16px;
     }
+    html[style*="--splash-title-color: #1a120c" i] .splash-title {
+      text-shadow: 0 2px 16px rgba(255, 220, 160, 0.7);
+    }
     .splash-badge {
       display: inline-flex; align-items: center; gap: 6px;
       margin: 0 0 10px; padding: 5px 11px;
@@ -7267,6 +7270,8 @@
         cursor: pointer; text-decoration: none; text-align: left; box-sizing: border-box;
       }
       .mnav-panel .desk-rail-link svg { width: 18px; height: 18px; flex-shrink: 0; }
+      body:has(#homeMapOverlay:not([hidden])) .mnav-backdrop { z-index: 960; }
+      body:has(#homeMapOverlay:not([hidden])) .mnav-panel { z-index: 961; }
     }
 </style>
   <link rel="stylesheet" href="/plan/vendor/leaflet.css" />

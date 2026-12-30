@@ -200,3 +200,14 @@ html:has(.lm-page), body:has(.lm-page) { background: #171921; color-scheme: dark
   .lm-skeleton::after { animation: none; }
   .lm-layer { transition: none; }
 }
+
+@media (max-width: 700px) {
+  .lm-toolbar.lm-has-trip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+  .lm-has-trip > .lm-actions { justify-self: end; }
+  .lm-has-trip > .lm-layers { justify-self: start; }
+}
+@media (max-width: 480px) {
+  .lm-toolbar.lm-has-trip { grid-template-columns: auto 1fr; }
+  .lm-has-trip > .lm-layers { grid-column: 1 / -1; grid-row: 2; }
+  .lm-stage:has(.lm-has-trip) .lm-cities { top: calc(108px + env(safe-area-inset-top, 0px)); }
+}

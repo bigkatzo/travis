@@ -18,6 +18,9 @@ import {
   type LiveShareState,
 } from "@/lib/trip-companion/storage";
 import { CloseIcon } from "./CompanionChrome";
+import { TripSubpageMenu, useEmbeddedMapTrip } from "./TripSubpageNav";
+import navStyles from "./TripSubpageNav.module.css";
+import { tripSubpagePath } from "@/lib/trip-companion/trip-nav";
 import "./companion.css";
 import "./live-map.css";
 
@@ -898,6 +901,8 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     }
   }
 
+  const navTrip = useEmbeddedMapTrip(embedded);
+
   // The initial view stays on the destination even when the flights layer is visible.
   const loading = !ready || (canShow && !failed && (!mapReady || !tilesReady));
 
@@ -906,7 +911,8 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
       <div className="tc-map-stage lm-stage">
         <div ref={mapEl} className="tc-map-el lm-el" style={{ visibility: hasData || (canShow && !liveTrip) ? "visible" : "hidden" }} />
 
-        <div className="lm-toolbar">
+        <div className={"lm-toolbar" + (navTrip ? " lm-has-trip" : "")}>
+          {navTrip ? <TripSubpageMenu trip={navTrip} className={navStyles.round + " " + navStyles.mapRound} /> : null}
           {hasData || (!liveTrip && ready) ? (
             <div className="lm-layers" role="group" aria-label="Map layers">
               {LAYERS.map((l) => (
@@ -942,7 +948,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
                 ) : null}
               </div>
             ) : null}
-            {!liveTrip && !embedded && ready ? <Link href="/keys" className="lm-round lm-keys">Keys</Link> : null}
+            {!liveTrip && !embedded && ready ? <Link href={tripSubpagePath("/keys", navTrip)} className="lm-round lm-keys">Keys</Link> : null}
           </div>
         </div>
 
