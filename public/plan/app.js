@@ -6237,7 +6237,7 @@ function myTripControlsHtml() {
 function homeCrewInviteHtml() {
   if (!live.enabled || !live.slug || !isCaptainProfile(state.profileId)) return "";
   if (summaryTravelers().length < 2) return "";
-  return '<a class="home-crew-invite" href="/t/' + encodeURIComponent(live.slug) + '/crew">Invite crew</a>';
+  return '<a class="home-crew-invite" href="/t/' + encodeURIComponent(live.slug) + '/crew" target="_top">Invite crew</a>';
 }
 function homePeopleHtml() {
   const partById = Object.fromEntries(getParticipation().list.map(p => [p.id, p]));
@@ -6766,6 +6766,12 @@ function flyAvatarToHeader(sourceEl, profile, onDone) {
   setTimeout(cleanup, 720);
 }
 
+const DEMO_BROWSE_KEY = "travis_madrid_demo_browse_session";
+function demoBrowsingRemembered() {
+  if (!window.__TRAVIS_LOCAL_DEMO) return false;
+  try { return sessionStorage.getItem(DEMO_BROWSE_KEY) === "1"; } catch { return false; }
+}
+
 function showPicker() {
   if (live.enabled || embeddedLiveSlug()) {
     if (live.memberId) bindLiveViewer(live.memberId);
@@ -6822,6 +6828,9 @@ function saveLocalMyContact(pid, c) {
 function selectProfile(id, tile) {
   if (live.enabled || embeddedLiveSlug()) return;
   if (pickerBusy) return;
+  if (id && window.__TRAVIS_LOCAL_DEMO) {
+    try { sessionStorage.removeItem(DEMO_BROWSE_KEY); } catch {}
+  }
   state.profileId = id;
   leaveConfirmOpen = false;
   state.myContact = loadLocalMyContact(id);
@@ -13847,7 +13856,7 @@ function stopSplashMedia(splash) {
 
 function playSplash() {
   const splash = document.getElementById("splash");
-  const needsProfile = !state.profileId;
+  const needsProfile = !state.profileId && !demoBrowsingRemembered();
   // Never use #pickerOverlay as a loading screen — keep it hidden until the
   // trip-specific #splash finishes (first visit) or forever (returning users).
   // Grid stays pre-populated behind the scenes.
@@ -14251,6 +14260,9 @@ if (isBootingLiveTrip()) {
 }
 
 document.getElementById("pickerSkip").addEventListener("click", () => {
+  if (window.__TRAVIS_LOCAL_DEMO) {
+    try { sessionStorage.setItem(DEMO_BROWSE_KEY, "1"); } catch {}
+  }
   if (!state.profileId) selectProfile(null);
   else hidePicker();
 });
@@ -14359,6 +14371,45 @@ document.querySelectorAll("[data-nav]").forEach(btn => {
   });
 });
 
+/* Carry the current trip into Map, Keys and the other subpages. */
+const tripSubpageLinks = (function initTripSubpageLinks() {
+  function topWindow() {
+    try {
+      if (window.top && window.top.location.origin === location.origin) return window.top;
+    } catch {}
+    return window;
+  }
+  const demo = /^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027|demo-madrid)$/i;
+  function context() {
+    const path = workspacePathname();
+    const match = path.match(/^\/t\/([A-Za-z0-9_-]+)(?:\/|$)/);
+    const liveCode = embeddedLiveSlug();
+    const code = liveCode || live.slug || (match ? match[1] : "");
+    if (code && !demo.test(code)) return code;
+    return "rafa-maia-madrid-2027";
+  }
+  function sync(anchor) {
+    const links = anchor ? [anchor] : document.querySelectorAll('a[href="/keys"], a[href^="/keys?"], a[href="/terms"], a[href^="/terms?"], a[href="/privacy"], a[href^="/privacy?"], a[href="/map"], a[href^="/map?"], a[href="/wallet"], a[href^="/wallet?"]');
+    const trip = context();
+    for (const link of links) {
+      const href = link.getAttribute("href") || "";
+      const m = href.match(/^\/(keys|terms|privacy|map|wallet)(?:\?.*)?$/);
+      if (!m) continue;
+      const url = new URL(href, location.origin);
+      url.searchParams.set("trip", trip);
+      link.setAttribute("href", url.pathname + url.search + url.hash);
+    }
+  }
+  for (const type of ["click", "auxclick", "contextmenu"]) {
+    document.addEventListener(type, e => {
+      const link = e.target instanceof Element ? e.target.closest("a[href]") : null;
+      if (link) sync(link);
+    }, true);
+  }
+  sync();
+  return { context, sync, topWindow };
+})();
+
 /* Mobile: the header Travis icon opens a side panel with the desktop rail options. */
 const mobileNav = (function initMobileNav() {
   const panel = document.getElementById("mobileNavPanel");
@@ -14373,6 +14424,7 @@ const mobileNav = (function initMobileNav() {
 
   function build() {
     body.innerHTML = "";
+    tripSubpageLinks.sync();
     const nav = rail.querySelector(".desk-rail-nav");
     const more = rail.querySelector(".desk-rail-more");
     if (nav) {
@@ -14389,6 +14441,15 @@ const mobileNav = (function initMobileNav() {
     body.appendChild(extra);
     if (more) body.appendChild(more.cloneNode(true));
     body.querySelectorAll("[id]").forEach(el => el.removeAttribute("id"));
+    const mapOverlay = document.getElementById("homeMapOverlay");
+    if (mapOverlay && !mapOverlay.hidden) {
+      body.querySelectorAll(".desk-rail-nav .desk-rail-item").forEach(el => {
+        const isMap = el.getAttribute("aria-label") === "Map";
+        el.classList.toggle("active", isMap);
+        if (isMap) el.setAttribute("aria-current", "page");
+        else el.removeAttribute("aria-current");
+      });
+    }
     body.querySelectorAll("[aria-current]").forEach(el => { if (!el.classList.contains("active")) el.removeAttribute("aria-current"); });
   }
 
@@ -14436,6 +14497,10 @@ const mobileNav = (function initMobileNav() {
     if (source) {
       e.preventDefault();
       setOpen(false);
+      const mapOverlay = document.getElementById("homeMapOverlay");
+      if (mapOverlay && !mapOverlay.hidden && item.getAttribute("aria-label") !== "Map") {
+        document.getElementById("homeMapClose")?.click();
+      }
       source.click();
       return;
     }
@@ -14457,6 +14522,51 @@ const mobileNav = (function initMobileNav() {
   trigger.setAttribute("aria-controls", "mobileNavPanel");
   trigger.setAttribute("aria-expanded", "false");
   return { isDesktop: () => desktop.matches, open: () => setOpen(true), close: () => setOpen(false), isOpen: () => open };
+})();
+
+window.__travisTripNavigation = {
+  context: () => tripSubpageLinks.context(),
+  openMenu: () => {
+    if (!mobileNav || mobileNav.isDesktop()) return false;
+    mobileNav.open();
+    return true;
+  },
+};
+
+// Escape closes the side panel first when it is open over the trip map.
+window.addEventListener("keydown", e => {
+  if (e.key === "Escape" && mobileNav?.isOpen()) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    mobileNav.close();
+  }
+}, true);
+
+/* Open the requested trip dialog when returning from a subpage. */
+(function openSubpageReturnAction() {
+  const top = tripSubpageLinks.topWindow();
+  const params = new URLSearchParams(top.location.search);
+  const action = params.get("tripMenu") || new URLSearchParams(location.search).get("tripMenu");
+  if (!["invite", "settings", "help"].includes(action)) return;
+  const visible = el => {
+    if (!el || el.hidden || el.classList.contains("hidden")) return false;
+    const style = getComputedStyle(el);
+    return style.display !== "none" && style.visibility !== "hidden";
+  };
+  const timer = window.setInterval(() => {
+    if (embeddedLiveSlug() && !live.enabled) return;
+    if (visible(document.getElementById("splash"))) return;
+    if (document.getElementById("tripLoadingSkeleton")) return;
+    if (visible(document.getElementById("pickerOverlay"))) return;
+    window.clearInterval(timer);
+    for (const win of new Set([top, window])) {
+      const url = new URL(win.location.href);
+      if (!url.searchParams.has("tripMenu")) continue;
+      url.searchParams.delete("tripMenu");
+      win.history.replaceState(win.history.state, "", url.pathname + url.search + url.hash);
+    }
+    document.querySelector('#deskRail [data-rail-action="' + action + '"]')?.click();
+  }, 200);
 })();
 
 document.getElementById("brandHomeBtn")?.addEventListener("click", (e) => {
