@@ -73,6 +73,7 @@ import {
 import { stripEmDashes } from "@/lib/ai/text-sanitize";
 import {
   buildTasteSlice,
+  detectTripArchetype,
   type DietaryProfile,
   type DiscoveryStyle,
   type TripArchetype,
@@ -2694,12 +2695,6 @@ function applyHardClose(input: {
     patch = { ...patch, stayStyle: "boutique_hotel" };
     profile = mergeTripProfile(profile, { stayStyle: "boutique_hotel" });
   }
-  if (!profile.vibe && /rio|carnival|party|boys|nightlife/i.test(
-    `${profile.destination || ""} ${profile.purpose || ""} ${input.last}`,
-  )) {
-    patch = { ...patch, vibe: "nightlife" };
-    profile = mergeTripProfile(profile, { vibe: "nightlife" });
-  }
 
   // Keep the LLM's own closing reply when present. Never force slang overwrite.
   const llmReply = input.assistantMessage?.trim();
@@ -3207,6 +3202,7 @@ async function runParallelIntakeRoles(
   // Keyword guesses never set the occasion or vibe; the model reads those from context.
   delete localEarly.purpose;
   delete localEarly.vibe;
+  delete localEarly.archetype;
   const earlyDest =
     prior.destination ||
     prior.destinations[0] ||
@@ -3631,7 +3627,13 @@ function applyConversationState(
     areaGuide,
     profile,
     tripBrief: response.tripBrief
-      ? { ...response.tripBrief, profile: { ...response.tripBrief.profile, ...flight, skippedCategories: skipped } }
+      ? {
+          ...response.tripBrief,
+          ...(multi && flightLegs && flightLegs.length > 1
+            ? { route: [flightLegs[0]!.origin, ...flightLegs.map((l) => l.destination)].filter(Boolean).join(" → ") }
+            : {}),
+          profile: { ...response.tripBrief.profile, ...flight, skippedCategories: skipped },
+        }
       : response.tripBrief,
     profilePatch: {
       ...response.profilePatch,
@@ -3657,6 +3659,11 @@ async function runIntakeChatTurnRaw(
     ? mergeTripProfile(createEmptyTripProfile(), request.profile)
     : createEmptyTripProfile();
   prior.skippedCategories = nextSkippedCategories(prior, request.messages);
+  // Drop stale keyword labels carried in older drafts and re-derive from the user's own words.
+  delete prior.purpose;
+  prior.archetype = detectTripArchetype({
+    text: request.messages.filter((m) => m.role === "user").map((m) => m.content).join("\n"),
+  });
   const latestFlightType = detectFlightType(lastUserMessage(request.messages));
   if (latestFlightType) prior.flightType = latestFlightType;
 

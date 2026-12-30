@@ -1,13 +1,11 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import { Travis } from "@/components/travis/Travis";
 import { authClient } from "@/lib/auth-client";
 import { rememberAuthNext } from "@/lib/auth/auth-next-cookie";
 import {
-  createAuthHref,
   peekPendingCreateDraft,
   type PendingCreateResumeAction,
 } from "@/lib/create-trip/pending-draft";
@@ -29,6 +27,9 @@ type Props = {
   onCaptainNameChange?: (name: string) => void;
   /** Ask for a name here when the brief card did not capture one. */
   requireName?: boolean;
+  /** Compact trip summary shown above the form. */
+  summary?: { title: string; detail: string };
+  onGuest?: (name: string) => void;
 };
 
 /**
@@ -36,10 +37,9 @@ type Props = {
  * Email OTP uses the same Better Auth client as `/app/auth`.
  */
 export function CreateLoginGate({
-  thinkingLabel = "Building your trip",
-  resumeAction,
   onAuthenticated,
-  onDismiss,
+  summary,
+  onGuest,
   captainName = "",
   onCaptainNameChange,
   requireName = false,
@@ -50,8 +50,6 @@ export function CreateLoginGate({
   const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-
-  const authHref = createAuthHref({ resume: resumeAction });
 
   function resolvedName(): string {
     return captainName.trim().replace(/\s+/g, " ");
@@ -104,7 +102,7 @@ export function CreateLoginGate({
       }
       setEmail(trimmed);
       setStep("otp");
-      setNote("Check your email for a confirm link or 6-digit code.");
+      setNote("You can also use the link in that email.");
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Could not send code.");
     } finally {
@@ -169,44 +167,36 @@ export function CreateLoginGate({
     }
   }
 
-  return (
-    <div className="relative flex min-h-[50vh] flex-col items-center justify-center">
-      <motion.div
-        className="flex flex-col items-center text-center opacity-40"
-        aria-hidden
-        {...(reduceMotion
-          ? {}
-          : {
-              initial: { opacity: 0 },
-              animate: { opacity: 0.4 },
-              transition: { duration: 0.5 },
-            })}
-      >
-        <Travis size={88} expression="thinking" pose="cruise" />
-        <p className="mt-4 font-display text-lg font-bold tracking-tight">
-          {thinkingLabel}
-        </p>
-      </motion.div>
+  const field =
+    "h-12 w-full rounded-2xl border border-[var(--border)] bg-[var(--background)] px-4 text-[15px] outline-none transition focus:border-[#19C76B] focus:ring-2 focus:ring-[#19C76B]/25";
+  const cta =
+    "flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] disabled:opacity-60";
 
-      <motion.div
-        className="absolute inset-x-0 top-1/2 z-10 mx-auto w-full max-w-[360px] -translate-y-1/2 rounded-[1.5rem] border border-[var(--border)] bg-[color-mix(in_srgb,var(--card)_92%,transparent)] px-5 py-6 shadow-[var(--shadow-soft)] backdrop-blur-md"
-        {...(reduceMotion
-          ? {}
-          : {
-              initial: { opacity: 0, y: 12, scale: 0.98 },
-              animate: { opacity: 1, y: 0, scale: 1 },
-              transition: { duration: 0.35, ease: [0.22, 1, 0.36, 1] },
-            })}
-      >
-        <div className="text-center">
-          <Travis size={48} expression="idle" pose="hover" />
+  return (
+    <motion.div
+      className="w-full overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-soft)]"
+      {...(reduceMotion
+        ? {}
+        : {
+            initial: { opacity: 0, y: 12 },
+            animate: { opacity: 1, y: 0 },
+            transition: { duration: 0.35, ease: [0.22, 1, 0.36, 1] },
+          })}
+    >
+      {summary ? (
+        <div className="border-b border-[var(--border)] bg-[#19C76B]/[0.07] px-5 py-4 sm:px-6">
+          <p className="truncate font-display text-lg font-bold tracking-tight">{summary.title}</p>
+          <p className="mt-0.5 truncate text-[13px] text-[var(--muted-foreground)]">{summary.detail}</p>
+        </div>
+      ) : null}
+      <div className="px-5 py-6 sm:px-6">
+        <div className="flex flex-col items-center text-center">
+          <Travis size={56} expression="idle" pose="hover" />
           <h2 className="mt-3 font-display text-xl font-bold tracking-tight">
-            Sign in to create
+            {step === "email" ? "Save your trip" : "Check your email"}
           </h2>
           <p className="mt-1 text-[14px] text-[var(--muted-foreground)]">
-            {step === "email"
-              ? "Save the trip as Captain."
-              : `Code sent to ${email}`}
+            {step === "email" ? "Sign in and I'll build it right away." : `We sent a code to ${email}`}
           </p>
         </div>
 
@@ -214,58 +204,51 @@ export function CreateLoginGate({
           <form className="mt-5 space-y-3" onSubmit={(e) => void sendCode(e)}>
             {requireName ? (
               <input
-                className="h-12 w-full rounded-2xl border border-[var(--border)] bg-[var(--background)] px-4 text-[15px] outline-none ring-[var(--foreground)] focus:ring-2"
+                className={field}
                 value={captainName}
                 onChange={(e) => onCaptainNameChange?.(e.target.value)}
-                placeholder="Captain first name"
+                placeholder="First name"
+                aria-label="First name"
                 autoComplete="given-name"
                 autoFocus
                 required
               />
             ) : null}
             <input
-              className="h-12 w-full rounded-2xl border border-[var(--border)] bg-[var(--background)] px-4 text-[15px] outline-none ring-[var(--foreground)] focus:ring-2"
+              className={field}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@email.com"
+              placeholder="Email"
+              aria-label="Email"
               type="email"
               autoComplete="email"
               autoFocus={!requireName}
               required
             />
-            <button
-              type="submit"
-              disabled={busy}
-              className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] disabled:opacity-60"
-            >
+            <button type="submit" disabled={busy} className={cta}>
               {busy ? "Sending…" : "Send code"}
             </button>
           </form>
         ) : (
           <form className="mt-5 space-y-3" onSubmit={(e) => void verifyCode(e)}>
             <input
-              className="h-12 w-full rounded-2xl border border-[var(--border)] bg-[var(--background)] px-4 text-center text-[15px] tracking-[0.35em] outline-none ring-[var(--foreground)] focus:ring-2"
+              className={`${field} text-center tracking-[0.35em]`}
               value={otp}
-              onChange={(e) =>
-                setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
-              }
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
               placeholder="••••••"
+              aria-label="6-digit code"
               inputMode="numeric"
               autoComplete="one-time-code"
               autoFocus
               required
             />
-            <button
-              type="submit"
-              disabled={busy}
-              className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] disabled:opacity-60"
-            >
+            <button type="submit" disabled={busy} className={cta}>
               {busy ? "Checking…" : "Verify code"}
             </button>
             <button
               type="button"
               disabled={busy}
-              className="flex h-10 w-full items-center justify-center text-[13px] font-semibold text-[var(--muted-foreground)]"
+              className="flex h-9 w-full items-center justify-center text-[13px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
               onClick={() => {
                 setStep("email");
                 setOtp("");
@@ -277,36 +260,23 @@ export function CreateLoginGate({
           </form>
         )}
 
-        <div
-          className="mt-2 min-h-[1.1rem] text-center text-[12px] font-medium text-[var(--muted-foreground)]"
-          aria-live="polite"
-        >
-          {note || "\u00A0"}
-        </div>
-
-        <p className="mt-3 text-center text-[12px] text-[var(--muted-foreground)]">
-          <Link
-            href={authHref}
-            className="font-semibold text-[var(--foreground)] underline-offset-2 hover:underline"
+        {onGuest && step === "email" ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onGuest(resolvedName())}
+            className="mt-3 flex h-12 w-full items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[15px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))] disabled:opacity-60"
           >
-            More sign-in options
-          </Link>
-          {onDismiss ? (
-            <>
-              <span className="mx-2 text-[var(--border)]" aria-hidden>
-                ·
-              </span>
-              <button
-                type="button"
-                className="font-semibold text-[var(--foreground)] underline-offset-2 hover:underline"
-                onClick={onDismiss}
-              >
-                Back
-              </button>
-            </>
-          ) : null}
-        </p>
-      </motion.div>
-    </div>
+            Continue as guest
+          </button>
+        ) : null}
+
+        {note ? (
+          <p className="mt-3 text-center text-[13px] font-medium text-[var(--muted-foreground)]" aria-live="polite">
+            {note}
+          </p>
+        ) : null}
+      </div>
+    </motion.div>
   );
 }

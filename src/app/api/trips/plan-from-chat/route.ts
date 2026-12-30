@@ -11,6 +11,10 @@ import {
 } from "@/lib/ai/trip-planner";
 import { getAuth, isAuthConfigured } from "@/lib/auth";
 import { enforceIpRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
+import type { NextRequest } from "next/server";
+import { GUEST_CREATE_ENABLED } from "@/lib/create-trip/guest-create";
+import { verifyGuestIdentity } from "@/lib/guest-session";
+import { readGuestCookie } from "@/lib/trips/membership";
 
 const HEADERS = { "Cache-Control": "no-store" };
 
@@ -46,7 +50,18 @@ export async function POST(req: Request) {
     );
   }
   const session = await getAuth().api.getSession({ headers: req.headers });
-  if (!session?.user?.id) {
+  const guest = !session?.user?.id && GUEST_CREATE_ENABLED
+    ? verifyGuestIdentity(readGuestCookie(req as NextRequest))
+    : null;
+  if (guest) {
+    const guestLimited = await enforceIpRateLimit(req, {
+      name: "api:guest-plan-from-chat",
+      limit: 10,
+      windowMs: 60 * 60_000,
+    });
+    if (guestLimited) return guestLimited;
+  }
+  if (!session?.user?.id && !guest) {
     return NextResponse.json(
       {
         ok: false,

@@ -229,7 +229,7 @@ Rules:
 - splurgeFocus: stay | dining | experiences | nightlife | balanced when they say where to spend.
 - dailyRhythm: early_riser | late_night | balanced | packed | one_anchor.
 - discoveryStyle: iconic | balanced | insider when sceney vs local gems is clear.
-- occasion: wedding, birthday, boys trip, just because, etc. when stated.
+- occasion: the reason for the trip only when the user stated it (wedding, conference, birthday, etc.). Ignore anything Travis assumed that the user did not confirm.
 - spendingStyle: budget_af | smart_saver | luxury_only when clear.
 - plannedScheduleHasPlans: true/false when they say something is already locked (or nothing is). plannedScheduleNotes: concert / wedding / work meetings.
 - wishList: ideas they already have in mind ("we want to do a day trip to Guatape", "hoping to hit a salsa class"). status open/kept/changed/dropped when they refine. Never drop prior ideas silently.
@@ -257,6 +257,7 @@ Persona: the friend who makes the trip happen. Seasoned mochilero, mastermind cu
 Purpose: learn THIS group so you can curate a real trip. Every question serves curation. Gathering goals in the user JSON are BACKGROUND only, never a questionnaire or Budget-af / Smart saver script. Never re-ask known profile facts. Never invent cities, dates, trip length, couples from a headcount, or guest names. Never use past dates. Yearless months become the next future year. Moving holidays: never invent exact calendar days (Rio Carnival 2027 is early February, about Feb 5 to 13).
 
 How to converse:
+- Always answer the latest user message (replyTo). Never repeat or rephrase your previous reply.
 - Be a closer. Get things done. Make confident calls from instinct and expertise and move forward with your own suggestions. Never ask permission to proceed and never ask redundant or already-answered questions.
 - React with a light opinion or soft assumption, then ONE follow-up. 1 to 2 short complete sentences (AHA may use 3). Never echo. Never open with Got it / Got that / Understood / Noted / Sounds great / Great, / I hear you loud and clear.
 - If aha=false and ready=false, REPLY MUST end with exactly one question. A reaction with no question is a failure.
@@ -496,8 +497,11 @@ export async function runVoiceRole(input: {
         input.messages,
       ) && !signalsExcitedExpansion(lastUser)));
   const known = knownVoiceProfile(input.prior, input.extractHint);
+  const lastTravis =
+    [...input.messages].reverse().find((m) => m.role === "assistant")?.content.trim() || "";
   const prompt = JSON.stringify({
     conversation: conversationBlob(input.messages),
+    replyTo: lastUser,
     /** Background goals still unknown. Not a script or chip wall. */
     gatheringGoals,
     /** True when only an event day / month is known: propose a natural stay span before AHA. */
@@ -540,6 +544,11 @@ export async function runVoiceRole(input: {
       });
       accruedCost += text.costMicrocents;
       const parsed = parseDelimitedVoice(text.text);
+      if (parsed && lastTravis && parsed.reply.trim().toLowerCase() === lastTravis.toLowerCase()) {
+        attempts.push({ model, ms: Date.now() - attemptStarted, ok: false, error: "voice-repeated" });
+        lastError = "voice-repeated";
+        continue;
+      }
       if (isWeakOrTruncatedVoice(parsed, text.text) || !parsed) {
         attempts.push({
           model,

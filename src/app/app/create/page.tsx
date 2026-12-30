@@ -33,6 +33,7 @@ import {
   type TripProfile,
 } from "@/lib/ai/trip-profile";
 import { useSession } from "@/lib/auth-client";
+import { GUEST_CREATE_ENABLED } from "@/lib/create-trip/guest-create";
 import {
   decideCreateGate,
   isUsableCaptainName,
@@ -174,6 +175,7 @@ function CreateTripPage({
     name: string;
   } | null>(null);
   const createInFlight = useRef(false);
+  const guestMode = useRef(false);
   const savedTripSlug = useRef<string | null>(null);
   const turnInFlight = useRef(false);
   const failedTurn = useRef<{
@@ -486,19 +488,20 @@ function CreateTripPage({
   async function finishCreateTrip(
     activeBrief: TripBrief,
     nameOverride?: string,
-    opts?: { authenticated?: boolean },
+    opts?: { authenticated?: boolean; guest?: boolean },
   ) {
     if (createInFlight.current) return;
 
     // Hard trip gate: name + auth before any create / provider spend.
-    const displayName = resolveCaptainName(nameOverride);
+    const guest = opts?.guest === true || guestMode.current;
+    const displayName = resolveCaptainName(nameOverride) || (guest ? "Guest" : "");
     if (!displayName) {
       setBrief(activeBrief);
       // Name is collected on the brief card or login gate (no separate step).
       setStep(isAuthenticated ? "brief" : "login_gate");
       return;
     }
-    const authed = opts?.authenticated === true || isAuthenticated;
+    const authed = guest || opts?.authenticated === true || isAuthenticated;
     if (!authed) {
       persistDraft("create_trip", {
         brief: activeBrief,
@@ -535,6 +538,7 @@ function CreateTripPage({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            ...(guest && !isAuthenticated ? { asGuest: true } : {}),
             title,
             name: title,
             destination,
@@ -703,6 +707,17 @@ function CreateTripPage({
   async function onApproveAndSearch() {
     if (!brief || drafting) return;
     const name = resolveCaptainName();
+    if (guestMode.current) {
+      void finishCreateTrip(brief, name, { guest: true });
+      return;
+    }
+    if (!name && !isAuthenticated && GUEST_CREATE_ENABLED) {
+      persistDraft("create_trip", { brief, reachedBrief: true });
+      authResumeHandled.current = false;
+      setBeat(0);
+      setStep("login_gate");
+      return;
+    }
     if (!name) {
       // Keep them on the card with the name field visible.
       setStep("brief");
@@ -888,7 +903,7 @@ function CreateTripPage({
           className="mb-4 self-start text-[15px] font-semibold text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
           onClick={() => {
             if (step === "login_gate") {
-              setStep("brief");
+              setStep(chatConfirmed ? "chat" : "brief");
               return;
             }
             if (step === "brief") {
@@ -1059,16 +1074,26 @@ function CreateTripPage({
         )}
 
         {step === "login_gate" && (
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain pb-4">
-          {brief && chatConfirmed ? (
-            <TripBriefApprovalCard
-              brief={brief}
-              onApprove={() => undefined}
-              onKeepTweaking={() => undefined}
-              hideActions
-            />
-          ) : null}
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-4">
+          <div className="my-auto">
           <CreateLoginGate
+            onGuest={
+              GUEST_CREATE_ENABLED && brief
+                ? (name) => {
+                    guestMode.current = true;
+                    takeLoginHandoff();
+                    void finishCreateTrip(brief, name, { guest: true });
+                  }
+                : undefined
+            }
+            summary={
+              brief
+                ? {
+                    title: brief.title,
+                    detail: [brief.route, brief.datesLabel, brief.travelersLabel].filter(Boolean).join(" · "),
+                  }
+                : undefined
+            }
             thinkingLabel={
               LOGIN_THINKING_BEATS[beat] || "Travis is thinking…"
             }
@@ -1102,8 +1127,8 @@ function CreateTripPage({
               setBeat(0);
               setStep("searching");
             }}
-            onDismiss={() => setStep(chatConfirmed ? "chat" : "brief")}
           />
+          </div>
           </div>
         )}
 

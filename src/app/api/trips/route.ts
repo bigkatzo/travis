@@ -4,8 +4,12 @@ import { isDatabaseConfigured, requireDb } from "@/db";
 import { getAuth, isAuthConfigured } from "@/lib/auth";
 import {
   GUEST_COOKIE_NAME,
+  guestCookieOptions,
+  resolveGuestIdentity,
   verifyGuestIdentity,
 } from "@/lib/guest-session";
+import { GUEST_CREATE_ENABLED } from "@/lib/create-trip/guest-create";
+import { enforceIpRateLimit } from "@/lib/security/rate-limit";
 import { withRateLimit } from "@/lib/cache/redis";
 import {
   hasCachedAiCover,
@@ -16,6 +20,7 @@ import {
 import type { TripPlanSnapshot } from "@/lib/trips/explore-persist";
 import {
   createTripWithCaptain,
+  type CreateTripActor,
   listTripsForActor,
   normalizeExploreItemsBody,
 } from "@/lib/trips/persist";
@@ -42,6 +47,7 @@ function clientMetadata(raw: unknown): Record<string, unknown> | undefined {
 }
 
 type PostBody = {
+  asGuest?: boolean;
   title?: string;
   name?: string;
   destination?: string;
@@ -152,8 +158,9 @@ export async function POST(request: NextRequest) {
     return fail(400, "Invalid JSON body");
   }
 
-  const { userId, userName } = await resolveActor(request);
-  if (!userId) {
+  const { userId, userName, rawGuest } = await resolveActor(request);
+  const asGuest = !userId && GUEST_CREATE_ENABLED && body.asGuest === true;
+  if (!userId && !asGuest) {
     return fail(401, "Sign in to create your trip", {
       code: "auth_required",
       requiresAuth: true,
@@ -162,13 +169,23 @@ export async function POST(request: NextRequest) {
   const displayName =
     body.displayName?.trim() ||
     userName ||
-    "Captain";
+    (asGuest ? "Guest" : "Captain");
 
-  const actor: { kind: "user"; userId: string; displayName: string } = {
-    kind: "user",
-    userId,
-    displayName,
-  };
+  let actor: CreateTripActor;
+  let guestCookie: string | null = null;
+  if (userId) {
+    actor = { kind: "user", userId, displayName };
+  } else {
+    const limited = await enforceIpRateLimit(request, {
+      name: "api:guest-trip-create",
+      limit: 10,
+      windowMs: 60 * 60_000,
+    });
+    if (limited) return limited;
+    const guest = resolveGuestIdentity(rawGuest, displayName);
+    guestCookie = guest.cookieValue;
+    actor = { kind: "guest", guestId: guest.identity.guestId, displayName };
+  }
 
   const exploreItems = normalizeExploreItemsBody(
     body.exploreItems ?? body.explore_items,
@@ -240,7 +257,7 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         ok: true,
         configured: true,
@@ -268,6 +285,8 @@ export async function POST(request: NextRequest) {
       },
       { status: 201, headers: HEADERS },
     );
+    if (guestCookie) response.cookies.set(GUEST_COOKIE_NAME, guestCookie, guestCookieOptions());
+    return response;
   } catch (error) {
     console.error("[travis/trips/create]", error);
     const message =

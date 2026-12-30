@@ -765,12 +765,18 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
         : profile.dates.label ||
         (profile.dates.nights ? `${profile.dates.nights} nights` : "Dates TBD");
   const flexibilityLabel = flexLabel(profile.dates.flexibility);
-  const vibePurpose =
-    [profile.archetype, profile.purpose, profile.vibe]
-      .filter((v) => Boolean(v))
-      .map((v) => String(v).replace(/_/g, " ").trim())
-      .filter(Boolean)
-      .join(" · ") || "Vibe TBD";
+  const vibeParts: string[] = [];
+  for (const v of [profile.occasion, profile.vibe]) {
+    const label = String(v || "").replace(/_/g, " ").trim();
+    if (!label) continue;
+    const lower = label.toLowerCase();
+    if (vibeParts.some((p) => p.toLowerCase().includes(lower) || lower.includes(p.toLowerCase()))) continue;
+    vibeParts.push(label);
+  }
+  const vibeJoined = vibeParts.join(" · ");
+  const vibePurpose = vibeJoined
+    ? vibeJoined[0]!.toUpperCase() + vibeJoined.slice(1)
+    : "Vibe TBD";
   const preferredArea = profile.preferredArea?.trim() || undefined;
   const stayStyle = preferredArea
     ? preferredArea
@@ -792,7 +798,7 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
       ? `~${currency} ${profile.budget.total} total`
       : profile.budget?.tier
         ? `${String(profile.budget.tier)} · ${currency}`
-        : currency;
+        : `TBD · ${currency}`;
   const skipStays = Boolean(profile.skippedCategories?.includes("stays"));
   const title =
     profile.title ||
@@ -1048,6 +1054,8 @@ export function tripBriefToSearchMessage(brief: TripBrief): string {
     bits.push(`~${brief.currency || "USD"} ${brief.profile.budget.total} total`);
   } else if (brief.profile.budget?.tier) {
     bits.push(`${String(brief.profile.budget.tier).replace(/_/g, " ")} budget`);
+  } else if (brief.budgetCurrency && brief.budgetCurrency.startsWith("TBD · ")) {
+    bits.push(brief.budgetCurrency.slice(6));
   } else if (brief.budgetCurrency && brief.budgetCurrency !== "Budget TBD") {
     bits.push(brief.budgetCurrency);
   }

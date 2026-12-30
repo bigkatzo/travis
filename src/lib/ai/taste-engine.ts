@@ -525,7 +525,11 @@ export function detectTripArchetype(input: {
 
   for (const id of ARCHETYPE_ORDER) {
     const book = ARCHETYPE_PLAYBOOKS[id];
-    if (book.detectionHints.some((hint) => hay.includes(hint.toLowerCase()))) {
+    if (
+      book.detectionHints.some((hint) =>
+        new RegExp(`\\b${hint.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}s?\\b`).test(hay),
+      )
+    ) {
       return id;
     }
   }
