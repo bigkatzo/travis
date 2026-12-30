@@ -2603,11 +2603,12 @@ function applyHardClose(input: {
   const p = input.profile;
   const narrowComplete =
     skippedCats.length >= 2 &&
+    !said.includes("?") &&
     !/\btake the lead\b/i.test(input.last) &&
     !userDeclinesBuild(input.last) &&
     Boolean(p.destination || p.destinations[0]) &&
     Boolean(p.dates.start || p.dates.label) &&
-    (skippedCats.includes("flights") || Boolean(p.origin || p.origins?.[0] || p.originFlexible)) &&
+    (skippedCats.includes("flights") || Boolean(p.origin || p.origins?.[0])) &&
     (skippedCats.includes("stays") || Boolean((p.dates.start && p.dates.end) || p.dates.nights));
   const ahaNow =
     Boolean(input.voiceAha) &&
@@ -2627,13 +2628,13 @@ function applyHardClose(input: {
     !userDeclinesBuild(input.last) &&
     Boolean(p.destination || p.destinations[0]) &&
     Boolean(p.dates.start || p.dates.label || p.dates.nights);
+  const needsFlightOrigin =
+    skippedCats.length >= 2 &&
+    !skippedCats.includes("flights") &&
+    !(p.origin || p.origins?.[0]);
   const readyToBuild =
-    offeredNow ||
-    ahaNow ||
     forceClose ||
-    voiceConfirms ||
-    commitsNow ||
-    narrowComplete ||
+    (!needsFlightOrigin && (offeredNow || ahaNow || voiceConfirms || commitsNow || narrowComplete)) ||
     (Boolean(input.request.forceApproval) &&
       hasCloserEssentials(input.profile));
 
@@ -2841,18 +2842,6 @@ async function finalizeLlmTurn(input: {
         label: localPatch.dates.label || patch.dates?.label,
       },
     };
-  }
-  if (!(patch.dates?.start && patch.dates?.end)) {
-    const todayIso = new Date().toISOString().slice(0, 10);
-    const userTexts = request.messages.filter((m) => m.role === "user").map((m) => m.content);
-    const hasRange = userTexts.some((t) => parseNaturalMonthDayRange(t, todayIso));
-    const latestDated = [...userTexts].reverse().find((t) =>
-      /\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b/i.test(t),
-    );
-    const single = hasRange || !latestDated ? null : parseNaturalSingleDay(latestDated, todayIso);
-    if (single) {
-      patch = { ...patch, dates: { ...(patch.dates || {}), start: single } };
-    }
   }
   // Prefer a year-qualified local month label over a bare LLM "February".
   if (
@@ -3283,6 +3272,31 @@ async function runParallelIntakeRoles(
     ? extractObjectToPatch(extractResult.object)
     : {};
   let patch = mergeExtractWithLocal(localPatch, extractPatch, last, prior);
+
+  if (!userStatedTripSpan(request.messages) || !(patch.dates?.start && patch.dates?.end)) {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const userTexts = request.messages.filter((m) => m.role === "user").map((m) => m.content);
+    const hasRange = userTexts.some((t) => parseNaturalMonthDayRange(t, todayIso));
+    const latestDated = [...userTexts].reverse().find((t) =>
+      /\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b/i.test(t),
+    );
+    const single = hasRange || !latestDated ? null : parseNaturalSingleDay(latestDated, todayIso);
+    if (single) {
+      patch = { ...patch, dates: { ...(patch.dates || {}), start: single, end: undefined } };
+    }
+  }
+  if (patch.dates?.start && !patch.dates.end) {
+    const guarded = ensureFutureDateRange(patch.dates.start, patch.dates.start);
+    patch = { ...patch, dates: { ...patch.dates, start: guarded.start } };
+  }
+  if (
+    patch.originFlexible &&
+    !prior.originFlexible &&
+    !localPatch.originFlexible &&
+    !/\b(?:flexible|tbd|later|any(?:where| city)|whatever|doesn'?t matter|not sure)\b/i.test(last)
+  ) {
+    patch = { ...patch, originFlexible: undefined };
+  }
 
   // Guard dates.
   if (patch.dates?.start && patch.dates?.end) {

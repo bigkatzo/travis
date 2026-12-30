@@ -229,19 +229,17 @@ const MADRID_DEMO_CARD: Trip = {
   createdAt: "2026-12-01T00:00:00.000Z",
 };
 
+const MADRID_DEMO_MEMBERS: HubMember[] = [
+  { id: "Arik", displayName: "Arik", color: "#FF385C", photoUrl: "/plan/avatars/arik.jpg" },
+  { id: "Batya", displayName: "Batya", color: "#008A05", photoUrl: "/plan/avatars/batya.jpg" },
+  { id: "Adina", displayName: "Adina", color: "#0070F3", photoUrl: "/plan/avatars/adina.jpg" },
+  { id: "EG", displayName: "Eitan & Gabi", color: "#7928CA", photoUrl: "/plan/avatars/eitan-gabi.jpg" },
+  { id: "NS", displayName: "Noy & Sebas", color: "#D97706", photoUrl: "/plan/avatars/noy-sebas.jpg" },
+];
+
 function MadridDemoCard() {
   return (
-    <TripCard trip={MADRID_DEMO_CARD} members={[]} demo href="/demo/madrid" />
-  );
-}
-
-function MadridDemoSection() {
-  return (
-    <section className="mb-8">
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
-        <MadridDemoCard />
-      </div>
-    </section>
+    <TripCard trip={MADRID_DEMO_CARD} members={MADRID_DEMO_MEMBERS} demo href="/demo/madrid" />
   );
 }
 
@@ -467,26 +465,31 @@ function AppHomePage() {
             </div>
           </section>
         ) : trips.length === 0 ? (
-          <div className="flex flex-1 flex-col">
-          <MadridDemoSection />
-          <section className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-10 text-center lg:py-16">
-            <Travis size={96} expression="waiting" pose="hover" />
-            <h1 className="mt-5 font-display text-2xl font-bold tracking-tight">No trips yet</h1>
-            <p className="mt-2 max-w-sm text-sm text-[var(--muted-foreground)]">
-              Chat with Travis to shape the vibe, dates, and crew, then search live flights and stays.
-            </p>
-            <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
-              <button
-                type="button"
-                className="inline-flex min-h-12 w-full shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-6 py-3.5 text-[15px] font-bold leading-none text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
-                onClick={() => router.push("/app/create")}
-              >
-                Chat with Travis
-              </button>
-              <JoinWithCode className="w-full [&_button]:h-12 [&_button]:min-h-12 [&_button]:w-full [&_button]:rounded-full [&_button]:px-6 [&_button]:py-3.5 [&_button]:text-[15px] [&_button]:leading-none" />
+          <section className="flex-1">
+            <h1 className="mb-4 font-display text-xl font-bold tracking-tight lg:mb-6 lg:text-3xl xl:text-4xl">
+              Trips
+            </h1>
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
+              <div className="flex flex-col items-center justify-center rounded-[1.5rem] border border-dashed border-[var(--border)] px-6 py-8 text-center">
+                <Travis size={72} expression="waiting" pose="hover" />
+                <h2 className="mt-3 font-display text-xl font-bold tracking-tight">Plan your first trip</h2>
+                <p className="mt-1.5 max-w-xs text-sm text-[var(--muted-foreground)]">
+                  Chat with Travis to shape the vibe, dates, and crew.
+                </p>
+                <div className="mt-5 flex w-full max-w-xs flex-col gap-2.5">
+                  <button
+                    type="button"
+                    className="inline-flex min-h-12 w-full shrink-0 items-center justify-center rounded-full bg-[#19C76B] px-6 py-3.5 text-[15px] font-bold leading-none text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985]"
+                    onClick={() => router.push("/app/create")}
+                  >
+                    Chat with Travis
+                  </button>
+                  <JoinWithCode className="w-full [&_button]:h-12 [&_button]:min-h-12 [&_button]:w-full [&_button]:rounded-full [&_button]:px-6 [&_button]:py-3.5 [&_button]:text-[15px] [&_button]:leading-none" />
+                </div>
+              </div>
+              <MadridDemoCard />
             </div>
           </section>
-          </div>
         ) : (
           <section className="flex-1">
             <h1 className="mb-4 font-display text-xl font-bold tracking-tight lg:mb-6 lg:text-3xl xl:text-4xl">

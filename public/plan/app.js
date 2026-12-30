@@ -2438,10 +2438,36 @@ function liveMapCenter() {
     const lng = pts.reduce((a, s) => a + Number(s.lng), 0) / pts.length;
     return [lat, lng];
   }
-  const c = LIVE_EXPLORE?.trip?.metadata?.plan?.tripCenter;
-  if (c && c.latitude != null && c.longitude != null) return [Number(c.latitude), Number(c.longitude)];
+  const plan = LIVE_EXPLORE?.trip?.metadata?.plan;
+  const c = [plan?.tripCenter, plan?.destination?.nuitee, plan?.destination?.duffel].find(x => x && x.latitude != null && x.longitude != null);
+  if (c) return [Number(c.latitude), Number(c.longitude)];
   return null;
 }
+
+/** Places the Home live map shows for this trip. */
+window.__travisMapPlaces = function () {
+  const out = [];
+  const seen = new Set();
+  const add = (item, kind) => {
+    if (!item || item.lat == null || item.lng == null) return;
+    const lat = Number(item.lat), lng = Number(item.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return;
+    const key = String(item.id || item.name);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ id: key, name: String(item.name || item.title || kind), kind, lat, lng, area: String(item.area || "") });
+  };
+  for (const e of state.calEntries || []) {
+    if (!e) continue;
+    let cat = null;
+    try { cat = e.sourceId ? (resolveCatalogItem(e.sourceId, state.customActivities) || resolveExplorePick(e.sourceId) || RECOMMENDATIONS.find(r => r.id === e.sourceId)) : null; } catch { /* ignore */ }
+    add({ id: e.sourceId || e.id, name: e.title, lat: e.lat ?? cat?.lat, lng: e.lng ?? cat?.lng, area: e.place || cat?.area }, "Plan");
+  }
+  (STAYS || []).slice(0, 12).forEach(s => add(s, "Stay"));
+  allExploreActivities().slice(0, 20).forEach(x => add(x, "Activity"));
+  [...((state.guideImports && state.guideImports.food) || []), ...(RECOMMENDATIONS || [])].slice(0, 20).forEach(x => add(x, "Food"));
+  return { places: out, center: liveMapCenter() };
+};
 
 const defaultZoom = () => 14;
 function loadScript(src) {

@@ -276,6 +276,7 @@ How to converse:
 
 AHA (set aha=true only when ready):
 - Floor: destination + rough dates + trip span + real group understanding, and they are not still excitedly expanding a topic. Missing spend / schedule / goals must not block aha.
+- If flights are wanted and origin is unknown, ask where they are flying from before building.
 - When the user JSON has ahaReady=true, this IS the AHA turn: set aha=true and ready=true. Do not ask another probe and do not ask for permission.
 - REPLY is your confident take, not a recap: the trip shape you are building (base, rhythm, one or two specific ideas tied to what they said). The trip is built on this turn.
 - If aha=false / ahaReady=false, REPLY is a normal follow-up that ends with one question. Never put a synthesis over the trip card on an ordinary question turn.
@@ -483,7 +484,7 @@ export async function runVoiceRole(input: {
     skippedNow.length >= 2 &&
     Boolean(input.prior.destination || input.prior.destinations[0]) &&
     Boolean(input.prior.dates.start || input.prior.dates.label) &&
-    (skippedNow.includes("flights") || Boolean(input.prior.origin || input.prior.origins?.[0] || input.prior.originFlexible));
+    (skippedNow.includes("flights") || Boolean(input.prior.origin || input.prior.origins?.[0]));
   const ahaReady =
     !wantsAdvice &&
     (narrowReady ||

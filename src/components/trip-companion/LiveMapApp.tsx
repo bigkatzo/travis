@@ -95,6 +95,21 @@ type MeetFriend = {
   profile: (typeof FRIENDS)[number];
 };
 
+type TripPlace = { id: string; name: string; kind: string; lat: number; lng: number; area: string };
+type TripMapData = { places: TripPlace[]; center: [number, number] | null };
+
+const escHtml = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+function readTripMapData(): TripMapData | null {
+  try {
+    const host = window.parent as Window & { __travisMapPlaces?: () => TripMapData };
+    return host !== window && host.__travisMapPlaces ? host.__travisMapPlaces() : null;
+  } catch {
+    return null;
+  }
+}
+
 export function LiveMapApp() {
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
@@ -106,15 +121,24 @@ export function LiveMapApp() {
   const [toast, setToast] = useState<string | null>(null);
   /** Live (non-demo) trip opened from its Home map button: never show Madrid demo friends or places. */
   const [liveTrip, setLiveTrip] = useState(false);
+  const [tripData, setTripData] = useState<TripMapData | null>(null);
+  const [ready, setReady] = useState(false);
+  const [place, setPlace] = useState<TripPlace | null>(null);
 
   useEffect(() => {
     setShare(loadLiveShare());
     try {
-      const trip = new URLSearchParams(window.location.search).get("trip");
+      const q = new URLSearchParams(window.location.search);
+      const trip = q.get("trip");
       setLiveTrip(Boolean(trip) && !/^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027)$/i.test(trip || ""));
+      if (q.get("embed") === "1") {
+        setTripData(readTripMapData());
+        setFilter("all");
+      }
     } catch {
       /* ignore */
     }
+    setReady(true);
   }, []);
 
   const showToast = useCallback((msg: string) => {
@@ -123,13 +147,14 @@ export function LiveMapApp() {
   }, []);
 
   const paint = useCallback(async () => {
+    if (!ready) return;
     const L = await loadLeaflet();
     if (!mapEl.current) return;
     if (!mapRef.current) {
       mapRef.current = L.map(mapEl.current, {
         zoomControl: true,
         attributionControl: true,
-      }).setView([40.422, -3.695], 13);
+      }).setView(liveTrip ? tripData?.center || [20, 0] : [40.422, -3.695], liveTrip && !tripData?.center ? 2 : 13);
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
         attribution: "&copy; OpenStreetMap",
@@ -138,6 +163,7 @@ export function LiveMapApp() {
       mapRef.current.on("click", () => {
         setDurOpen(false);
         setMeet(null);
+        setPlace(null);
       });
     }
     const layer = layerRef.current!;
@@ -164,7 +190,9 @@ export function LiveMapApp() {
         layer.addLayer(marker);
         bounds.push([row.lat, row.lng]);
       });
-      if (share.on && !liveTrip) {
+    }
+    if (showFriends && share.on && (!liveTrip || (!share.demo && share.lat != null && share.lng != null))) {
+      {
         const lat = share.lat ?? DEMO_SELF_PIN.lat;
         const lng = share.lng ?? DEMO_SELF_PIN.lng;
         const selfHtml =
@@ -180,7 +208,27 @@ export function LiveMapApp() {
         bounds.push([lat, lng]);
       }
     }
-    if ((showPlan || filter === "stays") && !liveTrip) {
+    if (tripData && (showPlan || filter === "stays")) {
+      const list = tripData.places.filter((p) =>
+        filter === "stays" ? p.kind === "Stay" : filter === "plan" ? p.kind !== "Stay" : true,
+      );
+      list.forEach((poi) => {
+        const stay = poi.kind === "Stay";
+        const planned = poi.kind === "Plan";
+        const bg = stay ? "#19C76B" : planned ? "#b8892f" : "#fff";
+        const fg = stay || planned ? "#fff" : "#171921";
+        const html = `<div style="transform:translate(-50%,-50%);max-width:150px;overflow:hidden;text-overflow:ellipsis;background:${bg};color:${fg};border:1px solid #ddd;border-radius:999px;padding:5px 9px;font-size:11.5px;font-weight:800;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.18);cursor:pointer">${escHtml(poi.name)}</div>`;
+        const marker = L.marker([poi.lat, poi.lng], { icon: L.divIcon({ className: "tc-pin-wrap", html }) });
+        marker.on("click", (e: { originalEvent?: Event }) => {
+          L.DomEvent.stopPropagation(e);
+          setMeet(null);
+          setPlace(poi);
+        });
+        layer.addLayer(marker);
+        bounds.push([poi.lat, poi.lng]);
+      });
+    }
+    if ((showPlan || (filter === "stays" && !tripData)) && !liveTrip) {
       const pois =
         filter === "stays"
           ? [{ id: "stay-salamanca", name: "Salamanca stay", kind: "Stay", lat: 40.4251, lng: -3.6832 }]
@@ -207,7 +255,7 @@ export function LiveMapApp() {
       }
       mapRef.current.invalidateSize();
     }
-  }, [filter, share, liveTrip]);
+  }, [filter, share, liveTrip, tripData, ready]);
 
   useEffect(() => {
     void paint();
@@ -245,6 +293,10 @@ export function LiveMapApp() {
       area: DEMO_SELF_PIN.area,
     };
     if (!navigator.geolocation) {
+      if (liveTrip) {
+        showToast("Location isn't available");
+        return;
+      }
       applyShare({ ...base, demo: true });
       showToast("Live on (demo pin)");
       return;
@@ -261,6 +313,10 @@ export function LiveMapApp() {
         showToast("Location sharing on");
       },
       () => {
+        if (liveTrip) {
+          showToast("Allow location access to share");
+          return;
+        }
         applyShare({ ...base, demo: true });
         showToast("Live on (demo pin)");
       },
@@ -308,9 +364,11 @@ export function LiveMapApp() {
               </button>
             ))}
           </div>
-          <Link href="/keys" className="tc-pill" style={{ marginLeft: "auto", textDecoration: "none" }}>
-            Keys
-          </Link>
+          {liveTrip ? null : (
+            <Link href="/keys" className="tc-pill" style={{ marginLeft: "auto", textDecoration: "none" }}>
+              Keys
+            </Link>
+          )}
           {durOpen ? (
             <div className="tc-dur-pop" role="menu">
               <button type="button" className={`tc-pill${!share.on ? " active" : ""}`} onClick={stopShare}>
@@ -330,6 +388,30 @@ export function LiveMapApp() {
           ) : null}
         </div>
         <div ref={mapEl} className="tc-map-el" />
+        {place ? (
+          <div className="tc-meet">
+            <button type="button" className="tc-close" aria-label="Close" onClick={() => setPlace(null)}>
+              <CloseIcon />
+            </button>
+            <div className="tc-meet-name">{place.name}</div>
+            <div className="tc-meet-sub">{[place.kind, place.area].filter(Boolean).join(" · ")}</div>
+            <div className="tc-meet-actions">
+              <button
+                type="button"
+                className="tc-btn primary"
+                onClick={() =>
+                  window.open(
+                    `https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lng}`,
+                    "_blank",
+                    "noopener,noreferrer",
+                  )
+                }
+              >
+                Directions
+              </button>
+            </div>
+          </div>
+        ) : null}
         {meet ? (
           <div className="tc-meet">
             <button type="button" className="tc-close" aria-label="Close" onClick={() => setMeet(null)}>

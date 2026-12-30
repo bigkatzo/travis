@@ -7097,7 +7097,7 @@
     .home-map-overlay[hidden] { display: none !important; }
     .home-map-overlay iframe { width: 100%; height: 100%; border: 0; display: block; }
     .home-map-close {
-      position: absolute; z-index: 2; top: calc(12px + env(safe-area-inset-top, 0px)); left: 12px;
+      position: absolute; z-index: 2; top: calc(76px + env(safe-area-inset-top, 0px)); right: 12px;
       width: 40px; height: 40px; border-radius: 999px; border: 1px solid rgba(0,0,0,0.08);
       background: rgba(255,255,255,0.94); color: #171921; font-size: 20px; line-height: 1; cursor: pointer;
       box-shadow: 0 6px 18px rgba(0,0,0,0.16);
@@ -7617,7 +7617,7 @@
   </button>
   <div class="home-map-overlay hidden" id="homeMapOverlay" hidden role="dialog" aria-label="Live map">
     <button type="button" class="home-map-close" id="homeMapClose" aria-label="Close live map">&times;</button>
-    <iframe id="homeMapFrame" title="Live map" loading="lazy"></iframe>
+    <iframe id="homeMapFrame" title="Live map" allow="geolocation"></iframe>
   </div>
   <script>
     (function () {
@@ -7645,7 +7645,7 @@
           var code = q.get("live") === "1" ? q.get("trip") : (m ? m[1] : "");
           if (code && !/^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027)$/i.test(code)) live = "?trip=" + encodeURIComponent(code);
         } catch (e) {}
-        frame.src = "/map" + live;
+        frame.src = "/map" + (live ? live + "&embed=1" : "?embed=1");
         overlay.hidden = false;
         overlay.classList.remove("hidden");
         overlay.setAttribute("aria-modal", "true");
