@@ -127,6 +127,16 @@ export const IntakeExtractSchema = z.object({
     )
     .nullable(),
   interests: z.array(z.string()).nullable(),
+  flightType: z.enum(["round_trip", "one_way", "multi_city", "open_jaw"]).nullable(),
+  flightLegs: z
+    .array(
+      z.object({
+        origin: z.string(),
+        destination: z.string(),
+        date: z.string().nullable(),
+      }),
+    )
+    .nullable(),
 });
 
 export type IntakeExtractObject = z.infer<typeof IntakeExtractSchema>;
@@ -231,6 +241,8 @@ Rules:
 - stayStyle: slopeside, boutique, villa, hostel, etc. when mentioned.
 - budgetAmount + budgetScope: "$1500/person" or "$1500 each" => per_person. Bare "$1500 budget" => total. budgetTier: smart | balanced | splurge.
 - dietary: kosher, vegan, mixed group notes, etc.
+- flightType: one_way when they only need a flight there or are not flying back. multi_city when they will visit several cities in sequence. open_jaw when they fly into one city and home from another. round_trip only when stated. Null when unstated.
+- flightLegs: for multi_city or open_jaw, list every flight in travel order across the whole conversation, starting from origin when known and ending with the flight home unless they are not returning. Use city names. date is YYYY-MM-DD only when stated. Otherwise null. For multi_city, destination is the first city visited.
 - Use null for unknown fields. Zero long em dashes.`,
 ].join("\n\n");
 
@@ -315,6 +327,8 @@ export async function runExtractRole(input: {
             input.prior.travelerMix?.travelerCount ||
             input.prior.attendees.travelerCount,
           couples: input.prior.attendees.couples,
+          flightType: input.prior.flightType,
+          flightLegs: input.prior.flightLegs,
         },
       }),
       tier: "structured" as IntelligenceTier,
@@ -704,7 +718,8 @@ function isNamedPlaceRec(value: string): boolean {
 
 /** Convert extract object into a Partial TripProfile patch. */
 export function extractObjectToPatch(
-  extract: IntakeExtractObject,
+  extract: Omit<IntakeExtractObject, "flightType" | "flightLegs"> &
+    Partial<Pick<IntakeExtractObject, "flightType" | "flightLegs">>,
 ): Partial<TripProfile> {
   const patch: Partial<TripProfile> = {};
   if (extract.destination?.trim()) {
@@ -959,6 +974,21 @@ export function extractObjectToPatch(
       profiles: [],
       mixedGroup: false,
     };
+  }
+  if (extract.flightType) patch.flightType = extract.flightType;
+  if (extract.flightLegs?.length) {
+    const legs = extract.flightLegs
+      .map((l) => ({
+        origin: l.origin.trim(),
+        destination: l.destination.trim(),
+        ...(l.date && /^\d{4}-\d{2}-\d{2}$/.test(l.date) ? { date: l.date } : {}),
+      }))
+      .filter((l) => l.origin && l.destination)
+      .slice(0, 6);
+    if (legs.length >= 2) {
+      patch.flightLegs = legs;
+      if (!patch.flightType) patch.flightType = "multi_city";
+    }
   }
   return patch;
 }

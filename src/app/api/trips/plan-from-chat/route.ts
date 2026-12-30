@@ -16,6 +16,8 @@ const HEADERS = { "Cache-Control": "no-store" };
 
 type Body = {
   message?: string;
+  flightType?: string;
+  flightLegs?: Array<{ origin?: string; destination?: string; date?: string }>;
   existingPlan?: TripQueryPlan;
   tripId?: string;
   currency?: string;
@@ -139,23 +141,22 @@ export async function POST(req: Request) {
       }
     }
 
-    // Flight shape from intake (one-way, multi-city, open-jaw) travels in the search message.
-    {
+    // Flight shape from intake (one-way, multi-city, open-jaw).
+    if (body.flightType && ["one_way", "multi_city", "open_jaw"].includes(body.flightType)) {
       const flightPlan = plan as typeof plan & {
         flightType?: string;
         flightLegs?: Array<{ origin?: string; destination?: string; date?: string }>;
       };
-      const typeMatch = message.match(/flight type: (one way|multi city|open jaw|round trip)/i);
-      if (typeMatch) flightPlan.flightType = typeMatch[1]!.toLowerCase().replace(/ /g, "_");
-      const legsMatch = message.match(/legs: ([^\n]+)/i);
-      if (legsMatch) {
-        flightPlan.flightLegs = legsMatch[1]!
-          .split(";")
-          .map((part) => {
-            const m = part.trim().match(/^(.+?) to (.+?)(?: on (\d{4}-\d{2}-\d{2}))?$/i);
-            return m ? { origin: m[1]!.trim(), destination: m[2]!.trim(), ...(m[3] ? { date: m[3] } : {}) } : null;
-          })
-          .filter((l): l is { origin: string; destination: string; date?: string } => Boolean(l));
+      flightPlan.flightType = body.flightType;
+      if (Array.isArray(body.flightLegs)) {
+        flightPlan.flightLegs = body.flightLegs
+          .filter((l) => l && typeof l.origin === "string" && typeof l.destination === "string")
+          .slice(0, 6)
+          .map((l) => ({
+            origin: String(l.origin).slice(0, 80),
+            destination: String(l.destination).slice(0, 80),
+            ...(typeof l.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(l.date) ? { date: l.date } : {}),
+          }));
       }
     }
 

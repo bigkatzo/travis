@@ -48,7 +48,7 @@ import {
   nextSkippedCategories,
   stripSkippedCategoryAsks,
 } from "@/lib/ai/intake-categories";
-import { nextFlightIntent } from "@/lib/ai/flight-intent";
+import { detectFlightType, nextFlightIntent } from "@/lib/ai/flight-intent";
 import { humanizeTravisReply } from "@/lib/ai/humanize-reply";
 import {
   buildIntakeChatSystemPrompt,
@@ -3798,13 +3798,20 @@ function applyConversationState(
   else if (response.readyForApproval || assistantOffersBuild(response.assistantMessage)) {
     buildOffered = true;
   }
-  const flight = nextFlightIntent(prior, request.messages);
+  const local = nextFlightIntent(prior, request.messages);
+  const extractedType = response.profilePatch?.flightType;
+  const flightType = extractedType || local.flightType || response.profile.flightType;
+  const multi = flightType === "multi_city" || flightType === "open_jaw";
+  const flightLegs = multi
+    ? response.profilePatch?.flightLegs || local.flightLegs || response.profile.flightLegs
+    : undefined;
+  const flight = { flightType, flightLegs };
   const profile: TripProfile = {
     ...response.profile,
     skippedCategories: skipped,
     buildOffered,
     ...(flight.flightType ? { flightType: flight.flightType } : {}),
-    ...(flight.flightLegs?.length ? { flightLegs: flight.flightLegs } : {}),
+    flightLegs: flight.flightLegs?.length ? flight.flightLegs : undefined,
   };
   let assistantMessage = response.assistantMessage;
   let suggestions = response.suggestions || [];
@@ -3820,6 +3827,9 @@ function applyConversationState(
     suggestions,
     areaGuide,
     profile,
+    tripBrief: response.tripBrief
+      ? { ...response.tripBrief, profile: { ...response.tripBrief.profile, ...flight, skippedCategories: skipped } }
+      : response.tripBrief,
     profilePatch: {
       ...response.profilePatch,
       skippedCategories: skipped,
@@ -3844,6 +3854,8 @@ async function runIntakeChatTurnRaw(
     ? mergeTripProfile(createEmptyTripProfile(), request.profile)
     : createEmptyTripProfile();
   prior.skippedCategories = nextSkippedCategories(prior, request.messages);
+  const latestFlightType = detectFlightType(lastUserMessage(request.messages));
+  if (latestFlightType) prior.flightType = latestFlightType;
 
   if (!isAiGatewayConfigured()) {
     return withOriginHint(

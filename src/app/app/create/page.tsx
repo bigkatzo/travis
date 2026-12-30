@@ -522,6 +522,8 @@ export default function CreateTripPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: searchMessage,
+          flightType: activeBrief.profile?.flightType,
+          flightLegs: activeBrief.profile?.flightLegs,
           clientTimeZone:
             typeof Intl !== "undefined"
               ? Intl.DateTimeFormat().resolvedOptions().timeZone

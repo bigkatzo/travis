@@ -52,7 +52,7 @@ export function nextFlightIntent(
     if (m.role !== "user") continue;
     const detected = detectFlightType(m.content);
     if (detected) flightType = detected;
-    if (detected === "multi_city" || detected === "open_jaw") {
+    if (flightType === "multi_city" || flightType === "open_jaw") {
       const legs = extractFlightLegs(m.content);
       if (legs.length >= 2) flightLegs = legs;
     }

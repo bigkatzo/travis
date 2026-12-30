@@ -242,6 +242,10 @@ export async function PATCH(
           tripId: trip.id,
           currency: body.currency ?? trip.currency,
         });
+        const priorFlights = (meta.plan || {}) as { flightType?: string; flightLegs?: unknown };
+        if (priorFlights.flightType) {
+          Object.assign(plan, { flightType: priorFlights.flightType, flightLegs: priorFlights.flightLegs });
+        }
         // Captain replan is post-login; enable curation browse.
         const result = await runSearchOrchestrator(plan, {
           hideTestInventory: process.env.NODE_ENV === "production",

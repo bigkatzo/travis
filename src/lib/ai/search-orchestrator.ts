@@ -1094,29 +1094,34 @@ async function buildFlightSlices(input: {
   };
   if (type === "one_way") return [outbound];
   if ((type === "multi_city" || type === "open_jaw") && (extra.flightLegs?.length || 0) >= 2) {
-    const slices: Array<{ origin: string; destination: string; departureDate: string }> = [];
-    let lastDate = input.depart;
-    for (const leg of extra.flightLegs || []) {
-      if (!leg.origin || !leg.destination) continue;
-      const [from, to] = await Promise.all([
-        resolveLocation(leg.origin, "flight_origin"),
-        resolveLocation(leg.destination, "flight_destination"),
-      ]);
-      const fromIata = from.duffel?.iataCode;
-      const toIata = to.duffel?.iataCode;
-      if (!fromIata || !toIata) {
-        slices.length = 0;
-        break;
-      }
-      if (leg.date) lastDate = leg.date;
-      slices.push({ origin: fromIata, destination: toIata, departureDate: leg.date || lastDate });
-    }
-    if (slices.length >= 2) {
-      // Legs without dates after the first use the trip end for the last leg.
-      if (!extra.flightLegs?.[slices.length - 1]?.date && input.ret) {
-        slices[slices.length - 1] = { ...slices[slices.length - 1]!, departureDate: input.ret };
-      }
-      return slices;
+    const legs = extra.flightLegs || [];
+    const anchor = Date.parse(`${input.plan.dates.anchorDepart}T00:00:00Z`);
+    const shift = Date.parse(`${input.depart}T00:00:00Z`) - anchor;
+    const startMs = Date.parse(`${input.depart}T00:00:00Z`);
+    const endMs = Math.max(startMs, Date.parse(`${input.ret}T00:00:00Z`));
+    const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+    const resolved = await Promise.all(
+      legs.map(async (leg) => {
+        if (!leg.origin || !leg.destination) return null;
+        const [from, to] = await Promise.all([
+          resolveLocation(leg.origin, "flight_origin"),
+          resolveLocation(leg.destination, "flight_destination"),
+        ]);
+        const o = from.duffel?.iataCode;
+        const d = to.duffel?.iataCode;
+        return o && d && o !== d ? { origin: o, destination: d, date: leg.date } : null;
+      }),
+    );
+    if (resolved.every(Boolean)) {
+      let prev = startMs;
+      return resolved.map((leg, idx) => {
+        const l = leg!;
+        const spread = startMs + Math.round(((endMs - startMs) * idx) / (resolved.length - 1) / 86_400_000) * 86_400_000;
+        const stated = l.date ? Date.parse(`${l.date}T00:00:00Z`) + (Number.isFinite(shift) ? shift : 0) : NaN;
+        const at = Math.max(prev, Number.isFinite(stated) ? stated : spread);
+        prev = at;
+        return { origin: l.origin, destination: l.destination, departureDate: iso(at) };
+      });
     }
   }
   return [

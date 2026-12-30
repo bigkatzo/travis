@@ -584,7 +584,8 @@ function travelAnchorEntries() {
     const f = leadFlt.flight;
     const dates = typeof flightDatesIso === "function" ? flightDatesIso(f) : null;
     const outDate = dates?.out || arrive;
-    const retDate = dates?.ret || depart;
+    const customLegs = customFlightLegs(f);
+    const retDate = customLegs ? null : dates?.ret || depart;
     const outStart = normalizeClockLabel(f.outDep, "10:00");
     const retStart = normalizeClockLabel(f.retDep, "18:00");
     const outDur = parseDurationToMinutes(f.outDur, 180);
@@ -600,11 +601,31 @@ function travelAnchorEntries() {
         start: outStart,
         end: outEnd,
         durationMin: outDuration,
-        title: "Outbound · " + (f.airline || "Flight"),
-        place: `${activeFlightRoute().origin} → ${activeFlightRoute().dest}`,
+        title: (customLegs ? customLegs[0].label : "Outbound") + " · " + (f.airline || "Flight"),
+        place: customLegs ? `${customLegs[0].from} → ${customLegs[0].to}` : `${activeFlightRoute().origin} → ${activeFlightRoute().dest}`,
         notes: [f.outDep && f.outArr ? f.outDep + "-" + f.outArr : "", tag].filter(Boolean).join(" · "),
         category: "travel",
         sourceId: "sys-flight-out-" + f.id,
+        locked: fltLocked,
+        kind: "flight-out",
+      });
+    }
+    for (const [i, l] of (customLegs || []).slice(1).entries()) {
+      if (!l.date) continue;
+      const start = normalizeClockLabel(l.dep, "10:00");
+      const dur = parseDurationToMinutes(l.dur, 180);
+      const end = l.arr ? normalizeClockLabel(l.arr, endTimeFor({ start, durationMin: dur })) : endTimeFor({ start, durationMin: dur });
+      out.push({
+        id: `sys-flight-leg${i + 2}-${f.id}`,
+        date: l.date,
+        start,
+        end,
+        durationMin: l.arr ? durationMinutesBetween(start, end, dur) : dur,
+        title: l.label + " · " + (f.airline || "Flight"),
+        place: `${l.from} → ${l.to}`,
+        notes: [l.dep && l.arr ? l.dep + "-" + l.arr : "", tag].filter(Boolean).join(" · "),
+        category: "travel",
+        sourceId: `sys-flight-leg${i + 2}-${f.id}`,
         locked: fltLocked,
         kind: "flight-out",
       });
@@ -3866,7 +3887,27 @@ function activeFlightRoute() {
     const dest = plan?.destination?.duffel?.iataCode || "";
     return { origin: origin || "Origin", dest: dest || "Dest" };
   }
-  return { origin: "Origin", dest: "Dest" };
+  return { origin: "TLV", dest: "MAD" };
+}
+/** Legs to render for live one-way and multi-city offers; null keeps the round-trip layout. */
+function customFlightLegs(f) {
+  const legs = Array.isArray(f?.legs) ? f.legs : [];
+  if (!legs.length) return null;
+  if (legs.length === 1) return [{ ...legs[0], label: "One way", dir: "out" }];
+  if (f.flightType !== "multi_city" && f.flightType !== "open_jaw") return null;
+  const roundTrip = legs.length === 2 && legs[1].from === legs[0].to && legs[1].to === legs[0].from;
+  if (roundTrip) return null;
+  return legs.map((l, i) => ({ ...l, label: `Flight ${i + 1}`, dir: "out" }));
+}
+function flightRouteLabel(f) {
+  const custom = customFlightLegs(f);
+  if (!custom) return `${activeFlightRoute().origin} ⇄ ${activeFlightRoute().dest}`;
+  const stops = [custom[0].from];
+  for (const l of custom) {
+    if (stops[stops.length - 1] !== l.from) stops.push(l.from);
+    stops.push(l.to);
+  }
+  return stops.join(" → ");
 }
 function primeLiveTripSplashFromBoot() {
   if (!isBootingLiveTrip()) return;
@@ -6506,7 +6547,7 @@ function choicesCardModel(itemId, entry) {
     const f = getFlight(itemId);
     if (f) {
       title = f.airline + " · " + f.dates;
-      meta = (f.stops === 0 ? "Nonstop" : "1 stop via " + f.hub) + ` · ${activeFlightRoute().origin}↔${activeFlightRoute().dest}`;
+      meta = (f.stops === 0 ? "Nonstop" : "1 stop via " + f.hub) + (customFlightLegs(f) ? ` · ${flightRouteLabel(f)}` : ` · ${activeFlightRoute().origin}↔${activeFlightRoute().dest}`);
       priceHtml = '<div class="ch-price">' + fmt(f.ppUsd) + ' <span style="font-weight:600;color:var(--muted);font-size:12px">pp</span></div>';
       open = () => openFlightSheet(f.id);
     } else {
@@ -8241,8 +8282,9 @@ function renderFlights() {
         </div>
 
         <div class="f-legs">
-          ${leg("Outbound", "out", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub)}
-          ${f.oneWay || (!f.retDep && live.enabled) ? "" : leg("Return", "back", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub)}
+          ${customFlightLegs(f)
+            ? customFlightLegs(f).map(l => leg(l.label, l.dir, l.from, l.dep, l.to, l.arr, l.dur, l.stops, l.hub)).join("")
+            : leg("Outbound", "out", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub) + (f.oneWay || (!f.retDep && live.enabled) ? "" : leg("Return", "back", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub))}
         </div>
 
         <div class="f-price-desk" aria-hidden="true">
@@ -9157,7 +9199,7 @@ function renderFinalSchedule(r2Flight, r2Stay) {
           <div class="sched-card">
             <div class="sched-card-k">Locked flight · ${r2Flight.locked.ppl}/${groupSize()} agreed</div>
             <div class="sched-card-n">${esc(f.airline)} · ${esc(f.dates)}</div>
-            <div class="sched-card-s">${f.stops === 0 ? "Nonstop" : "via " + esc(f.hub)} · ${esc(activeFlightRoute().origin)} ${esc(f.outDep)} → ${esc(activeFlightRoute().dest)} ${esc(f.outArr)} / ${esc(activeFlightRoute().dest)} ${esc(f.retDep)} → ${esc(activeFlightRoute().origin)} ${esc(f.retArr)}</div>
+            <div class="sched-card-s">${f.stops === 0 ? "Nonstop" : "via " + esc(f.hub)} · ${customFlightLegs(f) ? customFlightLegs(f).map(l => `${esc(l.from)} ${esc(l.dep)} → ${esc(l.to)} ${esc(l.arr)}`).join(" / ") : `${esc(activeFlightRoute().origin)} ${esc(f.outDep)} → ${esc(activeFlightRoute().dest)} ${esc(f.outArr)} / ${esc(activeFlightRoute().dest)} ${esc(f.retDep)} → ${esc(activeFlightRoute().origin)} ${esc(f.retArr)}`}</div>
             <div class="sched-card-s"><strong>${fmt(f.ppUsd)} per person</strong></div>
           </div>
         ` : ""}
@@ -11067,7 +11109,7 @@ function flightPrevHtml(f) {
     jumpAttr: `data-jump-flight="${esc(f.id)}"`,
     kicker: f.airline,
     tag,
-    sub: `${activeFlightRoute().origin} ⇄ ${activeFlightRoute().dest} · ${f.dates}`,
+    sub: `${flightRouteLabel(f)} · ${f.dates}`,
     priceHtml: fmtPrice(f.ppUsd),
   });
 }
@@ -13233,8 +13275,9 @@ function openFlightSheet(flightId) {
         <div class="split-box"><div class="lbl">Per person</div><div class="val">${fmt(f.ppUsd)}</div></div>
         <div class="split-box"><div class="lbl">Stops</div><div class="val" style="font-size:15px">${f.stops === 0 ? "Nonstop" : "1 stop"}</div></div>
       </div>
-      ${leg("Outbound", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub)}
-      ${leg("Return", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub)}
+      ${customFlightLegs(f)
+        ? customFlightLegs(f).map(l => leg(l.label, l.from, l.dep, l.to, l.arr, l.dur, l.stops, l.hub)).join("")
+        : leg("Outbound", ORIGIN, f.outDep, DEST, f.outArr, f.outDur, f.stops, hub) + (f.oneWay ? "" : leg("Return", DEST, f.retDep, ORIGIN, f.retArr, f.retDur, f.stops, hub))}
       ${f.clashNote || f.clashReason ? `<div class="sheet-sec"><div class="muted">${esc(f.clashNote || f.clashReason)}</div></div>` : ""}
       ${flightFareSection(f)}
       ${commentsBlock(f.id, t)}

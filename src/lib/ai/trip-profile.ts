@@ -752,6 +752,7 @@ export function buildTripBrief(profile: TripProfile): TripBrief {
     profile.dates.start && profile.dates.end
       ? `${profile.dates.start} → ${profile.dates.end}`
       : profile.dates.label ||
+        (profile.flightType === "one_way" && profile.dates.start ? profile.dates.start : "") ||
         (profile.dates.nights ? `${profile.dates.nights} nights` : "Dates TBD");
   const flexibilityLabel = flexLabel(profile.dates.flexibility);
   const vibePurpose =
@@ -911,22 +912,23 @@ export function tripBriefToSearchMessage(brief: TripBrief): string {
   const bits: string[] = originFlexible
     ? [`trip to ${destination}`, "flights flexible"]
     : [`${origin} to ${destination}`];
-  if (brief.startDate && brief.endDate) {
-    bits.push(`${brief.startDate} to ${brief.endDate}`);
+  const legs = brief.profile.flightLegs || [];
+  const lastLegDate = [...legs].reverse().find((l) => l.date)?.date;
+  const startDate = brief.startDate || legs[0]?.date;
+  const endDate =
+    brief.endDate ||
+    (lastLegDate && startDate && lastLegDate > startDate ? lastLegDate : undefined) ||
+    (brief.profile.flightType && brief.profile.flightType !== "round_trip" && startDate
+      ? new Date(Date.parse(`${startDate}T00:00:00Z`) + (brief.nights || 3) * 86_400_000)
+          .toISOString()
+          .slice(0, 10)
+      : undefined);
+  if (startDate && endDate) {
+    bits.push(`${startDate} to ${endDate}`);
   } else if (brief.datesLabel && brief.datesLabel !== "Dates TBD") {
     bits.push(brief.datesLabel);
   }
   if (brief.nights) bits.push(`${brief.nights} nights`);
-  if (brief.profile.flightType && brief.profile.flightType !== "round_trip") {
-    bits.push(`flight type: ${brief.profile.flightType.replace(/_/g, " ")}`);
-  }
-  if (brief.profile.flightLegs && brief.profile.flightLegs.length >= 2) {
-    bits.push(
-      `legs: ${brief.profile.flightLegs
-        .map((l) => `${l.origin || "?"} to ${l.destination || "?"}${l.date ? ` on ${l.date}` : ""}`)
-        .join("; ")}`,
-    );
-  }
   if (brief.flexibilityDays > 0) {
     bits.push(`give or take ${brief.flexibilityDays} day${brief.flexibilityDays > 1 ? "s" : ""}`);
   }

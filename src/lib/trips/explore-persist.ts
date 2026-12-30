@@ -155,6 +155,21 @@ function flightUiShape(
     weddingClash: false,
     oneWay: offer.slices.length < 2,
     sliceCount: offer.slices.length,
+    flightType: (plan as TripQueryPlan & { flightType?: string }).flightType || "round_trip",
+    legs: offer.slices.map((sl) => {
+      const first = sl.segments?.[0];
+      const last = sl.segments?.[sl.segments.length - 1];
+      return {
+        from: sl.origin || first?.origin || "",
+        to: sl.destination || last?.destination || "",
+        dep: clockFromIso(first?.departingAt),
+        arr: clockFromIso(last?.arrivingAt),
+        dur: formatIsoDuration(sl.duration),
+        stops: sl.stops,
+        hub: sl.stops > 0 ? first?.destination || "" : "",
+        date: (first?.departingAt || "").slice(0, 10),
+      };
+    }),
     fareNote: buckets.includes("best_refundable_value")
       ? "Free cancel friendly"
       : buckets.includes("cheapest")

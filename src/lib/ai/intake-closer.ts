@@ -77,7 +77,9 @@ export function hasRoughDates(profile: TripProfile): boolean {
 /** Concrete trip length (nights or start/end) - a bare month label is not enough. */
 export function hasTripLength(profile: TripProfile): boolean {
   return Boolean(
-    (profile.dates.start && profile.dates.end) || profile.dates.nights,
+    (profile.dates.start && profile.dates.end) ||
+      profile.dates.nights ||
+      (profile.flightType === "one_way" && (profile.dates.start || profile.dates.label)),
   );
 }
 
