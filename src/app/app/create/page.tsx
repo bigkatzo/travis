@@ -14,6 +14,7 @@ import {
 import { motion, useReducedMotion } from "framer-motion";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
 import { Travis } from "@/components/travis/Travis";
+import { CrewInviteStep } from "@/components/app/CrewInviteStep";
 import {
   TravisChatBubble,
   TravisChatHero,
@@ -168,6 +169,10 @@ function CreateTripPage({
   const createInFlight = useRef(false);
   const guestMode = useRef(false);
   const savedTripSlug = useRef<string | null>(null);
+  const [crewSlug, setCrewSlug] = useState<string | null>(null);
+  const [crewBuild, setCrewBuild] = useState<"building" | "ready" | "error">("building");
+  const crewHold = useRef(false);
+  const crewLeft = useRef(false);
   const turnInFlight = useRef(false);
   const failedTurn = useRef<{
     messages: TravisChatThreadMessage[];
@@ -592,6 +597,12 @@ function CreateTripPage({
         if (userId && chatDraftId.current) deleteChatDraft(userId, chatDraftId.current);
       }
 
+      if ((activeBrief.travelerCount || 1) > 1 && !crewLeft.current) {
+        crewHold.current = true;
+        setCrewBuild("building");
+        setCrewSlug(slug);
+      }
+
       // 2) Provider search only after auth + brief persist.
       const searchMessage = tripBriefToSearchMessage(activeBrief);
       const planRes = await fetch("/api/trips/plan-from-chat", {
@@ -713,9 +724,18 @@ function CreateTripPage({
           // The trip still opens on its anchor dates.
         }
       }
+      if (crewHold.current && !crewLeft.current) {
+        setCrewBuild("ready");
+        return;
+      }
+      if (crewHold.current && crewLeft.current) {
+        window.location.assign(`/t/${encodeURIComponent(slug)}`);
+        return;
+      }
       window.location.assign(`/t/${encodeURIComponent(slug)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Search failed");
+      if (crewHold.current && !crewLeft.current) setCrewBuild("error");
       setStep("error");
     } finally {
       createInFlight.current = false;
@@ -1180,7 +1200,21 @@ function CreateTripPage({
           </div>
         )}
 
-        {step === "searching" && (
+        {crewSlug && (step === "searching" || step === "error") ? (
+          <CrewInviteStep
+            slug={crewSlug}
+            buildState={crewBuild}
+            buildLabel={SEARCH_BEATS[beat]}
+            onContinue={() => {
+              crewLeft.current = true;
+              if (crewBuild === "ready") window.location.assign(`/t/${encodeURIComponent(crewSlug)}`);
+              else if (crewBuild === "error") {
+                crewHold.current = false;
+                setCrewSlug(null);
+              }
+            }}
+          />
+        ) : step === "searching" && (
           <div className="flex min-h-[50vh] flex-col items-center justify-center text-center">
             <Travis size={96} expression="thinking" pose="cruise" />
             <p className="mt-5 font-display text-xl font-bold tracking-tight">

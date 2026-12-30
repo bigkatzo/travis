@@ -1,5 +1,6 @@
 import { travelerSpecifiedTiming } from "@/lib/brain/dates";
 import { originHintFromHeaders, originHintFromTimezone } from "@/lib/geo/request-origin-hint";
+import { sameCityName, sameFlightPlace, statedDeparture } from "@/lib/ai/origin-intent";
 import { connection } from "next/server";
 import { NextResponse } from "next/server";
 import { AiGatewayAuthError, type IntelligenceTier } from "@/lib/ai/gateway";
@@ -219,6 +220,49 @@ export async function POST(req: Request) {
         Object.assign(plan, alignPlanWithPrefetch(plan, prefetchStores));
       } else {
         prefetchId = null;
+      }
+    }
+
+    // Older drafts and intake mistakes can save the destination as the departure city.
+    // Use another stated departure city or the same location fallback as a missing origin.
+    const buildFlightType = body.flightType || (plan as TripQueryPlan & { flightType?: string }).flightType;
+    const firstDestination =
+      (buildFlightType === "multi_city" || buildFlightType === "open_jaw") && body.cityStops?.[0]?.city
+        ? { raw: body.cityStops[0].city, label: body.cityStops[0].city }
+        : plan.destination;
+    if (!body.existingPlan && firstDestination && plan.origin && sameFlightPlace(plan.origin, firstDestination)) {
+      const userMessages = (Array.isArray(body.userDateMessages) ? body.userDateMessages : [])
+        .filter((m): m is string => typeof m === "string")
+        .slice(-80)
+        .map((content) => ({ role: "user", content: content.slice(0, 2000) }));
+      const originName = plan.origin.raw || plan.origin.label;
+      if (!statedDeparture(userMessages, originName)) {
+        const otherOrigin = (Array.isArray(body.origins) ? body.origins : [])
+          .filter((o): o is string => typeof o === "string" && Boolean(o.trim()))
+          .find((o) => !sameCityName(o, originName) && !sameCityName(o, firstDestination.raw));
+        const hint = otherOrigin
+          ? { city: otherOrigin.trim(), countryCode: undefined }
+          : originHintFromHeaders(req.headers) || originHintFromTimezone(body.clientTimeZone);
+        const differentHint = hint?.city &&
+          !sameCityName(hint.city, firstDestination.raw) &&
+          !sameCityName(hint.city, firstDestination.label);
+        const city = differentHint ? hint!.city : "Flexible departure";
+        plan.origin = {
+          raw: city,
+          label: city,
+          countryCode: differentHint ? hint!.countryCode ?? null : null,
+          duffel: null,
+          nuitee: null,
+          confidence: 0,
+          alternatives: [],
+        };
+        const rest = (plan as TripQueryPlan & { origins?: string[] }).origins;
+        if (rest?.length) {
+          const kept = rest.filter((o) => !sameCityName(o, originName));
+          (plan as TripQueryPlan & { origins?: string[] }).origins = differentHint
+            ? [...new Set([city, ...kept])]
+            : kept;
+        }
       }
     }
 

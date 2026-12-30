@@ -15,6 +15,7 @@ import { getDuffelAccessToken, isDuffelConfigured } from "@/lib/providers/env";
 import { prefetchSearch, withPrefetchRateLimit } from "@/lib/cache/intake-prefetch-cache";
 import { providerFetch } from "@/lib/providers/http";
 
+export const SAME_FLIGHT_AIRPORT_ERROR = "Departure and arrival use the same airport";
 const DUFFEL_BASE = "https://api.duffel.com";
 const SEARCH_TIMEOUT_MS = 25_000;
 const ORDER_TIMEOUT_MS = 130_000;
@@ -428,7 +429,7 @@ async function duffelRequest<T>(
         "Duffel-Version": "v2",
         "Accept-Encoding": "gzip",
       },
-      ...(isSafeToRetry ? { retry: { retryOn429: true, maxAttempts: 3 } } : {}),
+      ...(isSafeToRetry ? { retry: { retryOn429: true, maxAttempts: 3, retryTransient: true } } : {}),
     }),
     isSafeToRetry,
   );
@@ -661,9 +662,18 @@ export function combinePartyOffers(
   return out;
 }
 
+function assertDifferentFlightEndpoints(input: FlightSearchInput): void {
+  for (const slice of input.slices) {
+    if (slice.origin.trim().toUpperCase() === slice.destination.trim().toUpperCase()) {
+      throw new Error(SAME_FLIGHT_AIRPORT_ERROR);
+    }
+  }
+}
+
 async function searchFlightsSingle(
   input: FlightSearchInput,
 ): Promise<NormalizedFlightOffer[]> {
+  assertDifferentFlightEndpoints(input);
   if (!isDuffelConfigured()) {
     throw new Error("DUFFEL_API_KEY / DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
   }
@@ -1062,6 +1072,7 @@ export function normalizeDuffelItinerariesResponse(
 async function searchMultiCityFlightsSingle(
   input: FlightSearchInput,
 ): Promise<MultiCityFlightSearchResult> {
+  assertDifferentFlightEndpoints(input);
   if (!isDuffelConfigured()) {
     throw new Error("DUFFEL_API_KEY / DUFFEL_ACCESS_TOKEN / DUFFEL_TEST_API_KEY not configured");
   }

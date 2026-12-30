@@ -38,6 +38,8 @@ export type ProviderRetryOptions = {
   maxDelayMs?: number;
   /** Optional check on parsed JSON body (e.g. Nuitee supplier error 4011). */
   shouldRetryBody?: (body: unknown) => boolean;
+  /** Retry server errors, network failures and one timeout. Only for searches and reads. */
+  retryTransient?: boolean;
 };
 
 export type ProviderFetchOptions = {
@@ -127,19 +129,33 @@ export async function providerFetch<T>(options: ProviderFetchOptions): Promise<T
       if (!response.ok) {
         const canRetry429 =
           response.status === 429 && Boolean(retry?.retryOn429) && attempt + 1 < maxAttempts;
-        if (canRetry429) {
+        const transient =
+          Boolean(retry?.retryTransient) && [408, 500, 502, 503, 504].includes(response.status);
+        if ((canRetry429 || transient) && attempt + 1 < maxAttempts) {
           const delay =
             retryAfterMs !== null
               ? Math.min(maxDelayMs, retryAfterMs + Math.round(Math.random() * 250))
               : backoffWithJitter(attempt, baseDelayMs, maxDelayMs);
           console.warn(
-            `[travis/provider/${options.provider}] HTTP 429 (attempt ${attempt + 1}/${maxAttempts}, requestId=${requestId ?? "none"}), retrying in ${delay}ms`,
+            `[travis/provider/${options.provider}] HTTP ${response.status} (attempt ${attempt + 1}/${maxAttempts}, requestId=${requestId ?? "none"}), retrying in ${delay}ms`,
           );
           await sleep(delay);
           continue;
         }
+        let detail = "";
+        if (options.provider === "duffel") {
+          try {
+            const errors = (JSON.parse(text) as { errors?: { code?: unknown }[] }).errors;
+            const codes = Array.isArray(errors)
+              ? errors.map((e) => e?.code).filter((c): c is string => typeof c === "string" && /^[a-z0-9_]{1,80}$/.test(c))
+              : [];
+            if (codes.length) detail = " code=" + codes.slice(0, 3).join(",");
+          } catch {
+            // The provider may return a non-JSON error.
+          }
+        }
         console.warn(
-          `[travis/provider/${options.provider}] HTTP ${response.status} (requestId=${requestId ?? "none"})`,
+          `[travis/provider/${options.provider}] HTTP ${response.status} (requestId=${requestId ?? "none"})` + detail,
         );
         throw new ProviderHttpError(
           options.provider,
@@ -164,6 +180,20 @@ export async function providerFetch<T>(options: ProviderFetchOptions): Promise<T
 
       return parsed;
     } catch (error) {
+      const aborted = error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+      const network = !(error instanceof ProviderHttpError) && error instanceof TypeError;
+      if (
+        retry?.retryTransient &&
+        attempt + 1 < maxAttempts &&
+        (network || (aborted && attempt === 0))
+      ) {
+        const delay = backoffWithJitter(attempt, baseDelayMs, maxDelayMs);
+        clearTimeout(timer);
+        console.warn("[travis/provider/" + options.provider + "] " + (aborted ? "timeout" : "network error") +
+          " (attempt " + (attempt + 1) + "/" + maxAttempts + "), retrying in " + delay + "ms");
+        await sleep(delay);
+        continue;
+      }
       if (error instanceof Error && error.name === "AbortError") {
         throw new ProviderHttpError(
           options.provider,

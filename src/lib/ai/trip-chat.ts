@@ -16,6 +16,8 @@ import { resolveSharedLinks } from "@/lib/ai/intake-links";
 import { extractObjectToPatch, runExtractRole, TRAVIS_PERSONA, TRAVIS_VOICE_RULES } from "@/lib/ai/intake-roles";
 import { attemptTimeoutsForRole, modelsForRole } from "@/lib/ai/model-router";
 import { stripEmDashes } from "@/lib/ai/text-sanitize";
+import { dropUnchosenOptions } from "@/lib/ai/unchosen-options";
+import { CURATOR_STANCE_RULES, handsOffToTravis, shouldCurateNow } from "@/lib/ai/curation-stance";
 import { mergeAnchorEvents, mergeTripProfile, type TripProfile } from "@/lib/ai/trip-profile";
 import { isPlausibleOrigin } from "@/lib/geo/request-origin-hint";
 
@@ -113,6 +115,8 @@ How to converse:
 - pickDates: when they choose one of the date options already shown (for example "let's do December 27 to January 3"), that pair as YYYY-MM-DD. Otherwise null.
 - removeRequest: when they ask to remove or exclude things: names of specific options, kinds such as hostels, layovers or stops (noLayovers), or a price cap like nothing over $500 (maxPrice, per person for flights). Otherwise null.
 - chips: 0 to 3 short replies the traveler might tap next, about what was just discussed. Never questions from you.
+- ${CURATOR_STANCE_RULES}
+- curateNow: when true, the traveler gave enough or handed you the lead. Decide and recommend concrete picks now, and do not ask a clarifying or either/or question about the vibe. If the friends are still unknown and the captain is engaged, you may add one natural question about who is coming.
 - When groupConsensus is provided, cite real vote counts and consensus picks when recommending or comparing options. Never invent votes.
 - No long em dashes.`;
 
@@ -202,7 +206,8 @@ export async function runTripChatTurn(input: {
         ...(sharedLinks?.length ? { sharedLinks } : {}),
         ...(webResearch?.length ? { webResearch: webResearch.map(({ topic, facts }) => ({ topic, facts })) } : {}),
         canRefresh: input.canRefresh,
-        travelerCuration: input.canRefresh
+        curateNow: shouldCurateNow(messages),
+        travelerCuration: input.canRefresh && !handsOffToTravis(messages)
           ? travelerCuration(prior, messages, { captain: true, inTrip: true, roster: input.crew })
           : null,
         ...(input.photoOffer ? { photoOffer: true } : {}),
@@ -291,6 +296,7 @@ export async function runTripChatTurn(input: {
   const out = voice.object;
   // The model sometimes skips placeSearch; a clear request for places still gets a live search.
   if (!out.placeSearch) out.placeSearch = inferPlaceSearch(input.message, profile);
+  profile = dropUnchosenOptions(profile, messages);
   const reply = humanizeTravisReply(stripEmDashes(out.reply.trim()));
   if (!reply) throw new Error("empty reply");
   const ids = new Set(input.items.map((i) => i.id));

@@ -1,3 +1,6 @@
+export const SAME_AIRPORT_ERROR = "Departure and arrival use the same airport";
+export const MISSING_DEPARTURE_MESSAGE = "Choose a departure city to see flights.";
+
 export type FlightSearchStatus = {
   status: "ok" | "empty" | "error" | "skipped";
   message: string | null;
@@ -27,6 +30,9 @@ export function summarizeFlightSearch(
   if (failed.length) {
     const first = failed[0]!;
     const error = first.error || "";
+    if (failed.every((u) => u.error === SAME_AIRPORT_ERROR)) {
+      return { status: "skipped", message: MISSING_DEPARTURE_MESSAGE };
+    }
     let message: string;
     if (error.startsWith("Could not find an airport for ")) {
       message = error.replace(/[.]+$/, "") + ". Tell Travis which airport to use.";
