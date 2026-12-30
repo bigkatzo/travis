@@ -71,6 +71,7 @@ import {
   runVoiceRole,
 } from "@/lib/ai/intake-roles";
 import { stripEmDashes } from "@/lib/ai/text-sanitize";
+import { isPlausibleOrigin, refersToCurrentLocation } from "@/lib/geo/request-origin-hint";
 import {
   buildTasteSlice,
   detectTripArchetype,
@@ -1266,6 +1267,7 @@ export function extractProfilePatchFromText(
   );
   if (
     toMatch &&
+    isPlausibleOrigin(toMatch[1]) &&
     !SKIP_PLACE.test(toMatch[1]!.trim()) &&
     !SKIP_PLACE.test(toMatch[2]!.trim())
   ) {
@@ -2624,9 +2626,10 @@ function applyHardClose(input: {
     Boolean(p.destination || p.destinations[0]) &&
     Boolean(p.dates.start || p.dates.label || p.dates.nights);
   const needsFlightOrigin =
-    skippedCats.length >= 2 &&
     !skippedCats.includes("flights") &&
-    !(p.origin || p.origins?.[0]);
+    !p.originFlexible &&
+    !(p.origin || p.origins?.[0]) &&
+    (skippedCats.length >= 2 || p.flightType === "one_way");
   const readyToBuild =
     forceClose ||
     (!needsFlightOrigin && (offeredNow || ahaNow || voiceConfirms || commitsNow || narrowComplete)) ||
@@ -3265,6 +3268,18 @@ async function runParallelIntakeRoles(
     ? extractObjectToPatch(extractResult.object)
     : {};
   let patch = mergeExtractWithLocal(localPatch, extractPatch, last, prior);
+  if (patch.origin !== undefined || patch.origins) {
+    const hubs = (patch.origins || []).filter(isPlausibleOrigin);
+    const origin = isPlausibleOrigin(patch.origin) ? patch.origin : hubs[0];
+    patch = { ...patch, origin, origins: hubs.length ? hubs : origin ? [origin] : undefined };
+    if (!origin) {
+      delete patch.origin;
+      delete patch.origins;
+    }
+  }
+  if (request.originHintCity && refersToCurrentLocation(last)) {
+    patch = { ...patch, origin: request.originHintCity.trim(), origins: [request.originHintCity.trim()], originFlexible: false };
+  }
 
   if (!userStatedTripSpan(request.messages) || !(patch.dates?.start && patch.dates?.end)) {
     const todayIso = new Date().toISOString().slice(0, 10);
@@ -3659,6 +3674,25 @@ async function runIntakeChatTurnRaw(
     ? mergeTripProfile(createEmptyTripProfile(), request.profile)
     : createEmptyTripProfile();
   prior.skippedCategories = nextSkippedCategories(prior, request.messages);
+  prior.origins = (prior.origins || []).filter(isPlausibleOrigin);
+  if (prior.origin && !isPlausibleOrigin(prior.origin)) prior.origin = prior.origins[0];
+  const hintCity = request.originHintCity?.trim();
+  const latestText = lastUserMessage(request.messages);
+  if (hintCity && refersToCurrentLocation(latestText)) {
+    prior.origin = hintCity;
+    prior.origins = [hintCity];
+    prior.originFlexible = false;
+  } else if (hintCity && !prior.origin && !prior.origins.length) {
+    const prevTravis = [...request.messages].reverse().find((m) => m.role === "assistant")?.content || "";
+    if (
+      prevTravis.toLowerCase().includes(hintCity.toLowerCase()) &&
+      /^(?:yes|yeah|yea|yep|yup|ya|sure|correct|right|exactly|ok(?:ay)?|si|sí|that'?s right|mhm)\b/i.test(latestText.trim())
+    ) {
+      prior.origin = hintCity;
+      prior.origins = [hintCity];
+      prior.originFlexible = false;
+    }
+  }
   // Drop stale keyword labels carried in older drafts and re-derive from the user's own words.
   delete prior.purpose;
   prior.archetype = detectTripArchetype({

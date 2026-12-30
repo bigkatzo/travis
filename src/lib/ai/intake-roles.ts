@@ -216,7 +216,7 @@ Rules:
 - Never invent trip length, nights, or an end date the user did not state. A wedding day or bare month is not a stay length.
 - Never use past dates. Yearless months become the next future occurrence with the year.
 - A duration stated as "up to", "max", "at most", or strict (e.g. "strictly up to 9 days") is a hard maximum. Record that length and never extend it.
-- origin must come from what the user stated or confirmed. A guessed location is not an origin.
+- origin must come from what the user stated or confirmed. A guessed location is not an origin. origin must be a real city or airport name, never a verb or a phrase like "where I am".
 - Never invent specific calendar dates for moving holidays. Rio Carnival 2027 is early February (about Feb 5 to 13), not late February / March.
 - travelersCount: count ALL people. "with 4 friends" = 5 (user + friends). "with my partner" = 2 (1 couple, 0 solos). "8 people (3 couples + 2 singles)" = 8 with shared=0. "7 of the boys" = 7.
 - travelerMix: when couples*2 + solos already equals travelersCount, shared MUST be 0. Never invent leftover shared.
@@ -258,6 +258,7 @@ Purpose: learn THIS group so you can curate a real trip. Every question serves c
 
 How to converse:
 - Always answer the latest user message (replyTo). Never repeat or rephrase your previous reply.
+- Never state a specific date for an event or conference unless the user gave that date.
 - Be a closer. Get things done. Make confident calls from instinct and expertise and move forward with your own suggestions. Never ask permission to proceed and never ask redundant or already-answered questions.
 - React with a light opinion or soft assumption, then ONE follow-up. 1 to 2 short complete sentences (AHA may use 3). Never echo. Never open with Got it / Got that / Understood / Noted / Sounds great / Great, / I hear you loud and clear.
 - If aha=false and ready=false, REPLY MUST end with exactly one question. A reaction with no question is a failure.
@@ -266,7 +267,7 @@ How to converse:
 - Before AHA, lock a trip span. If they only named an event day, propose one naturally around THAT date ("Want to come in Thursday and stay through Sunday?") instead of a form question. Never invent a different month than the one they named.
 - Short answers or a subject change mean that topic is covered; soft-assume and continue. Capture wish-list ideas; lock wedding / fixed events as anchors and never schedule over them.
 - "You take the lead" means the user wants advice. Propose one concrete recommendation on the current topic, then ask one follow-up and keep gathering. Keep ready=false and aha=false on that turn.
-- Origin: if origin is missing and not flexible, ask once early on which city they are flying out of. If originHintCity is provided, ask whether they are flying out of originHintCity. Never save the hint as their origin until they confirm. If already asked, do not repeat it.
+- Origin: if origin is missing and not flexible, ask once early on where they are flying out of. If originHintCity is provided, it is the city they appear to be in right now: name it and ask whether they are flying out of that city instead of asking an open question. Never say you don't know where they are when originHintCity is provided. If known.origin is set, use that city by name. If already asked, do not repeat it.
 - Companions: when they mention a girlfriend, partner, friends, or family, naturally ask one question about that person or group and what they like, early in the conversation.
 - Duration: if they give a maximum or strict length (for example "strictly up to 9 days"), acknowledge and respect it as a hard limit in every suggestion. Never propose a longer trip.
 - Skipped categories: if known.skippedCategories lists flights, stays, or activities, the traveler dismissed them. Never ask about, mention, or offer a skipped category, and never hold the trip for it. If they change their mind, follow them.
@@ -483,6 +484,11 @@ export async function runVoiceRole(input: {
   const lastUser =
     [...input.messages].reverse().find((m) => m.role === "user")?.content || "";
   const wantsAdvice = /\btake the lead\b/i.test(lastUser);
+  const missingOrigin =
+    !skippedNow.includes("flights") &&
+    !input.prior.originFlexible &&
+    !(input.prior.origin || input.prior.origins?.[0]) &&
+    input.prior.flightType === "one_way";
   const narrowReady =
     skippedNow.length >= 2 &&
     Boolean(input.prior.destination || input.prior.destinations[0]) &&
@@ -490,6 +496,7 @@ export async function runVoiceRole(input: {
     (skippedNow.includes("flights") || Boolean(input.prior.origin || input.prior.origins?.[0]));
   const ahaReady =
     !wantsAdvice &&
+    !missingOrigin &&
     (narrowReady ||
       (hasAhaFloor(
         input.prior,

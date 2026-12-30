@@ -152,3 +152,18 @@ export function originHintFromTimezone(timeZone?: string | null): OriginHint | n
   }
   return null;
 }
+
+/** True when the traveler points at wherever they are right now. */
+export function refersToCurrentLocation(text: string): boolean {
+  return /\b(?:where\s*(?:i(?:'?m| am)|we(?:'?re| are))|where\s+(?:i|we)\s+(?:currently\s+|now\s+)?(?:am|are|live|stay)|(?:my|our|current)\s+location|from\s+here|^here\b|this city|current city|same city i(?:'?m| am)|donde estoy|aqu[ií])\b/i.test(
+    text.trim(),
+  );
+}
+
+/** Rejects verbs and vague phrases that are not a real departure place. */
+export function isPlausibleOrigin(value: string | null | undefined): boolean {
+  const v = String(value || "").trim();
+  if (!v) return false;
+  if (refersToCurrentLocation(v)) return false;
+  return !/^(?:fly(?:ing)?|go(?:ing)?|head(?:ing|ed)|travel(?:l?ing)?|leav(?:e|ing)|com(?:e|ing)|driv(?:e|ing)|back|return(?:ing)?|trip|flights?|one[- ]way|round[- ]trip|want|wanna|need|planning|plan|looking|off|over|up|down|close|next|near|home|here|there|me|us|you|we|i|they|it|current(?:ly)?|location|unknown|tbd|none|null|n\/a|anywhere|flexible|origin tbd)$/i.test(v);
+}

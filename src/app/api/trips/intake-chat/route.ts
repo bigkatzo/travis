@@ -91,9 +91,11 @@ export async function POST(req: NextRequest) {
       (body.profile || {}) as Partial<TripProfile>,
     );
 
+    const headerHint = originHintFromHeaders(req.headers);
     const originHint =
-      originHintFromHeaders(req.headers) ||
-      originHintFromTimezone(body.clientTimeZone);
+      headerHint?.source === "vercel_geo"
+        ? headerHint
+        : originHintFromTimezone(body.clientTimeZone) || headerHint;
     const response = await runIntakeChatTurn({
       messages,
       profile,
