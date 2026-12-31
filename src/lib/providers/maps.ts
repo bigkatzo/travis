@@ -1,8 +1,8 @@
 import { placePhotoProxyUrl } from "@/lib/providers/place-photos";
 /**
  * Google Maps Places / Geocoding + Mapbox geocoding helpers.
- * Server-only: never expose GOOGLE_MAPS_API_KEY or MAPBOX_ACCESS_TOKEN to the browser.
- * Client Mapbox GL should use NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN only.
+ * Server-only module: never expose GOOGLE_MAPS_API_KEY or secret tokens to the browser.
+ * Client Mapbox GL uses getPublicMapboxToken(), which only returns public pk. tokens.
  */
 
 import {

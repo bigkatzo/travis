@@ -1,5 +1,6 @@
 "use client";
 
+import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -18,9 +19,12 @@ import {
   type LiveShareState,
 } from "@/lib/trip-companion/storage";
 import { CloseIcon } from "./CompanionChrome";
+import { attachBasemap, layoutMapMarkers, loadLeafletMap, preloadMapbox } from "./mapbox-basemap";
+import { fitMapPoints, tripViewPoints } from "@/lib/trip-companion/map-view";
 import { TripSubpageMenu, useEmbeddedMapTrip } from "./TripSubpageNav";
 import navStyles from "./TripSubpageNav.module.css";
 import { tripSubpagePath } from "@/lib/trip-companion/trip-nav";
+import { MAP_ENTRY_KEY, MAP_HISTORY_KEY, mapBackFallback, previousMapNavigation } from "@/lib/trip-companion/map-back";
 import "./companion.css";
 import "./live-map.css";
 
@@ -49,7 +53,18 @@ type FlightRoute = {
   id: string; name: string; airline?: string; from: Endpoint; to: Endpoint;
   price?: string; priceNote?: string; highlighted?: boolean; date?: string;
 };
+type MapTraveler = {
+  id: string; label: string; initials: string; color: string; avatar: string;
+  lat?: number; lng?: number; code?: string; city?: string;
+  area: string; positionKind: "location" | "origin" | "trip" | "demo";
+  freshness?: string; cityIndex?: number | null; self?: boolean;
+};
+type LocatedTraveler = MapTraveler & { lat: number; lng: number };
 type TripMapData = {
+  live?: boolean;
+  travelers?: MapTraveler[];
+  destination?: { code: string; name: string };
+  cityCodes?: { index: number; code: string; name: string }[];
   places: TripPlace[];
   center: LL | null;
   tripId?: string;
@@ -69,34 +84,7 @@ declare global {
   }
 }
 
-let leafletPromise: Promise<LeafletNS> | null = null;
-function loadLeaflet(): Promise<LeafletNS> {
-  if (typeof window === "undefined") return Promise.reject(new Error("SSR"));
-  if (window.L) return Promise.resolve(window.L);
-  if (leafletPromise) return leafletPromise;
-  leafletPromise = new Promise<LeafletNS>((resolve, reject) => {
-    if (!document.querySelector('link[data-leaflet]')) {
-      const link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.href = "/plan/vendor/leaflet.css";
-      link.setAttribute("data-leaflet", "1");
-      document.head.appendChild(link);
-    }
-    const script = document.createElement("script");
-    script.src = "/plan/vendor/leaflet.js";
-    script.setAttribute("data-leaflet", "1");
-    script.onload = () => window.L ? resolve(window.L) : reject(new Error("Leaflet failed"));
-    script.onerror = () => {
-      script.remove();
-      reject(new Error("Leaflet failed"));
-    };
-    document.head.appendChild(script);
-  }).catch((e) => {
-    leafletPromise = null;
-    throw e;
-  });
-  return leafletPromise;
-}
+const loadLeaflet: () => Promise<LeafletNS> = loadLeafletMap;
 
 let airportPromise: Promise<Map<string, AirportRow>> | null = null;
 function loadAirports() {
@@ -186,6 +174,30 @@ type MeetFriend = {
   profile: (typeof FRIENDS)[number];
 };
 
+function personInk(color: string) {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color);
+  if (!m) return "#fff";
+  const h = m[1].length === 3 ? m[1].split("").map((c) => c + c).join("") : m[1];
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+    .map((v) => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? "#171921" : "#fff";
+}
+function travelerPhoto(url: string) {
+  return /^(https?:\/\/|\/(?!\/)|blob:|data:image\/(png|jpeg|jpg|webp|gif);)/i.test(url || "") ? url : "";
+}
+function travelerInner(t: { initials: string; avatar: string }) {
+  const photo = travelerPhoto(t.avatar);
+  return "<span>" + escHtml(t.initials) + "</span>" +
+    (photo ? '<img src="' + escHtml(photo) + '" alt="" decoding="async" draggable="false" referrerpolicy="no-referrer" onerror="this.remove()">' : "");
+}
+function travelerStyle(color: string) {
+  const c = /^(#[0-9a-f]{3,8}|[a-z]+)$/i.test(color || "") ? color : "#343846";
+  return "--person:" + c + ";--person-ink:" + personInk(c);
+}
+function travelerAvatarHtml(t: MapTraveler, single: boolean) {
+  return '<div class="lm-friend' + (single ? " single" : "") + '" style="' + travelerStyle(t.color) + '">' + travelerInner(t) + "</div>";
+}
+
 function arc(a: LL, b: LL): LL[] {
   let endLng = b[1];
   while (endLng - a[1] > 180) endLng -= 360;
@@ -233,6 +245,12 @@ const DEMO_DATA: TripMapData = {
   }],
 };
 
+function applySelection(host: HTMLElement, id: string | null) {
+  host.querySelectorAll<HTMLElement>("[data-place-id]").forEach((el) => {
+    el.classList.toggle("is-selected", id !== null && el.dataset.placeId === id);
+  });
+}
+
 export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null }) {
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
@@ -240,6 +258,9 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
   const lineRef = useRef<LeafletNS>(null);
   const fittedRef = useRef("");
   const snapshotRef = useRef("");
+  const interactionCleanupRef = useRef<(() => void) | null>(null);
+  const markerCacheRef = useRef(new Map<string, { marker: LeafletNS; html: string; click: () => void }>());
+  const lineCacheRef = useRef("");
   const [share, setShare] = useState<LiveShareState>({ on: false, duration: "2h", expiresAt: null, demo: false });
   const [durOpen, setDurOpen] = useState(false);
   const [meet, setMeet] = useState<MeetFriend | null>(null);
@@ -256,18 +277,31 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
   const [group, setGroup] = useState<TripPlace[] | null>(null);
   const [city, setCity] = useState<number | null>(null);
   const [zoomVersion, setZoomVersion] = useState(0);
+  const [layoutVersion, setLayoutVersion] = useState(0);
   const [airports, setAirports] = useState<Map<string, AirportRow>>(new Map());
   const [layers, setLayers] = useState<Record<LayerId, boolean>>({
-    stays: true, activities: true, anchors: true, flights: true, friends: false,
+    stays: true, activities: true, anchors: true, flights: true, friends: true,
   });
+  const [tripLoading, setTripLoading] = useState(false);
+  const [crewGroup, setCrewGroup] = useState<LocatedTraveler[] | null>(null);
 
+  const autoViewRef = useRef<"trip" | "flights" | "friends" | "manual">("trip");
+  const selectedRef = useRef<string | null>(null);
+  const fitRef = useRef<(mode?: "trip" | "flights" | "friends", animate?: boolean) => void>(() => {});
   useEffect(() => {
     let active = true;
     let embeddedNow = false;
+    let abort: AbortController | null = null;
+    void loadLeaflet().catch(() => {});
+    if (mapboxToken) preloadMapbox();
     const previousTrip = { id: "" };
     const sync = () => {
       if (!active || !embeddedNow) return;
-      const next = readTripMapData();
+      const raw = readTripMapData();
+      const q = new URLSearchParams(window.location.search);
+      const requested = q.get("trip");
+      const wantsLive = Boolean(requested) && !/^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027|demo-madrid)$/i.test(requested || "");
+      const next = raw && ((wantsLive && raw.live === false) || (!wantsLive && raw.live === true)) ? null : raw;
       const json = JSON.stringify(next);
       if (json === snapshotRef.current) return;
       snapshotRef.current = json;
@@ -279,6 +313,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
         setPlace(null);
         setGroup(null);
         setMeet(null);
+        setCrewGroup(null);
       }
       setTripData(next);
     };
@@ -288,12 +323,29 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     try {
       const q = new URLSearchParams(window.location.search);
       const trip = q.get("trip");
-      const isLive = Boolean(trip) && !/^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027)$/i.test(trip || "");
+      const isLive = Boolean(trip) && !/^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027|demo-madrid)$/i.test(trip || "");
       embeddedNow = q.get("embed") === "1";
       setLiveTrip(isLive);
       setEmbedded(embeddedNow);
       if (embeddedNow) sync();
-      else if (!isLive) setLayers((l) => ({ ...l, friends: true }));
+      else if (isLive && trip) {
+        setTripLoading(true);
+        const controller = new AbortController();
+        abort = controller;
+        void Promise.all([
+          fetch("/api/trips/" + encodeURIComponent(trip), { credentials: "same-origin", signal: controller.signal })
+            .then((r) => r.ok ? r.json() : null),
+          import("../../../public/plan/live-map-data.js"),
+        ]).then(([json, module]) => {
+          if (!active) return;
+          const built = module.buildStandaloneMapData(json);
+          if (built) setTripData(built as TripMapData);
+        }).catch(() => {
+          /* The empty state below remains available with the back button. */
+        }).finally(() => {
+          if (active) setTripLoading(false);
+        });
+      }
     } catch {
       /* ignore */
     }
@@ -305,8 +357,11 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
       if (e.data?.type === "travis-map-open") {
         sync();
         requestAnimationFrame(() => {
-          mapRef.current?.invalidateSize({ pan: false });
-          setZoomVersion((v) => v + 1);
+          const map = mapRef.current;
+          if (map) {
+            map.invalidateSize({ pan: false });
+            if (autoViewRef.current !== "manual") fitRef.current(autoViewRef.current, false);
+          }
         });
       }
     };
@@ -320,6 +375,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
         setPlace(null);
         setGroup(null);
         setMeet(null);
+        setCrewGroup(null);
         setDurOpen(false);
       }
     };
@@ -335,10 +391,12 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     }, 1500);
     return () => {
       active = false;
+      abort?.abort();
       window.clearInterval(timer);
       window.removeEventListener("message", onMessage);
       document.removeEventListener("keydown", onKey, true);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The public token is fixed for this page.
   }, []);
 
   const showToast = useCallback((msg: string) => {
@@ -353,12 +411,29 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     return { places: [], center: null };
   }, [tripData, liveTrip, embedded]);
 
+  const cityAirports = useMemo(() => {
+    const index = new Map<string, AirportRow>();
+    const key = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(",")[0].trim();
+    for (const row of airports.values()) {
+      const k = key(row[1]);
+      if (!index.has(k)) index.set(k, row);
+    }
+    return (name?: string): AirportRow | undefined => {
+      if (!name) return undefined;
+      return index.get(key(name)) || (/^[A-Z]{3}$/.test(name) ? airports.get(name) : undefined);
+    };
+  }, [airports]);
+
   const resolved = useMemo(() => {
     const resolve = (e: Endpoint): (TripPlace & { code: string }) | null => {
       const a = airports.get(e.code);
       let point: LL | null = valid(e.lat, e.lng) ? [e.lat!, e.lng!] : a ? [a[3], a[4]] : null;
       let area = a ? a[1] : e.city || "";
       let name = a ? a[2] : e.code;
+      if (!point) {
+        const alternate = (e.airportCodes || []).map((c) => airports.get(c)).find(Boolean);
+        if (alternate) point = [alternate[3], alternate[4]];
+      }
       if (!point && e.fallback && valid(e.fallback[0], e.fallback[1])) {
         point = e.fallback;
         name = e.city || e.code;
@@ -367,25 +442,70 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
       if (!point) return null;
       return { id: "airport:" + e.code, code: e.code, name: clean(name), kind: "Flight", layer: "flights", lat: point[0], lng: point[1], area: clean(area) };
     };
-    const flights = (data.flights || []).flatMap((f) => {
-      const from = resolve(f.from), to = resolve(f.to);
-      if (from && to) return [{ ...f, a: from, b: to }];
-      return [{ ...f, a: from, b: to }];
-    });
+    const flights = (data.flights || []).map((f) => ({ ...f, a: resolve(f.from), b: resolve(f.to) }));
     let cities = (data.cities || []).map((c) => ({ ...c }));
     if (cities.length > 1) {
       cities = cities.map((c) => {
         if (valid(c.lat, c.lng)) return c;
         const key = c.name.split(",")[0].trim().toLowerCase();
         const f = flights.flatMap((x) => [x.a, x.b]).find((p) => p && (p.area.toLowerCase() === key));
-        // A flight endpoint can locate a city view when the trip has no saved places there.
-        return f ? { ...c, lat: f.lat, lng: f.lng } : c;
+        if (f) return { ...c, lat: f.lat, lng: f.lng };
+        const code = data.cityCodes?.find((x) => x.index === c.index)?.code;
+        const a = (code && airports.get(code)) || cityAirports(c.name);
+        return a ? { ...c, lat: a[3], lng: a[4] } : c;
       });
     }
     const places = (data.places || []).filter((p) => valid(p.lat, p.lng)).map((p) => ({ ...p, name: clean(p.name), area: clean(p.area), layer: layerOf(p) }));
-    const center = data.center && valid(data.center[0], data.center[1]) ? data.center : null;
-    return { places, cities, flights, center };
-  }, [data, airports]);
+    let center: LL | null = data.center && valid(data.center[0], data.center[1]) ? data.center : null;
+    if (!center && liveTrip && data.destination) {
+      const a = airports.get(data.destination.code) || cityAirports(data.destination.name);
+      if (a) center = [a[3], a[4]];
+    }
+
+    let source: MapTraveler[] = [];
+    if (ready && liveTrip) {
+      source = data.live === false ? [] : data.travelers || [];
+    } else if (ready && !liveTrip) {
+      source = LIVE_FRIEND_PRESENCE.flatMap((row) => {
+        const provided = embedded && data.travelers ? data.travelers.find((t) => t.id === row.id) : undefined;
+        if (embedded && data.travelers && !provided) return [];
+        const profile = friendById(row.id);
+        if (!profile) return [];
+        const t: MapTraveler = {
+          id: row.id, label: provided?.label || profile.label,
+          initials: provided?.initials || profile.initials,
+          color: provided?.color || profile.color,
+          avatar: provided ? provided.avatar : profile.avatar,
+          lat: row.lat, lng: row.lng, area: row.area,
+          positionKind: "demo", freshness: freshnessLabel(row.agoMin, row.area),
+          self: provided?.self,
+        };
+        if (provided?.positionKind === "location" && valid(provided.lat, provided.lng)) {
+          return [{ ...t, lat: provided.lat, lng: provided.lng, area: provided.area }];
+        }
+        return [t];
+      });
+    }
+    const seen = new Set<string>();
+    const travelers: LocatedTraveler[] = source.flatMap((t) => {
+      if (seen.has(t.id)) return [];
+      seen.add(t.id);
+      let lat = t.lat, lng = t.lng;
+      if (!valid(lat, lng)) {
+        const a = (t.code && airports.get(t.code)) || cityAirports(t.city);
+        if (a) { lat = a[3]; lng = a[4]; }
+      }
+      if (t.self && share.on && !share.demo && valid(share.lat, share.lng)) {
+        return [{ ...t, lat: share.lat!, lng: share.lng!, area: share.area || "Near you", freshness: "You · " + (share.area || "Near you"), positionKind: "location" as const }];
+      }
+      if (!valid(lat, lng)) {
+        if (t.positionKind === "trip" && center) { [lat, lng] = center; }
+        else return [];
+      }
+      return [{ ...t, lat: lat!, lng: lng! }];
+    });
+    return { places, cities, flights, center, travelers };
+  }, [data, airports, cityAirports, ready, liveTrip, embedded, share]);
 
   const hasData = Boolean(
     resolved.places.length || resolved.center || resolved.cities.some((c) => valid(c.lat, c.lng)) ||
@@ -393,63 +513,50 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
   );
   const canShow = ready && (hasData || (!liveTrip && layers.friends && !embedded));
 
-  const fitView = useCallback((mode: "trip" | "flights" = "trip", animate = false) => {
+  const fitView = useCallback((mode: "trip" | "flights" | "friends" = "trip", animate = false) => {
     const map = mapRef.current;
     if (!map) return;
     const el = mapEl.current;
     if (!el || !el.clientWidth || !el.clientHeight) return;
-    map.invalidateSize({ pan: false });
+    const size = map.getSize();
+    if (size.x !== el.clientWidth || size.y !== el.clientHeight) map.invalidateSize({ pan: false });
+    autoViewRef.current = mode;
     let pts: LL[] = [];
     if (mode === "flights") {
       for (const f of resolved.flights) {
         if (f.a) pts.push(ll(f.a));
         if (f.b) pts.push(ll(f.b));
       }
-    } else if (city != null) {
-      const c = resolved.cities.find((x) => x.index === city);
-      pts = resolved.places.filter((p) => p.cityIndex === city).map(ll);
-      if (c && valid(c.lat, c.lng)) pts.push([c.lat!, c.lng!]);
-    } else {
-      const anchors = resolved.places.filter((p) => p.layer === "anchors").map(ll);
-      const cities = resolved.cities.filter((c) => valid(c.lat, c.lng)).map((c) => [c.lat!, c.lng!] as LL);
-      if (cities.length > 1) pts = [...cities, ...anchors];
-      else if (anchors.length) {
-        pts = [...anchors];
-        // Keep the destination center in view when all anchors are out of town.
-        if (resolved.center) {
-          const center = resolved.center;
-          const nearby = resolved.places.filter((p) => p.highlighted && distance(ll(p), center) < 30).map(ll);
-          pts.push(...nearby);
-          if (anchors.every((p) => distance(p, center) > 8)) pts.push(center);
-        }
-      } else {
-        pts = resolved.places.map(ll);
-        if (resolved.center && !pts.length) pts = [resolved.center];
+    } else if (mode === "friends") {
+      const people = resolved.travelers;
+      const base = city != null ? resolved.cities.find((c) => c.index === city) : null;
+      const center: LL | null = base && valid(base.lat, base.lng) ? [base.lat!, base.lng!] : resolved.center;
+      if (people.length) {
+        pts = tripViewPoints({
+          places: people.map((t) => ({ lat: t.lat, lng: t.lng })),
+          cities: [], center: center && people.some((t) => distance(center, ll(t)) < 30) ? center : null, city: null,
+        });
       }
-      if (!pts.length && !liveTrip && layers.friends) pts = LIVE_FRIEND_PRESENCE.map((f) => [f.lat, f.lng]);
+    } else {
+      pts = tripViewPoints({ places: resolved.places, cities: resolved.cities, center: resolved.center, city });
       if (!pts.length) {
-        for (const f of resolved.flights) {
-          if (f.a) pts.push(ll(f.a));
-          if (f.b) pts.push(ll(f.b));
-        }
+        const base = city != null ? resolved.cities.find((c) => c.index === city) : null;
+        if (base && valid(base.lat, base.lng)) pts = [[base.lat!, base.lng!]];
+      }
+      if (!pts.length && resolved.center) pts = [resolved.center];
+      if (!pts.length) pts = tripViewPoints({ places: resolved.travelers, cities: [], center: null, city: null });
+      if (!pts.length) {
+        const f = resolved.flights[0];
+        const p = f?.b || f?.a;
+        if (p) pts = [ll(p)];
       }
     }
     if (!pts.length) return;
-    const narrow = el.clientWidth < 640;
-    const top = resolved.cities.length > 1 ? (narrow ? 116 : 122) : (narrow ? 76 : 86);
-    if (pts.length === 1) {
-      map.setView(pts[0], 13, { animate });
-    } else {
-      map.fitBounds(pts, {
-        paddingTopLeft: [narrow ? 36 : 72, top],
-        paddingBottomRight: [narrow ? 48 : 72, narrow ? 76 : 72],
-        maxZoom: 14,
-        animate,
-      });
-    }
-  }, [resolved, city, liveTrip, layers.friends]);
+    fitMapPoints(map, pts, el, animate, mode === "flights" ? 13 : 14);
+  }, [resolved, city]);
 
-  const fitRef = useRef(fitView);
+  const initialFitRef = useRef<() => void>(() => {});
+  useEffect(() => { initialFitRef.current = () => fitView("trip", false); }, [fitView]);
   useEffect(() => { fitRef.current = fitView; }, [fitView]);
 
   useEffect(() => {
@@ -476,77 +583,47 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
         })();
       if (!initial) return;
       map.setView(initial, 12, { animate: false });
+      initialFitRef.current();
       lineRef.current = L.layerGroup().addTo(map);
       layerRef.current = L.layerGroup().addTo(map);
 
-      let base: LeafletNS = null;
-      let labels: LeafletNS = null;
-      let loaded = 0;
-      let errors = 0;
-      let mode = mapboxToken ? "mapbox" : "esri";
-      const finish = () => {
-        if (cancelled) return;
-        setTilesReady(true);
-      };
-      const esriBase = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}";
-      const install = () => {
-        if (base) map.removeLayer(base);
-        if (labels) { map.removeLayer(labels); labels = null; }
-        loaded = 0;
-        errors = 0;
-        if (mode === "mapbox" && mapboxToken) {
-          base = L.tileLayer("https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/256/{z}/{x}/{y}@2x?access_token=" + encodeURIComponent(mapboxToken), {
-            maxZoom: 19,
-            attribution: '&copy; <a href="https://www.mapbox.com/about/maps/">Mapbox</a> &copy; OpenStreetMap',
-          });
-        } else if (mode === "esri") {
-          base = L.tileLayer(esriBase, {
-            maxZoom: 19, maxNativeZoom: 16,
-            attribution: "Esri, HERE, Garmin, &copy; OpenStreetMap",
-          });
-          labels = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
-            maxZoom: 19, maxNativeZoom: 16, className: "lm-labels",
-          });
-        } else {
-          base = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            maxZoom: 19, className: "lm-inverted", attribution: "&copy; OpenStreetMap",
-          });
-        }
-        const current = base;
-        base.on("tileload", () => {
-          if (base !== current || cancelled) return;
-          loaded++;
-          setTileFailed(false);
-          finish();
-        });
-        base.on("tileerror", () => {
-          if (base !== current || cancelled) return;
-          errors++;
-          if (errors >= 3 && loaded === 0) {
-            if (mode === "mapbox") { mode = "esri"; install(); }
-            else if (mode === "esri") { mode = "osm"; install(); }
-            else { setTileFailed(true); finish(); }
-          }
-        });
-        base.addTo(map);
-        labels?.addTo(map);
-      };
+      const base = attachBasemap(L, map, {
+        token: mapboxToken,
+        onReady: () => { if (!cancelled) setTilesReady(true); },
+        onRecover: () => { if (!cancelled) setTileFailed(false); },
+        onError: () => { if (!cancelled) { setTileFailed(true); setTilesReady(true); } },
+      });
       map.on("click", () => {
+        setCrewGroup(null);
         setDurOpen(false);
         setMeet(null);
         setPlace(null);
         setGroup(null);
       });
       map.on("zoomend", () => setZoomVersion((v) => v + 1));
+      const el = map.getContainer() as HTMLElement;
+      const interacted = () => { autoViewRef.current = "manual"; };
+      el.addEventListener("pointerdown", interacted, { passive: true });
+      el.addEventListener("wheel", interacted, { passive: true });
+      el.addEventListener("keydown", interacted);
+      interactionCleanupRef.current = () => {
+        el.removeEventListener("pointerdown", interacted);
+        el.removeEventListener("wheel", interacted);
+        el.removeEventListener("keydown", interacted);
+        base.remove();
+      };
       setMapReady(true);
-      install();
-      timeout = window.setTimeout(finish, 10000);
+      timeout = window.setTimeout(() => { if (!cancelled) setTilesReady(true); }, 10000);
     }).catch(() => {
       if (!cancelled) setFailed(true);
     });
     return () => {
       cancelled = true;
       window.clearTimeout(timeout);
+      interactionCleanupRef.current?.();
+      interactionCleanupRef.current = null;
+      markerCacheRef.current.clear();
+      lineCacheRef.current = "";
       try { mapRef.current?.remove(); } catch { /* ignore */ }
       mapRef.current = null;
       layerRef.current = null;
@@ -561,11 +638,20 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
 
   useEffect(() => {
     if (!mapReady || !mapRef.current) return;
-    const c = resolved.cities.filter((x) => valid(x.lat, x.lng)).map((x) => [x.index, x.lat, x.lng]);
-    const anchors = resolved.places.filter((p) => p.layer === "anchors").map(ll);
-    const key = JSON.stringify([data.tripId, city, c, anchors, resolved.center, resolved.places.length ? "places" : resolved.flights.length]);
+    const key = JSON.stringify([
+      data.tripId ?? null, city,
+      tripViewPoints({ places: resolved.places, cities: resolved.cities, center: resolved.center, city }),
+      resolved.center,
+    ]);
     if (fittedRef.current !== key) {
+      const previous = fittedRef.current;
       fittedRef.current = key;
+      let sameScope = false;
+      try {
+        const old = JSON.parse(previous);
+        sameScope = old[0] === (data.tripId ?? null) && old[1] === city;
+      } catch { /* first fit */ }
+      if (sameScope && autoViewRef.current !== "trip") return;
       fitRef.current("trip", false);
     }
   }, [mapReady, resolved, city, data.tripId]);
@@ -574,14 +660,22 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     if (!mapReady) return;
     const el = mapEl.current;
     if (!el) return;
+    let width = el.clientWidth, height = el.clientHeight;
+    let frame = 0;
     const observer = new ResizeObserver(() => {
-      if (el.clientWidth && el.clientHeight) {
-        mapRef.current?.invalidateSize({ pan: false });
-        setZoomVersion((v) => v + 1);
-      }
+      if (el.clientWidth === width && el.clientHeight === height) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const map = mapRef.current;
+        if (!map || !el.clientWidth || !el.clientHeight) { width = 0; height = 0; return; }
+        width = el.clientWidth; height = el.clientHeight;
+        map.invalidateSize({ pan: false });
+        if (autoViewRef.current !== "manual") fitRef.current(autoViewRef.current, false);
+        setLayoutVersion((v) => v + 1);
+      });
     });
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
   }, [mapReady]);
 
   useEffect(() => {
@@ -590,41 +684,69 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     const layer = layerRef.current;
     const lines = lineRef.current;
     if (!mapReady || !L || !map || !layer || !lines || !canShow) return;
-    layer.clearLayers();
-    lines.clearLayers();
+    const lineSignature = JSON.stringify([data.tripId, resolved.flights, resolved.cities, layers.flights]);
+    const rebuildLines = lineCacheRef.current !== lineSignature;
+    if (rebuildLines) {
+      lineRef.current.clearLayers();
+      lineCacheRef.current = lineSignature;
+    }
+    const lineTarget = rebuildLines ? lines : { addLayer() {} };
 
     const clearSelection = () => {
-      setPlace(null); setMeet(null); setGroup(null); setDurOpen(false);
+      setPlace(null); setMeet(null); setGroup(null); setCrewGroup(null); setDurOpen(false);
     };
-    const addMarker = (point: LL, html: string, title: string, onClick: () => void, zIndexOffset = 0) => {
+    const created: { marker: LeafletNS; anchor: boolean; priority: number }[] = [];
+    const previousMarkers = markerCacheRef.current;
+    const nextMarkers = new Map<string, { marker: LeafletNS; html: string; click: () => void }>();
+    const addMarker = (point: LL, html: string, title: string, onClick: () => void, zIndexOffset = 0, key = title) => {
+      let id = key;
+      let n = 1;
+      while (nextMarkers.has(id)) id = key + "#" + n++;
+      const old = previousMarkers.get(id);
+      if (old) {
+        previousMarkers.delete(id);
+        if (old.html !== html) {
+          old.marker.setIcon(L.divIcon({ className: "tc-pin-wrap", html, iconSize: [0, 0], iconAnchor: [0, 0] }));
+          old.html = html;
+        }
+        const current = old.marker.getLatLng();
+        if (current.lat !== point[0] || current.lng !== point[1]) old.marker.setLatLng(point);
+        old.click = onClick;
+        old.marker.setZIndexOffset(zIndexOffset);
+        const el = old.marker.getElement() as HTMLElement | undefined;
+        if (el) { el.title = title; el.setAttribute("aria-label", title); }
+        nextMarkers.set(id, old);
+        created.push({ marker: old.marker, anchor: zIndexOffset === 1200, priority: zIndexOffset });
+        return;
+      }
       const marker = L.marker(point, {
         icon: L.divIcon({ className: "tc-pin-wrap", html, iconSize: [0, 0], iconAnchor: [0, 0] }),
-        zIndexOffset, draggable: false, keyboard: true, title,
+        zIndexOffset, draggable: false, keyboard: true, title, alt: title,
       });
+      const entry = { marker, html, click: onClick };
       marker.on("click", (e: { originalEvent?: Event }) => {
         L.DomEvent.stopPropagation(e);
         clearSelection();
-        onClick();
+        entry.click();
       });
       layer.addLayer(marker);
+      nextMarkers.set(id, entry);
       created.push({ marker, anchor: zIndexOffset === 1200, priority: zIndexOffset });
     };
-    const created: { marker: LeafletNS; anchor: boolean; priority: number }[] = [];
     const selectPlace = (p: TripPlace) => setPlace(p);
     const drawPlace = (p: TripPlace) => {
       const anchor = p.layer === "anchors";
       const icon = anchor ? (p.wedding ? "wedding" : "anchors") : p.kind === "Food" ? "food" : p.layer || "activities";
-      const cls = "lm-pin" + (anchor ? " is-anchor" : p.highlighted ? " is-top" : "") +
-        ((p.price && !anchor) || p.layer === "flights" ? " has-price" : "") +
-        (place?.id === p.id ? " is-selected" : "");
-      const label = anchor ? clean(p.wedding ? p.name : p.name) : "";
-      const html = '<div class="' + cls + '" aria-label="' + escHtml(p.name) + '">' +
+      const cls = "lm-pin" + (anchor ? " is-anchor" : p.highlighted ? " is-top" : p.layer === "stays" ? " is-stay" : "") +
+        ((p.price && !anchor) || p.layer === "flights" ? " has-price" : "");
+      const label = anchor ? clean(p.name) : "";
+      const html = '<div class="' + cls + '" data-place-id="' + escHtml(p.id) + '" aria-label="' + escHtml(p.name) + '">' +
         iconSvg(icon) +
         (p.layer === "flights" ? "<span>" + escHtml(p.id.replace(/^airport:/, "")) + "</span>" : "") +
         (p.price && !anchor ? '<span class="lm-price">' + escHtml(p.price) + "</span>" : "") +
         "</div>" +
         (label ? '<span class="lm-anchor-label">' + escHtml(label) + "</span>" : "");
-      addMarker(ll(p), html, p.name + (p.price ? " · " + p.price : ""), () => selectPlace(p), anchor ? 1200 : p.highlighted ? 600 : 100);
+      addMarker(ll(p), html, p.name + (p.price ? " · " + p.price : ""), () => selectPlace(p), anchor ? 1200 : p.highlighted ? 600 : 100, "place:" + p.id);
     };
 
     const multi = resolved.cities.length > 1;
@@ -635,10 +757,10 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
         if (valid(a.lat, a.lng) && valid(b.lat, b.lng)) {
           L.polyline([[a.lat, a.lng], [b.lat, b.lng]], {
             color: "#171921", weight: 6, opacity: 0.7, interactive: false,
-          }).addTo(lines);
+          }).addTo(lineTarget);
           L.polyline([[a.lat, a.lng], [b.lat, b.lng]], {
             color: "#e8eaf0", weight: 2.5, opacity: 0.85, interactive: false,
-          }).addTo(lines);
+          }).addTo(lineTarget);
         }
       }
       if (city == null) {
@@ -663,7 +785,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
             weight: f.highlighted ? 2.5 : 2,
             opacity: 0.85,
             dashArray: f.highlighted ? undefined : "6 7",
-          }).addTo(lines);
+          }).addTo(lineTarget);
           line.on("click", () => {
             clearSelection();
             setPlace({
@@ -697,16 +819,41 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     const overview = multi && city == null && zoom < 9;
     const clusters: { points: TripPlace[]; x: number; y: number }[] = [];
     normal.sort((a, b) => Number(Boolean(b.highlighted)) - Number(Boolean(a.highlighted)) || (b.score || 0) - (a.score || 0));
+    const clusterSize = (points: TripPlace[]) => {
+      if (points.length > 1) return { w: points.length > 99 ? 52 : 44, h: 42 };
+      const p = points[0];
+      return { w: p.price ? Math.min(128, 58 + p.price.length * 5) : 40, h: 42 };
+    };
     for (const p of normal) {
       if (overview && p.cityIndex != null) continue;
       const pt = map.latLngToLayerPoint(ll(p));
-      const hit = clusters.find((c) => {
-        const first = c.points[0];
-        const wide = Boolean(first.price || p.price);
-        return Math.abs(c.x - pt.x) < (wide ? 62 : 38) && Math.abs(c.y - pt.y) < 36;
-      });
+      let hit: typeof clusters[number] | undefined;
+      let nearest = Infinity;
+      const ps = clusterSize([p]);
+      for (const c of clusters) {
+        const cs = clusterSize(c.points);
+        const dx = Math.abs(c.x - pt.x), dy = Math.abs(c.y - pt.y);
+        const gap = zoom >= 17 ? 0 : 4;
+        if (dx < (ps.w + cs.w) / 2 + gap && dy < (ps.h + cs.h) / 2 + gap) {
+          const d = Math.hypot(dx, dy);
+          if (d < nearest) { nearest = d; hit = c; }
+        }
+      }
       if (hit) hit.points.push(p);
       else clusters.push({ points: [p], x: pt.x, y: pt.y });
+    }
+    // Merge neighboring clusters when the rendered bubbles would still touch.
+    for (let i = 0; i < clusters.length; i++) {
+      for (let j = i + 1; j < clusters.length; j++) {
+        const a = clusters[i], b = clusters[j];
+        const as = clusterSize(a.points), bs = clusterSize(b.points);
+        if (Math.abs(a.x - b.x) < (as.w + bs.w) / 2 + 4 &&
+            Math.abs(a.y - b.y) < (as.h + bs.h) / 2 + 4) {
+          a.points.push(...b.points);
+          clusters.splice(j, 1);
+          j = i;
+        }
+      }
     }
     for (const c of clusters) {
       if (c.points.length === 1) {
@@ -727,11 +874,9 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
           setGroup(points);
           return;
         }
-        map.fitBounds(points.map(ll), {
-          paddingTopLeft: [50, 110], paddingBottomRight: [50, 80],
-          maxZoom: Math.min(18, Math.max(map.getZoom() + 2, 14)),
-        });
-      }, top ? 650 : 200);
+        autoViewRef.current = "manual";
+        if (mapEl.current) fitMapPoints(map, points.map(ll), mapEl.current, true, Math.min(17, Math.max(map.getZoom() + 2, 14)));
+      }, top ? 650 : 200, "cluster:" + points.map((p) => p.id).join(","));
     }
 
     let cityFlightPins = [...flightPins.values()];
@@ -744,83 +889,67 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     cityFlightPins.forEach(drawPlace);
     visible.filter((p) => p.layer === "anchors").forEach(drawPlace);
 
-    // Keep nearby category pins and clusters reachable when an anchor occupies the same spot.
-    {
-      type Box = { left: number; top: number; right: number; bottom: number };
-      const occupied: Box[] = [];
-      const overlap = (a: Box, b: Box) =>
-        Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) *
-        Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
-      const ordered = [...created].sort((a, b) => b.priority - a.priority);
-      for (const item of ordered) {
-        const el = item.marker.getElement() as HTMLElement | undefined;
-        const pin = el?.firstElementChild as HTMLElement | null;
-        if (!el || !pin) continue;
-        const rect = pin.getBoundingClientRect();
-        const base: Box = { left: rect.left - 2, top: rect.top - 2, right: rect.right + 2, bottom: rect.bottom + (item.anchor && zoom >= 8 ? 17 : 2) };
-        if (item.anchor && zoom < 8) {
-          const label = el.querySelector(".lm-anchor-label") as HTMLElement | null;
-          if (label) label.style.display = "none";
+    const openTraveler = (t: LocatedTraveler) => {
+      const detail = t.freshness || (t.positionKind === "origin" ? "From " + t.area :
+        t.positionKind === "trip" ? (t.area || "Trip destination") : t.area);
+      setMeet({
+        id: t.id, lat: t.lat, lng: t.lng, area: t.area, freshness: detail,
+        profile: { id: t.id, label: t.label, initials: t.initials, color: t.color, avatar: t.avatar },
+      });
+    };
+    if (layers.friends) {
+      const groups: { people: LocatedTraveler[]; x: number; y: number }[] = [];
+      const travelerCity = city != null ? resolved.cities.find((c) => c.index === city) : null;
+      for (const t of resolved.travelers) {
+        if (travelerCity && valid(travelerCity.lat, travelerCity.lng) &&
+            distance(ll(t), [travelerCity.lat!, travelerCity.lng!]) > 100) continue;
+        const pt = map.latLngToLayerPoint(ll(t));
+        const group = groups.find((g) => {
+          const width = g.people.length > 1 ? 82 : 43;
+          return Math.abs(g.x - pt.x) < width && Math.abs(g.y - pt.y) < 48;
+        });
+        if (group) group.people.push(t);
+        else groups.push({ people: [t], x: pt.x, y: pt.y });
+      }
+      for (const g of groups) {
+        const people = g.people;
+        const first = people[0];
+        if (people.length === 1) {
+          addMarker(ll(first), travelerAvatarHtml(first, true) +
+            '<span class="lm-friend-label">' + escHtml(clean(first.label)) + "</span>",
+            first.label + " · " + (first.freshness || first.area),
+            () => openTraveler(first), 1400, "traveler:" + first.id);
+        } else {
+          const shown = people.slice(0, 3);
+          const rest = people.length - shown.length;
+          const html = '<div class="lm-crew-stack">' + shown.map((t) => travelerAvatarHtml(t, false)).join("") +
+            (rest > 0 ? '<span class="lm-crew-more">+' + rest + "</span>" : "") + "</div>" +
+            '<span class="lm-friend-label">' + people.length + " travelers</span>";
+          addMarker(ll(first), html, people.map((t) => t.label).join(", "),
+            () => setCrewGroup(people), 1400, "travelers:" + people.map((t) => t.id).join(","));
         }
-        let chosen = base;
-        if (!item.anchor && item.priority !== 1500 && (base.left < 8 || base.right > window.innerWidth - 8 || occupied.some((b) => overlap(base, b) > 0))) {
-          const width = base.right - base.left;
-          const height = base.bottom - base.top;
-          const candidates: [number, number][] = [[0, 0]];
-          for (const ring of [1, 2]) {
-            for (let k = 0; k < 12; k++) {
-              const angle = (k / 12) * Math.PI * 2;
-              candidates.push([Math.cos(angle) * (width / 2 + 28) * ring, Math.sin(angle) * (height / 2 + 22) * ring]);
-            }
-          }
-          let bestScore = Infinity;
-          let bestOffset: [number, number] = [0, 0];
-          for (const [dx, dy] of candidates) {
-            const box = { left: base.left + dx, top: base.top + dy, right: base.right + dx, bottom: base.bottom + dy };
-            const outside = Math.max(0, 8 - box.left) + Math.max(0, box.right - (window.innerWidth - 8)) +
-                Math.max(0, 8 - box.top) + Math.max(0, box.bottom - (window.innerHeight - 8));
-              const score = occupied.reduce((sum, b) => sum + overlap(box, b), 0) + outside * 1000 + Math.hypot(dx, dy) * 0.1;
-            if (score < bestScore) {
-              bestScore = score;
-              chosen = box;
-              bestOffset = [dx, dy];
-            }
-            if (score === 0) break;
-          }
-          if (bestOffset[0] || bestOffset[1]) {
-            for (const child of Array.from(el.children) as HTMLElement[]) {
-              child.style.translate = bestOffset[0].toFixed(1) + "px " + bestOffset[1].toFixed(1) + "px";
-            }
-          }
-        }
-        occupied.push(chosen);
       }
     }
-
-    if (layers.friends && !liveTrip) {
-      LIVE_FRIEND_PRESENCE.forEach((row) => {
-        const profile = friendById(row.id);
-        if (!profile) return;
-        const freshness = freshnessLabel(row.agoMin, row.area);
-        const html = '<div class="lm-friend"><span>' + escHtml(profile.initials) + '</span><img src="' +
-          escHtml(profile.avatar) + '" alt="" onerror="this.remove()" style="border-color:' + escHtml(profile.color) + '"></div>';
-        addMarker([row.lat, row.lng], html, profile.label + " · " + freshness, () => {
-          setMeet({ id: row.id, lat: row.lat, lng: row.lng, area: row.area, freshness, profile });
-        }, 900);
-      });
-    }
-    if (share.on && (!liveTrip || (!share.demo && share.lat != null && share.lng != null))) {
+    const sharedTraveler = layers.friends && !share.demo && resolved.travelers.some((t) => t.self);
+    if (share.on && !sharedTraveler && (!liveTrip || (!share.demo && share.lat != null && share.lng != null))) {
       const lat = share.lat ?? (liveTrip ? null : DEMO_SELF_PIN.lat);
       const lng = share.lng ?? (liveTrip ? null : DEMO_SELF_PIN.lng);
       if (valid(lat, lng)) {
-        const marker = L.marker([lat, lng], {
-          icon: L.divIcon({ className: "tc-pin-wrap", html: '<div class="lm-self" title="You"></div>', iconSize: [0, 0], iconAnchor: [0, 0] }),
-          zIndexOffset: 1600,
-        });
-        layer.addLayer(marker);
+        addMarker([lat!, lng!], '<div class="lm-self" title="You"></div>', "You", () => {}, 1600, "self");
       }
     }
-  }, [mapReady, resolved, layers, city, zoomVersion, share, liveTrip, place?.id, canShow]);
+    for (const old of previousMarkers.values()) layer.removeLayer(old.marker);
+    markerCacheRef.current = nextMarkers;
+    const host = map.getContainer() as HTMLElement & { _travisZoom?: number };
+    host._travisZoom = map.getZoom();
+    layoutMapMarkers(host, created);
+    applySelection(host, selectedRef.current);
+  }, [mapReady, resolved, layers, city, zoomVersion, layoutVersion, share, liveTrip, canShow, data.tripId]);
+
+  useEffect(() => {
+    selectedRef.current = place?.id ?? null;
+    if (mapEl.current) applySelection(mapEl.current, selectedRef.current);
+  }, [place?.id, mapReady]);
 
   useEffect(() => {
     if (!ready) return;
@@ -885,26 +1014,51 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     setLayers((prev) => ({ ...prev, [id]: on }));
     if (id !== "anchors" && place?.layer === id) setPlace(null);
     setGroup(null);
+    setCrewGroup(null);
+    if (id === "friends" && !on) setMeet(null);
     if (id === "flights") {
       if (on) {
         if (city != null) setCity(null);
-        window.setTimeout(() => {
-          const map = mapRef.current;
-          const pts = resolved.flights.flatMap((f) => [f.a, f.b]).filter(Boolean).map((p) => ll(p!));
-          if (map && pts.length > 1) {
-            map.fitBounds(pts, { paddingTopLeft: [48, 120], paddingBottomRight: [48, 80], maxZoom: 13 });
-          } else if (map && pts.length === 1) map.setView(pts[0], 12);
-        }, 0);
+        window.setTimeout(() => fitRef.current("flights", true), 0);
       } else {
         fitView("trip", true);
       }
+    } else if (id === "friends" && on) {
+      const map = mapRef.current;
+      const people = resolved.travelers;
+      if (map && people.length) {
+        const bounds = map.getBounds();
+        if (!people.some((t) => bounds.contains(ll(t)))) fitView("friends", true);
+      }
+    } else if (id === "friends" && !on && autoViewRef.current === "friends") {
+      fitView("trip", true);
     }
   }
 
   const navTrip = useEmbeddedMapTrip(embedded);
 
+  useEffect(() => {
+    if ((window as Window & { navigation?: unknown }).navigation || window.parent !== window) return;
+    try {
+      const raw = sessionStorage.getItem(MAP_ENTRY_KEY);
+      if (!raw) return;
+      sessionStorage.removeItem(MAP_ENTRY_KEY);
+      const entry = JSON.parse(raw) as { from?: string; to?: string; time?: number };
+      if (
+        typeof entry.from === "string" &&
+        entry.to === window.location.pathname + window.location.search &&
+        typeof entry.time === "number" &&
+        Date.now() - entry.time < 30000
+      ) {
+        window.history.replaceState({ ...window.history.state, [MAP_HISTORY_KEY]: entry.from }, "");
+      }
+    } catch {
+      /* The back button can still use the referrer or fallback. */
+    }
+  }, []);
+
   // The initial view stays on the destination even when the flights layer is visible.
-  const loading = !ready || (canShow && !failed && (!mapReady || !tilesReady));
+  const loading = !ready || tripLoading || (canShow && !failed && (!mapReady || !tilesReady));
 
   return (
     <div className={"tc-map-page tc-shell lm-page" + (embedded ? " is-embedded" : "")}>
@@ -913,22 +1067,60 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
 
         <div className={"lm-toolbar" + (navTrip ? " lm-has-trip" : "")}>
           {navTrip ? <TripSubpageMenu trip={navTrip} className={navStyles.round + " " + navStyles.mapRound} /> : null}
-          {hasData || (!liveTrip && ready) ? (
-            <div className="lm-layers" role="group" aria-label="Map layers">
-              {LAYERS.map((l) => (
-                <button key={l.id} type="button" className={"lm-layer" + (layers[l.id] ? " active" : "")}
-                  aria-pressed={layers[l.id]} aria-label={l.label} title={l.label} onClick={() => toggleLayer(l.id)}>
-                  <Icon name={l.id} /><span>{l.label}</span>
-                </button>
-              ))}
-              {!liveTrip ? (
-                <button type="button" className={"lm-layer lm-friends-toggle" + (layers.friends ? " active" : "")}
-                  aria-pressed={layers.friends} aria-label="Friends" title="Friends" onClick={() => toggleLayer("friends")}>
-                  <Icon name="friends" />
-                </button>
-              ) : null}
-            </div>
-          ) : <div />}
+          <div className="lm-map-controls">
+            <a
+              className="lm-round lm-back"
+              href={mapBackFallback(navTrip)}
+              target={embedded ? "_top" : undefined}
+              aria-label="Leave map"
+              title="Leave map"
+              onClick={(e) => {
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                if (embedded && window.parent !== window) {
+                  try {
+                    const host = window.parent.document.getElementById("homeMapOverlay");
+                    if (host && host.contains(window.frameElement)) {
+                      if (!navTrip) {
+                        window.top!.location.assign("/app");
+                      } else {
+                        notifyHost("travis-map-close");
+                      }
+                      return;
+                    }
+                  } catch {
+                    /* Use the fallback. */
+                  }
+                }
+                const steps = embedded ? 0 : previousMapNavigation(navTrip);
+                if (steps) window.history.go(-steps);
+                else if (embedded) window.top!.location.assign(mapBackFallback(navTrip));
+                else window.location.assign(mapBackFallback(navTrip));
+              }}
+            >
+              <span className="lm-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m15 18-6-6 6-6" />
+                </svg>
+              </span>
+            </a>
+            {hasData || (!liveTrip && ready) ? (
+              <div className="lm-layers" role="group" aria-label="Map layers">
+                {LAYERS.map((l) => (
+                  <button key={l.id} type="button" className={"lm-layer" + (layers[l.id] ? " active" : "")}
+                    aria-pressed={layers[l.id]} aria-label={l.label} title={l.label} onClick={() => toggleLayer(l.id)}>
+                    <Icon name={l.id} /><span>{l.label}</span>
+                  </button>
+                ))}
+                {<>
+                  <button type="button" className={"lm-layer lm-friends-toggle" + (layers.friends ? " active" : "")}
+                    aria-pressed={layers.friends} aria-label="Friends" title="Friends" onClick={() => toggleLayer("friends")}>
+                    <Icon name="friends" />
+                  </button>
+                </>}
+              </div>
+            ) : <div />}
+          </div>
           <div className="lm-actions">
             {hasData ? (
               <div className="lm-share-wrap">
@@ -966,8 +1158,8 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
 
         {hasData && !loading ? (
           <div className="lm-zoom">
-            <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => mapRef.current?.zoomIn()}><Icon name="plus" /></button>
-            <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => mapRef.current?.zoomOut()}><Icon name="minus" /></button>
+            <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => { autoViewRef.current = "manual"; mapRef.current?.zoomIn(); }}><Icon name="plus" /></button>
+            <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => { autoViewRef.current = "manual"; mapRef.current?.zoomOut(); }}><Icon name="minus" /></button>
             <button type="button" aria-label="Fit to trip" title="Fit to trip" onClick={() => fitView("trip", true)}><Icon name="fit" /></button>
           </div>
         ) : null}
@@ -1016,8 +1208,42 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
           </div>
         ) : null}
 
+        {crewGroup ? (
+          <div className="lm-detail lm-group">
+            <button type="button" className="lm-dismiss" aria-label="Close details" onClick={() => setCrewGroup(null)}><CloseIcon /></button>
+            <div className="lm-traveler-list">
+              {crewGroup.map((t) => (
+                <button type="button" key={t.id} onClick={() => {
+                  setCrewGroup(null);
+                  setMeet({
+                    id: t.id, lat: t.lat, lng: t.lng, area: t.area,
+                    freshness: t.freshness || (t.positionKind === "origin" ? "From " + t.area : t.area),
+                    profile: { id: t.id, label: t.label, initials: t.initials, color: t.color, avatar: t.avatar },
+                  });
+                }}>
+                  <span className="lm-traveler-avatar" style={{ "--person": t.color, "--person-ink": personInk(t.color) } as React.CSSProperties}>
+                    {travelerPhoto(t.avatar) ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={travelerPhoto(t.avatar)} alt="" referrerPolicy="no-referrer" onError={(e) => e.currentTarget.remove()} />
+                    ) : null}
+                    {t.initials}
+                  </span>
+                  <span className="lm-traveler-name">{clean(t.label)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
         {meet ? (
           <div className="lm-detail">
+            <div className="lm-detail-avatar" style={{ "--person": meet.profile.color, "--person-ink": personInk(meet.profile.color) } as React.CSSProperties}>
+              {meet.profile.initials}
+              {travelerPhoto(meet.profile.avatar) ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={travelerPhoto(meet.profile.avatar)} alt="" referrerPolicy="no-referrer" onError={(e) => e.currentTarget.remove()} />
+              ) : null}
+            </div>
             <div className="lm-detail-text">
               <div className="lm-detail-name">{meet.profile.label}</div>
               <div className="lm-detail-sub">{meet.freshness}</div>

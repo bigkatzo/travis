@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { AreaGuideMap } from "./AreaGuideMap";
 import type { AreaGuideWithPhotos } from "@/lib/ai/area-guide";
 import { properCityName } from "@/lib/ai/multi-city";
 
@@ -64,22 +65,29 @@ export function AreaGuideCard({
   onTakeTheLead,
   disabled = false,
 }: Props) {
+
   const [mapFailed, setMapFailed] = useState(false);
   const pins = useMemo(() => guide.areas.slice(0, 4), [guide.areas]);
 
   return (
     <div className="flex max-h-[min(70dvh,560px)] w-full flex-col overflow-y-auto overscroll-contain rounded-[22px] border border-[color-mix(in_srgb,#073B30_12%,transparent)] bg-[#F6F5EF] text-[#073B30] shadow-[var(--shadow-soft)] dark:border-[color-mix(in_srgb,#F6F5EF_12%,transparent)] dark:bg-[#171921] dark:text-[#F6F5EF]">
-      <div className="relative aspect-[2/1] w-full overflow-hidden bg-[color-mix(in_srgb,#073B30_8%,#F6F5EF)] dark:bg-[color-mix(in_srgb,#F6F5EF_8%,#171921)]">
-        {guide.mapImageUrl && !mapFailed ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={guide.mapImageUrl}
-            alt={`${guide.city} neighborhoods`}
-            className="h-full w-full object-cover"
-            loading="lazy"
-            onError={() => setMapFailed(true)}
-          />
-        ) : (
+      <div style={{ position: "relative", width: "100%", aspectRatio: "2 / 1", flexShrink: 0, overflow: "hidden" }} className="relative aspect-[2/1] w-full shrink-0 overflow-hidden bg-[color-mix(in_srgb,#073B30_8%,#F6F5EF)] dark:bg-[color-mix(in_srgb,#F6F5EF_8%,#171921)]">
+        <AreaGuideMap
+          areas={guide.areas}
+          city={guide.city}
+          onSelectArea={onSelectArea}
+          disabled={disabled}
+          fallback={
+            guide.mapImageUrl && !mapFailed ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={guide.mapImageUrl}
+                alt={guide.city + " neighborhoods"}
+                className="h-full w-full object-cover"
+                loading="lazy"
+                onError={() => setMapFailed(true)}
+              />
+            ) : (
           <div className="relative flex h-full w-full items-center justify-center">
             <div
               aria-hidden
@@ -105,7 +113,10 @@ export function AreaGuideCard({
               ))}
             </div>
           </div>
-        )}
+            )
+          }
+        />
+
       </div>
 
       <div className="space-y-3 px-3 pb-3 pt-3 sm:px-4">
