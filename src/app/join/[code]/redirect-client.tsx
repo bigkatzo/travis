@@ -1,17 +1,22 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
+import { LoadingEscape } from "@/components/app/LoadingEscape";
 import { canonicalizeShareCode } from "@/lib/share-code";
 
 export default function JoinCodeRedirectClient({ code }: { code: string }) {
-  const router = useRouter();
   const normalized = canonicalizeShareCode(code) || code;
 
   useEffect(() => {
-    router.replace(`/t/${normalized}`);
-  }, [router, normalized]);
+    // Full navigation: /t/<code> can be rewritten to the static plan page,
+    // whose RSC payload is a 404, so a client-side replace stalls on the splash.
+    window.location.replace(`/t/${encodeURIComponent(normalized)}`);
+    const fallback = window.setTimeout(() => {
+      window.location.replace(`/t/${encodeURIComponent(normalized)}`);
+    }, 8000);
+    return () => window.clearTimeout(fallback);
+  }, [normalized]);
 
-  return <TravisBrandSplash className="min-h-dvh w-full" />;
+  return <><TravisBrandSplash className="min-h-dvh w-full" /><LoadingEscape /></>;
 }

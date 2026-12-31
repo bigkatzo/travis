@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, createContext, useCo
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import {
+  isCompanionPath,
   parseTripContext,
   tripContextFromSearch,
   tripHomePath,
@@ -154,7 +155,7 @@ export function TripSubpageMenu({
 
   function onTrigger() {
     try {
-      if (pathname === "/map" && window.parent !== window) {
+      if (isCompanionPath(pathname, "map") && window.parent !== window) {
         const host = window.parent as Host;
         if (host.__travisTripNavigation?.openMenu()) return;
       }
@@ -166,7 +167,7 @@ export function TripSubpageMenu({
 
   function link(id: TripNavEntry) {
     const primary = PRIMARY.includes(id);
-    const active = (id === "map" && pathname === "/map") || (id === "keys" && pathname === "/keys");
+    const active = (id === "map" && isCompanionPath(pathname, "map")) || (id === "keys" && isCompanionPath(pathname, "keys"));
     const external = id === "terms" || id === "privacy";
     return (
       <a

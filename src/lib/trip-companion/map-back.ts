@@ -33,7 +33,7 @@ export function mapBackSteps(previousUrls: Array<string | null | undefined>, tri
   for (let i = 0; i < previousUrls.length; i++) {
     const previous = previousUrls[i];
     if (tripForMapBackUrl(previous, origin) !== trip) return 0;
-    if (new URL(previous!, origin).pathname !== "/map") return i + 1;
+    if (!/(^|\/)map$/.test(new URL(previous!, origin).pathname.replace(/\/+$/, ""))) return i + 1;
   }
   return 0;
 }

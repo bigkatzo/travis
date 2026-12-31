@@ -251,6 +251,16 @@ function applySelection(host: HTMLElement, id: string | null) {
   });
 }
 
+/** Trip from ?trip= or from a nested path (/t/<code>/map, /demo/madrid/map). */
+function tripFromLocation(q: URLSearchParams): string | null {
+  const fromQuery = q.get("trip");
+  if (fromQuery) return fromQuery;
+  const path = window.location.pathname;
+  if (/^\/demo\/madrid\/map\/?$/.test(path)) return "rafa-maia-madrid-2027";
+  const m = path.match(/^\/t\/([A-Za-z0-9_-]+)\/map\/?$/);
+  return m ? m[1] : null;
+}
+
 export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null }) {
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
@@ -299,7 +309,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
       if (!active || !embeddedNow) return;
       const raw = readTripMapData();
       const q = new URLSearchParams(window.location.search);
-      const requested = q.get("trip");
+      const requested = tripFromLocation(q);
       const wantsLive = Boolean(requested) && !/^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027|demo-madrid)$/i.test(requested || "");
       const next = raw && ((wantsLive && raw.live === false) || (!wantsLive && raw.live === true)) ? null : raw;
       const json = JSON.stringify(next);
@@ -322,7 +332,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     setShare(loadLiveShare());
     try {
       const q = new URLSearchParams(window.location.search);
-      const trip = q.get("trip");
+      const trip = tripFromLocation(q);
       const isLive = Boolean(trip) && !/^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027|demo-madrid)$/i.test(trip || "");
       embeddedNow = q.get("embed") === "1";
       setLiveTrip(isLive);

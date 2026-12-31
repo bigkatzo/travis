@@ -16,8 +16,8 @@ describe("trip subpage navigation", () => {
     for (const search of ["", "?embed=1", "?trip=", "?trip=https%3A%2F%2Fexample.com", "?trip=..%2Fapp"]) {
       expect(tripContextFromSearch(search)).toBeNull();
     }
-    expect(tripSubpagePath("/keys", null)).toBe("/keys");
-    expect(tripSubpagePath("/wallet", null)).toBe("/wallet");
+    expect(tripSubpagePath("/keys", null)).toBe("/demo/madrid/keys");
+    expect(tripSubpagePath("/wallet", null)).toBe("/demo/madrid/wallet");
   });
 
   it("returns each subpage entry to the same trip", () => {
@@ -28,8 +28,8 @@ describe("trip subpage navigation", () => {
       plan: "/t/lis-9t9rp6hq/plan",
       tab: "/t/lis-9t9rp6hq/tab",
       votes: "/t/lis-9t9rp6hq/votes",
-      map: "/map?trip=lis-9t9rp6hq",
-      keys: "/keys?trip=lis-9t9rp6hq",
+      map: "/t/lis-9t9rp6hq/map",
+      keys: "/t/lis-9t9rp6hq/keys",
       trips: "/app",
       invite: "/t/lis-9t9rp6hq?tripMenu=invite",
       settings: "/t/lis-9t9rp6hq?tripMenu=settings",
@@ -46,7 +46,9 @@ describe("trip subpage navigation", () => {
     let trip = tripContextFromSearch("?trip=lis-9t9rp6hq");
     for (const path of ["/map", "/wallet", "/keys", "/terms", "/privacy"] as const) {
       const url = new URL(tripSubpagePath(path, trip), "https://travis.test");
-      trip = tripContextFromSearch(url.search);
+      // Nested companion paths carry the trip in the path; the rewrite adds ?trip= for the page.
+      const nested = url.pathname.match(/^\/t\/([A-Za-z0-9_-]+)\/(?:map|keys|wallet)$/);
+      trip = nested ? nested[1] : tripContextFromSearch(url.search);
     }
     expect(trip).toBe("lis-9t9rp6hq");
     expect(tripNavPath("tul-abc123", "plan")).toBe("/t/tul-abc123/plan");
@@ -95,14 +97,14 @@ describe("trip subpage navigation", () => {
     }
 
     expect(setup("/t/lis-9t9rp6hq/plan")).toEqual([
-      "/keys?trip=lis-9t9rp6hq",
+      "/t/lis-9t9rp6hq/keys",
       "/terms?trip=lis-9t9rp6hq",
       "/privacy?trip=lis-9t9rp6hq",
       "/app",
       "https://example.com/keys",
     ]);
-    expect(setup("/plan/index.html", "tul-abc123")[0]).toBe("/keys?trip=tul-abc123");
-    expect(setup("/demo/madrid")[0]).toBe("/keys?trip=" + DEMO_TRIP_CONTEXT);
+    expect(setup("/plan/index.html", "tul-abc123")[0]).toBe("/t/tul-abc123/keys");
+    expect(setup("/demo/madrid")[0]).toBe("/demo/madrid/keys");
   });
   it("remembers browsing the Madrid demo without a profile only for that session", () => {
     const start = app.indexOf("const DEMO_BROWSE_KEY");

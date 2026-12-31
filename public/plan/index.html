@@ -5887,22 +5887,22 @@
       background: rgba(26, 18, 12, 0.12);
       border: 1px solid rgba(26, 18, 12, 0.14);
       font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
-      opacity: 0;
-      animation: splashKicker 0.9s cubic-bezier(.2,.8,.2,1) 0.05s forwards;
+      opacity: 1;
+      animation: splashKicker 0.9s cubic-bezier(.2,.8,.2,1) 0.05s backwards;
     }
     .splash-kicker {
       font-size: clamp(18px, 3.8vw, 34px);
       font-weight: 800; letter-spacing: -0.04em;
-      opacity: 0;
-      animation: splashKicker 1.05s cubic-bezier(.2,.8,.2,1) 0.2s forwards,
+      opacity: 1;
+      animation: splashKicker 1.05s cubic-bezier(.2,.8,.2,1) 0.2s backwards,
                  splashFloat 3.4s ease-in-out 1.4s infinite;
     }
     .splash-rm {
       font-size: clamp(52px, 12vw, 104px);
       font-weight: 900; letter-spacing: -0.06em; line-height: 0.88;
-      opacity: 0;
+      opacity: 1;
       margin-top: 4px;
-      animation: splashRm 1.25s cubic-bezier(.16,.84,.24,1) 0.55s forwards,
+      animation: splashRm 1.25s cubic-bezier(.16,.84,.24,1) 0.55s backwards,
                  splashFloat 3.4s ease-in-out 1.9s infinite;
     }
     .splash-tagline {
@@ -5910,9 +5910,9 @@
       font-size: clamp(13px, 2.4vw, 16px);
       font-weight: 600;
       letter-spacing: 0.02em;
-      opacity: 0;
+      opacity: 1;
       color: var(--splash-title-color, #F4FBF7);
-      animation: splashKicker 1s cubic-bezier(.2,.8,.2,1) 0.85s forwards;
+      animation: splashKicker 1s cubic-bezier(.2,.8,.2,1) 0.85s backwards;
     }
     /* Minimal Travis mark + tap cue — stays quiet so trip art remains the star */
     .splash-footer {
@@ -5932,8 +5932,8 @@
       backdrop-filter: blur(14px) saturate(1.25);
       -webkit-backdrop-filter: blur(14px) saturate(1.25);
       box-shadow: 0 6px 22px rgba(0, 0, 0, 0.14);
-      opacity: 0;
-      animation: splashFooterIn 0.85s ease 1.15s forwards;
+      opacity: 1;
+      animation: splashFooterIn 0.85s ease 1.15s backwards;
     }
     .splash-brand img {
       width: 18px; height: 18px; display: block; flex-shrink: 0;
@@ -5951,8 +5951,8 @@
       letter-spacing: 0.14em; text-transform: uppercase;
       color: rgba(255, 255, 255, 0.78);
       text-shadow: 0 1px 10px rgba(0, 0, 0, 0.35);
-      opacity: 0;
-      animation: splashFooterIn 0.8s ease 1.4s forwards;
+      opacity: 1;
+      animation: splashFooterIn 0.8s ease 1.4s backwards;
     }
     @keyframes splashKicker {
       from { opacity: 0; transform: translateY(16px) scale(0.92); letter-spacing: 0.22em; }
@@ -7357,6 +7357,90 @@
       </div>
     </div>
   </div>
+  <script>
+    /* Boot watchdog: the splash and the loading skeleton must never stay up forever.
+       app.js sets window.__travisBooted once its boot finishes. If that never happens
+       (script failed, crashed, or a request hung), offer a retry instead of a blank screen. */
+    (function () {
+      var shown = false;
+      function visible(el) {
+        if (!el || el.hidden || el.classList.contains("hidden")) return false;
+        var cs = getComputedStyle(el);
+        return cs.display !== "none" && cs.visibility !== "hidden";
+      }
+      function stuck() {
+        if (window.__travisBooted) return false;
+        var splash = document.getElementById("splash");
+        return visible(splash) || Boolean(document.getElementById("tripLoadingSkeleton"));
+      }
+      function showRetry() {
+        if (shown || !stuck()) return;
+        // Still downloading app.js on a slow connection is not a failure yet.
+        if (!window.__travisScriptFailed && !window.__travisAppArrived && performance.now() < 45000) {
+          setTimeout(showRetry, 5000);
+          return;
+        }
+        shown = true;
+        var box = document.createElement("div");
+        box.id = "tripBootRetry";
+        box.setAttribute("role", "alert");
+        box.style.cssText = "position:fixed;left:50%;bottom:max(28px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:13000;display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 18px;border-radius:18px;background:rgba(4,20,12,.82);color:#f7faf8;font:600 14px/1.3 system-ui,-apple-system,sans-serif;text-align:center;max-width:86vw";
+        var msg = document.createElement("div");
+        msg.textContent = "This trip is taking longer than usual.";
+        var row = document.createElement("div");
+        row.style.cssText = "display:flex;gap:8px";
+        var retry = document.createElement("button");
+        retry.type = "button";
+        retry.textContent = "Try again";
+        retry.style.cssText = "border:0;white-space:nowrap;border-radius:999px;padding:9px 16px;background:#19C76B;color:#073B30;font:700 14px system-ui,-apple-system,sans-serif";
+        retry.onclick = function () { location.reload(); };
+        var trips = document.createElement("a");
+        trips.href = "/app";
+        trips.target = "_top";
+        trips.textContent = "My Trips";
+        trips.style.cssText = "white-space:nowrap;border-radius:999px;padding:9px 16px;background:rgba(255,255,255,.14);color:#f7faf8;text-decoration:none;font:700 14px system-ui,-apple-system,sans-serif";
+        row.appendChild(retry);
+        row.appendChild(trips);
+        box.appendChild(msg);
+        box.appendChild(row);
+        document.body.appendChild(box);
+      }
+      window.__travisBootWatchdog = { showRetry: showRetry };
+      // Once boot finishes, a retry shown earlier is no longer needed.
+      var clearRetry = setInterval(function () {
+        if (!window.__travisBooted) return;
+        clearInterval(clearRetry);
+        var box = document.getElementById("tripBootRetry");
+        if (box) box.remove();
+      }, 500);
+      window.addEventListener("error", function (e) {
+        var t = e && e.target;
+        if (t && t !== window && t.tagName === "SCRIPT") {
+          window.__travisScriptFailed = true;
+          setTimeout(showRetry, 1500);
+          return;
+        }
+        // A crash during boot: offer the retry soon instead of waiting for the timer.
+        if (!window.__travisBooted) setTimeout(showRetry, 4000);
+      }, true);
+      window.addEventListener("unhandledrejection", function () {
+        if (!window.__travisBooted) setTimeout(showRetry, 4000);
+      });
+      setTimeout(showRetry, 20000);
+      var lastResort = function () {
+        if (window.__travisBooted) return;
+        var splash = document.getElementById("splash");
+        if (!window.__travisScriptFailed && !window.__travisAppArrived && performance.now() < 60000) {
+          setTimeout(lastResort, 5000);
+          return;
+        }
+        if (visible(splash) && !document.getElementById("tripLoadingSkeleton")) {
+          splash.classList.add("hidden");
+        }
+      };
+      setTimeout(lastResort, 30000);
+    })();
+  </script>
   <!-- Desktop left rail (Store.fun style) — lg+ only -->
   <!-- Splash stays visible during boot/hydrate for returning users (covers load
        instead of #pickerOverlay). #pickerOverlay starts with .hidden in HTML.
@@ -7398,7 +7482,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>
           <span class="desk-rail-label">Map</span>
         </button>
-        <a class="desk-rail-item" id="deskRailKeys" href="/keys" target="_top" aria-label="Keys">
+        <a class="desk-rail-item" id="deskRailKeys" href="/demo/madrid/keys" target="_top" aria-label="Keys">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8"/><path d="m16.5 6.5 3.5 3.5"/><path d="m13.5 9.5 2.5 2.5"/></svg>
           <span class="desk-rail-label">Keys</span>
         </a>
@@ -7915,9 +7999,9 @@
           var q = new URLSearchParams(location.search);
           var m = location.pathname.match(/^\/t\/([A-Za-z0-9_-]+)/);
           var code = q.get("live") === "1" ? q.get("trip") : (m ? m[1] : "");
-          if (code && !/^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027)$/i.test(code)) live = "?trip=" + encodeURIComponent(code);
+          if (code && !/^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027)$/i.test(code)) live = "/t/" + encodeURIComponent(code);
         } catch (e) {}
-        var url = "/map" + (live ? live + "&embed=1" : "?embed=1");
+        var url = (live || "/demo/madrid") + "/map?embed=1";
         overlay.hidden = false;
         overlay.classList.remove("hidden");
         overlay.setAttribute("aria-modal", "true");

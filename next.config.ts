@@ -30,6 +30,14 @@ const nextConfig: NextConfig = {
         // One home for the Madrid demo.
         { source: "/demo/madrid", destination: "/plan/index.html" },
         { source: "/demo/madrid/:section(explore|plan|tab|votes)", destination: "/plan/index.html" },
+        // Companion screens nested under the Madrid demo.
+        { source: "/demo/madrid/map", destination: "/map?trip=rafa-maia-madrid-2027" },
+        { source: "/demo/madrid/keys", destination: "/keys?trip=rafa-maia-madrid-2027" },
+        { source: "/demo/madrid/wallet", destination: "/wallet?trip=rafa-maia-madrid-2027" },
+        // Companion screens nested under a live trip: /t/<code>/map|keys|wallet.
+        { source: "/t/:code/map", destination: "/map?trip=:code" },
+        { source: "/t/:code/keys", destination: "/keys?trip=:code" },
+        { source: "/t/:code/wallet", destination: "/wallet?trip=:code" },
         // Always serve the canonical Travis mark (never a stale default).
         { source: "/plan/favicon.ico", destination: "/favicon.ico" },
         { source: "/plan/favicon-32.png", destination: "/favicon-32x32.png" },
@@ -42,6 +50,14 @@ const nextConfig: NextConfig = {
       { source: "/demo", destination: "/demo/madrid", permanent: false },
       { source: "/plan", missing: [{ type: "query", key: "trip" }], destination: "/demo/madrid", permanent: false },
       { source: "/plan/:section(explore|plan|tab|votes)", destination: "/demo/madrid/:section", permanent: false },
+      // Old flat companion URLs move under the trip they belong to.
+      { source: "/map", has: [{ type: "query", key: "trip", value: "(?<trip>[A-Za-z0-9_-]+)" }], destination: "/t/:trip/map", permanent: true },
+      { source: "/keys", has: [{ type: "query", key: "trip", value: "(?<trip>[A-Za-z0-9_-]+)" }], destination: "/t/:trip/keys", permanent: true },
+      { source: "/wallet", has: [{ type: "query", key: "trip", value: "(?<trip>[A-Za-z0-9_-]+)" }], destination: "/t/:trip/wallet", permanent: true },
+      { source: "/map", missing: [{ type: "query", key: "trip" }], destination: "/demo/madrid/map", permanent: true },
+      { source: "/keys", missing: [{ type: "query", key: "trip" }], destination: "/demo/madrid/keys", permanent: true },
+      { source: "/wallet", missing: [{ type: "query", key: "trip" }], destination: "/demo/madrid/wallet", permanent: true },
+      { source: "/plan/index.html", missing: [{ type: "query", key: "trip" }], destination: "/demo/madrid", permanent: true },
     ];
   },
   async headers() {

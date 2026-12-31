@@ -181,7 +181,11 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    setStore(loadStore());
+    try {
+      setStore(loadStore());
+    } catch {
+      // Corrupt or blocked storage must not leave every screen waiting on ready.
+    }
     setReady(true);
   }, []);
 
