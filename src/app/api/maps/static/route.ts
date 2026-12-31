@@ -43,8 +43,8 @@ export async function GET(req: NextRequest) {
     const lat = Number(latRaw);
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
     const label = (labelRaw || String(index + 1)).replace(/[^a-zA-Z0-9]/g, "").slice(0, 2) || String(index + 1);
-    // pin-l-LABEL+073B30(lng,lat)
-    overlays.push(`pin-l-${encodeURIComponent(label)}+073B30(${lng},${lat})`);
+    // pin-l-LABEL+19C76B(lng,lat)
+    overlays.push(`pin-l-${encodeURIComponent(label)}+19C76B(${lng},${lat})`);
   });
 
   // Mapbox Static Images path segments require literal commas in lon,lat
@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
   const paddingSafe = padding.replace(/[^0-9,]/g, "") || "48,48,48,48";
   const paddingQuery = useAuto ? `&padding=${paddingSafe}` : "";
   const url =
-    `https://api.mapbox.com/styles/v1/mapbox/light-v11/static/` +
+    `https://api.mapbox.com/styles/v1/mapbox/dark-v11/static/` +
     `${overlayPath}${position}/` +
     `${width}x${height}@2x?access_token=${encodeURIComponent(token)}${paddingQuery}`;
 

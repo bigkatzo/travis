@@ -388,11 +388,228 @@ export function buildLiveMapData(ctx) {
     center = [40.4245, -3.7005];
   }
 
-  return {
+  const destinationCode = String(plan.destination?.duffel?.iataCode || plan.destination?.duffel?.airportCodes?.[0] || "").toUpperCase();
+  const cityCodes = live && cities.length > 1 ? cities.map(c => {
+    const stop = itinerary.find((x, i) => (Number.isInteger(x.index) ? x.index : i) === c.index);
+    return { index: c.index, code: String(stop?.iataCode || stop?.duffel?.iataCode || stop?.destination?.duffel?.iataCode || "").toUpperCase(), name: c.name };
+  }) : [];
+  const result = {
     version: 2,
     tripId: String(live ? explore?.trip?.id || explore?.trip?.slug || liveKey(trip) : "madrid-demo"),
     live: Boolean(live),
     places, cities, flights: flightRoutes, center,
+    ...(live ? { destination: {
+      code: destinationCode,
+      name: String(explore?.trip?.destination || plan.destination?.label || "").split(",")[0].trim(),
+    }, cityCodes } : {}),
   };
+  if ("profiles" in ctx) result.travelers = buildMapTravelers(ctx, result);
+  return result;
 }
 function liveKey(trip) { return trip?.id || ""; }
+
+// Crew positions for the live map. Only members of this trip are included.
+export function buildMapTravelers(ctx, data) {
+  const live = Boolean(ctx.live);
+  const explore = live ? ctx.explore || {} : {};
+  if (live && !explore.trip) return [];
+  const meta = live ? explore.trip?.metadata || {} : {};
+  const plan = meta.plan || {};
+  const state = ctx.state || {};
+  const profiles = arr(ctx.profiles);
+  const roster = live && meta.crewProfiles ? arr(meta.guestRoster) : [];
+  const people = [...arr(meta.intakeProfile?.groupProfile?.people)];
+  const places = arr(data.places);
+  const cities = arr(data.cities);
+  const destination = live ? String(explore.trip?.destination || "").split(",")[0].trim() : "Madrid";
+
+  const origins = [plan.origin, ...arr(plan.origins), ...arr(plan.originAlternatives), ...arr(plan.departureHubs)].filter(Boolean);
+  const resolveNamed = (value) => {
+    if (value == null || value === "") return null;
+    if (typeof value === "object") {
+      const c = mapCoords(value);
+      const label = text(value.label) || text(value.name) || text(value.city) || text(value.area) || text(value.raw);
+      if (c) return { lat: c[0], lng: c[1], area: label };
+      const named = label || text(value.code);
+      if (!named && value.duffel?.iataCode) {
+        return { code: String(value.duffel.iataCode).toUpperCase(), area: String(value.duffel.iataCode) };
+      }
+      if (named && value.duffel?.iataCode) {
+        return { code: String(value.duffel.iataCode).toUpperCase(), area: named.split(",")[0] };
+      }
+      return named ? resolveNamed(named) : null;
+    }
+    const k = cityKey(String(value));
+    if (!k) return null;
+    const place = places.find(p => norm(p.name) === norm(value));
+    if (place) return { lat: place.lat, lng: place.lng, area: place.name };
+    const c = cities.find(x => cityKey(x.name) === k && x.lat != null);
+    if (c) return { lat: c.lat, lng: c.lng, area: c.name };
+    if (destination && cityKey(destination) === k && data.center) return { lat: data.center[0], lng: data.center[1], area: destination };
+    for (const o of origins) {
+      if (typeof o === "object") {
+        const label = String(o.label || o.raw || o.name || o.city || "");
+        if (cityKey(label) === k || String(o.duffel?.iataCode || "").toLowerCase() === k) return resolveNamed(o);
+      }
+    }
+    for (const f of arr(data.flights)) {
+      for (const e of [f.from, f.to]) {
+        if (!e) continue;
+        if (cityKey(e.city) === k || String(e.code || "").toLowerCase() === k) {
+          const c2 = mapCoords(e);
+          return c2 && !e.code ? { lat: c2[0], lng: c2[1], area: String(value).split(",")[0] } :
+            { code: e.code, area: e.city || String(value).split(",")[0], ...(c2 ? { lat: c2[0], lng: c2[1] } : {}) };
+        }
+      }
+    }
+    return { city: String(value).split(",")[0].trim(), area: String(value).split(",")[0].trim() };
+  };
+
+  const safeAvatar = (v) => {
+    if (typeof v !== "string") return "";
+    const s = v.trim();
+    return /^(https?:\/\/|\/(?!\/)|blob:|data:image\/(png|jpeg|jpg|webp|gif);)/i.test(s) ? s : "";
+  };
+
+  const seen = new Set();
+  const out = [];
+  profiles.forEach((p, i) => {
+    if (!p || p.id == null) return;
+    const id = String(p.id);
+    if (seen.has(id)) return;
+    seen.add(id);
+    const presence = state.presence?.[id] || {};
+    if (presence.trip === "canceled" || presence.trip === "declined") return;
+    const member = live ? arr(explore.members).find(m => String(m?.id) === id) : null;
+    const guest = roster.find(g => String(g?.memberId || g?.id || "") === id || String(g?.id || "") === id);
+    const label = String(p.label || member?.displayName || guest?.name || "Traveler").trim();
+    const person = people.find(x => x?.name && norm(x.name) === norm(label));
+    const sources = [presence, p, member, guest, person].filter(x => x && typeof x === "object");
+
+    let position = null;
+    let kind = "trip";
+    for (const s of sources) {
+      for (const value of [s.currentLocation, s.location]) {
+        const found = resolveNamed(value);
+        if (found && !position) position = found;
+      }
+      const direct = mapCoords({ lat: s.lat ?? s.latitude, lng: s.lng ?? s.longitude });
+      if (!position && direct) position = { lat: direct[0], lng: direct[1], area: text(s.area) };
+      if (position) break;
+    }
+    if (position) kind = "location";
+
+    if (!position) {
+      for (const s of sources) {
+        const found = resolveNamed(s.origin ?? s.homeCity ?? s.departureCity ?? s.home);
+        if (found) { position = found; kind = "origin"; break; }
+      }
+    }
+    if (!position && live) {
+      // A saved flight may identify which travelers are taking it.
+      for (const f of arr(ctx.flights)) {
+        if (!f) continue;
+        const ids = [f.memberId, f.travelerId, ...arr(f.memberIds), ...arr(f.travelerIds), ...arr(f.passengers)]
+          .filter(Boolean).map(x => String(typeof x === "object" ? x.memberId || x.id || "" : x));
+        if (!ids.includes(id)) continue;
+        const from = arr(f.legs)[0]?.from || f.from || f.origin;
+        const found = resolveNamed(arr(f.legs)[0]?.originLocation || from);
+        if (found) { position = found; kind = "origin"; break; }
+      }
+    }
+
+    const stops = cities.filter(c => c.lat != null && c.lng != null);
+    if (!position) {
+      const stays = places.filter(x => x.layer === "stays");
+      const first = cities.length > 1 ? stops[0] : null;
+      const localStays = first ? stays.filter(x => x.cityIndex === first.index) : stays;
+      const center = first ? [first.lat, first.lng] : data.center;
+      const nearby = center ? localStays.filter(x => distance([x.lat, x.lng], center) < 30) : localStays;
+      const locked = nearby.find(x => locksFor(state, x));
+      const stay = locked || nearby.find(x => x.highlighted) || nearby[0];
+      if (stay) position = { lat: stay.lat, lng: stay.lng, area: stay.name };
+      else if (first) position = { lat: first.lat, lng: first.lng, area: first.name };
+      else if (data.center) position = { lat: data.center[0], lng: data.center[1], area: destination };
+      else if (data.destination?.code) position = { code: data.destination.code, area: destination };
+    }
+
+    // With no destination, use the trip's saved departure city rather than dropping the traveler.
+    if (!position && live && plan.origin) {
+      position = resolveNamed(plan.origin);
+      kind = "origin";
+    }
+    if (!position) return;
+
+    const initials = String(p.initials || label.split(/\s+/).filter(Boolean).map(w => Array.from(w)[0]).join("").slice(0, 2).toUpperCase() || "?").trim();
+    const color = /^(#[0-9a-f]{3,8}|(?:rgb|rgba|hsl|hsla)\([0-9.,%\s/]+\)|[a-z]+)$/i.test(String(p.color || "")) ? String(p.color) : "#343846";
+    out.push({
+      id, label, initials: Array.from(initials).slice(0, 3).join("") || "?", color,
+      avatar: safeAvatar(p.avatar || member?.avatarUrl || ""),
+      ...position,
+      positionKind: kind,
+      area: cleanText(position.area || ""),
+      cityIndex: Number.isInteger(p.cityIndex) ? p.cityIndex : null,
+      self: live ? Boolean(explore.viewer?.memberId && String(explore.viewer.memberId) === id) : state.profileId === id,
+    });
+  });
+  return out;
+}
+function locksFor(state, place) {
+  const locks = state.locks || {};
+  const raw = String(place.id || "").replace(/^stays:/, "");
+  return Boolean(locks[raw] || locks[place.id]);
+}
+function cleanText(s) { return String(s || "").replace(/\s*—\s*/g, ", "); }
+
+/** Standalone map: build the same data from the authorized trip response. */
+export function buildStandaloneMapData(json) {
+  if (!json?.ok || !json.trip || json.demo) return null;
+  const trip = json.trip;
+  const meta = trip.metadata || {};
+  const rows = (category) => arr(json.exploreItems)
+    .filter(item => item && item.category === category && !item.metadata?.locked &&
+      item.metadata?.kind !== "anchor" && item.metadata?.kind !== "wish")
+    .map(item => ({
+      ...(item.metadata?.ui || {}),
+      id: item.id,
+      exploreItemId: item.id,
+      name: item.title,
+      area: item.location?.area || item.location?.city || "",
+      ...(mapCoords(item.location) ? { lat: mapCoords(item.location)[0], lng: mapCoords(item.location)[1] } : {}),
+    }));
+  const members = arr(json.members).filter(m => m && m.id);
+  const roster = meta.crewProfiles ? arr(meta.guestRoster) : [];
+  const profiles = members.map((m, i) => {
+    let label = String(m.displayName || "Traveler").trim() || "Traveler";
+    const g = roster.find(x => x.memberId === m.id);
+    if (g?.placeholder && label === g.name && g.shortLabel) label = g.shortLabel;
+    const initials = g?.placeholder && g.shortLabel === label ? label :
+      label.split(/\s+/).map(w => Array.from(w)[0]).join("").slice(0, 2).toUpperCase() || "?";
+    return { id: m.id, label, initials, color: MEMBER_MAP_COLORS[i % MEMBER_MAP_COLORS.length], avatar: m.avatarUrl || "" };
+  });
+  const start = Date.parse(trip.startDate || "");
+  const end = Date.parse(trip.endDate || "");
+  const nights = Number.isFinite(start) && Number.isFinite(end) ? Math.max(1, Math.round((end - start) / 86400000)) : 7;
+  const flights = arr(json.flights);
+  const plan = meta.plan || {};
+  const ctx = {
+    live: true, explore: json, trip, state: { currency: "USD", locks: {} },
+    stays: arr(json.stays).length ? arr(json.stays) : rows("stay"),
+    flights, activities: rows("activity"), recommendations: rows("food"),
+    attractions: [], events: [], profiles,
+    money: n => "$" + Math.round(n),
+    tally: () => ({ yesPpl: 0, score: 0 }),
+    nights: () => nights,
+    groupSize: () => Number(meta.plan?.party?.travelers || meta.travelerCount || members.length) || 1,
+    stayCost: (stay, n) => {
+      if (!stay || stay.priceOnRequest || stay.nightlyTotalUsd == null || !Number.isFinite(Number(stay.nightlyTotalUsd))) return null;
+      const count = Math.max(1, Number(stay.cityStop?.nights || n) || 7);
+      if (stay.confirmed && count === 7 && stay.sevenNightUsd != null && Number.isFinite(Number(stay.sevenNightUsd))) return stay.sevenNightUsd;
+      return Math.round(stay.nightlyTotalUsd * count * 100) / 100;
+    },
+    flightRoute: () => ({ origin: plan.origin?.duffel?.iataCode || "", dest: plan.destination?.duffel?.iataCode || "" }),
+    resolve: () => null,
+  };
+  return buildLiveMapData(ctx);
+}
+const MEMBER_MAP_COLORS = ["#19C76B", "#65B8F5", "#A58BF6", "#FF9B62", "#FFDA55", "#073B30", "#E85D75", "#2BBBAD"];

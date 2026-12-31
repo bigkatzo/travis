@@ -61,8 +61,14 @@ export function isMapboxConfigured(): boolean {
 
 /** Public Mapbox token safe for browser GL tiles (optional). */
 export function getPublicMapboxToken(): string | null {
-  const key = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN?.trim() || "";
-  return key || null;
+  for (const value of [
+    process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN,
+    process.env.MAPBOX_ACCESS_TOKEN,
+  ]) {
+    const key = value?.trim() || "";
+    if (key.startsWith("pk.")) return key;
+  }
+  return null;
 }
 
 export function providerNotConfiguredResponse(provider: string, message: string) {

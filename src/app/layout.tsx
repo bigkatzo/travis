@@ -112,6 +112,8 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col font-[family-name:var(--font-body)]">
         <ThemeSync />
+        {/* eslint-disable-next-line @next/next/no-sync-scripts */}
+        <script src="/map-history.js" async />
         <BodyScrollLockObserver />
         <GlassSurfaceProvider surface="liquid">
           <DemoStoreProvider>{children}</DemoStoreProvider>

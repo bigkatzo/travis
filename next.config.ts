@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   // Style references for traveler avatars are read from disk inside the function.
   outputFileTracingIncludes: {
+    "/api/maps/library/[file]": [
+      "./node_modules/mapbox-gl/dist/mapbox-gl.js",
+      "./node_modules/mapbox-gl/dist/mapbox-gl.css",
+    ],
     "/api/trips/[slug]/crew/[memberId]/photo": ["./public/plan/avatars/**"],
   },
   partialPrefetching: true,

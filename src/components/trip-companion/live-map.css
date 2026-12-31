@@ -78,59 +78,6 @@ html:has(.lm-page), body:has(.lm-page) { background: #171921; color-scheme: dark
 .lm-cities button.active { background: #f3f4f6; color: #171921; }
 .lm-cities button:disabled { opacity: .4; cursor: default; }
 
-.lm-page .leaflet-marker-icon.tc-pin-wrap { background: none !important; border: 0 !important; width: 0 !important; height: 0 !important; }
-.lm-pin {
-  position: absolute; left: 0; top: 0; transform: translate(-50%,-50%);
-  height: 30px; min-width: 30px; padding: 0; border-radius: 999px;
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-  background: #222531; color: #f3f4f6; border: 1px solid rgba(255,255,255,.2);
-  box-shadow: 0 3px 10px rgba(0,0,0,.4); font: 700 12px/1 system-ui,sans-serif;
-  white-space: nowrap; cursor: pointer;
-}
-.lm-pin svg { width: 15px; height: 15px; flex: none; }
-.lm-pin.has-price { padding: 0 9px 0 8px; }
-.lm-pin.is-top, .lm-cluster.is-top { background: #19c76b; color: #0d2418; border-color: #68e6a2; }
-.lm-pin.is-selected { outline: 3px solid #fff; outline-offset: 1px; }
-.lm-pin.is-anchor {
-  width: 36px; height: 36px; border-radius: 11px;
-  transform: translate(-50%,-50%) rotate(-8deg);
-  background: #f5d58b; color: #2a2110; border: 2px solid #171921;
-  box-shadow: 0 0 0 2px #f5d58b, 0 4px 14px rgba(0,0,0,.5);
-}
-.lm-pin.is-anchor svg { width: 18px; height: 18px; }
-.lm-anchor-label {
-  position: absolute; top: 23px; left: 0; transform: translateX(-50%);
-  max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: #fff3d4; font: 700 11px/1.2 system-ui,sans-serif;
-  text-shadow: 0 1px 3px #171921, 0 0 6px #171921, 0 0 10px #171921;
-  pointer-events: none;
-}
-.lm-cluster {
-  position: absolute; transform: translate(-50%,-50%);
-  min-width: 34px; height: 34px; padding: 0 7px; border-radius: 999px;
-  display: grid; place-items: center; background: #292d3b; color: #fff;
-  border: 1px solid rgba(255,255,255,.25);
-  box-shadow: 0 0 0 4px rgba(34,37,49,.65), 0 4px 12px rgba(0,0,0,.4);
-  font: 750 12px/1 system-ui,sans-serif; cursor: pointer;
-}
-.lm-city {
-  position: absolute; transform: translate(-50%,-50%);
-  display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px;
-  border-radius: 999px; background: #f3f4f6; color: #171921;
-  font: 750 12px/1 system-ui,sans-serif; white-space: nowrap;
-  box-shadow: 0 3px 12px rgba(0,0,0,.45); cursor: pointer;
-}
-.lm-city b { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: #171921; color: #fff; font-size: 11px; }
-.lm-friend {
-  position: absolute; transform: translate(-50%,-50%);
-  width: 30px; height: 30px; border-radius: 50%; overflow: hidden;
-  display: grid; place-items: center; background: #343846; color: #fff;
-  border: 2px solid #f3f4f6; font: 700 9px system-ui,sans-serif;
-}
-.lm-friend span, .lm-friend img { grid-area: 1 / 1; }
-.lm-friend img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
-.lm-self { position: absolute; width: 16px; height: 16px; transform: translate(-50%,-50%); border-radius: 50%; background: #19c76b; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(25,199,107,.25); }
-
 .lm-zoom {
   position: absolute; right: 16px; bottom: calc(32px + env(safe-area-inset-bottom, 0px)); z-index: 730;
   display: flex; flex-direction: column; overflow: hidden; border-radius: 14px;
@@ -210,4 +157,72 @@ html:has(.lm-page), body:has(.lm-page) { background: #171921; color-scheme: dark
   .lm-toolbar.lm-has-trip { grid-template-columns: auto 1fr; }
   .lm-has-trip > .lm-layers { grid-column: 1 / -1; grid-row: 2; }
   .lm-stage:has(.lm-has-trip) .lm-cities { top: calc(108px + env(safe-area-inset-top, 0px)); }
+}
+
+.lm-map-controls { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lm-back { flex: none; width: 46px; height: 46px; }
+
+@media (max-width: 700px) {
+  .lm-toolbar { justify-content: space-between; }
+  .lm-toolbar.lm-has-trip { display: flex; align-items: flex-start; justify-content: space-between; }
+  .lm-toolbar > .lm-actions { margin-left: auto; }
+
+  .lm-toolbar > .lm-map-controls {
+    position: fixed;
+    z-index: 750;
+    left: max(12px, env(safe-area-inset-left, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+    bottom: calc(36px + env(safe-area-inset-bottom, 0px));
+    height: 52px;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 999px;
+    background: rgba(34,37,49,.94);
+    border: 1px solid rgba(255,255,255,.1);
+    box-shadow: 0 6px 24px rgba(0,0,0,.28);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+  .lm-map-controls .lm-back {
+    width: 42px; height: 42px;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+  .lm-map-controls > .lm-layers {
+    flex: 1;
+    padding: 0 0 0 4px;
+    border: 0;
+    border-left: 1px solid rgba(255,255,255,.1);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .lm-map-controls .lm-layer { width: auto; min-width: 0; height: 42px; flex: 1 1 0; }
+  .lm-stage .lm-cities,
+  .lm-stage:has(.lm-has-trip) .lm-cities { top: calc(62px + env(safe-area-inset-top, 0px)); }
+
+  .lm-zoom { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
+  .lm-detail { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
+  .lm-stage:has(.lm-detail) .lm-zoom { bottom: calc(186px + env(safe-area-inset-bottom, 0px)); }
+  .lm-notice { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
+  .lm-page .lm-toast { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
+}
+
+
+
+.lm-page .lm-vector .mapboxgl-ctrl-bottom-left { bottom: 0; left: 0; }
+.lm-page .lm-vector .mapboxgl-ctrl-logo { margin: 0 0 2px 10px; opacity: .55; }
+@media (max-width: 700px) {
+  .lm-page .travis-map .mapboxgl-ctrl-bottom-left { bottom: env(safe-area-inset-bottom, 0px); }
+  .lm-page .lm-vector .mapboxgl-ctrl { margin: 0; }
+  .lm-page .travis-map .mapboxgl-ctrl-logo { margin: 0 0 2px 12px; }
+  .lm-page:has(.lm-vector.is-ready) .leaflet-control-attribution {
+    margin-bottom: env(safe-area-inset-bottom, 0px);
+    font-size: 9px;
+    max-width: calc(100% - 108px);
+    text-align: right;
+  }
 }

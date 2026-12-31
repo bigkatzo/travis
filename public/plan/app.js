@@ -2487,6 +2487,7 @@ function liveMapCenter() {
 window.__travisMapPlaces = function () {
   if (workspaceLeft || (isBootingLiveTrip() && !LIVE_EXPLORE)) return { places: [], center: null };
   return buildLiveMapData({
+    profiles: PROFILES,
     live: live.enabled, explore: LIVE_EXPLORE, trip: TRIP, state, venue: VENUE,
     stays: STAYS, flights: FLIGHTS, activities: allExploreActivities(),
     recommendations: RECOMMENDATIONS, attractions: ATTRACTIONS, events: WEDDING_EVENTS,
@@ -2502,9 +2503,20 @@ const defaultZoom = () => 14;
 function loadScript(src) {
   return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
 }
+let sharedMaps = null, sharedMapsPromise = null;
+function loadSharedMaps() {
+  if (!sharedMapsPromise) {
+    sharedMapsPromise = import("/plan/shared-map.js").then(m => { sharedMaps = m; return m; })
+      .catch(e => { sharedMapsPromise = null; throw e; });
+  }
+  return sharedMapsPromise;
+}
 function loadLeaflet() {
-  if (window.L) return Promise.resolve(window.L);
-  if (!leafletLoading) leafletLoading = loadScript("/plan/vendor/leaflet.js").then(() => window.L);
+  if (!leafletLoading) {
+    leafletLoading = loadSharedMaps().then(m => m.loadLeafletMap())
+      .catch(e => { leafletLoading = null; throw e; });
+    void loadSharedMaps().then(m => m.loadMapToken()).catch(() => {});
+  }
   return leafletLoading;
 }
 function bubbleIcon(L, st, nights, selected) {
@@ -2515,7 +2527,9 @@ function bubbleIcon(L, st, nights, selected) {
   return L.divIcon({ className: "pbubble-wrap", html: '<div class="' + cls + '" data-stay="' + esc(st.id) + '">' + text + "</div>", iconSize: null });
 }
 function plainIcon(L, cls, text, size) {
-  return L.divIcon({ className: "", html: '<div class="pin ' + cls + '">' + (text || "") + "</div>", iconSize: [size, size], iconAnchor: [size / 2, size / 2], popupAnchor: [0, -size / 2 - 4] });
+  const icon = cls === "venue" ? "anchors" : cls === "sight" ? "activities" : "food";
+  const svg = sharedMaps ? sharedMaps.mapIconSvg(icon) : (text || "");
+  return L.divIcon({ className: "", html: '<div class="pin ' + cls + '">' + svg + "</div>", iconSize: [size, size], iconAnchor: [size / 2, size / 2], popupAnchor: [0, -size / 2 - 4] });
 }
 function areaShort(stay) { return String(stay.hood || stay.area || "").split(" · ")[0]; }
 const stayById = id => STAYS.find(s => s.id === id);
@@ -2624,14 +2638,33 @@ function fitProgrammatic(fn) {
 }
 function fitSelectedAreas(animate) {
   if (!tripMap) return;
-  const opt = { padding: [28, 28], animate: !!animate && !reducedMotion };
   fitProgrammatic(() => {
-    if (!state.areas.length) { const livePts = live.enabled ? (STAYS || []).filter(s => s && s.lat != null && s.lng != null).map(s => [s.lat, s.lng]) : []; if (livePts.length >= 2) { tripMap.fitBounds(livePts, { ...opt, maxZoom: 15 }); return; } tripMap.setView(liveMapCenter() || (live.enabled ? [20, 0] : CITY_CENTER), live.enabled && !liveMapCenter() ? 2 : defaultZoom(), { animate: opt.animate }); return; }
-    const pts = STAYS.filter(s => stayInSelectedAreas(s) && s.lat != null).map(s => [s.lat, s.lng]);
-    if (pts.length >= 2) tripMap.fitBounds(pts, { ...opt, maxZoom: 16 });
-    else if (pts.length === 1) tripMap.setView(pts[0], 16, { animate: opt.animate });
-    else if (live.enabled) tripMap.setView(liveMapCenter() || [20, 0], liveMapCenter() ? defaultZoom() : 2, { animate: opt.animate });
-    else tripMap.fitBounds(CITY_BOUNDS, opt);
+    const el = tripMap.getContainer();
+    const fit = pts => sharedMaps.fitMapPoints(tripMap, pts.map(p => [Number(p[0]), Number(p[1])]), el, !!animate && !reducedMotion, 14);
+    const validStay = st => st && st.lat != null && st.lng != null && Number.isFinite(Number(st.lat)) && Number.isFinite(Number(st.lng));
+    if (!state.areas.length) {
+      if (live.enabled) {
+        const livePts = STAYS.filter(validStay).map(st => ({ lat: Number(st.lat), lng: Number(st.lng) }));
+        const data = window.__travisMapPlaces?.();
+        const center = liveMapCenter();
+        if (livePts.length) { fit(sharedMaps.tripViewPoints({ places: livePts, cities: data?.cities || [], center, city: null })); return; }
+        const centerFallback = data?.center || center;
+        if (centerFallback) { fit([centerFallback]); return; }
+        if (data?.cities?.some(c => c.lat != null)) { fit(sharedMaps.tripViewPoints({ ...data, city: null })); return; }
+        tripMap.setView([20, 0], 2, { animate: false });
+        return;
+      }
+      const demoPts = STAYS.filter(validStay).map(st => ({ lat: Number(st.lat), lng: Number(st.lng) }));
+      if (demoPts.length) { fit(sharedMaps.tripViewPoints({ places: demoPts, cities: [], center: CITY_CENTER, city: null })); return; }
+      fit([CITY_CENTER]);
+      return;
+    }
+    const pts = STAYS.filter(st => validStay(st) && stayInSelectedAreas(st)).map(st => [st.lat, st.lng]);
+    if (pts.length) fit(pts);
+    else if (live.enabled) {
+      const center = liveMapCenter();
+      if (center) fit([center]); else tripMap.setView([20, 0], 2, { animate: false });
+    } else tripMap.fitBounds(CITY_BOUNDS, { padding: [28, 28], animate: !!animate && !reducedMotion, maxZoom: 14 });
   });
 }
 
@@ -2681,12 +2714,13 @@ function regroupStays() {
       const bounds = L.latLngBounds(members.map(it => it.m.getLatLng()));
       if (tripMap.getZoom() >= 18 || bounds.getNorthEast().equals(bounds.getSouthWest())) {
         showGroupPreview(members.map(it => it.id));
-      } else tripMap.fitBounds(bounds, { padding: [60, 60], maxZoom: 18 });
+      } else sharedMaps.fitMapPoints(tripMap, members.map(it => [it.m.getLatLng().lat, it.m.getLatLng().lng]), tripMap.getContainer(), !reducedMotion, 18);
     });
     layer.addLayer(gm);
     groupMarkers.push(gm);
   }
   updateSelectedStyles();
+  sharedMaps?.layoutExistingMap(tripMap);
 }
 function scheduleRegroup() { clearTimeout(regroupTimer); regroupTimer = setTimeout(regroupStays, 40); }
 function updateSelectedStyles() {
@@ -2908,20 +2942,40 @@ function onMapMoved() {
   renderMapFoot();
   renderStaysListOnly();
 }
+let tripMapOpening = null;
 function renderMap() {
   renderMapShell();
   syncLayerButtons();
-  loadLeaflet().then(L => {
-    if (tripMap) {
-      setTimeout(() => {
-        tripMap.invalidateSize();
-        if (mapSignature() !== mapSig) refreshMapData(false);
-        else { renderMapChips(); scheduleRegroup(); if (selectedStayId) renderPreviewCards(); }
-        if (mapFocusAreas) { mapFocusAreas = false; state.mapArea = false; fitSelectedAreas(false); }
-      }, 60);
-      return;
-    }
+  if (tripMapOpening) return tripMapOpening;
+  const el = document.getElementById("tripMap");
+  if (!el) return;
+  tripMapOpening = loadSharedMaps().then(async m => {
+    await m.whenMapVisible(el);
+    const L = await loadLeaflet();
+    openTripMap(L);
+  }).catch(() => {
+    if (el.isConnected && !tripMap) el.setAttribute("aria-label", "Can't connect to the map");
+  }).finally(() => {
+    tripMapOpening = null;
+    const current = document.getElementById("tripMap");
+    if (!el.isConnected && current && !tripMap) renderMap();
+  });
+  return tripMapOpening;
+}
+function openTripMap(L) {
+  if (tripMap) {
+    setTimeout(() => {
+      if (!tripMap) return;
+      tripMap.invalidateSize({ pan: false });
+      if (mapSignature() !== mapSig) refreshMapData(false);
+      else { renderMapChips(); scheduleRegroup(); if (selectedStayId) renderPreviewCards(); }
+      if (mapFocusAreas) { mapFocusAreas = false; state.mapArea = false; fitSelectedAreas(false); }
+    }, 60);
+    return;
+  }
+    if (!document.getElementById("tripMap")) return;
     tripMap = L.map("tripMap", {
+      maxZoom: 19,
       scrollWheelZoom: false,
       zoomControl: false,
       dragging: true,
@@ -2929,12 +2983,13 @@ function renderMap() {
       tap: true,
     });
     L.control.zoom({ position: "topright" }).addTo(tripMap);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(tripMap);
     tripMap.setView(liveMapCenter() || (live.enabled ? [20, 0] : CITY_CENTER), live.enabled && !liveMapCenter() ? 2 : defaultZoom());
     if (!live.enabled) L.marker([VENUE.lat, VENUE.lng], { icon: plainIcon(L, "venue", "★", 30), zIndexOffset: 900, title: VENUE.name })
       .bindPopup('<div class="mp-title">' + esc(VENUE.name) + '</div><div class="mp-sub">Group meetup</div>', { maxWidth: 200 }).addTo(tripMap);
+    sharedMaps.attachBasemap(L, tripMap);
     tripMap.on("click", () => closePreview());
     tripMap.on("moveend zoomend", onMapMoved);
+    sharedMaps.watchMapResize(tripMap, () => { fitSelectedAreas(false); scheduleRegroup(); });
     refreshMapData(false);
     setTimeout(() => {
       tripMap.invalidateSize();
@@ -2954,12 +3009,10 @@ function renderMap() {
         const cities = (mapData.cities || []).filter(c => c.lat != null && c.lng != null).map(c => [c.lat, c.lng]);
         const pts = anchors.length ? [...anchors, ...cities] : cities.length ? cities : mapData.places.map(p => [p.lat, p.lng]);
         if (!pts.length && mapData.center) pts.push(mapData.center);
-        if (pts.length === 1) tripMap.setView(pts[0], 14);
-        else if (pts.length > 1) tripMap.fitBounds(pts, { padding: [20, 20], maxZoom: 14 });
+        if (pts.length) sharedMaps.fitMapPoints(tripMap, pts.map(p => [Number(p[0]), Number(p[1])]), tripMap.getContainer(), false, 14);
         else { vb.classList.remove("showing", "active-view"); }
       });
     });
-  }).catch(() => { document.getElementById("staysMap").insertAdjacentHTML("beforeend", '<div class="empty">Map could not load.</div>'); });
 }
 
 /* ---------- List / Map toggle ---------- */
@@ -10433,38 +10486,56 @@ function destroyStayModalMap() {
 async function renderStayModalMap(stay) {
   const el = document.getElementById("stayModalMap");
   if (!el || stay.lat == null || stay.lng == null) return;
-  const L = await loadLeaflet();
-  if (!document.getElementById("stayModalMap") || openSheetStayId !== stay.id) return;
+  try {
+    const m = await loadSharedMaps();
+    await m.whenMapVisible(el);
+    await loadLeaflet();
+  } catch { return; }
+  const L = window.L;
+  if (!el.isConnected || document.getElementById("stayModalMap") !== el || openSheetStayId !== stay.id) return;
   destroyStayModalMap();
-  const map = L.map(el, { scrollWheelZoom: false, zoomControl: true, attributionControl: true });
+  const map = L.map(el, { scrollWheelZoom: false, zoomControl: true, attributionControl: true, maxZoom: 19, zoomSnap: 0.5 });
   stayModalMap = map;
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
-  const pin = L.divIcon({ className: "stay-map-pin", html: `<span>This stay</span>`, iconSize: [0, 0] });
+  map.setView([stay.lat, stay.lng], 13);
+  sharedMaps.attachBasemap(L, map);
+  const pin = L.divIcon({ className: "stay-map-pin", html: '<span>' + sharedMaps.mapIconSvg("stays") + '<b>This stay</b></span>', iconSize: [0, 0] });
   L.marker([stay.lat, stay.lng], { icon: pin, zIndexOffset: 600, title: stay.name }).addTo(map);
   const cityBounds = [[stay.lat, stay.lng]];
   const allBounds = [[stay.lat, stay.lng]];
   for (const area of (stay.exploreItemId ? [] : live.enabled ? (liveTripAnchor(stay) ? [{ ...liveTripAnchor(stay), kind: "venue" }] : []) : KEY_PLACES)) {
-    const icon = L.divIcon({ className: "stay-map-area" + (area.kind === "venue" ? " venue" : ""), html: `<span>${esc(area.name)}</span>`, iconSize: [0, 0] });
+    const icon = L.divIcon({ className: "stay-map-area" + (area.kind === "venue" ? " venue" : ""), html: '<span><b>' + esc(area.name) + '</b></span>', iconSize: [0, 0] });
     L.marker([area.lat, area.lng], { icon, zIndexOffset: area.kind === "venue" ? 400 : 100, title: area.name, interactive: false }).addTo(map);
     allBounds.push([area.lat, area.lng]);
     if (area.kind !== "venue") cityBounds.push([area.lat, area.lng]);
   }
-  const fitCity = () => map.fitBounds(cityBounds, { padding: [36, 36], maxZoom: 14 });
-  const fitAll = () => map.fitBounds(allBounds, { padding: [36, 36], maxZoom: 13 });
+  const localCity = sharedMaps.tripViewPoints({
+    places: cityBounds.map(p => ({ lat: Number(p[0]), lng: Number(p[1]) })),
+    cities: [], center: [Number(stay.lat), Number(stay.lng)], city: null,
+  });
+  const fitCity = () => { sharedMaps.fitMapPoints(map, localCity, el, false, 14); sharedMaps.layoutExistingMap(map); };
+  const fitAll = () => { sharedMaps.fitMapPoints(map, allBounds.map(p => [Number(p[0]), Number(p[1])]), el, false, 13); sharedMaps.layoutExistingMap(map); };
   fitCity();
   const toggle = document.createElement("button");
   toggle.type = "button";
   toggle.className = "stay-map-venue-btn";
   toggle.textContent = "Meetup spot";
   let showingVenue = false;
+  L.DomEvent.disableClickPropagation(toggle);
+  const watcher = sharedMaps.watchMapResize(map, () => { if (showingVenue) fitAll(); else fitCity(); });
   toggle.addEventListener("click", e => {
     e.stopPropagation();
     showingVenue = !showingVenue;
+    watcher.reset();
     if (showingVenue) fitAll(); else fitCity();
     toggle.textContent = showingVenue ? "Back to the city" : "Meetup spot";
   });
   if (!stay.exploreItemId) el.appendChild(toggle);
-  setTimeout(() => { if (stayModalMap === map) { map.invalidateSize(); if (showingVenue) fitAll(); else fitCity(); } }, 280);
+  let frame = 0;
+  map.on("moveend", () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => { if (el.isConnected) sharedMaps.layoutExistingMap(map); });
+  });
+  map.on("unload", () => cancelAnimationFrame(frame));
 }
 
 function openStaySheet(stayId) {
@@ -15038,16 +15109,23 @@ async function renderPickModalMap(item) {
   if (!el) return;
   const c = pickCoords(item);
   if (!c) { el.classList.add("hidden"); return; }
-  const L = await loadLeaflet();
-  if (!document.getElementById("pickModalMap") || openSheetStayId !== item.id) return;
+  try {
+    const m = await loadSharedMaps();
+    await m.whenMapVisible(el);
+    await loadLeaflet();
+  } catch { return; }
+  const L = window.L;
+  if (!el.isConnected || document.getElementById("pickModalMap") !== el || openSheetStayId !== item.id) return;
   destroyPickModalMap();
-  const map = L.map(el, { scrollWheelZoom: false, zoomControl: false, attributionControl: false });
+  const map = L.map(el, { scrollWheelZoom: false, zoomControl: false, attributionControl: true, maxZoom: 19, zoomSnap: 0.5 });
   pickModalMap = map;
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(map);
-  const pin = L.divIcon({ className: "stay-map-pin", html: `<span>${esc(item.name)}</span>`, iconSize: [0, 0] });
+  map.setView([c.lat, c.lng], 13);
+  sharedMaps.attachBasemap(L, map);
+  const pin = L.divIcon({ className: "stay-map-pin", html: '<span>' + sharedMaps.mapIconSvg(pickDetailMeta(item).food ? "food" : "activities") + '<b>' + esc(item.name) + '</b></span>', iconSize: [0, 0] });
   L.marker([c.lat, c.lng], { icon: pin, zIndexOffset: 600, title: item.name }).addTo(map);
-  map.setView([c.lat, c.lng], 15);
-  setTimeout(() => { if (pickModalMap === map) { map.invalidateSize(); map.setView([c.lat, c.lng], 15); } }, 280);
+  const fit = () => sharedMaps.fitMapPoints(map, [[Number(c.lat), Number(c.lng)]], el, false, 13);
+  fit();
+  sharedMaps.watchMapResize(map, fit);
 }
 
 function updatePickCta() {
