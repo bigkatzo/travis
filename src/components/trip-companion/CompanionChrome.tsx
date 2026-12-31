@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { tripSubpagePath } from "@/lib/trip-companion/trip-nav";
+import { isCompanionPath, tripSubpagePath } from "@/lib/trip-companion/trip-nav";
 import { TripSubpageMenu, useTripContext } from "./TripSubpageNav";
 import "./companion.css";
 
@@ -53,7 +53,7 @@ export function CompanionChrome({
             <Link
               key={l.href}
               href={tripSubpagePath(l.href, trip)}
-              aria-current={pathname === l.href ? "page" : undefined}
+              aria-current={isCompanionPath(pathname, l.href.slice(1) as "map" | "keys" | "wallet") ? "page" : undefined}
             >
               {l.label}
             </Link>

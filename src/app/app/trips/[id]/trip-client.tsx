@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { DeskRail, type DeskRailItem, type DeskRailLink } from "@/components/app/DeskRail";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
+import { LoadingEscape } from "@/components/app/LoadingEscape";
 import { ShareCodePanel } from "@/components/app/ShareCodePanel";
 import { Travis, TravisFab } from "@/components/travis/Travis";
 import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
@@ -162,6 +163,14 @@ function useAssistantTouchGuard(active: boolean, shellRef: RefObject<HTMLElement
   }, [active, shellRef]);
 }
 
+function TripWorkspaceRedirect({ href }: { href: string }) {
+  useEffect(() => {
+    // Full navigation so a rewrite to the static plan page cannot stall client routing.
+    window.location.replace(href);
+  }, [href]);
+  return <><TravisBrandSplash className="min-h-dvh w-full" /><LoadingEscape /></>;
+}
+
 export default function TripPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -281,7 +290,7 @@ export default function TripPage() {
   });
 
   if (!api.ready) {
-    return <TravisBrandSplash className="min-h-dvh w-full" />;
+    return <><TravisBrandSplash className="min-h-dvh w-full" /><LoadingEscape /></>;
   }
 
   if (!trip) {
@@ -300,8 +309,7 @@ export default function TripPage() {
   // Taste-first: never gate the trip workspace behind auth. Unsigned visitors
   // can explore; optional sign-in lives on /app/auth.
   if (!api.currentUser && trip.shareCode) {
-    router.replace(tripWorkspacePath(trip));
-    return null;
+    return <TripWorkspaceRedirect href={tripWorkspacePath(trip)} />;
   }
 
   const memberName = (mid: string) =>

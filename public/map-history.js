@@ -13,7 +13,7 @@
         if (window.top && window.top.location.origin === location.origin) top = window.top;
       } catch (err) {}
       if (url.origin !== location.origin) return;
-      if (url.pathname === "/map") {
+      if (/(^|\/)map$/.test(url.pathname.replace(/\/+$/, ""))) {
         sessionStorage.setItem("travis_map_entry", JSON.stringify({
           from: top.location.href,
           to: url.pathname + url.search,

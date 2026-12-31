@@ -578,7 +578,7 @@ function AppHomePage() {
 
         <footer className="mt-10 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-center text-xs text-[var(--muted-foreground)] sm:mt-12">
           <a
-            href="/plan/index.html"
+            href="/demo/madrid"
             className="rounded px-1 py-0.5 transition hover:text-[var(--foreground)]"
           >
             Help

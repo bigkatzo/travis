@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getDb } from "@/db";
 import { isValidShareCodeFormat } from "@/lib/share-code";
-import { resolveShareLink, TRIP_NOT_FOUND_PATH } from "@/lib/trips/resolve-share";
+import { isMadridDemoCode, resolveShareLink, TRIP_NOT_FOUND_PATH } from "@/lib/trips/resolve-share";
 import { findTripByShareCode } from "@/lib/trips/share-lookup";
 
 /**
@@ -25,6 +25,29 @@ function tripNotFound(request: NextRequest) {
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Case variants of the trip and demo roots go to the lowercase canonical path.
+  const cased = pathname.match(/^\/(t|demo)(\/.*)?$/i);
+  if (cased && cased[1] !== cased[1].toLowerCase()) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/" + cased[1].toLowerCase() + (cased[2] || "");
+    return NextResponse.redirect(url, 308);
+  }
+  const demoCase = pathname.match(/^\/demo\/([^/]+)(\/.*)?$/);
+  if (demoCase && demoCase[1] !== demoCase[1].toLowerCase() && demoCase[1].toLowerCase() === "madrid") {
+    const url = request.nextUrl.clone();
+    url.pathname = "/demo/madrid" + (demoCase[2] || "");
+    return NextResponse.redirect(url, 308);
+  }
+
+  // Madrid demo companion screens live under /demo/madrid.
+  const madridCompanion = pathname.match(/^\/t\/([A-Za-z0-9_-]+)\/(map|keys|wallet|chat)\/?$/);
+  if (madridCompanion && isMadridDemoCode(madridCompanion[1])) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/demo/madrid/" + madridCompanion[2];
+    return NextResponse.redirect(url, 308);
+  }
+
   const match = pathname.match(
     /^\/t\/([A-Za-z0-9_-]+)(?:\/([A-Za-z0-9_-]+))?\/?$/,
   );
@@ -90,5 +113,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/t/:code", "/t/:code/:section"],
+  matcher: ["/t/:code", "/t/:code/:section", "/T/:path*", "/demo/:path*", "/Demo/:path*"],
 };

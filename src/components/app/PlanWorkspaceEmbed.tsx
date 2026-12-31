@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { preload } from "react-dom";
 import { isMadridWeddingCover, isPlaceholderCover } from "@/lib/trip-covers";
 import { TripLoadingSkeleton } from "@/components/app/TripLoadingSkeleton";
@@ -38,6 +38,7 @@ function TripWorkspace({
 }: PlanWorkspaceEmbedProps) {
   const [editOpen, setEditOpen] = useState(false);
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const [slow, setSlow] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
 
   const params = new URLSearchParams();
@@ -86,6 +87,13 @@ function TripWorkspace({
     };
   }, [src]);
 
+  // Never leave the skeleton up forever if the workspace document never arrives.
+  useEffect(() => {
+    if (loadedSrc === src) return;
+    const timer = window.setTimeout(() => setSlow(true), 20000);
+    return () => window.clearTimeout(timer);
+  }, [loadedSrc, src]);
+
   // The captain opens the existing editor from the Summary hero inside the frame.
   useLayoutEffect(() => {
     const frame = frameRef.current as (HTMLIFrameElement & { travisOpenEditTrip?: () => void }) | null;
@@ -127,6 +135,31 @@ function TripWorkspace({
         }}
       />
       {loadedSrc !== src ? <TripLoadingSkeleton /> : null}
+      {loadedSrc !== src && slow ? (
+        <div
+          role="alert"
+          className="fixed inset-x-0 bottom-[max(1.75rem,env(safe-area-inset-bottom))] z-[110] flex justify-center px-5"
+        >
+          <div className="flex flex-col items-center gap-2.5 rounded-[18px] bg-[rgba(4,20,12,0.82)] px-[18px] py-3.5 text-center text-[14px] font-semibold text-[#f7faf8]">
+            <p>This trip is taking longer than usual.</p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="whitespace-nowrap rounded-full bg-[#19C76B] px-4 py-2 text-[14px] font-bold text-[#073B30]"
+              >
+                Try again
+              </button>
+              <a
+                href="/app"
+                className="whitespace-nowrap rounded-full bg-white/15 px-4 py-2 text-[14px] font-bold text-[#f7faf8]"
+              >
+                My Trips
+              </a>
+            </div>
+          </div>
+        </div>
+      ) : null}
       <EditTripSheet
         tripId={tripId}
         open={editOpen}

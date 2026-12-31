@@ -1,3 +1,4 @@
+window.__travisAppArrived = true;
 var FLIGHT_MONTHS = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
 import { PROFILES, DATE_WINDOWS, FLIGHTS as BASE_FLIGHTS, STAYS as BASE_STAYS, PACKAGES, DEMO_EXPENSES, VENUE, ATTRACTIONS, RECOMMENDATIONS, COUPLE_ROUTES, EXPLORE_ACTIVITIES, WEDDING_EVENTS, TRIP_DAYS, ACTIVITY_SLOTS, TRIP, PHOTOS } from "/plan/data.js";
 import {
@@ -3627,7 +3628,24 @@ function saveLocalLiveVote(itemId, entry) {
 
 async function liveGet(path, signal) {
   const slug = live.slug;
-  const r = await fetch(liveApi(path), { cache: "no-store", signal });
+  // A hung background poll must not hold the poller (or the connection pool) open.
+  const timeout = tripFetchSignal(10000);
+  let combined = signal;
+  try {
+    if (timeout && signal && typeof AbortSignal.any === "function") combined = AbortSignal.any([signal, timeout]);
+    else if (timeout && signal && typeof AbortController === "function") {
+      // Older Safari has no AbortSignal.any: forward both aborts by hand.
+      const merged = new AbortController();
+      const stop = () => merged.abort();
+      if (signal.aborted || timeout.aborted) stop();
+      else {
+        signal.addEventListener("abort", stop, { once: true });
+        timeout.addEventListener("abort", stop, { once: true });
+      }
+      combined = merged.signal;
+    } else if (timeout && !signal) combined = timeout;
+  } catch {}
+  const r = await fetch(liveApi(path), { cache: "no-store", signal: combined });
   const json = await (r.ok ? r.json().catch(() => null) : null);
   if (workspaceLeft || slug !== live.slug) return null;
   if (workspaceTripIsStale()) {
@@ -3915,6 +3933,20 @@ window.addEventListener("pageshow", (event) => {
  * For any real Postgres trip (not Madrid demo), load ranked Explore from
  * GET /api/trips/[slug]. Madrid keeps static data.js unchanged.
  */
+function tripFetchSignal(ms) {
+  try {
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+      return AbortSignal.timeout(ms);
+    }
+    if (typeof AbortController === "function") {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), ms);
+      return controller.signal;
+    }
+  } catch {}
+  return undefined;
+}
+
 async function hydrateLiveExplore() {
   if (workspaceLeft) return null;
   const code = workspaceOwner();
@@ -3929,6 +3961,7 @@ async function hydrateLiveExplore() {
   try {
     const res = await fetch(`/api/trips/${encodeURIComponent(code)}`, {
       cache: "no-store",
+      signal: tripFetchSignal(12000),
     });
     const json = await res.json().catch(() => null);
     if (workspaceLeft || requestSeq < workspaceAppliedSeq) return null;
@@ -14302,6 +14335,8 @@ const afterLiveHydrate = () => {
     applyTripChrome();
   }
 };
+/* Boot finished scheduling the splash: the watchdog must not treat this as stuck. */
+const markWorkspaceBooted = () => { window.__travisBooted = true; };
 /* Live trips await hydrate so Rio never plays the Madrid wedding splash. */
 if (isBootingLiveTrip()) {
   if (!workspaceLeft) window.__travisTripLoading?.show();
@@ -14317,15 +14352,30 @@ if (isBootingLiveTrip()) {
         afterLiveHydrate();
         playSplash();
       }
+    } catch (err) {
+      console.warn("[travis] live splash", err);
+      try { playSplash(); } catch {}
     } finally {
+      markWorkspaceBooted();
       window.__travisTripLoading?.finish();
     }
+  }, () => {
+    // Hydration failed or timed out: still open the trip instead of staying on the skeleton.
+    try {
+      if (!workspaceInitialSplashDone && !workspaceTripIsStale()) {
+        workspaceInitialSplashDone = true;
+        playSplash();
+      }
+    } catch {}
+    markWorkspaceBooted();
+    window.__travisTripLoading?.finish();
   });
 } else {
   void liveHydration.then(afterLiveHydrate);
   try {
     playSplash();
   } finally {
+    markWorkspaceBooted();
     if (!workspaceLeft) window.__travisTripLoading?.finish();
   }
 }
@@ -14467,6 +14517,13 @@ const tripSubpageLinks = (function initTripSubpageLinks() {
       const m = href.match(/^\/(keys|terms|privacy|map|wallet)(?:\?.*)?$/);
       if (!m) continue;
       const url = new URL(href, location.origin);
+      if (m[1] === "map" || m[1] === "keys" || m[1] === "wallet") {
+        // Companion screens are nested under their trip.
+        const home = trip === "rafa-maia-madrid-2027" ? "/demo/madrid" : "/t/" + encodeURIComponent(trip);
+        url.searchParams.delete("trip");
+        link.setAttribute("href", home + "/" + m[1] + url.search + url.hash);
+        continue;
+      }
       url.searchParams.set("trip", trip);
       link.setAttribute("href", url.pathname + url.search + url.hash);
     }

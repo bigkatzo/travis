@@ -22,8 +22,19 @@ export function tripHomePath(trip: string): string {
   return trip === DEMO_TRIP_CONTEXT ? "/demo/madrid" : "/t/" + encodeURIComponent(trip);
 }
 
+const COMPANION_SUBPAGES = new Set<TripSubpage>(["/map", "/keys", "/wallet"]);
+
+/** Map, Keys and Wallet live under their trip: /t/<code>/map or /demo/madrid/map. */
 export function tripSubpagePath(path: TripSubpage, trip: string | null): string {
-  return trip ? path + "?trip=" + encodeURIComponent(trip) : path;
+  if (!trip) return COMPANION_SUBPAGES.has(path) ? "/demo/madrid" + path : path;
+  if (COMPANION_SUBPAGES.has(path)) return tripHomePath(trip) + path;
+  return path + "?trip=" + encodeURIComponent(trip);
+}
+
+/** True for /map, /t/<code>/map and /demo/madrid/map (same for keys and wallet). */
+export function isCompanionPath(pathname: string | null | undefined, page: "map" | "keys" | "wallet"): boolean {
+  const path = (pathname || "").replace(/\/+$/, "");
+  return path === "/" + page || path.endsWith("/" + page);
 }
 
 export function tripNavPath(trip: string, entry: TripNavEntry): string {

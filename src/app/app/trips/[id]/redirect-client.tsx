@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useParams } from "next/navigation";
 import { TravisBrandSplash } from "@/components/app/AppSplash";
+import { LoadingEscape } from "@/components/app/LoadingEscape";
 import { useDemoStore } from "@/lib/demo-store";
 import {
   canonicalizeMadridTripId,
@@ -32,5 +33,5 @@ export function TripRedirectClient() {
     window.location.replace(`/plan?trip=${encodeURIComponent(id)}`);
   }, [ready, id, raw, getTrip]);
 
-  return <TravisBrandSplash className="min-h-dvh w-full" />;
+  return <><TravisBrandSplash className="min-h-dvh w-full" /><LoadingEscape /></>;
 }
