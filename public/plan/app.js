@@ -105,6 +105,7 @@ import {
 } from "/plan/tab-math.js";
 import {
   dismissOverlayViaHistory,
+  historyWindow,
   installNavHistory,
   isApplyingHistory,
   noteOverlayClosed,
@@ -6463,6 +6464,58 @@ function wireHomeSummary(root) {
     else setNav(go || "results");
   }));
 }
+function homeVotesHtml() {
+  const locks = state.locks || {};
+  const flightLocked = FLIGHTS.some(f => locks[f.id]) || !!getRound2Summary("flight").locked;
+  const stayLocked = STAYS.some(s => locks[s.id]) || !!getRound2Summary("stay").locked;
+  const open = new Set();
+  const add = (items, categoryLocked = false) => {
+    if (categoryLocked) return;
+    for (const item of items || []) {
+      if (item && item.id != null && !locks[item.id]) open.add(item.id);
+    }
+  };
+  add(FLIGHTS, flightLocked);
+  add(STAYS, stayLocked);
+  add(allFoodItems());
+  add(allExploreActivities());
+  for (const slot of ACTIVITY_SLOTS) add(getSlotItems(slot));
+  // Only options the group has actually voted on count as open votes.
+  const started = new Set();
+  const voters = new Set(activeProfiles().map(p => p.id));
+  if (state.profileId && !isTravelerDeclined(state.profileId)) voters.add(state.profileId);
+  for (const voter of voters) {
+    for (const [id, entry] of Object.entries(state.votes?.[voter] || {})) {
+      if (entry?.vote) started.add(String(id));
+    }
+  }
+  for (const id of [...open]) if (!started.has(String(id))) open.delete(id);
+  const dates = live.enabled && !liveDatesLocked() ? LIVE_EXPLORE?.dateView?.proposals || [] : [];
+  const count = open.size + dates.length;
+  const me = state.profileId;
+  const canVote = !!me && !isTravelerDeclined(me);
+  const votesKnown = state.votesLoadOk || Object.values(state.votes || {}).some(v => v && Object.values(v).some(e => e?.vote));
+  let pending = 0;
+  if (canVote && votesKnown) {
+    const mine = state.votes?.[me] || {};
+    for (const id of open) if (!mine[id]?.vote) pending += 1;
+    if (LIVE_EXPLORE?.viewer) for (const d of dates) if (!d.myVote) pending += 1;
+  }
+  const sub = count ? count + (count === 1 ? " open vote" : " open votes")
+    : !votesKnown ? ""
+    : started.size ? "No open votes" : "No votes yet";
+  const pill = canVote && votesKnown && count
+    ? '<span class="home-tile-pill ' + (pending ? "neg" : "pos") + '">' +
+        (pending ? pending + (pending === 1 ? " needs your vote" : " need your vote") : "All caught up") +
+      "</span>"
+    : "";
+  return '<button type="button" class="home-votes" id="homeVotesBtn" data-home-jump="results">' +
+    '<span class="home-votes-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M17 5h3v2a3 3 0 0 1-3 3"/><path d="M7 5H4v2a3 3 0 0 0 3 3"/></svg></span>' +
+    '<span class="home-votes-copy"><span class="home-votes-title">Votes</span><span class="home-votes-sub">' + sub + '</span></span>' +
+    pill + HOME_CHEV +
+  "</button>";
+}
+
 /** Last painted Summary markup — skip identical rebuilds so scroll/vote refresh never recreates images. */
 let lastHomeSummaryHtml = "";
 function buildHomeSummaryHtml() {
@@ -6509,6 +6562,7 @@ function buildHomeSummaryHtml() {
         '<span class="home-tile-value">' + todoCount + "</span>" +
       "</button>" +
     "</div>" +
+    homeVotesHtml() +
     homeRouteHtml() +
     homePeopleHtml() +
     homeCrewInviteHtml() +
@@ -14485,6 +14539,15 @@ tripSwitcher.syncTriggers();
 installOverlayScrollLockObserver();
 setupDecks();
 
+document.getElementById("votesBackBtn")?.addEventListener("click", () => {
+  const win = historyWindow();
+  if (win.history.state?.travis?.votesFromOverview) {
+    win.history.back();
+    return;
+  }
+  setNav("home", 0, { historyMode: "replace" });
+});
+
 document.querySelectorAll("[data-nav]").forEach(btn => {
   btn.addEventListener("click", () => {
     const dir = Math.sign(NAVS.indexOf(btn.dataset.nav) - NAVS.indexOf(state.nav));
@@ -14558,7 +14621,7 @@ const mobileNav = (function initMobileNav() {
     if (nav) {
       const clone = nav.cloneNode(true);
       const overview = clone.querySelector('[data-nav="home"] .desk-rail-label');
-      if (overview) overview.textContent = "Overview";
+      if (overview) overview.textContent = "Trip";
       body.appendChild(clone);
     }
     const extra = document.createElement("div");

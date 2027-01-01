@@ -5587,6 +5587,36 @@
     .home-next-chev { flex-shrink: 0; opacity: 0.35; width: 18px; height: 18px; }
     .home-next-chev svg { width: 18px; height: 18px; }
 
+    .home-votes {
+      appearance: none; width: 100%; min-height: 72px;
+      display: flex; align-items: center; gap: 12px;
+      padding: 14px 16px; text-align: left; font: inherit;
+      border: 1px solid var(--border); border-radius: 22px;
+      background: var(--card); color: var(--text);
+      box-shadow: var(--shadow-card); cursor: pointer;
+      transition: transform 0.18s var(--ease-out), background 0.18s ease;
+    }
+    .home-votes:active { transform: scale(0.985); }
+    .home-votes-icon {
+      flex-shrink: 0; width: 42px; height: 42px; border-radius: 13px;
+      display: grid; place-items: center;
+      background: color-mix(in srgb, var(--travis-green) 16%, var(--surface-2));
+      color: var(--travis-green);
+    }
+    .home-votes-icon svg { width: 22px; height: 22px; }
+    .home-votes-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .home-votes-title { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
+    .home-votes-sub { font-size: 13px; font-weight: 600; color: var(--muted); }
+    .home-votes .home-tile-pill { flex-shrink: 0; }
+    .votes-heading { display: flex; align-items: center; gap: 8px; }
+    .votes-back {
+      appearance: none; border: 1px solid var(--border); background: var(--card);
+      color: var(--text); width: 40px; height: 40px; border-radius: 50%;
+      display: grid; place-items: center; padding: 0; cursor: pointer; flex-shrink: 0;
+    }
+    .votes-back svg { width: 20px; height: 20px; }
+    @media (min-width: 1024px) { .votes-back { display: none; } }
+
     .home-status {
       display: flex; flex-direction: column; gap: 12px;
       align-items: stretch; justify-content: flex-start; padding: 2px 2px 8px;
@@ -7458,12 +7488,12 @@
         <button type="button" class="desk-rail-collapse" id="deskRailCollapse" aria-label="Collapse sidebar" title="Collapse">«</button>
       </div>
       <nav class="desk-rail-nav" aria-label="Primary">
-        <button type="button" class="desk-rail-item active" data-nav="home" aria-label="Overview" aria-current="page">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1.5 1.5 0 0 1-1.5 1.5H5.5A1.5 1.5 0 0 1 4 20v-9.5Z"/><path d="M9.5 21.5v-6h5v6"/></svg>
-          <span class="desk-rail-label">Overview</span>
+        <button type="button" class="desk-rail-item active" data-nav="home" aria-label="Trip" aria-current="page">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12.5" rx="2.5"/><path d="M9 7V5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5v2"/><path d="M8.5 7v12.5M15.5 7v12.5"/><path d="M7 19.5V21m10-1.5V21"/></svg>
+          <span class="desk-rail-label">Trip</span>
         </button>
         <button type="button" class="desk-rail-item" data-nav="explore" aria-label="Explore">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 12.1L5.4 18.7L12.94 15.63Z" fill="currentColor" fill-opacity="0.3" stroke="none"/><path d="M20.35 4.07L3.85 5.73Q3.2 5.8 3.66 6.26L9.04 11.64Q9.5 12.1 9.16 12.65L5.74 18.15Q5.4 18.7 6 18.45L12.34 15.88Q12.94 15.63 13.39 16.09L17.25 20.04Q17.7 20.5 17.83 19.86L20.87 4.64Q21 4 20.35 4.07Z"/><path d="M21 4L9.5 12.1L12.94 15.63"/></svg>
           <span class="desk-rail-label">Explore</span>
         </button>
         <button type="button" class="desk-rail-item" data-nav="plan" aria-label="Plan">
@@ -7561,7 +7591,7 @@
     <div class="header-collapse" id="planChromeCollapse">
       <div class="header-top">
         <div class="brand" id="brandHome">
-          <button type="button" class="brand-mark-btn is-home" id="brandHomeBtn" aria-label="Overview" aria-pressed="true" title="Overview">
+          <button type="button" class="brand-mark-btn is-home" id="brandHomeBtn" aria-label="Trip" aria-pressed="true" title="Trip">
             <img class="brand-mark" src="/brand/mascot/expressions/idle.svg" width="36" height="36" alt="" />
           </button>
           <button type="button" class="trip-sw-pill" id="tripSwPill" data-trip-sw-trigger aria-haspopup="dialog" aria-expanded="false" aria-label="Madrid">
@@ -7759,9 +7789,12 @@
     <!-- VOTES VIEW -->
     <section id="view-results" class="view hidden">
       <div class="page-head">
-        <div>
-          <h2 class="section-title">Votes</h2>
-          <div class="page-sub soft" id="votesSub">0 of 7 voted</div>
+        <div class="votes-heading">
+          <button id="votesBackBtn" class="votes-back" type="button" aria-label="Back to Trip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+          <div>
+            <h2 class="section-title">Votes</h2>
+            <div class="page-sub soft" id="votesSub">0 of 7 voted</div>
+          </div>
         </div>
         <button id="shareSummaryBtn" class="share-btn" type="button" aria-label="Share group summary">Share</button>
       </div>
@@ -7867,15 +7900,15 @@
     <div class="sheet curr-picker-sheet curr-replace-sheet" id="currReplaceSheet"></div>
   </div>
 
-  <!-- Mobile bottom navigation: Explore | Plan | Travis | Tab | Votes -->
+  <!-- Mobile bottom navigation: Trip | Explore | Travis | Plan | Tab -->
   <nav class="bottom-nav" aria-label="Mobile navigation" data-ptr-ignore>
-    <button class="bnav-btn" data-nav="explore" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="bnav-label">Explore</span></button>
-    <button class="bnav-btn" data-nav="plan" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m8.5 15 2.2 2.2 4.5-4.5"/></svg><span class="bnav-label">Plan</span></button>
+    <button class="bnav-btn active" data-nav="home" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12.5" rx="2.5"/><path d="M9 7V5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5v2"/><path d="M8.5 7v12.5M15.5 7v12.5"/><path d="M7 19.5V21m10-1.5V21"/></svg><span class="bnav-label">Trip</span></button>
+    <button class="bnav-btn" data-nav="explore" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 12.1L5.4 18.7L12.94 15.63Z" fill="currentColor" fill-opacity="0.3" stroke="none"/><path d="M20.35 4.07L3.85 5.73Q3.2 5.8 3.66 6.26L9.04 11.64Q9.5 12.1 9.16 12.65L5.74 18.15Q5.4 18.7 6 18.45L12.34 15.88Q12.94 15.63 13.39 16.09L17.25 20.04Q17.7 20.5 17.83 19.86L20.87 4.64Q21 4 20.35 4.07Z"/><path d="M21 4L9.5 12.1L12.94 15.63"/></svg><span class="bnav-label">Explore</span></button>
     <button class="bnav-btn bnav-travis" data-open-travis type="button" aria-label="Chat with Travis">
       <span class="travis-dock"><img src="/brand/mascot/expressions/idle.svg" width="52" height="52" alt="" /></span>
     </button>
+    <button class="bnav-btn" data-nav="plan" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m8.5 15 2.2 2.2 4.5-4.5"/></svg><span class="bnav-label">Plan</span></button>
     <button class="bnav-btn" data-nav="tab" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-6 3h6v5h-6a2.5 2.5 0 0 1 0-5z"/></svg><span class="bnav-label">Tab</span></button>
-    <button class="bnav-btn" data-nav="results" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M17 5h3v2a3 3 0 0 1-3 3"/><path d="M7 5H4v2a3 3 0 0 0 3 3"/></svg><span class="bnav-label">Votes</span></button>
   </nav>
 
   <!-- Travis Assistant chat drawer -->

@@ -15,8 +15,8 @@ import { useBodyScrollLock } from "@/lib/scroll-lock";
 import styles from "./TripSubpageNav.module.css";
 
 const ICONS: Record<TripNavEntry, string> = {
-  "home": "<path d=\"M4 10.5 12 4l8 6.5V20a1.5 1.5 0 0 1-1.5 1.5H5.5A1.5 1.5 0 0 1 4 20v-9.5Z\"/><path d=\"M9.5 21.5v-6h5v6\"/>",
-  "explore": "<circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"m20 20-3.5-3.5\"/>",
+  "home": "<rect x=\"4\" y=\"7\" width=\"16\" height=\"12.5\" rx=\"2.5\"/><path d=\"M9 7V5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5v2\"/><path d=\"M8.5 7v12.5M15.5 7v12.5\"/><path d=\"M7 19.5V21m10-1.5V21\"/>",
+  "explore": "<path d=\"M9.5 12.1L5.4 18.7L12.94 15.63Z\" fill=\"currentColor\" fill-opacity=\"0.3\" stroke=\"none\"/><path d=\"M20.35 4.07L3.85 5.73Q3.2 5.8 3.66 6.26L9.04 11.64Q9.5 12.1 9.16 12.65L5.74 18.15Q5.4 18.7 6 18.45L12.34 15.88Q12.94 15.63 13.39 16.09L17.25 20.04Q17.7 20.5 17.83 19.86L20.87 4.64Q21 4 20.35 4.07Z\"/><path d=\"M21 4L9.5 12.1L12.94 15.63\"/>",
   "plan": "<rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15.5\" rx=\"2.5\"/><path d=\"M3.5 10h17M8 3v4M16 3v4\"/><path d=\"m8.5 15 2.2 2.2 4.5-4.5\"/>",
   "tab": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"15\" rx=\"3\"/><path d=\"M3 9h18m-6 3h6v5h-6a2.5 2.5 0 0 1 0-5z\"/>",
   "votes": "<path d=\"M8 21h8\"/><path d=\"M12 17v4\"/><path d=\"M7 4h10v5a5 5 0 0 1-10 0V4Z\"/><path d=\"M17 5h3v2a3 3 0 0 1-3 3\"/><path d=\"M7 5H4v2a3 3 0 0 0 3 3\"/>",
@@ -32,7 +32,7 @@ const ICONS: Record<TripNavEntry, string> = {
 
 const PRIMARY: TripNavEntry[] = ["home", "explore", "plan", "tab", "votes", "map", "keys"];
 const LABELS: Record<TripNavEntry, string> = {
-  home: "Overview",
+  home: "Trip",
   explore: "Explore",
   plan: "Plan",
   tab: "Tab",
