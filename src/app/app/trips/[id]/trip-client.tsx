@@ -364,7 +364,7 @@ export default function TripPage() {
   const railItems: DeskRailItem[] = [
     {
       id: "overview",
-      label: "Overview",
+      label: "Trip",
       icon: "overview",
       onClick: () => goTab("overview"),
     },
@@ -451,7 +451,7 @@ export default function TripPage() {
               style={{
                 background: "linear-gradient(145deg, #19C76B, #073B30)",
               }}
-              aria-label="Overview"
+              aria-label="Trip"
               aria-pressed={tab === "overview"}
               onClick={toggleOverviewFromTravis}
             >
@@ -527,7 +527,7 @@ export default function TripPage() {
         <GlassTabs
           aria-label="Trip sections"
           options={[
-            { value: "overview", label: "Overview" },
+            { value: "overview", label: "Trip" },
             { value: "discover", label: "Explore" },
             { value: "plan", label: "Plan" },
             { value: "tab", label: "Tab" },
@@ -663,7 +663,7 @@ export default function TripPage() {
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.85fr)_minmax(280px,0.95fr)] lg:items-start lg:gap-8">
             <div className="space-y-4">
               <GlassCard className="p-5" surface="frosted">
-                <h3 className="font-display font-bold">{tab === "overview" ? "Summary" : "Plan"}</h3>
+                <h3 className="font-display font-bold">{tab === "overview" ? "Trip" : "Plan"}</h3>
                 <ul className="mt-4 space-y-1">
                   {options
                     .filter((o) => voteTally(o.id).yes > 0)

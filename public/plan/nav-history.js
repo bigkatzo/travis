@@ -202,11 +202,18 @@ export function syncViewHistory({
   const win = historyWindow();
   const href = hrefForNav(nav, { exploreTab, canonicalizeCode });
   const cur = `${win.location.pathname}${win.location.search}`;
+  const previous = win.history.state?.travis || {};
+  const votesFromOverview = nav === "results" && (
+    cur === href || mode === "replace"
+      ? previous.nav === "results" && !!previous.votesFromOverview
+      : previous.nav === "home"
+  );
+  const votesHistory = votesFromOverview ? { votesFromOverview: true } : {};
   if (cur === href) {
     // Refresh state on the current entry (e.g. clear overlay marker).
     try {
       win.history.replaceState(
-        travisState({ nav, exploreTab: exploreTab || null, overlay: null }),
+        travisState({ nav, exploreTab: exploreTab || null, overlay: null, ...votesHistory }),
         "",
         href,
       );
@@ -215,7 +222,7 @@ export function syncViewHistory({
     }
     return;
   }
-  const state = travisState({ nav, exploreTab: exploreTab || null, overlay: null });
+  const state = travisState({ nav, exploreTab: exploreTab || null, overlay: null, ...votesHistory });
   try {
     if (mode === "replace") win.history.replaceState(state, "", href);
     else win.history.pushState(state, "", href);
@@ -238,6 +245,7 @@ export function pushOverlayHistory(overlayId, { nav, exploreTab, canonicalizeCod
         nav: nav ?? cur.nav ?? null,
         exploreTab: exploreTab ?? cur.exploreTab ?? null,
         overlay: overlayId,
+        ...(cur.votesFromOverview ? { votesFromOverview: true } : {}),
       }),
       "",
       href,
