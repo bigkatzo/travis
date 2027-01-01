@@ -30,7 +30,7 @@ export type TripChatMessage = {
   cards?: ChatCard[];
 };
 
-export type ChatCard = { ref: string; kind: "flight" | "stay" | "food" | "activity" | "dates"; options?: import("@/lib/brain/dates").TripDateCard["options"]; title: string; sub: string; tag?: string; price?: string; thumb?: string };
+export type ChatCard = { ref: string; kind: "flight" | "stay" | "food" | "activity" | "dates" | "date" | "plan" | "expense" | "member"; options?: import("@/lib/brain/dates").TripDateCard["options"]; title: string; sub: string; tag?: string; price?: string; thumb?: string };
 
 export type TripChatItem = { id: string; kind: string; name: string; detail?: string };
 
@@ -110,6 +110,9 @@ How to converse:
 - When comparing or recommending trip dates, use trip.dateOptions and, when present, trip.bestDateSaving. This saving is per person and comes from real search results. Never infer a saving when it is null.
 - Group: known.groupProfile holds who is traveling, key people and their occasions, individual interests and the group's backstory. Use it when choosing recommendations and writing placeSearch queries, including each person's interests and activities, shared interests, restaurant styles, dining and activity budgets, activity vibe, pace, must-dos and dealbreakers, while respecting what the traveler asks for right now (a quick coffee near me stays a coffee search). Put a birthday dinner on the birthday, suggest romantic or private plans for honeymooners, and a night out for a bachelor, when relevant. Never invent people or occasions, and never re-ask something already known about the group. If the traveler volunteers new details about the people, remember them. Keep surprises discreet.
 - addToPlan: only when they ask to add or schedule something. date is YYYY-MM-DD inside or next to the trip. Never schedule over anchor events.
+- tripContext is the live state of this trip: travelers and what each likes, fixed anchor events, vote leaders with their refs, the tab, and the screen the traveler is on. Use it together with known. Recommend concrete picks that fit the whole group, mix well-known highlights with local gems, and do not repeat options already shown in this conversation unless asked. Items marked Anchor are fixed: plan around them and never suggest moving them.
+- refs may also use date:, plan: and expense: ids from items, to point at a date proposal, a plan entry or anchor, or a tab expense.
+- When the traveler agrees to a recommendation or asks you to take the lead on adding it to the plan, put it in addToPlan with its date and time.
 - dateOptions: true when they ask to see other, different or more dates, or earlier or later dates, without saying to change the trip dates. Otherwise false.
 - otherOptions: true when they ask for other, more or different options of something already shown (other restaurants, other stays, other flights). Otherwise false.
 - pickDates: when they choose one of the date options already shown (for example "let's do December 27 to January 3"), that pair as YYYY-MM-DD. Otherwise null.
@@ -134,6 +137,8 @@ export async function runTripChatTurn(input: {
   crew?: GuestRosterEntry[];
   /** One-time light offer to add traveler photos for illustrated avatars. */
   photoOffer?: boolean;
+  /** Live trip state beyond the intake profile: travelers, anchors, votes with ids, tab, current screen. */
+  tripContext?: Record<string, unknown> | null;
 }) {
   const messages: TripChatMessage[] = [...input.history, { role: "user", content: input.message, author: input.author }];
   const recent = messages.slice(-30);
@@ -215,6 +220,7 @@ export async function runTripChatTurn(input: {
         items: input.items,
         plan: input.plan,
         ...(input.groupConsensus ? { groupConsensus: input.groupConsensus } : {}),
+        ...(input.tripContext ? { tripContext: input.tripContext } : {}),
       }),
       tier: "structured",
       models: modelsForRole("voice"),

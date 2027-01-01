@@ -648,7 +648,7 @@ export async function searchTripStays(input: {
 // ---------- date options ----------
 
 export type DatePairOption = { depart: string; ret: string };
-export type ChatCard = { ref: string; kind: "flight" | "stay" | "food" | "activity" | "dates"; options?: import("@/lib/brain/dates").TripDateCard["options"]; title: string; sub: string; tag?: string; price?: string; thumb?: string };
+export type ChatCard = { ref: string; kind: "flight" | "stay" | "food" | "activity" | "dates" | "date" | "plan" | "expense" | "member"; options?: import("@/lib/brain/dates").TripDateCard["options"]; title: string; sub: string; tag?: string; price?: string; thumb?: string };
 
 const DAY_MS = 86_400_000;
 export { addDaysIso };
@@ -980,7 +980,7 @@ export async function searchFlightDateOptions(input: {
 /** Cards for stored chat refs, read from explore_items so older messages keep their own cards. */
 export async function cardsForExplore(db: Db, tripId: string): Promise<ChatCard[]> {
   const rows = await db.select().from(schema.exploreItems).where(eq(schema.exploreItems.tripId, tripId));
-  return rows.map((row) => {
+  return rows.filter((row) => row.provider !== "date_proposal").map((row) => {
     const m = (row.metadata || {}) as Record<string, unknown>;
     const ui = (m.ui || {}) as Record<string, unknown>;
     if (row.category === "flight") {
