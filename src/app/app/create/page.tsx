@@ -934,7 +934,7 @@ function CreateTripPage({
     .find((m) => m.role === "assistant");
 
   return (
-    <div className="app-signin-shell flex h-[100dvh] min-h-[100dvh] flex-col overflow-hidden px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-5 sm:px-6">
+    <div className="app-signin-shell create-trip-flow flex h-[100dvh] min-h-[100dvh] flex-col overflow-hidden px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-5 sm:px-6">
       <div className="mx-auto flex h-full min-h-0 w-full max-w-[440px] flex-1 flex-col lg:max-w-[480px] lg:pt-8">
         <button
           type="button"
@@ -1016,8 +1016,8 @@ function CreateTripPage({
                                 className="rounded-full border px-3 py-1.5 text-[13px] font-semibold"
                                 style={{
                                   borderColor: option.cheapest ? "#19C76B" : "var(--line, rgba(128,128,128,.3))",
-                                  background: selected ? "var(--deep-forest, #14352b)" : option.cheapest ? "rgba(25,199,107,.14)" : "var(--card)",
-                                  color: selected ? "#fff" : "inherit",
+                                  background: selected ? "var(--foreground)" : option.cheapest ? "rgba(25,199,107,.14)" : "var(--card)",
+                                  color: selected ? "var(--background)" : "var(--foreground)",
                                 }}
                               >
                                 {option.label}{option.delta ? " · " + option.delta : ""}
@@ -1093,7 +1093,7 @@ function CreateTripPage({
                             type="button"
                             disabled={turnError}
                             onClick={() => void onChatSend(chip)}
-                            className="rounded-full border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[13px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))] disabled:cursor-not-allowed disabled:opacity-60"
+                            className="rounded-full border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[13px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))] disabled:cursor-not-allowed travis-disabled-control"
                           >
                             {chip}
                           </button>

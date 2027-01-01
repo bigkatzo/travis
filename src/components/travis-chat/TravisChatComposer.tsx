@@ -101,7 +101,7 @@ export function TravisChatComposer({
     >
       <textarea
         ref={ref}
-        className={`block w-full resize-none bg-transparent text-[16px] leading-relaxed text-[var(--foreground)] outline-none placeholder:text-[color-mix(in_srgb,var(--muted-foreground)_75%,transparent)] ${
+        className={`block w-full resize-none bg-transparent text-[16px] leading-relaxed text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)] ${
           compact ? "px-4 pb-12 pt-3" : "px-5 pb-14 pt-4"
         }`}
         rows={compact ? 1 : 2}

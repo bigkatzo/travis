@@ -64,7 +64,7 @@ export function TripBlueprintCard({
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/55 via-black/15 to-transparent" />
           <button
             type="button"
-            className="absolute bottom-3 right-3 rounded-full bg-black/45 px-3 py-1.5 text-[12px] font-semibold text-white backdrop-blur-sm transition hover:bg-black/55"
+            className="absolute bottom-3 right-3 rounded-full bg-black/65 px-3 py-1.5 text-[12px] font-semibold text-white backdrop-blur-sm transition hover:bg-black/70"
             onClick={() => coverFileRef.current?.click()}
           >
             Upload photo
@@ -111,7 +111,7 @@ export function TripBlueprintCard({
               <button
                 type="button"
                 aria-label="Fewer people"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--muted)] text-[15px] font-bold transition active:scale-95 disabled:opacity-40"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--muted)] text-[15px] font-bold transition active:scale-95 travis-disabled-control"
                 disabled={peopleCount <= 1}
                 onClick={() => onPeopleCountChange(Math.max(1, peopleCount - 1))}
               >
@@ -123,7 +123,7 @@ export function TripBlueprintCard({
               <button
                 type="button"
                 aria-label="More people"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--muted)] text-[15px] font-bold transition active:scale-95 disabled:opacity-40"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--muted)] text-[15px] font-bold transition active:scale-95 travis-disabled-control"
                 disabled={peopleCount >= 24}
                 onClick={() =>
                   onPeopleCountChange(Math.min(24, peopleCount + 1))
@@ -159,7 +159,7 @@ export function TripBlueprintCard({
         type="button"
         disabled={createDisabled || !tripName.trim()}
         onClick={onCreate}
-        className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] disabled:opacity-45"
+        className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] travis-disabled-control"
       >
         Create trip
       </button>

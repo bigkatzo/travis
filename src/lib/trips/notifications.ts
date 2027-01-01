@@ -6,6 +6,7 @@ import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import type { TravisDb } from "@/db";
 import { schema } from "@/db";
 import { cacheGet, cacheSet } from "@/lib/cache/redis";
+import { itemForBooking, itemForExploreRow, itemValue } from "../../../public/plan/item-links.js";
 
 export type TripNotificationKind =
   | "member_joined"
@@ -21,6 +22,9 @@ export type TripNotification = {
   at: string;
   actorName: string | null;
   unread: boolean;
+  /** Item opened by this notification, in the shared <kind>:<id> link format. */
+  target?: string | null;
+  bookingType?: string;
 };
 
 const READ_TTL_SECONDS = 60 * 60 * 24 * 90; // 90 days
@@ -118,11 +122,14 @@ export async function listTripNotifications(
 
   const exploreIds = [...new Set(voteRows.map((v) => v.exploreItemId))];
   const exploreTitles = new Map<string, string>();
+  const exploreTargets = new Map<string, string | null>();
   if (exploreIds.length) {
     const items = await db
       .select({
         id: schema.exploreItems.id,
         title: schema.exploreItems.title,
+        category: schema.exploreItems.category,
+        provider: schema.exploreItems.provider,
       })
       .from(schema.exploreItems)
       .where(
@@ -131,7 +138,10 @@ export async function listTripNotifications(
           inArray(schema.exploreItems.id, exploreIds),
         ),
       );
-    for (const item of items) exploreTitles.set(item.id, item.title);
+    for (const item of items) {
+      exploreTitles.set(item.id, item.title);
+      exploreTargets.set(item.id, itemForExploreRow(item));
+    }
   }
 
   const ledgerRows = await db
@@ -164,6 +174,7 @@ export async function listTripNotifications(
       currency: schema.bookings.currency,
       updatedAt: schema.bookings.updatedAt,
       userId: schema.bookings.userId,
+      metadataJson: schema.bookings.metadataJson,
     })
     .from(schema.bookings)
     .where(
@@ -186,6 +197,7 @@ export async function listTripNotifications(
     notifications.push({
       id: `member:${m.id}`,
       kind: "member_joined",
+      target: itemValue("member", m.id),
       title: `${m.displayName} joined`,
       body: "Joined the trip",
       at,
@@ -204,6 +216,7 @@ export async function listTripNotifications(
     notifications.push({
       id: `vote:${v.id}`,
       kind: "vote_cast",
+      target: exploreTargets.get(v.exploreItemId) || v.exploreItemId,
       title: `${who} ${verb} ${item}`,
       body: item,
       at,
@@ -219,6 +232,7 @@ export async function listTripNotifications(
     notifications.push({
       id: `tab:${row.id}`,
       kind: "tab_expense",
+      target: itemValue("expense", row.id),
       title: `${who} added ${label}`,
       body: `${row.currency} ${amount}`,
       at: row.createdAt.toISOString(),
@@ -232,6 +246,8 @@ export async function listTripNotifications(
     notifications.push({
       id: `booking:${b.id}`,
       kind: "booking_confirmed",
+      target: itemForBooking(b),
+      bookingType: b.bookingType,
       title: `Booking confirmed · ${label}`,
       body: `${b.currency} ${(b.amountCents / 100).toFixed(2)}`,
       at: b.updatedAt.toISOString(),

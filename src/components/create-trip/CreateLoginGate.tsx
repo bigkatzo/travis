@@ -170,7 +170,7 @@ export function CreateLoginGate({
   const field =
     "h-12 w-full rounded-2xl border border-[var(--border)] bg-[var(--background)] px-4 text-[15px] outline-none transition focus:border-[#19C76B] focus:ring-2 focus:ring-[#19C76B]/25";
   const cta =
-    "flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] disabled:opacity-60";
+    "flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] travis-disabled-control";
 
   return (
     <motion.div
@@ -265,7 +265,7 @@ export function CreateLoginGate({
             type="button"
             disabled={busy}
             onClick={() => onGuest(resolvedName())}
-            className="mt-3 flex h-12 w-full items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[15px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))] disabled:opacity-60"
+            className="mt-3 flex h-12 w-full items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[15px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))] travis-disabled-control"
           >
             Continue as guest
           </button>

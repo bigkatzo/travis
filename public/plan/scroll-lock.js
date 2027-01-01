@@ -153,6 +153,24 @@ function clearLockStyles() {
   });
 }
 
+export function positionLockedBodyOn(el) {
+  if (lockCount <= 0 || !el || !el.isConnected) return false;
+  const r = el.getBoundingClientRect();
+  const max = Math.max(0, document.body.scrollHeight - window.innerHeight);
+  const y = Math.min(max, Math.max(0, savedScrollY + r.top - (window.innerHeight - r.height) / 2));
+  savedScrollY = y;
+  document.body.style.top = `-${y}px`;
+  // Also reveal the item inside any horizontally scrolling list.
+  for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) {
+    const s = getComputedStyle(n);
+    if (!/(auto|scroll)/.test(s.overflowX) || n.scrollWidth <= n.clientWidth) continue;
+    const p = n.getBoundingClientRect();
+    const c = el.getBoundingClientRect();
+    if (c.left < p.left || c.right > p.right) n.scrollLeft += c.left - p.left - (p.width - c.width) / 2;
+  }
+  return true;
+}
+
 export function lockBodyScroll() {
   if (lockCount === 0) applyLockStyles();
   lockCount += 1;

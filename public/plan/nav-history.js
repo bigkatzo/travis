@@ -4,6 +4,8 @@
  * views, Explore subs, and overlays before leaving the trip.
  */
 
+import { isItemParam } from "/plan/item-links.js";
+
 export const TRIP_SECTIONS = ["explore", "plan", "tab", "votes"];
 export const EXPLORE_SUBS = ["flights", "stays", "activities"];
 
@@ -145,7 +147,7 @@ export function hrefForNav(nav, { exploreTab, canonicalizeCode, keepParams } = {
   const src = keepParams || new URLSearchParams(workspaceSearch());
   // Drop legacy tab/explore markers; path + sub own navigation now.
   for (const [k, v] of src.entries()) {
-    if (k === "tab" || k === "explore" || k === "sub" || k === "plan") continue;
+    if (k === "tab" || k === "explore" || k === "sub" || k === "plan" || isItemParam(k)) continue;
     // Embeds keep ?trip= on /plan/index.html only; path-based /t and /plan omit it.
     if (k === "trip" && base !== "/plan/index.html") continue;
     params.set(k, v);
