@@ -16,6 +16,7 @@ import { findActorMembership, resolveTripActor } from "@/lib/trips/membership";
 import { isCaptainMember, updateTripAsCaptain } from "@/lib/trips/mutate";
 import { updateStoredCrew } from "@/lib/trips/crew-persist";
 import { listCrewPhotoTravelers, markCrewPhotoOffer, shouldOfferCrewPhotos } from "@/lib/trips/crew-avatars";
+import { alignConsensusRefs, chatPlanEntries, clientPlanEntries, extraChatItems, learnedMemberPrefs, linkedCards, loadChatContext, mergeChatItems, planChatAdds, travelerContext, tripAnchors, type ChatPlanEntry } from "@/lib/ai/trip-chat-context";
 import { buildFeedbackState, buildTripState, formatConsensusForChat, projectTripStateForMember, withUserTimeZone, type FeedbackState, type VoteInput } from "@/lib/brain";
 
 export const maxDuration = 180;
@@ -64,7 +65,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sl
   const { db, trip, actor, member, meta } = ctx;
   if (actor?.kind !== "user" && !GUEST_CREATE_ENABLED) return json({ ok: false, error: "Sign in to chat with Travis" }, 401);
 
-  const body = (await request.json().catch(() => ({}))) as { message?: unknown; items?: unknown; plan?: unknown; refresh?: unknown; clientTimeZone?: unknown; here?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { message?: unknown; items?: unknown; plan?: unknown; planEntries?: unknown; tab?: unknown; refresh?: unknown; clientTimeZone?: unknown; here?: unknown };
   const profile = mergeTripProfile(createEmptyTripProfile(), (meta.intakeProfile || {}) as Partial<TripProfile>);
   const savedGroupProfile = profile.groupProfile;
   // Server-side privacy projection via shared TripState.
@@ -139,6 +140,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sl
       ? [{ id: i.id.slice(0, 120), kind: String(i.kind || "").slice(0, 20), name: i.name.slice(0, 100), detail: String(i.detail || "").slice(0, 140) }]
       : []);
   const plan = (Array.isArray(body.plan) ? body.plan : []).slice(0, 40).map((p) => String(p).slice(0, 140));
+  const clientPlan = clientPlanEntries(body.planEntries);
+  const tab = typeof body.tab === "string" ? body.tab.slice(0, 30) : "";
 
   try {
     const captain = isCaptainMember(member);
@@ -168,8 +171,22 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sl
     const initialDateRows = Array.isArray(meta.dateMatrix) ? meta.dateMatrix as import("@/lib/ai/trip-planner").DateMatrixRow[] : [];
     const datePeople = Number((meta.plan as { party?: { travelers?: number } } | undefined)?.party?.travelers || meta.travelerCount || 1);
     const dateCurrency = String((meta.plan as { currency?: string } | undefined)?.currency || trip.currency || "USD");
+    const ctx = await loadChatContext(db, trip.id, meta as Record<string, any>);
+    const anchors = tripAnchors(meta as Record<string, any>, ctx.explore);
+    const savedPlan = chatPlanEntries(meta as Record<string, any>);
+    const memberPrefs = ((meta as Record<string, any>).memberChatPrefs || {}) as Record<string, Record<string, unknown>>;
+    const turnItems = mergeChatItems(items, extraChatItems({ explore: ctx.explore, anchors, planEntries: savedPlan, clientPlan, expenses: ctx.expenses }));
     const turn = await runTripChatTurn({
-      groupConsensus: formatConsensusForChat(feedback),
+      tripContext: {
+        travelers: travelerContext({ members: ctx.members, roster: Array.isArray(meta.guestRoster) ? meta.guestRoster as import("@/lib/ai/traveler-mix").GuestRosterEntry[] : [], viewerId: member.id, memberPrefs }),
+        anchors: anchors.map((a) => ({ ref: "plan:" + a.id, title: a.title, date: a.date, start: a.start, place: a.place })),
+        planEntries: [...savedPlan.map((e) => ({ ref: "plan:" + e.id, title: e.title, date: e.date, start: e.start })), ...clientPlan.map((e) => ({ ref: "plan:" + e.id, title: e.title, date: e.date, start: e.start, fixed: e.locked }))].slice(0, 60),
+        tab: ctx.expenses.map((x) => ({ ref: "expense:" + x.id, note: x.note, amount: x.amountCents / 100, currency: x.currency })),
+        dateProposals: ctx.explore.filter((r) => r.provider === "date_proposal").map((r) => ({ ref: "date:" + r.id, label: r.title })),
+        ...(tab ? { currentScreen: tab } : {}),
+        speakingWith: { name: member.displayName, role: captain ? "captain" : "member" },
+      },
+      groupConsensus: alignConsensusRefs(formatConsensusForChat(feedback), ctx.explore),
       canRefresh: captain,
       booked,
       history: threadFor(meta, member),
@@ -185,7 +202,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sl
         datesLockedByBooking: Boolean(booked.flight && !initialDates.unlockedByCaptain),
         bestDateSaving: booked.flight && !initialDates.unlockedByCaptain ? null : bestTripDateSaving(initialDates, initialDateRows, datePeople, dateCurrency),
         title: trip.title, destination: trip.destination, startDate: trip.startDate, endDate: trip.endDate, currency: trip.currency, cities: (meta.plan as { cityItinerary?: unknown } | undefined)?.cityItinerary || null },
-      items,
+      items: turnItems,
       plan,
     });
     // On-demand searches: each request searches inside the trip's anchors and never rebuilds the trip.
@@ -494,7 +511,21 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sl
     }
 
     // Snapshot cards on every message so older replies keep their own results after later searches.
-    const allCards = await cardsForExplore(db, trip.id).catch(() => [] as ChatCard[]);
+    let addToPlan: Array<Record<string, unknown>> = turn.addToPlan;
+    const planCards: ChatCard[] = [];
+    let plannedSaved: ChatPlanEntry[] = [];
+    if (turn.addToPlan.length) {
+      const planned = planChatAdds(savedPlan, turn.addToPlan, anchors, member.id, () => "chatplan-" + crypto.randomUUID());
+      if (planned.saved.length) await saveMeta(db, trip.id, { chatPlanEntries: planned.entries });
+      plannedSaved = planned.saved;
+      addToPlan = planned.saved.map((e) => ({ id: e.id, title: e.title, date: e.date, time: e.start, place: e.place, kind: e.category }));
+      for (const e of planned.saved) planCards.push({ ref: "plan:" + e.id, kind: "plan", title: e.title, sub: [e.date, e.start, e.place].filter(Boolean).join(" · "), tag: "Plan" });
+    }
+    const freshExplore = await loadChatContext(db, trip.id, meta as Record<string, any>);
+    const allCards = [
+      ...(await cardsForExplore(db, trip.id).catch(() => [] as ChatCard[])),
+      ...linkedCards({ explore: freshExplore.explore, anchors, planEntries: [...savedPlan, ...plannedSaved], clientPlan, expenses: freshExplore.expenses }),
+    ];
     const byRef = new Map(allCards.map((c) => [c.ref, c]));
     messages = messages.map((m) => {
       if (m.role !== "assistant" || m.cards?.length || !m.refs?.length) return m;
@@ -502,6 +533,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sl
       return cards.length ? { ...m, cards } : m;
     });
     reply = messages[messages.length - 1]?.role === "assistant" ? { ...reply, ...(messages[messages.length - 1]!.cards ? { cards: messages[messages.length - 1]!.cards } : {}) } : reply;
+    if (planCards.length && reply.role === "assistant") {
+      const have = new Set((reply.cards || []).map((c) => c.ref));
+      reply = { ...reply, cards: [...(reply.cards || []), ...planCards.filter((c) => !have.has(c.ref))].slice(0, 6) };
+      messages = sanitizeTripChat([...messages.slice(0, -1), reply]);
+    }
 
     if (dateCard) {
       const savedCard: ChatCard = { ...dateCard };
@@ -562,6 +598,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sl
       await db.update(schema.trips)
         .set({ metadata: sql`jsonb_set(coalesce(${schema.trips.metadata}, '{}'::jsonb), '{travisChats}', coalesce(${schema.trips.metadata}->'travisChats', '{}'::jsonb) || ${JSON.stringify({ [member.id]: messages })}::jsonb)` })
         .where(eq(schema.trips.id, trip.id));
+      const learned = learnedMemberPrefs(profile, nextProfile);
+      if (Object.keys(learned).length) {
+        await saveMeta(db, trip.id, { memberChatPrefs: { ...memberPrefs, [member.id]: { ...(memberPrefs[member.id] || {}), ...learned } } });
+      }
       const dietaryChanged = Boolean(nextProfile.dietary && JSON.stringify(nextProfile.dietary) !== JSON.stringify(profile.dietary));
       if (dietaryChanged) {
         await saveMeta(db, trip.id, { intakeProfile: {
@@ -571,7 +611,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sl
         } });
       }
     }
-    return json({ ok: true, reply, refreshSearch: false, exploreUpdated, addToPlan: turn.addToPlan });
+    return json({ ok: true, reply, refreshSearch: false, exploreUpdated, addToPlan });
     });
   } catch (err) {
     console.error("[travis/trip-chat]", err);

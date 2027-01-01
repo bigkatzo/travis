@@ -1021,7 +1021,7 @@ function openCalendarDateSheet(opts = {}) {
 }
 
 /** Client helper used by Travis chat + calendar UI for pre/post dates and custom items. */
-function travisAddToAdaptiveCalendar({ date, title, start, notes, place, category, ensureDay }) {
+function travisAddToAdaptiveCalendar({ date, title, start, notes, place, category, ensureDay, entryId }) {
   const iso = normalizeIsoDate(date) || parseLooseDate(date);
   if (!iso) return { ok: false, error: "Could not read that date" };
   const { arrive, depart } = coreTripBounds();
@@ -1035,14 +1035,15 @@ function travisAddToAdaptiveCalendar({ date, title, start, notes, place, categor
       start: normalizeClockLabel(start, category === "food" ? "20:00" : "19:00"),
       durationMin: category === "food" ? 90 : DEFAULT_DURATION_MIN,
     };
-    createActivityAndSchedule({
+    const made = createActivityAndSchedule({
       title: String(title).trim(),
       place: place || "",
       notes: notes || "",
       category: category || "Activity",
       ...when,
+      entryId,
     });
-    return { ok: true, date: iso, role, entryTitle: String(title).trim() };
+    return { ok: true, date: iso, role, entryTitle: String(title).trim(), entryId: made?.entry?.id || null };
   }
   addExtraCalendarDate(iso, { silent: true });
   renderAll();
@@ -1094,7 +1095,7 @@ function removeCalEntry(id) {
   renderAll();
 }
 
-function scheduleSourceOnCalendar({ sourceId, title, place, notes, category, date, start, end, durationMin }) {
+function scheduleSourceOnCalendar({ sourceId, title, place, notes, category, date, start, end, durationMin, entryId }) {
   const dup = findSlotDuplicate(state.calEntries, { sourceId, date, start, title });
   if (dup) {
     showToast("Already proposed for this slot");
@@ -1113,7 +1114,7 @@ function scheduleSourceOnCalendar({ sourceId, title, place, notes, category, dat
     endClock = endTimeFor({ start: startClock, durationMin: dur });
   }
   const entry = {
-    id: existing?.id || nextId("cal"),
+    id: existing?.id || entryId || nextId("cal"),
     date,
     start: startClock,
     end: endClock,
@@ -1131,7 +1132,7 @@ function scheduleSourceOnCalendar({ sourceId, title, place, notes, category, dat
   return entry;
 }
 
-function createActivityAndSchedule({ title, date, start, end, durationMin, place, notes, category }) {
+function createActivityAndSchedule({ title, date, start, end, durationMin, place, notes, category, entryId }) {
   const actId = nextId("xp-custom");
   const activity = {
     id: actId,
@@ -1153,6 +1154,7 @@ function createActivityAndSchedule({ title, date, start, end, durationMin, place
     start,
     end,
     durationMin,
+    entryId,
   });
   persistCalendar();
   return { activity, entry };
@@ -4326,6 +4328,26 @@ function applyLiveCatalog(json) {
   }
 }
 
+/** Plan entries Travis added from chat are saved on the trip, so every member sees them. */
+function mergeChatPlanEntries(list) {
+  if (!Array.isArray(list) || !list.length) return;
+  let changed = false;
+  for (const e of list) {
+    if (!e || !e.id || !e.date || !e.title) continue;
+    if ((state.calEntries || []).some(x => String(x.id) === String(e.id))) continue;
+    if (findSlotDuplicate(state.calEntries, { sourceId: null, date: e.date, start: e.start, title: e.title })) continue;
+    const start = normalizeClockLabel(e.start, e.category === "food" ? "20:00" : "19:00");
+    const durationMin = e.category === "food" ? 90 : DEFAULT_DURATION_MIN;
+    state.calEntries.push({
+      id: String(e.id), date: e.date, start, end: endTimeFor({ start, durationMin }), durationMin,
+      title: String(e.title), place: e.place || "", notes: "Added from chat", category: e.category === "food" ? "food" : "Activity",
+      sourceId: null, locked: false,
+    });
+    changed = true;
+  }
+  if (changed) persistCalendar();
+}
+
 /** Vague interest phrases are preferences, not places, so they stay off Explore. */
 function isVagueWishPhrase(title) {
   const t = String(title || "").trim().toLowerCase();
@@ -4343,6 +4365,7 @@ function isVagueWishPhrase(title) {
 /** Populate WEDDING_EVENTS (locked chips) + wish-list agenda from live trip metadata. */
 function hydrateLiveAnchorsAndWishes(json, place) {
   const meta = json.trip?.metadata || {};
+  mergeChatPlanEntries(meta.chatPlanEntries);
   const slots = Array.isArray(meta.itinerarySlots) ? meta.itinerarySlots : [];
   const fromExplore = (json.exploreItems || [])
     .filter((item) => {
@@ -12905,7 +12928,8 @@ function renderTravisMsgs({ forceScroll = false } = {}) {
     void openItemLink(b.dataset.jumpFood, "food");
   }));
   el.querySelectorAll("[data-jump-activity]").forEach(b => b.addEventListener("click", () => {
-    void openItemLink(b.dataset.jumpActivity, "activity");
+    const id = b.dataset.jumpActivity;
+    void openItemLink(id, chatIsDateProposal(id) ? "date" : "activity");
   }));
   el.querySelectorAll("[data-jump-votes]").forEach(b => b.addEventListener("click", () => {
     void dlCloseOverlays().then(() => setNav("results"));
@@ -13110,7 +13134,7 @@ function replyAdaptiveCalendar(text) {
   const roleBit = result.role === "pre" ? "pre-trip" : result.role === "post" ? "post-trip" : "trip";
   if (result.entryTitle) {
     return `Done. Added <strong>${esc(result.entryTitle)}</strong> on <strong>${esc(meta.label)}</strong> (${esc(roleBit)}) to the adaptive calendar.` +
-      `<div class="opt-actions"><button type="button" data-jump-calendar="${esc(result.date)}">Open day</button></div>`;
+      `<div class="opt-actions"><button type="button" data-jump-calendar="${esc(result.date)}"${result.entryId ? ` data-jump-plan="${esc(result.entryId)}"` : ""}>Open day</button></div>`;
   }
   return `Done. Added a <strong>${esc(roleBit)}</strong> day on <strong>${esc(meta.label)}</strong>.` +
     `<div class="opt-actions"><button type="button" data-jump-calendar="${esc(result.date)}">Open calendar</button></div>`;
@@ -13337,6 +13361,35 @@ function liveTravisItems() {
   return out;
 }
 
+function chatIsDateProposal(id) {
+  return Boolean(live.enabled && (LIVE_EXPLORE?.dateView?.proposals || []).some(p => String(p.id) === String(id)));
+}
+
+function chatLinkedCardHtml(kind, id, c) {
+  return travisPrevHtml({
+    jumpAttr: `data-item-link="${esc(itemValue(kind, id))}"`,
+    thumb: c?.thumb || "",
+    kicker: c?.title || "",
+    tag: c?.tag || (kind === "date" ? "Date option" : kind === "plan" ? "Plan" : kind === "expense" ? "Tab" : ""),
+    sub: c?.sub || "",
+    priceHtml: c?.price ? esc(c.price) : "",
+  });
+}
+
+function chatPlanCardFromEntry(id) {
+  const e = (state.calEntries || []).find(x => String(x.id) === String(id))
+    || (WEDDING_EVENTS || []).find(x => String(x.id) === String(id));
+  if (!e) return "";
+  return chatLinkedCardHtml("plan", id, { title: e.title, sub: [e.date, e.start, e.place].filter(Boolean).join(" · "), tag: e.locked ? "Anchor" : "Plan" });
+}
+
+function chatDateProposalCardHtml(id, c) {
+  const p = (LIVE_EXPLORE?.dateView?.proposals || []).find(x => String(x.id) === String(id));
+  if (!p || liveDatesLocked()) return "";
+  const label = c?.title || [p.depart, p.return].filter(Boolean).join(" to ");
+  return chatLinkedCardHtml("date", id, { title: label, sub: c?.sub || (typeof p.proposedBy === "string" ? p.proposedBy : p.proposedBy?.name) ? "Proposed by " + (typeof p.proposedBy === "string" ? p.proposedBy : p.proposedBy.name) : "", tag: "Date option" });
+}
+
 function liveTravisRefHtml(ref) {
   const i = ref.indexOf(":");
   const kind = ref.slice(0, i), id = ref.slice(i + 1);
@@ -13345,7 +13398,12 @@ function liveTravisRefHtml(ref) {
     if (kind === "flight") { const f = find(FLIGHTS); return f ? flightPrevHtml(f) : ""; }
     if (kind === "stay") { const s = find(STAYS); return s ? stayPrevHtml(s) : ""; }
     if (kind === "food") { const r = find(RECOMMENDATIONS); return r ? foodPrevHtml(r) : ""; }
-    if (kind === "activity") { const x = find(allExploreActivities()); return x ? activityPrevHtml(x) : ""; }
+    if (kind === "activity") {
+      if (chatIsDateProposal(id)) return chatDateProposalCardHtml(id, null);
+      const x = find(allExploreActivities()); return x ? activityPrevHtml(x) : "";
+    }
+    if (kind === "date") return chatIsDateProposal(id) ? chatDateProposalCardHtml(id, null) : "";
+    if (kind === "plan") return chatPlanCardFromEntry(id);
   } catch { /* item no longer available */ }
   return "";
 }
@@ -13358,6 +13416,9 @@ function liveTravisCardHtml(c) {
   }
   const i = c.ref.indexOf(":");
   const kind = c.ref.slice(0, i), id = c.ref.slice(i + 1);
+  if (kind === "date" || (kind === "activity" && chatIsDateProposal(id))) return chatDateProposalCardHtml(id, c);
+  if (kind === "plan" || kind === "expense" || kind === "member") return chatLinkedCardHtml(kind, id, c);
+  if (!["flight", "stay", "food", "activity"].includes(kind)) return "";
   const jump = kind === "flight" ? `data-jump-flight="${esc(id)}"` : kind === "stay" ? `data-jump-stay="${esc(id)}"` : kind === "food" ? `data-jump-food="${esc(id)}"` : `data-jump-activity="${esc(id)}"`;
   return travisPrevHtml({ jumpAttr: jump, thumb: c.thumb || "", kicker: c.title || "", tag: c.tag || "", sub: c.sub || "", priceHtml: c.price ? esc(c.price) : "" });
 }
@@ -13407,6 +13468,7 @@ async function sendLiveTravisMessage(msg) {
   focusTravisInput();
   try {
     const plan = (state.calEntries || []).slice(0, 40).map(e => [e.date, e.start, e.title].filter(Boolean).join(" "));
+    const planEntries = (state.calEntries || []).slice(0, 60).map(e => ({ id: String(e.id), date: e.date || "", start: e.start || "", title: e.title || "", locked: Boolean(e.locked || e.category === "wedding") }));
     let here = null;
     if (/\bnear me\b|\bnearby\b|\bnear us\b|\bcerca\b/i.test(msg) && navigator.geolocation) {
       here = await new Promise(resolve => navigator.geolocation.getCurrentPosition(
@@ -13418,7 +13480,7 @@ async function sendLiveTravisMessage(msg) {
     const res = await fetch(liveApi("chat"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: msg, items: liveTravisItems(), plan, clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(here ? { here } : {}) }),
+      body: JSON.stringify({ message: msg, items: liveTravisItems(), plan, planEntries, tab: state.nav || "", clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(here ? { here } : {}) }),
     });
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok) throw new Error(json?.error || "failed");
@@ -13434,9 +13496,19 @@ async function sendLiveTravisMessage(msg) {
       refreshChatDateCards();
     }
     pending.html = liveTravisMsg(json.reply).html;
+    const planCards = [];
     for (const a of json.addToPlan || []) {
-      try { travisAddToAdaptiveCalendar({ date: a.date, title: a.title, start: a.time || undefined, place: a.place || "", category: a.kind === "food" ? "food" : "Activity" }); } catch { /* skip */ }
+      try {
+        if (a.id && (state.calEntries || []).some(e => String(e.id) === String(a.id))) {
+          planCards.push(chatPlanCardFromEntry(a.id));
+          continue;
+        }
+        const made = travisAddToAdaptiveCalendar({ date: a.date, title: a.title, start: a.time || undefined, place: a.place || "", category: a.kind === "food" ? "food" : "Activity", entryId: a.id || undefined });
+        if (made?.ok && made.entryId) planCards.push(chatPlanCardFromEntry(made.entryId) || `<div class="opt-actions"><button type="button" data-jump-calendar="${esc(made.date)}" data-jump-plan="${esc(made.entryId)}">Open day</button></div>`);
+      } catch { /* skip */ }
     }
+    const planCardsHtml = planCards.filter(Boolean).filter(h => { const m = /data-item-link="([^"]+)"/.exec(h); return !m || !pending.html.includes(m[1]); }).join("");
+    if (planCardsHtml) pending.html += `<div class="travis-prevs">${planCardsHtml}</div>`;
     liveTravisChips = json.reply.chips || [];
     renderTravisChips();
     renderTravisMsgs({ forceScroll: true });

@@ -261,6 +261,11 @@ export function buildFeedbackState(input: {
 }
 
 /** Compact factual summary for Travis's chat prompt so it can cite real group consensus. */
+function consensusRef(p: ConsensusSummary): string {
+  if (p.category === "flight" || p.category === "stay") return p.category + ":" + (p.externalId || p.exploreItemId);
+  return p.category + ":" + p.exploreItemId;
+}
+
 export function formatConsensusForChat(feedback: FeedbackState | null | undefined): Record<string, unknown> | null {
   if (!feedback || (!feedback.items.length && !feedback.learned.avoidRedEyes && !feedback.learned.excludedNames.length)) {
     return null;
@@ -268,6 +273,7 @@ export function formatConsensusForChat(feedback: FeedbackState | null | undefine
   return {
     totalMembers: feedback.totalMembers,
     consensusPicks: feedback.consensusPicks.map((p) => ({
+      ref: consensusRef(p),
       title: p.title,
       category: p.category,
       yes: p.upvotes,
@@ -276,6 +282,7 @@ export function formatConsensusForChat(feedback: FeedbackState | null | undefine
       status: p.status,
     })),
     divisivePicks: feedback.divisivePicks.map((p) => ({
+      ref: consensusRef(p),
       title: p.title,
       category: p.category,
       yes: p.upvotes,
