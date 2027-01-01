@@ -7457,9 +7457,9 @@
       .home-map-fab { right: 30px; bottom: 104px; z-index: 129; }
       body:has(.travis-fab[aria-pressed="true"]) .home-map-fab { display: none !important; }
     }
-    .home-map-overlay { position: fixed; inset: 0; z-index: 950; background: #171921; color-scheme: dark; }
+    .home-map-overlay { position: fixed; inset: 0; z-index: 950; display: flex; flex-direction: column; width: 100%; height: 100vh; height: 100dvh; overflow: hidden; background: #171921; color-scheme: dark; }
     .home-map-overlay[hidden] { display: none !important; }
-    .home-map-overlay iframe { position: relative; z-index: 1; width: 100%; height: 100%; border: 0; display: block; background: transparent; }
+    .home-map-overlay iframe { position: absolute; inset: 0; z-index: 1; flex: 1 1 auto; width: 100%; height: 100%; border: 0; display: block; background: transparent; }
     .home-map-overlay.is-loading iframe { opacity: 0; }
     .home-map-loading { position: absolute; inset: 0; z-index: 0; overflow: hidden; background: #171921; }
     .home-map-loading[hidden] { display: none !important; }
@@ -8264,6 +8264,15 @@
         openedFromRail = false;
         syncRailMap();
       }
+      function notifyMap(type) {
+        if (overlay.hidden || !frame.getAttribute("src")) return;
+        try { frame.contentWindow.postMessage({ type: type || "travis-map-resize" }, location.origin); } catch (e) {}
+      }
+      function refreshMap() {
+        if (overlay.hidden) return;
+        notifyMap("travis-map-resize");
+        requestAnimationFrame(function () { notifyMap("travis-map-resize"); });
+      }
       function sync() {
         var onHome = !home.classList.contains("hidden");
         fab.hidden = !onHome;
@@ -8290,7 +8299,19 @@
         }
         syncRailMap();
         document.getElementById("homeMapClose").focus({ preventScroll: true });
+        refreshMap();
       }
+      frame.addEventListener("load", refreshMap);
+      function mapTransitionEnded(e) {
+        if (e.target === overlay || e.target === frame) refreshMap();
+      }
+      overlay.addEventListener("transitionend", mapTransitionEnded);
+      overlay.addEventListener("animationend", mapTransitionEnded);
+      window.addEventListener("resize", refreshMap);
+      window.addEventListener("orientationchange", refreshMap);
+      window.addEventListener("pageshow", refreshMap);
+      if (window.visualViewport) window.visualViewport.addEventListener("resize", refreshMap);
+      if (window.ResizeObserver) new ResizeObserver(refreshMap).observe(overlay);
       fab.addEventListener("click", function () {
         openedFromRail = false;
         openLiveMap();
@@ -8303,7 +8324,7 @@
       document.getElementById("homeMapClose").addEventListener("click", close);
       window.addEventListener("message", function (e) {
         if (e.origin !== location.origin || e.source !== frame.contentWindow || !e.data) return;
-        if (e.data.type === "travis-map-ready") setLoading(false);
+        if (e.data.type === "travis-map-ready") { setLoading(false); refreshMap(); }
         if (e.data.type === "travis-map-close") close();
       });
       document.addEventListener("keydown", function (e) {

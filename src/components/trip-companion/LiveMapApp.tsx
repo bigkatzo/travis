@@ -19,12 +19,12 @@ import {
   type LiveShareState,
 } from "@/lib/trip-companion/storage";
 import { CloseIcon } from "./CompanionChrome";
-import { attachBasemap, layoutMapMarkers, loadLeafletMap, preloadMapbox } from "./mapbox-basemap";
+import { attachBasemap, clusterMapPlaces, layoutMapMarkers, loadLeafletMap, preloadMapbox, refreshMapSize } from "./mapbox-basemap";
 import { fitMapPoints, tripViewPoints } from "@/lib/trip-companion/map-view";
 import { TripSubpageMenu, useEmbeddedMapTrip } from "./TripSubpageNav";
 import navStyles from "./TripSubpageNav.module.css";
 import { tripSubpagePath } from "@/lib/trip-companion/trip-nav";
-import { MAP_ENTRY_KEY, MAP_HISTORY_KEY, mapBackFallback, previousMapNavigation } from "@/lib/trip-companion/map-back";
+import { MAP_ENTRY_KEY, MAP_HISTORY_KEY, currentMapTrip, mapBackFallback, previousMapTarget, tripForMapLocation } from "@/lib/trip-companion/map-back";
 import "./companion.css";
 import "./live-map.css";
 
@@ -269,6 +269,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
   const fittedRef = useRef("");
   const snapshotRef = useRef("");
   const interactionCleanupRef = useRef<(() => void) | null>(null);
+  const layoutRef = useRef<() => void>(() => {});
   const markerCacheRef = useRef(new Map<string, { marker: LeafletNS; html: string; click: () => void }>());
   const lineCacheRef = useRef("");
   const [share, setShare] = useState<LiveShareState>({ on: false, duration: "2h", expiresAt: null, demo: false });
@@ -369,8 +370,9 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
         requestAnimationFrame(() => {
           const map = mapRef.current;
           if (map) {
-            map.invalidateSize({ pan: false });
+            refreshMapSize(map);
             if (autoViewRef.current !== "manual") fitRef.current(autoViewRef.current, false);
+            layoutRef.current();
           }
         });
       }
@@ -672,20 +674,51 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     if (!el) return;
     let width = el.clientWidth, height = el.clientHeight;
     let frame = 0;
-    const observer = new ResizeObserver(() => {
-      if (el.clientWidth === width && el.clientHeight === height) return;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const map = mapRef.current;
-        if (!map || !el.clientWidth || !el.clientHeight) { width = 0; height = 0; return; }
-        width = el.clientWidth; height = el.clientHeight;
-        map.invalidateSize({ pan: false });
+    let timer = 0;
+    const run = () => {
+      const map = mapRef.current;
+      if (!map || !el.clientWidth || !el.clientHeight) { width = 0; height = 0; return; }
+      const changed = el.clientWidth !== width || el.clientHeight !== height;
+      width = el.clientWidth; height = el.clientHeight;
+      refreshMapSize(map);
+      if (changed) {
         if (autoViewRef.current !== "manual") fitRef.current(autoViewRef.current, false);
-        setLayoutVersion((v) => v + 1);
-      });
-    });
+        setLayoutVersion(v => v + 1);
+      } else layoutRef.current();
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(run);
+    };
+    const viewport = () => {
+      schedule();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(schedule, 400);
+    };
+    const observer = new ResizeObserver(schedule);
     observer.observe(el);
-    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+    if (el.parentElement) observer.observe(el.parentElement);
+    window.addEventListener("resize", viewport);
+    window.addEventListener("orientationchange", viewport);
+    window.addEventListener("pageshow", viewport);
+    window.visualViewport?.addEventListener("resize", viewport);
+    let parent: Window | null = null;
+    try {
+      if (window.parent !== window && window.parent.location.origin === window.location.origin) parent = window.parent;
+    } catch { /* The embedded map can still use its own viewport. */ }
+    parent?.addEventListener("resize", viewport);
+    parent?.visualViewport?.addEventListener("resize", viewport);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      window.removeEventListener("resize", viewport);
+      window.removeEventListener("orientationchange", viewport);
+      window.removeEventListener("pageshow", viewport);
+      window.visualViewport?.removeEventListener("resize", viewport);
+      parent?.removeEventListener("resize", viewport);
+      parent?.visualViewport?.removeEventListener("resize", viewport);
+    };
   }, [mapReady]);
 
   useEffect(() => {
@@ -708,6 +741,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     const created: { marker: LeafletNS; anchor: boolean; priority: number }[] = [];
     const previousMarkers = markerCacheRef.current;
     const nextMarkers = new Map<string, { marker: LeafletNS; html: string; click: () => void }>();
+    const registeredMarkers = new Map<LeafletNS, { marker: LeafletNS; html: string; click: () => void }>();
     const addMarker = (point: LL, html: string, title: string, onClick: () => void, zIndexOffset = 0, key = title) => {
       let id = key;
       let n = 1;
@@ -726,6 +760,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
         const el = old.marker.getElement() as HTMLElement | undefined;
         if (el) { el.title = title; el.setAttribute("aria-label", title); }
         nextMarkers.set(id, old);
+        registeredMarkers.set(old.marker, old);
         created.push({ marker: old.marker, anchor: zIndexOffset === 1200, priority: zIndexOffset });
         return;
       }
@@ -741,6 +776,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
       });
       layer.addLayer(marker);
       nextMarkers.set(id, entry);
+      registeredMarkers.set(marker, entry);
       created.push({ marker, anchor: zIndexOffset === 1200, priority: zIndexOffset });
     };
     const selectPlace = (p: TripPlace) => setPlace(p);
@@ -827,66 +863,52 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     // In the overview, city markers summarize each stop until the user zooms in.
     const zoom = map.getZoom();
     const overview = multi && city == null && zoom < 9;
-    const clusters: { points: TripPlace[]; x: number; y: number }[] = [];
+    const placeGroups = new Map<LeafletNS, TripPlace[]>();
     normal.sort((a, b) => Number(Boolean(b.highlighted)) - Number(Boolean(a.highlighted)) || (b.score || 0) - (a.score || 0));
-    const clusterSize = (points: TripPlace[]) => {
-      if (points.length > 1) return { w: points.length > 99 ? 52 : 44, h: 42 };
-      const p = points[0];
-      return { w: p.price ? Math.min(128, 58 + p.price.length * 5) : 40, h: 42 };
+    const clusterable = normal.filter(p => !(overview && p.cityIndex != null));
+    const clusters = clusterMapPlaces(clusterable.map((p, index) => {
+      const pt = map.latLngToContainerPoint(ll(p));
+      return { index, x: pt.x, y: pt.y, w: p.price ? Math.min(124, 46 + p.price.length * 7) : 34, h: 36 };
+    }), { zoom, mobile: map.getSize().x <= 700, width: map.getSize().x, height: map.getSize().y });
+
+    const clusterContent = (points: TripPlace[]) => {
+      const stays = points.filter(p => layerOf(p) === "stays").length;
+      const type = stays > 0 && stays >= points.length - stays ? "stays" : "activities";
+      return '<div class="lm-cluster" data-layer="' + type + '">' +
+        '<span class="lm-cluster-icon">' + iconSvg(type) + "</span><span>" + points.length + "</span></div>";
     };
-    for (const p of normal) {
-      if (overview && p.cityIndex != null) continue;
-      const pt = map.latLngToLayerPoint(ll(p));
-      let hit: typeof clusters[number] | undefined;
-      let nearest = Infinity;
-      const ps = clusterSize([p]);
-      for (const c of clusters) {
-        const cs = clusterSize(c.points);
-        const dx = Math.abs(c.x - pt.x), dy = Math.abs(c.y - pt.y);
-        const gap = zoom >= 17 ? 0 : 4;
-        if (dx < (ps.w + cs.w) / 2 + gap && dy < (ps.h + cs.h) / 2 + gap) {
-          const d = Math.hypot(dx, dy);
-          if (d < nearest) { nearest = d; hit = c; }
-        }
-      }
-      if (hit) hit.points.push(p);
-      else clusters.push({ points: [p], x: pt.x, y: pt.y });
-    }
-    // Merge neighboring clusters when the rendered bubbles would still touch.
-    for (let i = 0; i < clusters.length; i++) {
-      for (let j = i + 1; j < clusters.length; j++) {
-        const a = clusters[i], b = clusters[j];
-        const as = clusterSize(a.points), bs = clusterSize(b.points);
-        if (Math.abs(a.x - b.x) < (as.w + bs.w) / 2 + 4 &&
-            Math.abs(a.y - b.y) < (as.h + bs.h) / 2 + 4) {
-          a.points.push(...b.points);
-          clusters.splice(j, 1);
-          j = i;
-        }
-      }
-    }
-    for (const c of clusters) {
-      if (c.points.length === 1) {
-        drawPlace(c.points[0]);
-        continue;
-      }
-      const points = c.points;
-      const top = points.filter((p) => p.highlighted).length;
+    const openCluster = (points: TripPlace[]) => {
+      const baseLng = points[0].lng;
       const center: LL = [
-        points.reduce((s, p) => s + p.lat, 0) / points.length,
-        points.reduce((s, p) => s + p.lng, 0) / points.length,
+        points.reduce((sum, p) => sum + p.lat, 0) / points.length,
+        baseLng + points.reduce((sum, p) => {
+          let d = p.lng - baseLng;
+          while (d > 180) d -= 360;
+          while (d < -180) d += 360;
+          return sum + d;
+        }, 0) / points.length,
       ];
-      const position: LL = ll(points[0]);
-      const html = '<div class="lm-cluster' + (top ? " is-top" : "") + '">' + points.length + "</div>";
-      addMarker(position, html, points.length + " places", () => {
-        const spread = points.some((p) => distance(ll(p), center) > 0.08);
-        if (!spread || map.getZoom() >= 17) {
-          setGroup(points);
-          return;
-        }
-        autoViewRef.current = "manual";
-        if (mapEl.current) fitMapPoints(map, points.map(ll), mapEl.current, true, Math.min(17, Math.max(map.getZoom() + 2, 14)));
-      }, top ? 650 : 200, "cluster:" + points.map((p) => p.id).join(","));
+      const spread = points.some(p => distance(ll(p), center) > 0.08);
+      if (!spread || map.getZoom() >= 17) {
+        setGroup(points);
+        return;
+      }
+      autoViewRef.current = "manual";
+      if (mapEl.current) {
+        fitMapPoints(map, points.map(ll), mapEl.current, true,
+          Math.min(17, Math.max(map.getZoom() + 2, 14)), Math.min(17, map.getZoom() + 1));
+      }
+    };
+    for (const c of clusters) {
+      const points = c.indices.map((index: number) => clusterable[index]);
+      if (points.length === 1) {
+        drawPlace(points[0]);
+      } else {
+        const position = map.containerPointToLatLng([c.x, c.y]);
+        addMarker([position.lat, position.lng], clusterContent(points), points.length + " places",
+          () => openCluster(points), 100, "cluster:" + points.map((p: TripPlace) => p.id).join(","));
+      }
+      placeGroups.set(created[created.length - 1].marker, points);
     }
 
     let cityFlightPins = [...flightPins.values()];
@@ -951,10 +973,104 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     for (const old of previousMarkers.values()) layer.removeLayer(old.marker);
     markerCacheRef.current = nextMarkers;
     const host = map.getContainer() as HTMLElement & { _travisZoom?: number };
-    host._travisZoom = map.getZoom();
-    layoutMapMarkers(host, created);
-    applySelection(host, selectedRef.current);
+    const snapshots = new Map([...placeGroups].map(([marker, points]) => {
+      const entry = registeredMarkers.get(marker)!;
+      const el = marker.getElement() as HTMLElement | undefined;
+      return [marker, {
+        points, html: entry.html, click: entry.click,
+        title: el?.getAttribute("aria-label") || el?.title || "",
+      }] as const;
+    }));
+    const changed = new Set<LeafletNS>();
+    const layout = () => {
+      if (!host.isConnected || !host.clientWidth || !host.clientHeight) return;
+      for (const marker of changed) {
+        const original = snapshots.get(marker)!;
+        const entry = registeredMarkers.get(marker)!;
+        entry.html = original.html;
+        entry.click = original.click;
+        placeGroups.set(marker, original.points);
+        const el = marker.getElement() as HTMLElement | undefined;
+        if (el) {
+          el.innerHTML = original.html;
+          el.title = original.title;
+          el.setAttribute("aria-label", original.title);
+        }
+      }
+      changed.clear();
+      host._travisZoom = map.getZoom();
+      const unresolved = layoutMapMarkers(host, created, { strict: true }) || [];
+      const absorbed = new Set<LeafletNS>();
+      for (const item of unresolved) {
+        const source = placeGroups.get(item.marker);
+        if (!source) continue;
+        const pos = map.latLngToContainerPoint(item.marker.getLatLng());
+        let nearest: LeafletNS = null;
+        let best = Infinity;
+        for (const marker of placeGroups.keys()) {
+          const el = marker.getElement() as HTMLElement | undefined;
+          if (marker === item.marker || !el || el.hasAttribute("data-map-hidden")) continue;
+          const q = map.latLngToContainerPoint(marker.getLatLng());
+          const d = Math.hypot(pos.x - q.x, pos.y - q.y);
+          if (d < best) { nearest = marker; best = d; }
+        }
+        if (nearest) {
+          const combined = [...placeGroups.get(nearest)!, ...source];
+          placeGroups.set(nearest, combined);
+          const entry = registeredMarkers.get(nearest)!;
+          entry.html = clusterContent(combined);
+          entry.click = () => openCluster(combined);
+          const el = nearest.getElement() as HTMLElement;
+          el.innerHTML = entry.html;
+          el.title = combined.length + " places";
+          el.setAttribute("aria-label", el.title);
+          changed.add(nearest);
+          absorbed.add(item.marker);
+        }
+      }
+      if (absorbed.size) {
+        const remaining = created.filter(item => !absorbed.has(item.marker));
+        layoutMapMarkers(host, remaining, { strict: true });
+        for (const item of unresolved) {
+          const el = item.marker.getElement() as HTMLElement | undefined;
+          if (el && !absorbed.has(item.marker)) {
+            // The second layout pass retries these markers.
+            continue;
+          }
+          if (el) {
+            el.style.visibility = "hidden";
+            el.style.pointerEvents = "none";
+            el.setAttribute("data-map-hidden", "1");
+            el.setAttribute("aria-hidden", "true");
+            el.setAttribute("data-map-aria", "1");
+          }
+        }
+      }
+      applySelection(host, selectedRef.current);
+    };
+    layout();
+    layoutRef.current = layout;
+    return () => {
+      if (layoutRef.current === layout) layoutRef.current = () => {};
+    };
   }, [mapReady, resolved, layers, city, zoomVersion, layoutVersion, share, liveTrip, canShow, data.tripId]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!mapReady || !map) return;
+    let frame = 0;
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => layoutRef.current());
+    };
+    map.on("moveend", schedule);
+    map.on("travisresize", schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      map.off("moveend", schedule);
+      map.off("travisresize", schedule);
+    };
+  }, [mapReady]);
 
   useEffect(() => {
     selectedRef.current = place?.id ?? null;
@@ -1046,6 +1162,12 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
   }
 
   const navTrip = useEmbeddedMapTrip(embedded);
+  const [resolvedBackTrip, setResolvedBackTrip] = useState<string | null>(null);
+  useEffect(() => {
+    // Resolve the visible URL after hydration, including cleaned and embedded map URLs.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setResolvedBackTrip(currentMapTrip(navTrip));
+  }, [navTrip]);
 
   useEffect(() => {
     if ((window as Window & { navigation?: unknown }).navigation || window.parent !== window) return;
@@ -1056,7 +1178,10 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
       const entry = JSON.parse(raw) as { from?: string; to?: string; time?: number };
       if (
         typeof entry.from === "string" &&
-        entry.to === window.location.pathname + window.location.search &&
+        typeof entry.to === "string" &&
+        (entry.to === window.location.pathname + window.location.search ||
+          (tripForMapLocation(entry.to, window.location.origin) !== null &&
+            tripForMapLocation(entry.to, window.location.origin) === tripForMapLocation(window.location.href, window.location.origin))) &&
         typeof entry.time === "number" &&
         Date.now() - entry.time < 30000
       ) {
@@ -1080,32 +1205,43 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
           <div className="lm-map-controls">
             <a
               className="lm-round lm-back"
-              href={mapBackFallback(navTrip)}
+              href={mapBackFallback(resolvedBackTrip || navTrip)}
               target={embedded ? "_top" : undefined}
               aria-label="Leave map"
               title="Leave map"
               onClick={(e) => {
                 if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                 e.preventDefault();
-                if (embedded && window.parent !== window) {
+                const trip = currentMapTrip(navTrip);
+                const inFrame = window.parent !== window;
+                if (inFrame) {
                   try {
                     const host = window.parent.document.getElementById("homeMapOverlay");
                     if (host && host.contains(window.frameElement)) {
-                      if (!navTrip) {
-                        window.top!.location.assign("/app");
-                      } else {
-                        notifyHost("travis-map-close");
-                      }
+                      // Closing the overlay reveals the exact trip screen underneath.
+                      notifyHost("travis-map-close");
                       return;
                     }
                   } catch {
-                    /* Use the fallback. */
+                    /* Use the current trip's overview. */
                   }
+                  let destination = mapBackFallback(trip);
+                  try {
+                    const parent = window.parent.location.href;
+                    if (trip && tripForMapLocation(parent, window.location.origin) === trip &&
+                        !/(^|\/)map\/?$/.test(window.parent.location.pathname)) {
+                      destination = parent;
+                    }
+                  } catch {
+                    /* Cross-origin parent: use the trip overview. */
+                  }
+                  try { (window.top || window).location.assign(destination); }
+                  catch { window.location.assign(destination); }
+                  return;
                 }
-                const steps = embedded ? 0 : previousMapNavigation(navTrip);
-                if (steps) window.history.go(-steps);
-                else if (embedded) window.top!.location.assign(mapBackFallback(navTrip));
-                else window.location.assign(mapBackFallback(navTrip));
+                const target = previousMapTarget(trip);
+                if (target.steps) window.history.go(-target.steps);
+                else window.location.assign(target.url);
               }}
             >
               <span className="lm-icon" aria-hidden="true">

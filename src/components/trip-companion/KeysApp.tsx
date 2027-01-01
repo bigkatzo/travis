@@ -31,7 +31,6 @@ function KeyVisual({ card }: { card: KeyCard }) {
             <rect x="34" y="34" width="10" height="10" fill="currentColor" />
           </svg>
         </div>
-        <span className="tc-pnr">{card.code}</span>
       </div>
     );
   }
@@ -39,7 +38,7 @@ function KeyVisual({ card }: { card: KeyCard }) {
     return (
       <div className="tc-key-visual driver" aria-hidden="true">
         <strong>SHOW TO DRIVER</strong>
-        <span>{card.code}</span>
+        <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 11 2-5h10l2 5"/><path d="M4 11h16a1 1 0 0 1 1 1v5H3v-5a1 1 0 0 1 1-1Z"/><path d="M5 17v2m14-2v2M7 14h.01M17 14h.01"/></svg>
       </div>
     );
   }
@@ -47,13 +46,13 @@ function KeyVisual({ card }: { card: KeyCard }) {
     return (
       <div className="tc-key-visual event" aria-hidden="true">
         <span className="tc-pass">PASS</span>
-        <strong>{card.code}</strong>
+        <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v3a2 2 0 0 0 0 4v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a2 2 0 0 0 0-4Z"/><path d="M15 9v1m0 4v1"/></svg>
       </div>
     );
   }
   return (
     <div className="tc-key-visual pin" aria-hidden="true">
-      <span className="tc-pin-code">{card.code}</span>
+      <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-4 4 3 3m-6 0 2 2"/></svg>
     </div>
   );
 }
