@@ -8,4 +8,4 @@ export const chipActive =
   "border-transparent bg-[#19C76B] text-[#071A12] shadow-[0_2px_8px_rgba(25,199,107,0.28)]";
 
 export const confirmBtn =
-  "mt-3 flex h-11 w-full items-center justify-center rounded-full bg-[#19C76B] text-[14px] font-bold text-[#071A12] shadow-[0_6px_16px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] disabled:opacity-40";
+  "mt-3 flex h-11 w-full items-center justify-center rounded-full bg-[#19C76B] text-[14px] font-bold text-[#071A12] shadow-[0_6px_16px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] travis-disabled-control";

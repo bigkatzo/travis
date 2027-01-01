@@ -954,6 +954,45 @@ html[data-theme="dark"] {
   }
 }
 
+/* Trip creation form fields and neighborhood map fallback */
+@layer base {
+  .create-trip-flow {
+    color: var(--foreground);
+  }
+  .create-trip-flow :is(input, textarea, select) {
+    color: var(--foreground);
+  }
+  .create-trip-flow :is(input, textarea)::placeholder {
+    color: var(--muted-foreground);
+    opacity: 1;
+  }
+}
+
+.area-guide-map-fallback {
+  background:
+    radial-gradient(circle at 30% 40%, rgba(25, 199, 107, 0.22), transparent 42%),
+    radial-gradient(circle at 70% 55%, rgba(7, 59, 48, 0.18), transparent 46%),
+    linear-gradient(180deg, #e8f2ee, #f6f5ef);
+}
+
+html[data-theme="dark"] .area-guide-map-fallback {
+  background:
+    radial-gradient(circle at 30% 40%, rgba(25, 199, 107, 0.16), transparent 42%),
+    linear-gradient(180deg, var(--card), var(--background));
+}
+
+.create-trip-flow .ios-control::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+
+button.travis-disabled-control:disabled {
+  opacity: 1;
+  background-color: var(--muted);
+  color: var(--muted-foreground);
+  box-shadow: none;
+}
+
 /* Pull-to-refresh indicator (/app) */
 .travis-ptr {
   position: fixed;

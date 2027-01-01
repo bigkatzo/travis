@@ -5,6 +5,8 @@
   margin: 0 auto;
   padding: 8px 0 96px;
   text-align: left;
+  color: var(--foreground);
+  --surface-2: #f4f6f5;
 }
 .status {
   display: inline-flex;
@@ -158,6 +160,7 @@
   display: grid;
   place-items: center;
   background: #dfe7e3;
+  color: #0d2a1e;
   font-weight: 800;
   flex: 0 0 auto;
 }
@@ -256,4 +259,39 @@
   align-items: center;
   flex: 0 0 auto;
   cursor: pointer;
+}
+
+.screen input::placeholder,
+.screen textarea::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+
+:global(html[data-theme="dark"]) .screen {
+  --surface-2: var(--card);
+}
+
+:global(html[data-theme="dark"]) .face,
+:global(html[data-theme="dark"]) .inviteFace,
+:global(html[data-theme="dark"]) .smallBtn,
+:global(html[data-theme="dark"]) .iconBtn {
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+}
+
+:global(html[data-theme="dark"]) .cam {
+  border-color: var(--card);
+}
+
+:global(html[data-theme="dark"]) .role {
+  color: var(--travis-green);
+}
+
+:global(html[data-theme="dark"]) .primary:disabled {
+  background: color-mix(in srgb, var(--travis-green) 18%, var(--card));
+  color: var(--foreground);
+}
+
+:global(html[data-theme="dark"]) .note {
+  color: var(--destructive);
 }

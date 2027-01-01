@@ -71,6 +71,7 @@ import {
   getBodyScrollLockCount,
   installOverlayScrollLockObserver,
   isScrollLockRestoring,
+  positionLockedBodyOn,
 } from "/plan/scroll-lock.js";
 import { installPullToRefresh } from "/plan/pull-to-refresh.js";
 import {
@@ -115,6 +116,12 @@ import {
   syncViewHistory,
   workspacePathname,
 } from "/plan/nav-history.js";
+import { parseItemLink, parseItemValue, isItemParam, itemValue } from "/plan/item-links.js";
+
+const initialItemLink = (() => {
+  try { return parseItemLink(historyWindow().location.search) || parseItemLink(location.search); }
+  catch { return null; }
+})();
 
 /* ------------------------------------------------------------------
    Motion libraries (vendored in /vendor so the static deploy is self-contained)
@@ -3438,6 +3445,8 @@ function redirectLegacyPlanQueryToSharePath() {
       next.pathname = `/t/${code}/explore`;
       if (explore !== "flights") next.searchParams.set("sub", explore === "food" ? "activities" : explore);
     }
+    const linkedItem = parseItemLink(params);
+    if (linkedItem) next.searchParams.set("item", itemValue(linkedItem.kind, linkedItem.id));
     next.hash = location.hash;
     location.replace(next.pathname + next.search + next.hash);
   } catch {}
@@ -6358,7 +6367,7 @@ function homePicksHtml(picks) {
     const kicker = p.kind === "flight" ? "Flight" : p.kind === "stay" ? "Stay" : p.kind === "food" ? "Food" : "Activity";
     // First two picks sit near/above the fold on mobile — eager avoids lazy decode flashes while scrolling.
     const loading = i < 2 ? "eager" : "lazy";
-    return '<button type="button" class="home-pick" role="listitem" data-home-jump="' + esc(p.go) + '" aria-label="' + esc(kicker + ": " + p.title) + '">' +
+    return '<button type="button" class="home-pick" role="listitem" data-home-jump="' + esc(p.go) + '"' + (p.id && !p.empty ? ' data-home-item="' + esc(itemValue(p.kind, p.id)) + '"' : '') + ' aria-label="' + esc(kicker + ": " + p.title) + '">' +
       '<img class="home-pick-img" src="' + esc(homePickPhoto(p)) + '" alt="" loading="' + loading + '" decoding="async">' +
       '<span class="home-pick-scrim" aria-hidden="true"></span>' +
       '<span class="home-pick-body">' +
@@ -6374,7 +6383,7 @@ function homeNextHtml(events, actions, personal) {
   for (const e of (events || []).slice(0, 2)) {
     const d = new Date((e.date || "") + "T12:00:00");
     const pill = Number.isNaN(d.getTime()) ? "Soon" : (MONTH_SHORT[d.getMonth()] + " " + d.getDate());
-    rows.push('<button type="button" class="home-next-row" data-home-jump="plan">' +
+    rows.push('<button type="button" class="home-next-row" data-home-jump="plan" data-home-item="' + esc(itemValue("plan", e.id)) + '">' +
       '<span class="home-next-ico">' + esc(pill) + "</span>" +
       '<span class="home-next-title">' + esc(e.title) + "</span>" + HOME_CHEV +
     "</button>");
@@ -6448,6 +6457,13 @@ function wireHomeSummary(root) {
   root.querySelectorAll("[data-home-jump]").forEach(b => b.addEventListener("click", e => {
     e.preventDefault();
     e.stopPropagation();
+    if (b.dataset.homeItem) {
+      const linked = parseItemValue(b.dataset.homeItem);
+      if (linked) { void openItemLink(linked.id, linked.kind); return; }
+    }
+    if (b.classList.contains("home-next-row")) {
+      if (homeRowTarget(b)) return;
+    }
     const go = b.dataset.homeJump;
     if (go === "picker") showPicker();
     else if (go === "flights" || go === "stays" || go === "food" || go === "activities") setExploreTab(go);
@@ -6457,6 +6473,7 @@ function wireHomeSummary(root) {
   root.querySelectorAll("[data-home-todo]").forEach(b => b.addEventListener("click", () => {
     const first = homePersonalTodos()[0] || homePendingActions()[0];
     if (!first) { setNav("results"); return; }
+    if (openHomeAction(first)) return;
     const go = first.go;
     if (go === "picker") showPicker();
     else if (go === "flights" || go === "stays" || go === "food" || go === "activities") setExploreTab(go);
@@ -6561,8 +6578,8 @@ function buildHomeSummaryHtml() {
         '<span class="home-tile-label">To do</span>' +
         '<span class="home-tile-value">' + todoCount + "</span>" +
       "</button>" +
+      homeVotesHtml() +
     "</div>" +
-    homeVotesHtml() +
     homeRouteHtml() +
     homePeopleHtml() +
     homeCrewInviteHtml() +
@@ -7517,8 +7534,15 @@ function choicesCardModel(itemId, entry) {
       open = () => openActivitySheet(itemId);
     } else {
       // Never pull resolveItem.sub here — it embeds fmt() HTML that must not be escaped as text.
-      title = "Activity";
-      meta = String(itemId || "");
+      const pick = resolveExplorePick(itemId);
+      if (pick) {
+        title = pick.name || "Activity";
+        meta = [pickIsFood(pick) ? "Food" : "Activity", pick.area].filter(Boolean).join(" · ");
+        open = () => openExplorePickSheet(pick);
+      } else {
+        title = "Activity";
+        meta = String(itemId || "");
+      }
     }
   }
 
@@ -7598,11 +7622,7 @@ function wireChoicesPanel(body) {
   body.querySelectorAll("[data-ch-open]").forEach(btn => {
     btn.addEventListener("click", () => {
       const id = btn.getAttribute("data-ch-open");
-      const kind = choicesItemKind(id);
-      closeChoicesView();
-      if (kind === "flight") openFlightSheet(id);
-      else if (kind === "stay") openStaySheet(id);
-      else openActivitySheet(id);
+      void openItemLink(id);
     });
   });
 }
@@ -7819,6 +7839,11 @@ function closeChoicesView(opts = {}) {
   }
   noteOverlayClosed("choices");
   bd.classList.add("hidden");
+  if (bd.hasAttribute("data-deep-link")) {
+    bd.removeAttribute("data-deep-link");
+    bd.classList.remove("is-deep-link-target");
+    clearItemAddress();
+  }
   choicesOpenFor = null;
   choicesItemsCache = null;
 }
@@ -9286,7 +9311,7 @@ function renderDateProposals() {
   }
   const viewer = LIVE_EXPLORE?.viewer;
   box.innerHTML = proposals.map(p =>
-    '<div class="date-proposal"><div><strong>' + esc(shortDateRange(p.depart, p.return)) + '</strong>' +
+    '<div class="date-proposal" data-date-proposal="' + esc(p.id) + '"><div><strong>' + esc(shortDateRange(p.depart, p.return)) + '</strong>' +
     '<span>' + esc((p.proposedBy?.name ? p.proposedBy.name + " · " : "") + p.upvotes + "/" + p.totalMembers + " yes") + '</span></div>' +
     (viewer ? '<div class="date-proposal-actions">' +
       '<button type="button" class="date-chip" aria-pressed="' + (p.myVote === "yes") + '" data-date-vote="yes" data-proposal="' + esc(p.id) + '">Yes</button>' +
@@ -10217,6 +10242,8 @@ function resetSheetScroll() {
 function showSheet() {
   const bd = document.getElementById("sheetBackdrop");
   const sheet = document.getElementById("sheetContent");
+  sheet.removeAttribute("data-deep-link");
+  sheet.classList.remove("is-deep-link-target");
   const wasHidden = bd.classList.contains("hidden");
   bd.classList.remove("hidden");
   resetSheetScroll();
@@ -10260,6 +10287,9 @@ function closeSheet(opts = {}) {
   }
   noteOverlayClosed("sheet");
   const sheet = document.getElementById("sheetContent");
+  sheet.removeAttribute("data-deep-link");
+  sheet.classList.remove("is-deep-link-target");
+  clearItemAddress();
   const done = () => {
     resetSheetChrome();
     sheetClosing = false;
@@ -10928,7 +10958,7 @@ function renderFinalSchedule(r2Flight, r2Stay) {
     <div class="sched-days">
       ${schedDays.map(day => {
         const anchors = WEDDING_EVENTS.filter(e => e.date === day.date).map(e => `
-          <div class="sched-ev anchor">
+          <div class="sched-ev anchor" data-item-link="${esc(itemValue("plan", e.id))}" role="button" tabindex="0">
             <span class="t">${esc(e.end ? e.start + "–" + e.end : e.start)}</span>
             <span class="n">${esc(e.title)}${e.place ? " · " + esc(e.place) : ""}</span>
           </div>
@@ -10936,7 +10966,7 @@ function renderFinalSchedule(r2Flight, r2Stay) {
         const acts = day.slots.flatMap(sid => (actsBySlot.get(sid) || []).map(({ it, t }) => {
           const timesTxt = t.times.length ? t.times.map(x => x.time).join(" / ") : "Flexible";
           return `
-            <div class="sched-ev flex">
+            <div class="sched-ev flex" data-item-link="${esc(itemValue("activity", it.id))}" role="button" tabindex="0">
               <span class="t">${esc(timesTxt)}</span>
               <span class="n">${esc(it.name)} <span class="muted">(${t.yesPpl}/${groupSize()} yes)</span></span>
             </div>
@@ -10962,7 +10992,7 @@ function renderFinalSchedule(r2Flight, r2Stay) {
       </div>
       <div class="sched-cards">
         ${f ? `
-          <div class="sched-card">
+          <div class="sched-card" data-item-link="${esc(itemValue("flight", f.id))}" role="button" tabindex="0">
             <div class="sched-card-k">Locked flight · ${r2Flight.locked.ppl}/${groupSize()} agreed</div>
             <div class="sched-card-n">${esc(f.airline)} · ${esc(f.dates)}</div>
             <div class="sched-card-s">${f.stops === 0 ? "Nonstop" : "via " + esc(f.hub)} · ${customFlightLegs(f) ? customFlightLegs(f).map(l => `${esc(l.from)} ${esc(l.dep)} → ${esc(l.to)} ${esc(l.arr)}`).join(" / ") : `${esc(activeFlightRoute().origin)} ${esc(f.outDep)} → ${esc(activeFlightRoute().dest)} ${esc(f.outArr)} / ${esc(activeFlightRoute().dest)} ${esc(f.retDep)} → ${esc(activeFlightRoute().origin)} ${esc(f.retArr)}`}</div>
@@ -10970,7 +11000,7 @@ function renderFinalSchedule(r2Flight, r2Stay) {
           </div>
         ` : ""}
         ${st ? `
-          <div class="sched-card">
+          <div class="sched-card" data-item-link="${esc(itemValue("stay", st.id))}" role="button" tabindex="0">
             <div class="sched-card-k">Locked stay · ${r2Stay.locked.ppl}/${groupSize()} agreed</div>
             <div class="sched-card-n">${esc(st.name)}</div>
             <div class="sched-card-s">${live.enabled ? [liveStayCategoryLabel(st), st.area].filter(Boolean).map(esc).join(" · ") : esc(st.categoryLabel) + " · " + esc(st.area)} · ${stTot != null ? `<strong>${fmt(stTot / groupSize())} pp</strong> (${nights}n)` : GROUP_RATE}</div>
@@ -11293,6 +11323,8 @@ function getActivityFeedEntries() {
       at: n.at || null,
       serverId: n.id,
       serverUnread: Boolean(n.unread),
+      serverTarget: n.target || null,
+      bookingType: n.bookingType || null,
     });
   }
 
@@ -11392,10 +11424,14 @@ function renderActivityFeed() {
       ? Boolean(ev.serverUnread)
       : isFeedEntryUnread(ev, seen, readKeys);
     const entryKey = feedEntryKey(ev);
-    const clickable = Boolean(info.open) || info.kind === "flight" || info.kind === "activity" || info.kind === "stay";
+    const feedTarget = ev.action === "server"
+      ? (parseItemValue(ev.serverTarget) || legacyServerNotificationTarget(ev))
+      : (ev.itemId ? parseItemValue(String(ev.itemId)) : null);
+    const bookingList = ev.action === "server" && ev.kind === "booking_confirmed" && !feedTarget;
+    const clickable = Boolean(feedTarget) || bookingList;
     const time = feedRelTime(ev.at);
     return `
-      <div class="feed-row${clickable ? " clickable" : ""}${unread ? " is-unread" : ""}"${clickable ? ` data-feed-open="${esc(ev.itemId)}"` : ""} data-feed-key="${esc(entryKey)}"${unread ? ' data-unread="1"' : ""}>
+      <div class="feed-row${clickable ? " clickable" : ""}${unread ? " is-unread" : ""}"${clickable ? ` data-feed-open="${esc(feedTarget ? itemValue(feedTarget.kind, feedTarget.id) : "booking:" + (ev.bookingType || ""))}" role="button" tabindex="0"` : ""} data-feed-key="${esc(entryKey)}"${unread ? ' data-unread="1"' : ""}>
         ${av}
         <div class="feed-body">
           <div class="feed-line">${line}</div>
@@ -11412,6 +11448,9 @@ function renderActivityFeed() {
   el.innerHTML = `<div class="feed-list">${rows}</div>`;
 
   el.querySelectorAll("[data-feed-open]").forEach(node => {
+    node.addEventListener("keydown", e => {
+      if (e.target === node && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); node.click(); }
+    });
     node.addEventListener("click", () => {
       const key = node.dataset.feedKey || "";
       if (key) markFeedEntryReadByKey(key);
@@ -11419,8 +11458,18 @@ function renderActivityFeed() {
       node.classList.remove("is-unread");
       node.removeAttribute("data-unread");
       node.querySelector(".feed-dot")?.remove();
-      closeNotiPanel();
-      openOption(node.dataset.feedOpen);
+      const value = node.dataset.feedOpen || "";
+      if (value.startsWith("booking:")) {
+        void dlCloseOverlays().then(() => {
+          const type = value.slice(8);
+          if (type === "flight" || type === "stay") dlGo(type, "push");
+          else if (type === "experience") dlGo("activity", "push");
+          else setNav("home");
+        });
+        return;
+      }
+      const linked = parseItemValue(value);
+      if (linked) void openItemLink(linked.id, linked.kind);
     });
   });
   updateBellBadge();
@@ -11626,8 +11675,8 @@ function renderResults() {
     }
 
     listEl.querySelectorAll("[data-ropen]").forEach(el => {
-      el.addEventListener("click", () => openOption(el.dataset.ropen));
-      el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openOption(el.dataset.ropen); } });
+      el.addEventListener("click", () => openItemLink(el.dataset.ropen));
+      el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openItemLink(el.dataset.ropen); } });
     });
     wireVotes(listEl, "data-rvote");
 
@@ -12847,30 +12896,26 @@ function renderTravisMsgs({ forceScroll = false } = {}) {
     return `<div class="travis-msg bot${hasPrev ? " has-prev" : ""}">${m.html}</div>`;
   }).join("");
   el.querySelectorAll("[data-jump-flight]").forEach(b => b.addEventListener("click", () => {
-    jumpFromTravisChat("flights", `[data-open-flight="${CSS.escape(b.dataset.jumpFlight)}"]`);
+    void openItemLink(b.dataset.jumpFlight, "flight");
   }));
   el.querySelectorAll("[data-jump-stay]").forEach(b => b.addEventListener("click", () => {
-    jumpFromTravisChat("stays", `[data-open-stay="${CSS.escape(b.dataset.jumpStay)}"]`);
+    void openItemLink(b.dataset.jumpStay, "stay");
   }));
   el.querySelectorAll("[data-jump-food]").forEach(b => b.addEventListener("click", () => {
-    const pick = resolveExplorePick(b.dataset.jumpFood);
-    closeTravisAssistant();
-    if (pick) openExplorePickSheet(pick);
-    else jumpFromTravisChat("food", `[data-pick-id="${CSS.escape(b.dataset.jumpFood)}"]`);
+    void openItemLink(b.dataset.jumpFood, "food");
   }));
   el.querySelectorAll("[data-jump-activity]").forEach(b => b.addEventListener("click", () => {
-    const pick = resolveExplorePick(b.dataset.jumpActivity);
-    closeTravisAssistant();
-    if (pick) openExplorePickSheet(pick);
-    else jumpFromTravisChat("activities", `[data-pick-id="${CSS.escape(b.dataset.jumpActivity)}"]`);
+    void openItemLink(b.dataset.jumpActivity, "activity");
   }));
   el.querySelectorAll("[data-jump-votes]").forEach(b => b.addEventListener("click", () => {
-    closeTravisAssistant();
-    setNav("results");
+    void dlCloseOverlays().then(() => setNav("results"));
   }));
   el.querySelectorAll("[data-jump-calendar]").forEach(b => b.addEventListener("click", () => {
-    closeTravisAssistant();
-    openCalDay(b.dataset.jumpCalendar || null);
+    if (b.dataset.jumpCalendar && b.dataset.jumpPlan) {
+      void openItemLink(b.dataset.jumpPlan, "plan");
+      return;
+    }
+    void dlCloseOverlays().then(() => openCalDay(b.dataset.jumpCalendar || null));
   }));
   el.querySelectorAll("[data-chip]").forEach(b => b.addEventListener("click", () => sendTravisMessage(b.dataset.chip)));
   if (shouldStick) scrollTravisMsgs({ force: true });
@@ -12994,7 +13039,7 @@ function replyWedding() {
   if (!events.length) return liveAnchors ? "No fixed events yet. The schedule is in Plan → Calendar." : "Wedding schedule is in Plan → Calendar.";
   return (liveAnchors ? "Trip anchors:" : "Wedding anchors:") + events.map(ev => {
     const when = [ev.date, ev.start].filter(Boolean).join(" · ");
-    return `<div class="opt"><div class="opt-title">${esc(ev.title || "Event")}</div><div class="opt-sub">${esc(when)}${ev.place ? " · " + esc(ev.place) : ""}${ev.note ? " · " + esc(ev.note) : ""}</div></div>`;
+    return `<div class="opt" data-item-link="${esc(itemValue("plan", ev.id))}" role="button" tabindex="0"><div class="opt-title">${esc(ev.title || "Event")}</div><div class="opt-sub">${esc(when)}${ev.place ? " · " + esc(ev.place) : ""}${ev.note ? " · " + esc(ev.note) : ""}</div></div>`;
   }).join("");
 }
 function replyAdaptiveCalendar(text) {
@@ -16574,3 +16619,535 @@ function flightEngineLinks(f) {
   setChromeHidden(false);
 })();
 
+
+/* ================= Item deep links ================= */
+let dlInitialWaiting = false;
+let dlSeq = 0;
+let dlPending = false;
+let dlInternalHistory = false;
+let dlHighlight = null;
+let dlHighlightTimer = null;
+const dlDelay = ms => new Promise(resolve => setTimeout(resolve, ms));
+const dlShown = id => {
+  const el = document.getElementById(id);
+  return !!el && !el.classList.contains("hidden");
+};
+
+function dlAliases(id) {
+  const ids = [String(id)];
+  const add = v => {
+    if (v != null && v !== "" && !ids.includes(String(v))) ids.push(String(v));
+  };
+  if (live.enabled) {
+    add(live.idMap?.toUi?.get(String(id)));
+    const row = (LIVE_EXPLORE?.exploreItems || []).find(x => String(x.id) === String(id));
+    if (row) {
+      for (const x of [...FLIGHTS, ...STAYS]) if (String(x?.exploreItemId || "") === String(id)) add(x.id);
+      const m = row.metadata || {};
+      if (m.locked || m.kind === "anchor" || m.kind === "wish") {
+        const ui = m.ui || m.itinerary || {};
+        add(ui.id || row.externalId || row.id);
+      }
+    }
+  }
+  return ids;
+}
+
+function dlResolve(link) {
+  if (!link || link.id == null || link.id === "") return null;
+  if (isBootingLiveTrip() && !live.enabled) return null;
+  const ids = dlAliases(link.id);
+  const find = list => (list || []).find(x => x && ids.includes(String(x.id))) || null;
+  const want = link.kind || null;
+  const allows = (...kinds) => !want || kinds.includes(want);
+
+  if (allows("date") && live.enabled) {
+    const p = !liveDatesLocked() ? find(LIVE_EXPLORE?.dateView?.proposals) : null;
+    if (p) return { kind: "date", id: String(p.id), data: p, open: null };
+    if (want) return null;
+  }
+  if (allows("flight")) {
+    const f = find(FLIGHTS);
+    if (f) return { kind: "flight", id: String(f.id), data: f, open: () => openFlightSheet(f.id) };
+  }
+  if (allows("stay")) {
+    const s = find(STAYS);
+    if (s) return { kind: "stay", id: String(s.id), data: s, open: () => openStaySheet(s.id) };
+  }
+  if (allows("activity", "food")) {
+    for (const id of ids) {
+      const pick = resolveExplorePick(id) || [...allFoodItems(), ...allExploreActivities()].find(x => String(x.id) === id);
+      if (pick) return {
+        kind: pickIsFood(pick) ? "food" : "activity",
+        id: String(pick.id), data: pick, open: () => openExplorePickSheet(pick),
+      };
+      const slot = findActivity(id);
+      if (slot) return { kind: "activity", id: String(slot.item.id), data: slot.item, planFallback: slot.slot.date || null, open: () => openActivitySheet(slot.item.id) };
+    }
+  }
+  if (allows("expense")) {
+    const e = find(tabExpenses);
+    if (e) {
+      const row = normalizeTabExpense(e);
+      return { kind: "expense", id: String(row.id), data: e, open: () => openTabExpenseDetail(e.id) };
+    }
+  }
+  if (allows("plan", "activity", "food", "flight", "stay")) {
+    let entry = null;
+    for (const id of ids) {
+      entry = findEntryById(state.calEntries, id, calendarSystemEntries());
+      if (entry) break;
+    }
+    if (!entry && want === "plan") {
+      for (const id of ids) {
+        entry = findEntryBySource(state.calEntries, id, calendarSystemEntries());
+        if (entry) break;
+      }
+    }
+    if (entry && entry.date) {
+      const found = entry;
+      return { kind: "plan", id: String(found.id), data: found, open: () => openCalEntrySheet(found.id) };
+    }
+  }
+  if (want === "member") {
+    const p = PROFILES.find(x => String(x.id) === String(link.id));
+    if (p) return { kind: "member", id: String(p.id), data: p, open: () => openChoicesView(p.id) };
+  }
+  return null;
+}
+
+async function dlRefresh(link) {
+  try {
+    if (!live.enabled && isBootingLiveTrip()) {
+      await hydrateLiveExplore();
+      if (live.enabled) {
+        startLiveTrip();
+        await refreshLiveTrip();
+      }
+      return;
+    }
+    if (!live.enabled) return;
+    if (link.kind === "expense") {
+      const ledger = await liveGet("ledger");
+      applyLiveLedger(ledger);
+      return;
+    }
+    const slug = live.slug;
+    const res = await fetch("/api/trips/" + encodeURIComponent(slug), { cache: "no-store", signal: tripFetchSignal(10000) });
+    const j = res.ok ? await res.json().catch(() => null) : null;
+    if (j?.ok && !j.demo && j.trip && slug === live.slug) {
+      if ((j.trip.id && live.tripId && j.trip.id !== live.tripId)) return;
+      LIVE_EXPLORE = j;
+      FLIGHTS = Array.isArray(j.flights) ? j.flights : [];
+      STAYS = (Array.isArray(j.stays) ? j.stays : []).filter(Boolean).map(st => ({ ...st, categoryLabel: liveStayCategoryLabel(st) }));
+      STAYS = STAYS.concat((state.guideImports && state.guideImports.stays) || []);
+      live.idMap = buildExploreIdMap(j);
+      applyLiveCatalog(j);
+    }
+    if (!link.kind) applyLiveLedger(await liveGet("ledger"));
+  } catch {
+    /* The caller falls back to the list if the item still cannot be found. */
+  }
+}
+
+function dlOpenOverlay() {
+  if (travisOpen) return "travis";
+  if (dlShown("notiPanel")) return "noti";
+  if (dlShown("choicesBackdrop")) return "choices";
+  if (dlShown("sheetBackdrop")) return "sheet";
+  return null;
+}
+
+async function dlCloseOverlays() {
+  const win = historyWindow();
+  dlInternalHistory = true;
+  try {
+    for (let i = 0; i < 6; i++) {
+      for (let n = 0; sheetClosing && n < 20; n++) await dlDelay(50);
+      const top = win.history.state?.travis?.overlay;
+      const visible = {
+        travis: travisOpen,
+        noti: dlShown("notiPanel"),
+        choices: dlShown("choicesBackdrop"),
+        sheet: dlShown("sheetBackdrop"),
+      };
+      const id = top && visible[top] ? top : dlOpenOverlay();
+      if (!id) return;
+      let popped = false;
+      const onPop = () => { popped = true; };
+      win.addEventListener("popstate", onPop);
+      try {
+        const viaHistory = dismissOverlayViaHistory(id);
+        if (viaHistory) {
+          for (let n = 0; !popped && n < 20; n++) await dlDelay(25);
+        }
+        await dlDelay(0);
+        // If history could not close it, close the visible panel directly.
+        const still = {
+          travis: travisOpen,
+          noti: dlShown("notiPanel"),
+          choices: dlShown("choicesBackdrop"),
+          sheet: dlShown("sheetBackdrop") && !sheetClosing,
+        };
+        if (still[id]) {
+          if (id === "travis") closeTravisAssistant({ fromPopstate: true });
+          else if (id === "noti") closeNotiPanel({ fromPopstate: true });
+          else if (id === "choices") closeChoicesView({ fromPopstate: true });
+          else closeSheet({ fromPopstate: true });
+        }
+      } finally {
+        win.removeEventListener("popstate", onPop);
+      }
+    }
+  } finally {
+    for (let n = 0; sheetClosing && n < 20; n++) await dlDelay(50);
+    dlInternalHistory = false;
+  }
+}
+
+function dlGo(kind, mode) {
+  if (kind === "flight" || kind === "stay" || kind === "activity" || kind === "food") {
+    const tab = kind === "flight" ? "flights" : kind === "stay" ? "stays" : "activities";
+    if (state.nav === "explore" && state.exploreTab === tab) {
+      if (mode === "replace") pushTripViewHistory("replace");
+      return;
+    }
+    setExploreTab(tab, { scroll: false, historyMode: mode });
+    return;
+  }
+  const nav = kind === "expense" ? "tab" : kind === "plan" ? "plan" : kind === "member" ? state.nav : "results";
+  if (state.nav !== nav) setNav(nav, 0, { historyMode: mode });
+  else if (mode === "replace") pushTripViewHistory("replace");
+  if (nav === "plan") setPlanTab("calendar");
+}
+
+function dlElement(rootId, attrs, ids) {
+  const root = document.getElementById(rootId);
+  if (!root) return null;
+  const nodes = root.querySelectorAll(attrs.map(a => "[" + a + "]").join(","));
+  for (const el of nodes) {
+    if (!el.getClientRects().length) continue;
+    if (attrs.some(a => el.hasAttribute(a) && ids.includes(el.getAttribute(a)))) return el;
+  }
+  return null;
+}
+
+function dlTargetElement(item) {
+  const ids = [String(item.id)];
+  switch (item.kind) {
+    case "flight": return dlElement("explore-flights", ["data-open-flight"], ids);
+    case "stay": return dlElement("staysGrid", ["data-open-stay"], ids);
+    case "food":
+    case "activity": return dlElement("explore-activities", ["data-pick-id"], ids) || dlElement("rankList", ["data-ropen"], ids);
+    case "expense": return dlElement("view-tab", ["data-expense-id"], ids);
+    case "date": return dlElement("dateProposals", ["data-date-proposal"], ids);
+    case "plan": return dlElement("plan-calendar", ["data-cal-entry"], ids);
+    default: return null;
+  }
+}
+
+function dlReveal(item) {
+  let el = dlTargetElement(item);
+  if (el && item.kind !== "plan") return el;
+  if (item.kind === "flight") {
+    state.fltStops = "all";
+    state.fltVotedOnly = false;
+    state.fltHub = null;
+    if (!filterFlightsByDates([{ f: item.data }]).list.length && !isMadridWeddingDemo()) {
+      state.dates = "all";
+      renderDateStrip();
+    }
+    renderFlights();
+    // Wedding dates stay fixed; still show the specifically linked flight.
+    if (!dlTargetElement(item) && isMadridWeddingDemo()) {
+      const wrap = document.getElementById("flightsList");
+      if (wrap) {
+        wrap.insertAdjacentHTML("afterbegin", flightCardHtml({ f: item.data, t: getTally(item.data.id) }));
+        finishFlightsRender(wrap);
+      }
+    }
+  } else if (item.kind === "stay") {
+    if (item.data.cityStop) stayCityIdx = item.data.cityStop.index;
+    state.stayCat = "all";
+    state.stayVotedOnly = false;
+    state.areas = [];
+    state.mapArea = false;
+    if (state.staysView === "map") setStaysView("list");
+    renderStays();
+  } else if (item.kind === "food" || item.kind === "activity") {
+    const pick = resolveExplorePick(item.id);
+    if (pick) {
+      actCityIdx = pick.cityStop ? pick.cityStop.index : -1;
+      state.foodFilter = "all";
+      state.actVotedOnly = false;
+      state.actMostVoted = false;
+      const section = pickIsFood(pick) ? "food" : activitySectionOf(pick);
+      if (live.enabled && !liveActivitySectionsForLink(section)) state.actSection = "all";
+      else state.actSection = ACTIVITY_SECTIONS.includes(section) ? section : "all";
+      renderExploreActivities();
+    }
+    if (!dlTargetElement(item)) {
+      const scheduled = findEntryBySource(state.calEntries, item.id, calendarSystemEntries());
+      const date = scheduled?.date || item.planFallback;
+      if (date) {
+        openCalDay(date);
+        return scheduled ? dlElement("plan-calendar", ["data-cal-entry"], [String(scheduled.id)]) : document.getElementById("plan-calendar");
+      }
+    }
+  }
+  syncFilterControls();
+  return dlTargetElement(item);
+}
+
+function liveActivitySectionsForLink(section) {
+  if (section === "food") return liveSectionItems("food").length > 0;
+  return LIVE_ACTIVITY_SECTIONS[section] ? liveSectionItems(section).length > 0 : section === "all";
+}
+
+function dlPaintHighlight(item, scroll = false) {
+  const el = dlTargetElement(item) || (dlHighlight && dlHighlight.fallback);
+  if (el && el.isConnected) {
+    if (scroll && !positionLockedBodyOn(el)) el.scrollIntoView({ block: "center", inline: "center", behavior: "auto" });
+    el.classList.add("is-chat-target");
+  }
+}
+
+function dlHighlightItem(item, fallback) {
+  if (dlHighlightTimer) clearInterval(dlHighlightTimer);
+  document.querySelectorAll(".is-chat-target").forEach(el => el.classList.remove("is-chat-target"));
+  document.querySelectorAll("[data-deep-link]").forEach(el => el.removeAttribute("data-deep-link"));
+  dlHighlight = { item, fallback };
+  dlPaintHighlight(item, true);
+  if (item.open) {
+    const sheet = document.getElementById(item.kind === "member" ? "choicesBackdrop" : "sheetContent");
+    if (sheet) {
+      sheet.setAttribute("data-deep-link", itemValue(item.kind, item.id));
+      sheet.classList.add("is-deep-link-target");
+    }
+  }
+  const started = Date.now();
+  dlHighlightTimer = setInterval(() => {
+    if (Date.now() - started >= 2600 || workspaceLeft) {
+      clearInterval(dlHighlightTimer);
+      dlHighlightTimer = null;
+      document.querySelectorAll(".is-chat-target").forEach(el => {
+        if (el.getClientRects) el.classList.remove("is-chat-target");
+      });
+      document.querySelectorAll(".is-deep-link-target").forEach(el => el.classList.remove("is-deep-link-target"));
+      dlHighlight = null;
+      return;
+    }
+    dlPaintHighlight(item, false);
+  }, 200);
+}
+
+function replaceItemAddress(win, u) {
+  // Let the parent Next.js router record the new address. Passing its internal
+  // history state back would let a later router update restore the old URL.
+  const current = win.history.state;
+  const next = current && (current.__NA || current._N)
+    ? (current.travis ? { travis: current.travis } : {})
+    : current;
+  win.history.replaceState(next, "", u.pathname + u.search + u.hash);
+}
+
+function dlWriteUrl(item) {
+  try {
+    const win = historyWindow();
+    const u = new URL(win.location.href);
+    for (const key of [...u.searchParams.keys()]) if (isItemParam(key)) u.searchParams.delete(key);
+    u.searchParams.set("item", itemValue(item.kind, item.id));
+    replaceItemAddress(win, u);
+  } catch { /* Keep the item open even if the address cannot be updated. */ }
+}
+
+async function openItemLink(id, kind = null, { initial = false } = {}) {
+  if (id == null || id === "") return;
+  const link = { id: String(id), kind: kind || null };
+  const seq = ++dlSeq;
+  dlPending = true;
+  const current = () => seq === dlSeq && !workspaceLeft;
+  try {
+    if (initial) {
+      dlInitialWaiting = true;
+      await liveHydration.catch(() => null);
+      while (current()) {
+        if (!dlShown("splash") && !dlShown("pickerOverlay") && window.__travisBooted) break;
+        await dlDelay(100);
+      }
+      // The profile picker can close through an asynchronous history step.
+      await dlDelay(50);
+      dlInitialWaiting = false;
+    } else if (!dlResolve(link) && isBootingLiveTrip()) {
+      await liveHydration.catch(() => null);
+    }
+    if (!current()) return;
+
+    let item = dlResolve(link);
+    if (!item) {
+      await Promise.race([dlRefresh(link), dlDelay(12000)]);
+      if (!current()) return;
+      item = dlResolve(link);
+    }
+    if (!item && (link.kind === "flight" || !link.kind) && live.enabled && flightRecoveryBusy) {
+      for (let n = 0; n < 100 && current() && !item; n++) {
+        await dlDelay(100);
+        item = dlResolve(link);
+        if (!flightRecoveryBusy) break;
+      }
+      item = item || dlResolve(link);
+    }
+    if (!current()) return;
+
+    await dlCloseOverlays();
+    if (!current()) return;
+    const mode = initial ? "replace" : "push";
+    if (!item) {
+      dlGo(link.kind, mode);
+      if (initial) {
+        const win = historyWindow();
+        const u = new URL(win.location.href);
+        for (const key of [...u.searchParams.keys()]) if (isItemParam(key)) u.searchParams.delete(key);
+        replaceItemAddress(win, u);
+      }
+      showToast(isBootingLiveTrip() && !live.enabled
+        ? "Couldn't load this item. Try again."
+        : "This item is no longer available.");
+      return;
+    }
+
+    if (item.kind === "plan") {
+      if (state.nav !== "plan") setNav("plan", 0, { historyMode: mode });
+      else if (initial) pushTripViewHistory("replace");
+      openCalDay(item.data.date);
+    } else {
+      if (item.kind === "stay" && item.data.cityStop) stayCityIdx = item.data.cityStop.index;
+      dlGo(item.kind, mode);
+    }
+    if (item.kind === "date") renderResults();
+    if (item.kind === "expense") renderTab();
+
+    let target = dlReveal(item);
+    if (!target && item.kind === "plan") {
+      state.calExpandEarly = true;
+      state.calExpandLate = true;
+      renderCalendar();
+      target = dlTargetElement(item);
+    }
+    // Scroll the list before the detail sheet locks background scrolling.
+    dlHighlightItem(item, target);
+    if (item.open) {
+      item.open();
+      const sheet = document.getElementById(item.kind === "member" ? "choicesBackdrop" : "sheetContent");
+      if (sheet) {
+        sheet.setAttribute("data-deep-link", itemValue(item.kind, item.id));
+        sheet.classList.add("is-deep-link-target");
+      }
+    }
+    const opened = item.kind === "member"
+      ? dlShown("choicesBackdrop")
+      : item.open ? dlShown("sheetBackdrop") && !sheetClosing : true;
+    if (opened) dlWriteUrl(item);
+    // Navigation animations can reset page scrolling on the next frame.
+    setTimeout(() => {
+      if (seq !== dlSeq || workspaceLeft) return;
+      dlPaintHighlight(item, true);
+    }, 350);
+  } catch (err) {
+    console.warn("[travis] item link", err);
+    if (current()) showToast("Couldn't open this item. Try again.");
+  } finally {
+    if (seq === dlSeq) {
+      dlPending = false;
+      dlInitialWaiting = false;
+    }
+  }
+}
+
+document.addEventListener("click", e => {
+  if (!dlPending || !e.isTrusted) return;
+  const target = e.target instanceof Element ? e.target : null;
+  if (target?.closest("[data-nav], #exploreTabs [data-explore], [data-home-go]")) {
+    dlSeq++;
+    dlPending = false;
+  }
+}, true);
+onHistoryChange(() => {
+  if (dlPending && !dlInternalHistory && !dlShown("pickerOverlay")) {
+    // Closing the profile picker is not a reason to abandon an initial link.
+    if (!dlInitialWaiting) {
+      dlSeq++;
+      dlPending = false;
+    }
+  }
+});
+
+function clearItemAddress() {
+  try {
+    const win = historyWindow();
+    const u = new URL(win.location.href);
+    let changed = false;
+    for (const key of [...u.searchParams.keys()]) {
+      if (isItemParam(key)) { u.searchParams.delete(key); changed = true; }
+    }
+    if (changed) replaceItemAddress(win, u);
+  } catch { /* ignore */ }
+}
+
+function legacyServerNotificationTarget(ev) {
+  const id = String(ev.serverId || "");
+  if (id.startsWith("member:")) return { kind: "member", id: id.slice(7) };
+  if (id.startsWith("tab:")) return { kind: "expense", id: id.slice(4) };
+  return null;
+}
+
+function openHomeAction(action) {
+  if (!action) return false;
+  if (action.id === "tab-settle") {
+    setNav("tab");
+    requestAnimationFrame(() => {
+      const el = document.querySelector("#tabSummary .tab-settle") || document.getElementById("tabSummary");
+      if (!el) return;
+      el.scrollIntoView({ block: "center", behavior: "auto" });
+      el.classList.add("is-chat-target");
+      setTimeout(() => el.classList.remove("is-chat-target"), 2600);
+    });
+    return true;
+  }
+  if (String(action.id || "").startsWith("event-")) {
+    void openItemLink(String(action.id).slice(6), "plan");
+    return true;
+  }
+  return false;
+}
+
+function homeRowTarget(button) {
+  const b = button;
+  const todos = [...b.parentElement.querySelectorAll(".home-next-row")].filter(row => row.querySelector(".home-next-ico.act"));
+  const index = todos.indexOf(b);
+  if (index < 0) return false;
+  const actions = [...homePersonalTodos(), ...homePendingActions().filter(a => !String(a.id || "").startsWith("event-"))].slice(0, 2);
+  return openHomeAction(actions[index]);
+}
+
+document.addEventListener("click", e => {
+  const target = e.target instanceof Element ? e.target : null;
+  const hit = target?.closest("[data-item-link]");
+  if (!hit) return;
+  const control = target.closest("a, button");
+  if (control && control !== hit) return;
+  const linked = parseItemValue(hit.getAttribute("data-item-link"));
+  if (!linked) return;
+  e.preventDefault();
+  e.stopPropagation();
+  void openItemLink(linked.id, linked.kind);
+});
+document.addEventListener("keydown", e => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const hit = e.target instanceof Element && e.target.matches("[data-item-link]") ? e.target : null;
+  if (!hit) return;
+  e.preventDefault();
+  hit.click();
+});
+
+if (initialItemLink) void openItemLink(initialItemLink.id, initialItemLink.kind, { initial: true });

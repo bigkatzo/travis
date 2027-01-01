@@ -134,7 +134,7 @@ export function TripBriefApprovalCard({
           type="button"
           disabled={approving}
           onClick={onApprove}
-          className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] disabled:opacity-45"
+          className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#19C76B] text-[15px] font-bold text-[#071A12] shadow-[0_8px_20px_rgba(25,199,107,0.28)] transition hover:brightness-105 active:scale-[0.985] travis-disabled-control"
         >
           {approving ? "Searching…" : "Approve & Search"}
         </button>
@@ -142,7 +142,7 @@ export function TripBriefApprovalCard({
           type="button"
           disabled={approving}
           onClick={onKeepTweaking}
-          className="flex h-11 w-full items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[14px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))] disabled:opacity-45"
+          className="flex h-11 w-full items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[14px] font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))] travis-disabled-control"
         >
           Keep tweaking
         </button>

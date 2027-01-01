@@ -50,7 +50,7 @@ function AreaPhoto({
       ) : (
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(246,245,239,0.35),transparent_55%)]" />
       )}
-      <div className="absolute inset-0 bg-gradient-to-t from-[#073B30]/75 via-[#073B30]/15 to-transparent" />
+      <div className="absolute inset-0 bg-[linear-gradient(to_top,rgba(7,59,48,0.9)_0%,rgba(7,59,48,0.82)_35%,rgba(7,59,48,0.45)_55%,transparent_75%)]" />
     </div>
   );
 }
@@ -91,22 +91,18 @@ export function AreaGuideCard({
           <div className="relative flex h-full w-full items-center justify-center">
             <div
               aria-hidden
-              className="absolute inset-0 opacity-80"
-              style={{
-                background:
-                  "radial-gradient(circle at 30% 40%, rgba(25,199,107,0.22), transparent 42%), radial-gradient(circle at 70% 55%, rgba(7,59,48,0.18), transparent 46%), linear-gradient(180deg, #E8F2EE, #F6F5EF)",
-              }}
+              className="area-guide-map-fallback absolute inset-0 opacity-80"
             />
             <div className="relative grid w-[86%] grid-cols-2 gap-2 sm:grid-cols-4">
               {pins.map((area, i) => (
                 <div
                   key={area.name}
-                  className="rounded-xl border border-[#073B30]/12 bg-white/80 px-2 py-2 text-center backdrop-blur dark:border-white/10 dark:bg-black/30"
+                  className="rounded-xl border border-[#073B30]/12 bg-white/80 px-2 py-2 text-center backdrop-blur dark:border-white/10 dark:bg-[var(--card)]"
                 >
                   <p className="text-[11px] font-bold tracking-wide text-[#073B30] dark:text-[#F6F5EF]">
                     {i + 1}. {area.name}
                   </p>
-                  <p className="mt-0.5 text-[10px] font-medium text-[#073B30]/65 dark:text-[#F6F5EF]/65">
+                  <p className="mt-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
                     {area.lat.toFixed(2)}, {area.lng.toFixed(2)}
                   </p>
                 </div>
@@ -136,7 +132,7 @@ export function AreaGuideCard({
               type="button"
               disabled={disabled}
               onClick={() => onSelectArea(area.name)}
-              className="relative w-[78%] shrink-0 overflow-hidden rounded-[18px] text-left transition hover:brightness-[1.02] active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-60 sm:w-full"
+              className="relative w-[78%] shrink-0 overflow-hidden rounded-[18px] text-left transition hover:brightness-[1.02] active:scale-[0.985] disabled:cursor-not-allowed sm:w-full"
             >
               <AreaPhoto
                 name={area.name}
@@ -151,7 +147,7 @@ export function AreaGuideCard({
                   {area.vibe}
                 </p>
                 {area.stayStyle ? (
-                  <p className="mt-0.5 text-[11px] font-medium leading-snug text-white/75">
+                  <p className="mt-0.5 text-[11px] font-medium leading-snug text-white/90">
                     {area.stayStyle}
                   </p>
                 ) : null}
@@ -164,7 +160,7 @@ export function AreaGuideCard({
           type="button"
           disabled={disabled}
           onClick={onTakeTheLead}
-          className="sticky bottom-0 flex h-12 w-full items-center justify-center rounded-full bg-[#073B30] text-[15px] font-bold text-[#F6F5EF] transition hover:brightness-110 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#19C76B] dark:text-[#071A12]"
+          className="sticky bottom-0 flex h-12 w-full items-center justify-center rounded-full bg-[#073B30] text-[15px] font-bold text-[#F6F5EF] transition hover:brightness-110 active:scale-[0.985] disabled:cursor-not-allowed travis-disabled-control dark:bg-[#19C76B] dark:text-[#071A12]"
         >
           You take the lead
         </button>

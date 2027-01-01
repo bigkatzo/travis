@@ -48,7 +48,7 @@ export function GroupMakeupWidget({
           <button
             type="button"
             aria-label="Fewer people"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--muted)] text-[15px] font-bold transition active:scale-95 disabled:opacity-40"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--muted)] text-[15px] font-bold transition active:scale-95 travis-disabled-control"
             disabled={count <= 1}
             onClick={() => setCount((n) => Math.max(1, n - 1))}
           >
@@ -60,7 +60,7 @@ export function GroupMakeupWidget({
           <button
             type="button"
             aria-label="More people"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--muted)] text-[15px] font-bold transition active:scale-95 disabled:opacity-40"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--muted)] text-[15px] font-bold transition active:scale-95 travis-disabled-control"
             disabled={count >= 24}
             onClick={() => setCount((n) => Math.min(24, n + 1))}
           >

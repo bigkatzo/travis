@@ -8,6 +8,7 @@ import { schema } from "@/db";
 import { renderBookingConfirmationEmail } from "@/lib/email/templates";
 import { TRAVIS_SITE_URL } from "@/lib/email/brand";
 import { sendTravisEmail } from "@/lib/mail";
+import { itemForBooking, itemLinkPath, parseItemValue } from "../../../public/plan/item-links.js";
 
 type Booking = typeof schema.bookings.$inferSelect;
 type SendResult = { sent: boolean; reason?: string };
@@ -88,6 +89,8 @@ export async function sendBookingConfirmationForBooking(db: TravisDb, booking: B
       : formatDate(trip.startDate)
     : formatDate(new Date(booking.createdAt ?? Date.now()));
 
+  const bookedItem = parseItemValue(itemForBooking(booking));
+  const tripBase = `/t/${encodeURIComponent(trip.slug)}`;
   const content = renderBookingConfirmationEmail({
     tripTitle: trip.title || trip.destination || "your trip",
     itemType,
@@ -97,7 +100,7 @@ export async function sendBookingConfirmationForBooking(db: TravisDb, booking: B
     dateLabel: metaString(booking, "dateLabel") ?? tripDates,
     travelersLabel: metaString(booking, "travelersLabel"),
     totalFormatted: formatTotal(booking.amountCents, booking.currency),
-    tripUrl: `${TRAVIS_SITE_URL}/t/${encodeURIComponent(trip.slug)}`,
+    tripUrl: TRAVIS_SITE_URL + (bookedItem ? itemLinkPath(tripBase, bookedItem.kind, bookedItem.id) : tripBase),
   });
 
   const flag = JSON.stringify({ [SENT_FLAG]: new Date().toISOString() });
