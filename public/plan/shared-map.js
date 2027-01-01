@@ -38,6 +38,24 @@ function localPoints(points, preferred) {
   if (wider.length) return wider;
   return [sorted[0].p];
 }
+function openingPoints(points, preferred) {
+  const local = localPoints(points, preferred);
+  if (local.length < 8) return local;
+  // Focus the opening view on the main group, leaving isolated places available by panning.
+  let center = preferred;
+  if (!center || !local.some(p => mapDistance(p, center) <= 12)) {
+    center = [
+      local.map(p => p[0]).sort((a, b) => a - b)[Math.floor(local.length / 2)],
+      local.map(p => p[1]).sort((a, b) => a - b)[Math.floor(local.length / 2)],
+    ];
+  }
+  const sorted = local.map(p => ({ p, d: mapDistance(p, center) })).sort((a, b) => a.d - b.d);
+  const median = sorted[Math.floor(sorted.length / 2)].d;
+  const percentile = sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.9) - 1)].d;
+  const cutoff = Math.max(2, median * 2.5, percentile);
+  return sorted.filter(x => x.d <= cutoff).map(x => x.p);
+}
+
 function tripViewPoints(input) {
   const { places, cities, center, city } = input;
   const local = places.filter((p) => p.layer !== "flights");
@@ -45,7 +63,7 @@ function tripViewPoints(input) {
     const c = cities.find((x) => x.index === city);
     const cc = c && c.lat != null && c.lng != null ? [c.lat, c.lng] : null;
     const pts2 = local.filter((p) => p.cityIndex === city || p.cityIndex == null && cc && mapDistance([p.lat, p.lng], cc) <= 18).map((p) => [p.lat, p.lng]);
-    const fitted2 = localPoints(pts2, cc);
+    const fitted2 = openingPoints(pts2, cc);
     return fitted2.length ? fitted2 : cc ? [cc] : [];
   }
   if (cities.length > 1) {
@@ -57,8 +75,8 @@ function tripViewPoints(input) {
     if (out.length) return normalizeLongitudes(out);
   }
   const pts = local.map((p) => [p.lat, p.lng]);
-  const fitted = localPoints(pts, center);
-  if (center && fitted.length && fitted.every((p) => mapDistance(p, center) > 3) && fitted.every((p) => mapDistance(p, center) <= 30)) fitted.push(center);
+  const fitted = openingPoints(pts, center);
+  if (center && fitted.length && fitted.length < 8 && fitted.every((p) => mapDistance(p, center) > 3) && fitted.every((p) => mapDistance(p, center) <= 30)) fitted.push(center);
   return normalizeLongitudes(fitted);
 }
 function normalizeLongitudes(points) {
@@ -146,7 +164,7 @@ function measureMapPadding(el) {
   }
   return p;
 }
-function fitMapPoints(map, points, el, animate = false, maxZoom = 14) {
+function fitMapPoints(map, points, el, animate = false, maxZoom = 14, minZoom = -Infinity) {
   if (!points.length || !map || !el.clientWidth || !el.clientHeight) return;
   const pts = normalizeLongitudes(points);
   const p = measureMapPadding(el);
@@ -169,6 +187,7 @@ function fitMapPoints(map, points, el, animate = false, maxZoom = 14) {
     const snap = map.options?.zoomSnap || 0.5;
     zoom = Math.floor(zoom / snap) * snap;
   }
+  zoom = Math.max(zoom, Math.min(minZoom, maxZoom));
   zoom = Math.max(map.getMinZoom?.() ?? -Infinity, Math.min(map.getMaxZoom?.() ?? Infinity, zoom));
   const a = map.project([maxLat, minLng], zoom);
   const b = map.project([minLat, maxLng], zoom);
@@ -231,8 +250,8 @@ export function loadLeafletMap() {
 }
 
 function loadMapbox() {
-  loadSharedMapStyles();
-  if (libraryLoader) return libraryLoader().then(m => [m]);
+  const styles = loadSharedMapStyles();
+  if (libraryLoader) return Promise.all([libraryLoader(), styles]).then(([m]) => [m]);
   if (!libraryPromise) {
     const css = loadAsset("link", "/api/maps/library/mapbox-gl.css", "data-mapbox-css");
     const js = window.mapboxgl ? Promise.resolve() :
@@ -242,7 +261,7 @@ function loadMapbox() {
       return window.mapboxgl;
     }).catch(e => { libraryPromise = null; throw e; });
   }
-  return libraryPromise.then(m => [m]);
+  return Promise.all([libraryPromise, styles]).then(([m]) => [m]);
 }
 
 export function preloadMapbox() {
@@ -355,6 +374,12 @@ function createMapboxLayer(L, token, callbacks) {
       const host = map.getContainer();
       const container = document.createElement("div");
       container.className = "lm-vector";
+      // Size the vector layer independently of when the shared stylesheet arrives.
+      Object.assign(container.style, {
+        position: "absolute", inset: "0", width: "100%", height: "100%",
+        zIndex: "0", pointerEvents: "none", overflow: "hidden",
+      });
+      container.style.opacity = "0";
       host.insertBefore(container, host.firstChild);
       const sync = (center = map.getCenter(), zoom = map.getZoom()) => {
         if (!gl || removed) return;
@@ -374,21 +399,36 @@ function createMapboxLayer(L, token, callbacks) {
           easing: (t) => t
         });
       };
-      let lastWidth = 0, lastHeight = 0;
+      let resizing = false;
       const resize = () => {
-        if (!gl || removed) return;
+        if (!gl || removed || resizing) return;
         const w = host.clientWidth, h = host.clientHeight;
-        if (!w || !h) return;
-        if (w !== lastWidth || h !== lastHeight) {
-          lastWidth = w; lastHeight = h;
-          gl.resize();
+        if (!w || !h || !host.isConnected) return;
+        resizing = true;
+        try {
+          // Compare with the actual canvas: Mapbox itself can resize while hidden,
+          // even when the outer container later returns to its previous dimensions.
+          const canvas = gl.getCanvas();
+          if (Math.abs(parseFloat(canvas.style.width) - w) > 0.1 ||
+              Math.abs(parseFloat(canvas.style.height) - h) > 0.1 ||
+              !Number.isFinite(parseFloat(canvas.style.width)) ||
+              !Number.isFinite(parseFloat(canvas.style.height)) ||
+              canvas.width === 0 || canvas.height === 0) {
+            gl.resize();
+          }
+          if (!map._animatingZoom) sync();
+          gl.triggerRepaint();
+        } finally {
+          resizing = false;
         }
-        sync();
       };
+      this._refresh = resize;
       const observer = new ResizeObserver(resize);
       observer.observe(host);
+      observer.observe(container);
       map.on("move", move);
       map.on("moveend", move);
+      map.on("resize", resize);
       map.on("zoomanim", zoomAnimation);
       const cleanup = () => {
         if (removed) return;
@@ -398,7 +438,9 @@ function createMapboxLayer(L, token, callbacks) {
         observer.disconnect();
         map.off("move", move);
         map.off("moveend", move);
+        map.off("resize", resize);
         map.off("zoomanim", zoomAnimation);
+        this._refresh = null;
         try {
           gl?.remove();
         } catch {
@@ -430,10 +472,23 @@ function createMapboxLayer(L, token, callbacks) {
           attributionControl: false,
           logoPosition: "bottom-left",
           projection: "mercator",
+          trackResize: false,
           fadeDuration: 150,
           pixelRatio: Math.min(window.devicePixelRatio || 1, 2)
         });
         const vector = gl;
+        // Use layout dimensions, unaffected by opening animations or parent transforms.
+        // Never replace a valid canvas with Mapbox's default 400 x 300 size while hidden.
+        if (typeof vector._updateContainerDimensions === "function") {
+          vector._updateContainerDimensions = () => {
+            const w = host.clientWidth, h = host.clientHeight;
+            if (w && h) {
+              vector._containerWidth = w;
+              vector._containerHeight = h;
+            }
+          };
+        }
+        resize();
         vector.on("style.load", () => {
           if (removed) return;
           try {
@@ -452,10 +507,13 @@ function createMapboxLayer(L, token, callbacks) {
           if (removed) return;
           loaded = true;
           window.clearTimeout(timer);
+          refreshMapSize(map);
           resize();
           frame = window.requestAnimationFrame(() => {
             if (removed) return;
+            resize();
             container.classList.add("is-ready");
+            container.style.opacity = "";
             callbacks.onReady();
           });
         });
@@ -474,6 +532,120 @@ export {
   createMapboxLayer
 };
 
+
+const basemapRefreshers = new WeakMap();
+
+export function refreshMapSize(map) {
+  basemapRefreshers.get(map)?.();
+}
+
+/** Keep both vector and raster basemaps aligned with the visible container on every surface. */
+function bindBasemapResize(map, refresh) {
+  const host = map.getContainer();
+  let stopped = false, pending = 0;
+  let timers = [];
+  const listeners = [];
+  const run = () => {
+    if (stopped) return;
+    const w = host.clientWidth, h = host.clientHeight;
+    if (!w || !h || !host.isConnected) return;
+    try {
+      if (host.closest("[hidden]")) return;
+    } catch {}
+    const size = map.getSize();
+    const changed = size.x !== w || size.y !== h;
+    if (changed && !map._animatingZoom) map.invalidateSize({ pan: false });
+    refresh();
+    if (hidden) {
+      hidden = false;
+      if (!host.closest(".lm-stage")) layoutExistingMap(map);
+    }
+    if (changed) map.fire("travisresize");
+  };
+  basemapRefreshers.set(map, run);
+  // Leaflet also listens for window resizes. Ignore those while the map is hidden
+  // so its center and markers survive until the container is shown again.
+  const invalidate = map.invalidateSize;
+  const guardedInvalidate = function (options) {
+    if (!host.clientWidth || !host.clientHeight) return map;
+    return invalidate.call(map, options);
+  };
+  map.invalidateSize = guardedInvalidate;
+  let hidden = false;
+  const visibility = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
+    if (!host.clientWidth || !host.clientHeight) hidden = true;
+    else if (hidden) schedule();
+  }) : null;
+  visibility?.observe(host);
+  const schedule = () => {
+    if (stopped || pending) return;
+    pending = window.requestAnimationFrame(() => {
+      pending = 0;
+      run();
+    });
+  };
+  const viewport = () => {
+    schedule();
+    for (const timer of timers) window.clearTimeout(timer);
+    timers = [150, 400].map(delay => window.setTimeout(() => {
+      if (!stopped) run();
+    }, delay));
+  };
+  const on = (target, event, fn, options) => {
+    if (!target) return;
+    target.addEventListener(event, fn, options);
+    listeners.push(() => target.removeEventListener(event, fn, options));
+  };
+  const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(schedule) : null;
+  observer?.observe(host);
+  if (host.parentElement) observer?.observe(host.parentElement);
+
+  const windows = [window];
+  let parentFrame = null;
+  try {
+    if (window.parent !== window && window.parent.location.origin === window.location.origin) {
+      windows.push(window.parent);
+      parentFrame = window.frameElement;
+      if (parentFrame) observer?.observe(parentFrame);
+    }
+  } catch { /* Cross-origin embeds still observe their own viewport. */ }
+
+  for (const win of windows) {
+    on(win, "resize", viewport);
+    on(win, "orientationchange", viewport);
+    on(win, "pageshow", viewport);
+    on(win.visualViewport, "resize", viewport);
+    const ended = e => {
+      const target = e.target;
+      if (!target || typeof target.contains !== "function") return;
+      const ownHost = win === window ? host : parentFrame;
+      if (ownHost && target.contains(ownHost)) schedule();
+    };
+    on(win.document, "transitionend", ended, true);
+    on(win.document, "animationend", ended, true);
+  }
+  on(document, "visibilitychange", () => { if (!document.hidden) viewport(); });
+  on(window, "message", e => {
+    if (e.origin !== window.location.origin || e.source !== window.parent) return;
+    if (e.data?.type === "travis-map-open" || e.data?.type === "travis-map-resize") viewport();
+  });
+
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    visibility?.disconnect();
+    if (map.invalidateSize === guardedInvalidate) map.invalidateSize = invalidate;
+    window.cancelAnimationFrame(pending);
+    for (const timer of timers) window.clearTimeout(timer);
+    observer?.disconnect();
+    for (const off of listeners) off();
+    map.off("unload", stop);
+    if (basemapRefreshers.get(map) === run) basemapRefreshers.delete(map);
+  };
+  map.on("unload", stop);
+  schedule();
+  return { run, viewport, stop };
+}
 
 /** Install the same basemap and fallback chain on any Leaflet map. */
 export function attachBasemap(L, map, options = {}) {
@@ -542,15 +714,29 @@ export function attachBasemap(L, map, options = {}) {
     }
     base.addTo(map);
     labels?.addTo(map);
+    lifecycle?.run();
   };
+  let lifecycle = null;
   const start = token => {
     if (removed) return;
     mode = typeof token === "string" && token.startsWith("pk.") ? "mapbox" : "esri";
     install(token);
   };
+  lifecycle = bindBasemapResize(map, () => {
+    if (removed || !base) return;
+    if (mode === "mapbox") base._refresh?.();
+    else {
+      // Update raster coverage without discarding tiles that are already loaded.
+      if (!map._animatingZoom) {
+        base._update?.();
+        labels?._update?.();
+      }
+    }
+  });
   const detach = () => {
     if (removed) return;
     removed = true;
+    lifecycle?.stop();
     map.off("unload", detach);
   };
   map.on("unload", detach);
@@ -627,8 +813,82 @@ export function mapIconSvg(name) {
     (MAP_ICONS[name] || MAP_ICONS.anchors) + "</svg>";
 }
 
+/** Coordinate all place layers in one projected clustering pass. */
+export function clusterMapPlaces(input, options = {}) {
+  const zoom = options.zoom ?? 12;
+  const mobile = options.mobile !== false;
+  const radius = zoom >= 17 ? 0 : zoom >= 16 ? 42 : zoom >= 14 ? (mobile ? 58 : 52) : (mobile ? 70 : 60);
+  let groups = [];
+  const describe = (g) => {
+    if (g.items.length === 1) {
+      const p = g.items[0];
+      return { w: p.w, h: p.h };
+    }
+    return { w: g.items.length > 99 ? 70 : 58, h: 36 };
+  };
+  const conflict = (a, b) => {
+    const dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y);
+    if (radius && Math.hypot(dx, dy) < radius) return true;
+    const as = describe(a), bs = describe(b);
+    const gap = zoom >= 17 ? 6 : 12;
+    return dx < (as.w + bs.w) / 2 + gap && dy < (as.h + bs.h) / 2 + gap;
+  };
+  const merge = (a, b) => {
+    const n = a.items.length, m = b.items.length;
+    a.x = (a.x * n + b.x * m) / (n + m);
+    a.y = (a.y * n + b.y * m) / (n + m);
+    a.items.push(...b.items);
+  };
+  for (const item of input) {
+    const single = { items: [item], x: item.x, y: item.y };
+    let best = null, bestDistance = Infinity;
+    for (const g of groups) {
+      if (!conflict(g, single)) continue;
+      const d = Math.hypot(g.x - item.x, g.y - item.y);
+      if (d < bestDistance) { best = g; bestDistance = d; }
+    }
+    if (best) merge(best, single);
+    else groups.push(single);
+  }
+
+  // Recentering a merged group can bring it into contact with another group.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const next = [];
+    for (const g of groups) {
+      const hit = next.find(other => conflict(other, g));
+      if (hit) { merge(hit, g); changed = true; }
+      else next.push(g);
+    }
+    groups = next;
+  }
+
+  // Keep dense mobile views readable by consolidating the closest visible groups.
+  if (zoom < 16 && options.width && options.height) {
+    const limit = mobile ? 10 : 24;
+    const inside = g => g.x >= 0 && g.y >= 0 && g.x <= options.width && g.y <= options.height;
+    for (;;) {
+      const visible = groups.filter(inside);
+      if (visible.length <= limit) break;
+      let first = null, second = null, distance = Infinity;
+      for (let i = 0; i < visible.length; i++) {
+        for (let j = i + 1; j < visible.length; j++) {
+          const d = Math.hypot(visible[i].x - visible[j].x, visible[i].y - visible[j].y);
+          if (d < distance) { first = visible[i]; second = visible[j]; distance = d; }
+        }
+      }
+      if (!first || !second) break;
+      merge(first, second);
+      groups.splice(groups.indexOf(second), 1);
+    }
+  }
+  return groups.map(g => ({ indices: g.items.map(p => p.index), x: g.x, y: g.y }));
+}
+
 /** Place markers and their labels without covering each other or the map controls. */
-export function layoutMapMarkers(host, items) {
+
+export function layoutMapMarkers(host, items, options = {}) {
   if (!host || !host.clientWidth || !host.clientHeight) return;
   const bounds = host.getBoundingClientRect();
   const stage = host.closest(".lm-stage") || host.parentElement || host;
@@ -651,9 +911,19 @@ export function layoutMapMarkers(host, items) {
   const controls = occupied.slice();
   const ordered = [...items].filter(it => it.marker?.getElement?.()).sort((a, b) => b.priority - a.priority);
   const measured = [];
+  const unresolved = [];
   // Batch resets before measuring to reduce layout thrashing.
   for (const item of ordered) {
     const el = item.marker.getElement();
+    if (options.strict) {
+      el.style.visibility = "";
+      el.style.pointerEvents = "";
+      el.removeAttribute("data-map-hidden");
+      if (el.getAttribute("data-map-aria") === "1") {
+        el.removeAttribute("aria-hidden");
+        el.removeAttribute("data-map-aria");
+      }
+    }
     for (const child of el.children) {
       child.style.translate = "";
       if (child.matches(".lm-anchor-label,.lm-friend-label")) {
@@ -685,11 +955,16 @@ export function layoutMapMarkers(host, items) {
       continue;
     }
     m.pin.style.visibility = "";
+    if (options.strict && (centerX < bounds.left || centerX > bounds.right || centerY < bounds.top || centerY > bounds.bottom)) {
+      hideMapMarker(el);
+      continue;
+    }
     const completelyOutside = origin.right < bounds.left - 20 || origin.left > bounds.right + 20 ||
       origin.bottom < bounds.top - 20 || origin.top > bounds.bottom + 20;
     if (completelyOutside) continue;
     let chosen = base;
     let offset = [0, 0];
+    let clear = false;
     if (outside(base) || occupied.some(b => overlap(base, b) > 0)) {
       const width = base.right - base.left, height = base.bottom - base.top;
       const candidates = [[0, 0]];
@@ -726,10 +1001,49 @@ export function layoutMapMarkers(host, items) {
         for (const o of occupied) collision += overlap(b, o);
         const distanceMoved = Math.hypot(dx, dy);
         const score = collision * 20 + outside(b) * 1000 + distanceMoved * (anchor ? 3 : 1.5) + distanceMoved * distanceMoved * 0.025;
-        if (score < bestScore) {
+        if (options.strict) {
+          if (collision === 0 && outside(b) === 0) {
+            if (!clear || score < bestScore) {
+              clear = true; bestScore = score; chosen = b; offset = [dx, dy];
+            }
+          } else if (!clear && score < bestScore) {
+            bestScore = score; chosen = b; offset = [dx, dy];
+          }
+        } else if (score < bestScore) {
           bestScore = score; chosen = b; offset = [dx, dy];
         }
         if (score === 0) break;
+      }
+    }
+    if (options.strict) {
+      const free = b => outside(b) === 0 && !occupied.some(o => overlap(b, o) > 0);
+      if (!free(chosen)) {
+        // Search the available map area before combining lower-priority places.
+        let nearest = Infinity;
+        const width = base.right - base.left, height = base.bottom - base.top;
+        const xs = new Set([bounds.left + 6, bounds.right - 6 - width, base.left]);
+        const ys = new Set([bounds.top + 6, bounds.bottom - 6 - height, base.top]);
+        for (const o of occupied) {
+          xs.add(o.left - width); xs.add(o.right);
+          ys.add(o.top - height); ys.add(o.bottom);
+        }
+        const maxDistance = item.priority >= 1200 ? Math.hypot(bounds.width, bounds.height) : 150;
+        for (const left of xs) {
+          for (const top of ys) {
+            const dx = left - base.left, dy = top - base.top;
+            const d = Math.hypot(dx, dy);
+            if (d >= nearest || d > maxDistance) continue;
+            const b = { left, top, right: left + width, bottom: top + height };
+            if (free(b)) {
+              nearest = d; chosen = b; offset = [dx, dy];
+            }
+          }
+        }
+        if (!free(chosen)) {
+          hideMapMarker(el);
+          unresolved.push(item);
+          continue;
+        }
       }
     }
     if (offset[0] || offset[1]) {
@@ -790,6 +1104,15 @@ export function layoutMapMarkers(host, items) {
       (m.offset[1] + placed.top - r.top).toFixed(1) + "px";
   }
   void controls;
+  return unresolved;
+}
+
+function hideMapMarker(el) {
+  el.style.visibility = "hidden";
+  el.style.pointerEvents = "none";
+  el.setAttribute("data-map-hidden", "1");
+  el.setAttribute("aria-hidden", "true");
+  el.setAttribute("data-map-aria", "1");
 }
 
 /** Lay out markers already present on planner and detail maps. */
