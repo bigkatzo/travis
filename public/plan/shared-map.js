@@ -128,13 +128,13 @@ function measureMapPadding(el) {
     if (!node) continue;
     const items = selector === ".lm-toolbar" ? Array.from(node.children) : [node];
     for (const item of items) {
-      if (item.classList.contains("lm-map-controls") && narrow) continue;
+      if (item.classList.contains("lm-map-controls")) continue;
       const r = item.getBoundingClientRect();
       if (r.width && r.height && r.top < rect.top + height / 2) top = Math.max(top, r.bottom - rect.top);
     }
   }
   const controls = stage.querySelector(".lm-map-controls");
-  if (controls && narrow) {
+  if (controls) {
     const r = controls.getBoundingClientRect();
     if (r.height) bottom = Math.max(bottom, rect.bottom - r.top);
   }

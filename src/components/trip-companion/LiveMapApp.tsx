@@ -25,7 +25,9 @@ import { TripSubpageMenu, useEmbeddedMapTrip } from "./TripSubpageNav";
 import navStyles from "./TripSubpageNav.module.css";
 import { MAP_ENTRY_KEY, MAP_HISTORY_KEY, currentMapTrip, mapBackFallback, previousMapTarget, tripForMapLocation } from "@/lib/trip-companion/map-back";
 import "./companion.css";
+import { tripHomePath } from "@/lib/trip-companion/trip-nav";
 import "./live-map.css";
+import "./desktop-map.css";
 
 type LL = [number, number];
 type LayerId = "stays" | "activities" | "anchors" | "flights" | "friends";
@@ -36,6 +38,8 @@ type TripPlace = {
   lat: number;
   lng: number;
   area: string;
+  image?: string;
+  votes?: number;
   layer?: Exclude<LayerId, "friends">;
   price?: string;
   priceNote?: string;
@@ -61,6 +65,8 @@ type MapTraveler = {
 type LocatedTraveler = MapTraveler & { lat: number; lng: number };
 type TripMapData = {
   live?: boolean;
+  title?: string;
+  subtitle?: string;
   travelers?: MapTraveler[];
   destination?: { code: string; name: string };
   cityCodes?: { index: number; code: string; name: string }[];
@@ -194,7 +200,7 @@ function travelerStyle(color: string) {
   return "--person:" + c + ";--person-ink:" + personInk(c);
 }
 function travelerAvatarHtml(t: MapTraveler, single: boolean) {
-  return '<div class="lm-friend' + (single ? " single" : "") + '" style="' + travelerStyle(t.color) + '">' + travelerInner(t) + "</div>";
+  return '<div class="lm-friend' + (single ? " single" : "") + '" data-traveler-ids="' + escHtml(JSON.stringify([t.id])) + '" style="' + travelerStyle(t.color) + '">' + travelerInner(t) + "</div>";
 }
 
 function arc(a: LL, b: LL): LL[] {
@@ -222,6 +228,30 @@ function distance(a: LL, b: LL) {
   const x = (b[1] - a[1]) * r * Math.cos(((a[0] + b[0]) * r) / 2);
   const y = (b[0] - a[0]) * r;
   return Math.sqrt(x * x + y * y) * 6371;
+}
+
+type DesktopMapItem = {
+  id: string; name: string; subtitle: string; image?: string;
+  price?: string; priceNote?: string; votes?: number;
+  highlighted?: boolean; voted?: boolean; icon: string;
+  points: LL[]; matches: string[]; person?: LocatedTraveler;
+};
+
+function DesktopThumb({ item }: { item: DesktopMapItem }) {
+  const [failedImage, setFailedImage] = useState("");
+  const image = item.person ? travelerPhoto(item.person.avatar) : item.image;
+  const show = Boolean(image && image !== failedImage);
+  return (
+    <span className={"lm-desk-thumb" + (item.person ? " is-person" : "")}
+      style={item.person ? { "--person": item.person.color, "--person-ink": personInk(item.person.color) } as React.CSSProperties : undefined}>
+      {item.person ? <span>{item.person.initials}</span> : <Icon name={item.icon} />}
+      {show ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={image} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
+          onError={() => setFailedImage(image || "")} />
+      ) : null}
+    </span>
+  );
 }
 
 const DEMO_DATA: TripMapData = {
@@ -294,6 +324,59 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
   });
   const [tripLoading, setTripLoading] = useState(false);
   const [crewGroup, setCrewGroup] = useState<LocatedTraveler[] | null>(null);
+  const [desktop, setDesktop] = useState(false);
+  const [desktopTab, setDesktopTab] = useState<LayerId>("stays");
+  const [desktopHover, setDesktopHover] = useState<string | null>(null);
+  const hoverTimer = useRef<number | null>(null);
+  const desktopList = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let host: Window = window;
+    try {
+      const overlay = window.parent !== window ? window.parent.document.getElementById("homeMapOverlay") : null;
+      if (overlay && window.frameElement && overlay.contains(window.frameElement)) host = window.parent;
+    } catch {}
+    const mq = host.matchMedia("(min-width: 1024px)");
+    const update = () => {
+      setDesktop(mq.matches);
+      const q = new URLSearchParams(window.location.search);
+      if (mq.matches && window.parent === window && q.get("embed") !== "1") {
+        const trip = tripFromLocation(q);
+        const demo = !trip || /^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027|demo-madrid)$/i.test(trip);
+        markCompanionReturn(demo ? "rafa-maia-madrid-2027" : trip);
+        window.location.replace((demo ? "/demo/madrid" : tripHomePath(trip)) + "?openMap=1");
+      }
+    };
+    update();
+    mq.addEventListener("change", update);
+    return () => {
+      mq.removeEventListener("change", update);
+      if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
+    };
+  }, []);
+  useEffect(() => {
+    if (!desktop) return;
+    try {
+      if (window.parent !== window && window.parent.document.getElementById("homeMapOverlay")?.contains(window.frameElement)) {
+        const parentRoot = window.parent.document.documentElement;
+        const originalTheme = document.documentElement.getAttribute("data-theme");
+        const syncTheme = () => {
+          const theme = parentRoot.getAttribute("data-theme");
+          if (theme) document.documentElement.setAttribute("data-theme", theme);
+        };
+        syncTheme();
+        const observer = new MutationObserver(syncTheme);
+        observer.observe(parentRoot, { attributes: true, attributeFilter: ["data-theme"] });
+        return () => {
+          observer.disconnect();
+          if (originalTheme === null) document.documentElement.removeAttribute("data-theme");
+          else document.documentElement.setAttribute("data-theme", originalTheme);
+        };
+      }
+    } catch {}
+  }, [desktop]);
+  const viewLayers = useMemo<Record<LayerId, boolean>>(() => desktop
+    ? { stays: desktopTab === "stays", activities: desktopTab === "activities", anchors: desktopTab === "anchors", flights: desktopTab === "flights", friends: desktopTab === "friends" }
+    : layers, [desktop, desktopTab, layers]);
 
   const autoViewRef = useRef<"trip" | "flights" | "friends" | "manual">("trip");
   const selectedRef = useRef<string | null>(null);
@@ -522,7 +605,45 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     resolved.places.length || resolved.center || resolved.cities.some((c) => valid(c.lat, c.lng)) ||
     resolved.flights.some((f) => f.a || f.b),
   );
-  const canShow = ready && (hasData || (!liveTrip && layers.friends && !embedded));
+  const canShow = ready && (hasData || (!liveTrip && (desktop || layers.friends) && !embedded));
+
+  const desktopItems = useMemo<DesktopMapItem[]>(() => {
+    const places = resolved.places.filter(p => layerOf(p) === desktopTab && (city == null || p.cityIndex === city));
+    const placeItems: DesktopMapItem[] = places.map(p => ({
+      id: p.id, name: p.name,
+      subtitle: [p.date, p.area && p.area !== p.name ? p.area : ""].filter(Boolean).join(" · ") || p.kind,
+      image: p.image, price: p.price, priceNote: p.priceNote, votes: p.votes,
+      highlighted: p.highlighted, voted: p.voted,
+      icon: p.layer === "anchors" ? (p.wedding ? "wedding" : "anchors") : p.kind === "Food" ? "food" : layerOf(p),
+      points: [ll(p)], matches: [p.id],
+    }));
+    if (desktopTab === "friends") {
+      const selectedCity = city != null ? resolved.cities.find(c => c.index === city) : null;
+      return resolved.travelers.filter(t => !selectedCity || !valid(selectedCity.lat, selectedCity.lng) ||
+        distance(ll(t), [selectedCity.lat!, selectedCity.lng!]) <= 100).map(t => ({
+          id: "person:" + t.id, name: clean(t.label),
+          subtitle: clean(t.freshness || (t.positionKind === "origin" ? "From " + t.area : t.area)),
+          icon: "friends", points: [ll(t)], matches: ["person:" + t.id], person: t,
+        }));
+    }
+    if (desktopTab === "flights") {
+      const selectedCity = city != null ? resolved.cities.find(c => c.index === city) : null;
+      const flights: DesktopMapItem[] = resolved.flights.flatMap(f => {
+        const ends = [f.a, f.b].filter((p): p is NonNullable<typeof p> => p !== null);
+        if (selectedCity && valid(selectedCity.lat, selectedCity.lng) &&
+            !ends.some(p => distance(ll(p), [selectedCity.lat!, selectedCity.lng!]) < 100)) return [];
+        return [{
+          id: "flight:" + f.id, name: clean(f.name),
+          subtitle: clean([f.airline, f.date].filter(Boolean).join(" · ")) ||
+            ends.map(p => p.name).filter(Boolean).join(" · "),
+          price: f.price, priceNote: f.priceNote, highlighted: f.highlighted,
+          icon: "flights", points: ends.map(ll), matches: ["flight:" + f.id, ...ends.map(p => p.id)],
+        }];
+      });
+      return [...flights, ...placeItems];
+    }
+    return placeItems;
+  }, [resolved, desktopTab, city]);
 
   const fitView = useCallback((mode: "trip" | "flights" | "friends" = "trip", animate = false) => {
     const map = mapRef.current;
@@ -562,9 +683,22 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
         if (p) pts = [ll(p)];
       }
     }
+    if (desktop) {
+      const selected: LL[] = desktopItems.flatMap(item => item.points);
+      if (selected.length) {
+        if (desktopTab === "flights" || desktopTab === "friends") pts = selected;
+        else {
+          const local = tripViewPoints({
+            places: selected.map(p => ({ lat: p[0], lng: p[1] })),
+            cities: resolved.cities, center: resolved.center, city,
+          });
+          pts = local.length ? local : selected;
+        }
+      }
+    }
     if (!pts.length) return;
-    fitMapPoints(map, pts, el, animate, mode === "flights" ? 13 : 14);
-  }, [resolved, city]);
+    fitMapPoints(map, pts, el, animate, (desktop ? desktopTab === "flights" : mode === "flights") ? 13 : 14);
+  }, [resolved, city, desktop, desktopItems, desktopTab]);
 
   const initialFitRef = useRef<() => void>(() => {});
   useEffect(() => { initialFitRef.current = () => fitView("trip", false); }, [fitView]);
@@ -726,7 +860,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     const layer = layerRef.current;
     const lines = lineRef.current;
     if (!mapReady || !L || !map || !layer || !lines || !canShow) return;
-    const lineSignature = JSON.stringify([data.tripId, resolved.flights, resolved.cities, layers.flights]);
+    const lineSignature = JSON.stringify([data.tripId, resolved.flights, resolved.cities, viewLayers.flights]);
     const rebuildLines = lineCacheRef.current !== lineSignature;
     if (rebuildLines) {
       lineRef.current.clearLayers();
@@ -821,7 +955,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     }
 
     const flightPins = new Map<string, TripPlace>();
-    if (layers.flights) {
+    if (viewLayers.flights) {
       for (const f of resolved.flights) {
         if (f.a && f.b) {
           const path = arc(ll(f.a), ll(f.b));
@@ -857,7 +991,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
       }
     }
 
-    const visible = resolved.places.filter((p) => layers[layerOf(p)] && (city == null || p.cityIndex === city));
+    const visible = resolved.places.filter((p) => viewLayers[layerOf(p)] && (city == null || p.cityIndex === city));
     const normal = visible.filter((p) => p.layer !== "anchors");
     // In the overview, city markers summarize each stop until the user zooms in.
     const zoom = map.getZoom();
@@ -873,7 +1007,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     const clusterContent = (points: TripPlace[]) => {
       const stays = points.filter(p => layerOf(p) === "stays").length;
       const type = stays > 0 && stays >= points.length - stays ? "stays" : "activities";
-      return '<div class="lm-cluster" data-layer="' + type + '">' +
+      return '<div class="lm-cluster" data-layer="' + type + '" data-place-ids="' + escHtml(JSON.stringify(points.map(p => p.id))) + '">' +
         '<span class="lm-cluster-icon">' + iconSvg(type) + "</span><span>" + points.length + "</span></div>";
     };
     const openCluster = (points: TripPlace[]) => {
@@ -928,7 +1062,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
         profile: { id: t.id, label: t.label, initials: t.initials, color: t.color, avatar: t.avatar },
       });
     };
-    if (layers.friends) {
+    if (viewLayers.friends) {
       const groups: { people: LocatedTraveler[]; x: number; y: number }[] = [];
       const travelerCity = city != null ? resolved.cities.find((c) => c.index === city) : null;
       for (const t of resolved.travelers) {
@@ -953,7 +1087,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
         } else {
           const shown = people.slice(0, 3);
           const rest = people.length - shown.length;
-          const html = '<div class="lm-crew-stack">' + shown.map((t) => travelerAvatarHtml(t, false)).join("") +
+          const html = '<div class="lm-crew-stack" data-traveler-ids="' + escHtml(JSON.stringify(people.map(t => t.id))) + '">' + shown.map((t) => travelerAvatarHtml(t, false)).join("") +
             (rest > 0 ? '<span class="lm-crew-more">+' + rest + "</span>" : "") + "</div>" +
             '<span class="lm-friend-label">' + people.length + " travelers</span>";
           addMarker(ll(first), html, people.map((t) => t.label).join(", "),
@@ -961,7 +1095,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
         }
       }
     }
-    const sharedTraveler = layers.friends && !share.demo && resolved.travelers.some((t) => t.self);
+    const sharedTraveler = viewLayers.friends && !share.demo && resolved.travelers.some((t) => t.self);
     if (share.on && !sharedTraveler && (!liveTrip || (!share.demo && share.lat != null && share.lng != null))) {
       const lat = share.lat ?? (liveTrip ? null : DEMO_SELF_PIN.lat);
       const lng = share.lng ?? (liveTrip ? null : DEMO_SELF_PIN.lng);
@@ -1052,7 +1186,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     return () => {
       if (layoutRef.current === layout) layoutRef.current = () => {};
     };
-  }, [mapReady, resolved, layers, city, zoomVersion, layoutVersion, share, liveTrip, canShow, data.tripId]);
+  }, [mapReady, resolved, viewLayers, city, zoomVersion, layoutVersion, share, liveTrip, canShow, data.tripId]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1160,6 +1294,139 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
     }
   }
 
+  const cancelDesktopHover = () => {
+    if (hoverTimer.current !== null) {
+      window.clearTimeout(hoverTimer.current);
+      hoverTimer.current = null;
+    }
+  };
+
+  const desktopSelected = useMemo(() => {
+    if (!desktop) return new Set<string>();
+    const ids = new Set<string>();
+    if (place) ids.add(place.id);
+    group?.forEach(p => ids.add(p.id));
+    if (meet) ids.add("person:" + meet.id);
+    crewGroup?.forEach(t => ids.add("person:" + t.id));
+    return new Set(desktopItems.filter(item => item.matches.some(id => ids.has(id))).map(item => item.id));
+  }, [desktop, desktopItems, place, group, meet, crewGroup]);
+
+  const previousDesktopView = useRef("");
+  useEffect(() => {
+    if (!mapReady) return;
+    const key = desktop ? "desktop:" + desktopTab : "mobile";
+    const previous = previousDesktopView.current;
+    previousDesktopView.current = key;
+    if (previous === key) return;
+    if (desktop || previous.startsWith("desktop")) {
+      fitRef.current("trip", Boolean(previous) && previous.startsWith("desktop") && desktop);
+    }
+  }, [desktop, desktopTab, mapReady]);
+
+  useEffect(() => {
+    const host = mapEl.current;
+    if (!desktop || !host) return;
+    const active = desktopHover
+      ? desktopItems.filter(item => item.id === desktopHover)
+      : desktopItems.filter(item => desktopSelected.has(item.id));
+    const ids = new Set<string>();
+    active.forEach(item => {
+      if (item.person) ids.add("person:" + item.person.id);
+      else if (item.id.startsWith("flight:") && item.id !== "") item.matches.forEach(id => ids.add(id));
+      else ids.add(item.id);
+    });
+    const apply = () => {
+      host.querySelectorAll<HTMLElement>("[data-place-id], [data-place-ids], [data-traveler-ids]").forEach(el => {
+        let keys: string[] = [];
+        if (el.dataset.placeId) keys = [el.dataset.placeId];
+        else {
+          try {
+            if (el.dataset.placeIds) keys = JSON.parse(el.dataset.placeIds);
+            else if (el.dataset.travelerIds) keys = (JSON.parse(el.dataset.travelerIds) as string[]).map(id => "person:" + id);
+          } catch {}
+        }
+        const on = keys.some(id => ids.has(id));
+        el.classList.toggle("lm-desk-highlight", on);
+      });
+    };
+    apply();
+    const observer = new MutationObserver(apply);
+    observer.observe(host, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      host.querySelectorAll(".lm-desk-highlight").forEach(el => el.classList.remove("lm-desk-highlight"));
+    };
+  }, [desktop, desktopHover, desktopItems, desktopSelected, mapReady, canShow]);
+
+  useEffect(() => {
+    if (!desktop || !desktopList.current || (!place && !group && !meet && !crewGroup)) return;
+    const list = desktopList.current;
+    const el = list.querySelector<HTMLElement>(".lm-desk-row.is-selected");
+    if (!el) return;
+    const a = el.getBoundingClientRect();
+    const b = list.getBoundingClientRect();
+    if (a.top < b.top) list.scrollTop -= b.top - a.top + 8;
+    else if (a.bottom > b.bottom) list.scrollTop += a.bottom - b.bottom + 8;
+  }, [desktop, place, group, meet, crewGroup]);
+
+  function centerDesktopItem(item: DesktopMapItem) {
+    const map = mapRef.current;
+    const el = mapEl.current;
+    if (!map || !el || !item.points.length || !el.clientWidth) return;
+    autoViewRef.current = "manual";
+    const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (item.points.length > 1) {
+      fitMapPoints(map, item.points, el, animate, 13);
+    } else {
+      map.setView(item.points[0], Math.max(map.getZoom(), 15), { animate, duration: 0.2 });
+    }
+  }
+
+  function hoverDesktopItem(item: DesktopMapItem) {
+    cancelDesktopHover();
+    hoverTimer.current = window.setTimeout(() => {
+      hoverTimer.current = null;
+      setDesktopHover(item.id);
+      centerDesktopItem(item);
+    }, 180);
+  }
+
+  function selectDesktopItem(item: DesktopMapItem) {
+    cancelDesktopHover();
+    setDesktopHover(null);
+    setPlace(null); setGroup(null); setMeet(null); setCrewGroup(null);
+    if (item.person) {
+      const t = item.person;
+      setMeet({
+        id: t.id, lat: t.lat, lng: t.lng, area: t.area, freshness: item.subtitle,
+        profile: { id: t.id, label: t.label, initials: t.initials, color: t.color, avatar: t.avatar },
+      });
+    } else if (desktopTab === "flights" && item.id.startsWith("flight:")) {
+      const f = resolved.flights.find(f => "flight:" + f.id === item.id);
+      const end = f?.b || f?.a;
+      if (f && end) setPlace({
+        ...end, id: item.id, name: f.name, kind: "Flight", layer: "flights",
+        price: f.price, priceNote: f.priceNote, date: f.date,
+      });
+    } else {
+      const p = resolved.places.find(p => p.id === item.id);
+      if (p) setPlace(p);
+    }
+    centerDesktopItem(item);
+  }
+
+  function chooseDesktopTab(id: LayerId) {
+    cancelDesktopHover();
+    setDesktopHover(null);
+    setPlace(null); setGroup(null); setMeet(null); setCrewGroup(null);
+    if (id === desktopTab) {
+      fitView("trip", true);
+      return;
+    }
+    setDesktopTab(id);
+    if (desktopList.current) desktopList.current.scrollTop = 0;
+  }
+
   const navTrip = useEmbeddedMapTrip(embedded);
   const [resolvedBackTrip, setResolvedBackTrip] = useState<string | null>(null);
   useEffect(() => {
@@ -1195,7 +1462,7 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
   const loading = !ready || tripLoading || (canShow && !failed && (!mapReady || !tilesReady));
 
   return (
-    <div className={"tc-map-page tc-shell lm-page" + (embedded ? " is-embedded" : "")}>
+    <div className={"tc-map-page tc-shell lm-page" + (embedded ? " is-embedded" : "") + (desktop ? " lm-desktop" : "")}>
       <div className="tc-map-stage lm-stage">
         <div ref={mapEl} className="tc-map-el lm-el" style={{ visibility: hasData || (canShow && !liveTrip) ? "visible" : "hidden" }} />
 
@@ -1269,26 +1536,6 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
               </div>
             ) : <div />}
           </div>
-          <div className="lm-actions">
-            {hasData ? (
-              <div className="lm-share-wrap">
-                <button type="button" className={"lm-round" + (share.on ? " active" : "")}
-                  aria-label={share.on ? "Sharing location" : "Share location"} title={share.on ? "Sharing location" : "Share location"}
-                  aria-expanded={durOpen} onClick={() => setDurOpen((v) => !v)}>
-                  <Icon name="share" />
-                </button>
-                {durOpen ? (
-                  <div className="lm-share-menu" role="menu">
-                    <button type="button" role="menuitemradio" aria-checked={!share.on} onClick={stopShare}>Off</button>
-                    {LIVE_SHARE_DURATIONS.map((d) => (
-                      <button key={d.id} type="button" role="menuitemradio" aria-checked={share.on && share.duration === d.id}
-                        onClick={() => startShare(d.id)}>{d.label}</button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
         </div>
 
         {resolved.cities.length > 1 ? (
@@ -1303,11 +1550,29 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
           </div>
         ) : null}
 
-        {hasData && !loading ? (
+        {hasData ? (
           <div className="lm-zoom">
+            {!loading ? (<>
             <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => { autoViewRef.current = "manual"; mapRef.current?.zoomIn(); }}><Icon name="plus" /></button>
             <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => { autoViewRef.current = "manual"; mapRef.current?.zoomOut(); }}><Icon name="minus" /></button>
             <button type="button" aria-label="Fit to trip" title="Fit to trip" onClick={() => fitView("trip", true)}><Icon name="fit" /></button>
+            </>) : null}
+            <div className="lm-share-wrap">
+              <button type="button" className={"lm-round" + (share.on ? " active" : "")}
+                aria-label={share.on ? "Sharing location" : "Share location"} title={share.on ? "Sharing location" : "Share location"}
+                aria-expanded={durOpen} onClick={() => setDurOpen((v) => !v)}>
+                <Icon name="share" />
+              </button>
+              {durOpen ? (
+                <div className="lm-share-menu" role="menu">
+                  <button type="button" role="menuitemradio" aria-checked={!share.on} onClick={stopShare}>Off</button>
+                  {LIVE_SHARE_DURATIONS.map((d) => (
+                    <button key={d.id} type="button" role="menuitemradio" aria-checked={share.on && share.duration === d.id}
+                      onClick={() => startShare(d.id)}>{d.label}</button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </div>
         ) : null}
 
@@ -1405,6 +1670,66 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
 
         {loading ? <div className="lm-skeleton" role="status" aria-label="Loading map"><i /><i /><i /></div> : null}
       </div>
+      {desktop ? (
+        <aside className="lm-desk-panel" aria-label="Map places">
+          <header className="lm-desk-head">
+            <h1 tabIndex={-1}>{clean(data.title || data.destination?.name || (!ready ? "" : "Map"))}</h1>
+            {data.subtitle ? <p>{clean(data.subtitle)}</p> : null}
+          </header>
+          <div className="lm-desk-tabs" role="group" aria-label="Map layers">
+            {[...LAYERS, { id: "friends" as LayerId, label: "Crew" }].map(l => (
+              <button key={l.id} type="button" className={"lm-layer" + (desktopTab === l.id ? " active" : "")}
+                aria-pressed={desktopTab === l.id} aria-label={l.label} title={l.label}
+                onClick={() => chooseDesktopTab(l.id)}>
+                <Icon name={l.id} /><span>{l.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="lm-desk-list" ref={desktopList}
+            onMouseLeave={() => { cancelDesktopHover(); setDesktopHover(null); }}>
+            {desktopItems.map(item => {
+              const selected = desktopSelected.has(item.id);
+              return (
+                <div className={"lm-desk-row" + (selected ? " is-selected" : "") + (desktopHover === item.id ? " is-hovered" : "")} key={item.id}>
+                  <button type="button" className="lm-desk-item" aria-pressed={selected}
+                    onMouseMove={() => {
+                      if (desktopHover !== item.id && hoverTimer.current === null) hoverDesktopItem(item);
+                    }}
+                    onMouseLeave={cancelDesktopHover}
+                    onClick={() => selectDesktopItem(item)}>
+                    <DesktopThumb item={item} />
+                    <span className="lm-desk-copy">
+                      <span className="lm-desk-name">{item.name}</span>
+                      {item.subtitle ? <span className="lm-desk-sub">{item.subtitle}</span> : null}
+                      {item.price || item.votes || item.highlighted ? (
+                        <span className="lm-desk-meta">
+                          {item.price ? <span className={"lm-desk-price" + (item.highlighted ? " is-top" : "")}>{item.price}<span className="lm-desk-price-note">{item.priceNote ? " " + item.priceNote : ""}</span></span> : null}
+                          {item.votes ? <span className="lm-desk-votes">{item.votes} {item.votes === 1 ? "vote" : "votes"}</span> :
+                            item.highlighted && !item.price ? <span className="lm-desk-votes">{item.voted ? "Voted" : "Top pick"}</span> : null}
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                  {selected && item.points.length ? (
+                    <a className="lm-desk-directions" aria-label={"Directions to " + item.name} title="Directions"
+                      href={"https://www.google.com/maps/dir/?api=1&destination=" +
+                        (item.id.startsWith("flight:") ? item.points[item.points.length - 1] : item.points[0]).join(",")}
+                      target="_blank" rel="noopener noreferrer">
+                      <Icon name="direction" />
+                    </a>
+                  ) : null}
+                </div>
+              );
+            })}
+            {ready && !loading && desktopItems.length === 0 ? (
+              <div className="lm-desk-empty">
+                <Icon name={desktopTab} />
+                <span>{({ stays: "No stays yet", activities: "No activities yet", anchors: "No anchors yet", flights: "No flights yet", friends: "No crew locations yet" })[desktopTab]}</span>
+              </div>
+            ) : null}
+          </div>
+        </aside>
+      ) : null}
       {toast ? <div className="tc-toast lm-toast">{toast}</div> : null}
     </div>
   );

@@ -58,7 +58,6 @@ export function CompanionChrome({
             <img src="/brand/mascot/expressions/idle.svg" width={36} height={36} alt="" />
             <div>
               <strong>{title}</strong>
-              {personal ? null : <span>Madrid demo</span>}
             </div>
           </TripSubpageMenu>
         ) : (
@@ -67,7 +66,6 @@ export function CompanionChrome({
             <img src="/brand/mascot/expressions/idle.svg" width={36} height={36} alt="" />
             <div>
               <strong>{title}</strong>
-              {personal ? null : <span>Madrid demo</span>}
             </div>
           </Link>
         )}

@@ -139,8 +139,14 @@ export function buildLiveMapData(ctx) {
     }
     const area = text(item.area) || text(item.place) || text(item.location) || text(item.location?.label) || text(r?.location?.label) || "";
     const stop = item.cityStop || r?.metadata?.cityStop || ui.cityStop || null;
+    const photo = [item.photos?.[0], item.photo, item.image, item.imageUrl, item.thumbnail,
+      ui.photos?.[0], ui.photo, ui.image, ui.imageUrl, r?.imageUrl]
+      .map(v => typeof v === "string" ? v : v && typeof v.url === "string" ? v.url : "")
+      .find(v => /^(https?:\/\/|\/(?!\/)|blob:|data:image\/)/i.test(v)) || "";
     const p = {
       id: key, name, kind, layer, lat: c[0], lng: c[1], area,
+      ...(photo ? { image: photo } : {}),
+      votes: tally(item).yesPpl,
       price, priceNote,
       highlighted: Boolean(isTop),
       voted: Boolean(voted),

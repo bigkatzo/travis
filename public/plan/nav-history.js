@@ -30,6 +30,7 @@ const internal = {
   overlayStack: [],
   listeners: new Set(),
   started: false,
+  reuseNext: false,
 };
 
 function sameOriginTop() {
@@ -227,6 +228,7 @@ export function syncViewHistory({
   const state = travisState({ nav, exploreTab: exploreTab || null, overlay: null, ...votesHistory });
   try {
     if (mode === "replace") win.history.replaceState(state, "", href);
+    else if (takeReuse()) win.history.replaceState(state, "", href);
     else win.history.pushState(state, "", href);
   } catch {
     /* ignore */
@@ -234,19 +236,22 @@ export function syncViewHistory({
 }
 
 /** Push a same-URL history entry so Back closes this overlay first. */
-export function pushOverlayHistory(overlayId, { nav, exploreTab, canonicalizeCode } = {}) {
+export function pushOverlayHistory(overlayId, { nav, exploreTab, canonicalizeCode, href: wantHref, extra } = {}) {
   if (internal.applying || !overlayId) return;
   const win = historyWindow();
   // Keep the visible path; only the history state marks the overlay.
-  const href = `${win.location.pathname}${win.location.search}${win.location.hash}`;
+  // Map, Keys and Wallet pass their own trip URL so the entry is addressable.
+  const href = wantHref || `${win.location.pathname}${win.location.search}${win.location.hash}`;
   const cur = win.history.state?.travis || {};
   internal.overlayStack.push(overlayId);
+  const write = takeReuse() ? "replaceState" : "pushState";
   try {
-    win.history.pushState(
+    win.history[write](
       travisState({
         nav: nav ?? cur.nav ?? null,
         exploreTab: exploreTab ?? cur.exploreTab ?? null,
         overlay: overlayId,
+        ...(extra || {}),
         ...(cur.votesFromOverview ? { votesFromOverview: true } : {}),
       }),
       "",
@@ -329,4 +334,70 @@ export function installNavHistory() {
       });
     }
   });
+}
+
+/** Current trip-shell URL (top window when embedded). */
+function takeReuse() {
+  const reuse = internal.reuseNext;
+  internal.reuseNext = false;
+  return reuse;
+}
+
+/**
+ * The current entry belongs to a transient menu that is navigating onward.
+ * The next push replaces it, so Back from the destination skips the menu and
+ * no duplicate entry of the same URL is left behind.
+ */
+export function reuseCurrentEntryOnNextPush() {
+  if (internal.applying) return;
+  internal.reuseNext = true;
+  setTimeout(() => {
+    internal.reuseNext = false;
+  }, 1500);
+}
+
+export function currentHistoryHref() {
+  const win = historyWindow();
+  return `${win.location.pathname}${win.location.search}${win.location.hash}`;
+}
+
+export function currentOverlayId() {
+  try {
+    return historyWindow().history.state?.travis?.overlay || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The current entry is a transient overlay that is navigating onward (menu item).
+ * Drop the overlay marker in place so Back from the destination skips the menu.
+ */
+export function clearOverlayMarker(overlayId) {
+  if (internal.applying) return false;
+  const win = historyWindow();
+  const cur = win.history.state?.travis;
+  if (!cur || cur.overlay !== overlayId) return false;
+  noteOverlayClosed(overlayId);
+  try {
+    win.history.replaceState({ ...win.history.state, travis: { ...cur, overlay: null } }, "", currentHistoryHref());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Rewrite the current entry's URL in place (e.g. a direct companion load becomes the trip). */
+export function replaceCurrentHref(href, overlayId = null) {
+  const win = historyWindow();
+  const cur = win.history.state?.travis || {};
+  try {
+    win.history.replaceState(
+      travisState({ ...cur, overlay: overlayId }),
+      "",
+      href,
+    );
+  } catch {
+    /* ignore */
+  }
 }

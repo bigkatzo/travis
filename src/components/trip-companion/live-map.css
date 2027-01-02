@@ -30,7 +30,6 @@ html:has(.lm-page), body:has(.lm-page) { background: #171921; color-scheme: dark
   display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
   pointer-events: none;
 }
-.is-embedded .lm-toolbar { right: 68px; }
 .lm-toolbar > * { pointer-events: auto; }
 .lm-layers, .lm-actions { display: flex; align-items: center; gap: 4px; }
 .lm-layers {
@@ -134,7 +133,6 @@ html:has(.lm-page), body:has(.lm-page) { background: #171921; color-scheme: dark
 
 @media (max-width: 700px) {
   .lm-toolbar { top: calc(10px + env(safe-area-inset-top, 0px)); left: 10px; right: 10px; gap: 6px; }
-  .is-embedded .lm-toolbar { right: 56px; }
   .lm-layers { gap: 1px; padding: 3px; min-width: 0; }
   .lm-layer { width: 36px; height: 34px; padding: 0; flex: 1 1 auto; }
   .lm-layer span:not(.lm-icon) { display: none; }
@@ -230,4 +228,58 @@ html:has(.lm-page), body:has(.lm-page) { background: #171921; color-scheme: dark
     max-width: calc(100% - 108px);
     text-align: right;
   }
+}
+
+/* All map controls sit at the bottom; only the Travis logo stays at the top. */
+.lm-toolbar { justify-content: flex-start; }
+
+.lm-page .lm-zoom { overflow: visible; }
+.lm-zoom > button:first-child { border-radius: 13px 13px 0 0; }
+.lm-zoom > .lm-share-wrap { border-top: 1px solid rgba(255,255,255,.08); }
+.lm-zoom > .lm-share-wrap:only-child { border-top: 0; border-radius: 13px; }
+.lm-page .lm-zoom .lm-share-wrap > button {
+  width: 40px; height: 40px; padding: 0;
+  border: 0; border-radius: 0 0 13px 13px;
+  background: transparent; color: #e4e6ee;
+  display: grid; place-items: center;
+  box-shadow: none; backdrop-filter: none;
+}
+.lm-zoom > .lm-share-wrap:only-child > button { border-radius: 13px; }
+.lm-page .lm-zoom .lm-share-wrap > button:hover { background: #343846; }
+.lm-page .lm-zoom .lm-share-wrap > button.active { color: #19c76b; }
+.lm-zoom .lm-share-menu { top: auto; bottom: 0; right: calc(100% + 9px); z-index: 2; }
+.lm-page .lm-zoom .lm-share-menu button {
+  width: 100%; height: auto; padding: 9px 10px; display: block;
+  border: 0; border-radius: 9px; text-align: left; white-space: nowrap;
+}
+
+@media (min-width: 701px) {
+  .lm-toolbar > .lm-map-controls {
+    position: fixed; z-index: 750;
+    left: 16px; bottom: calc(32px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100% - 32px); height: 52px;
+    gap: 4px; padding: 4px; border-radius: 999px;
+    background: rgba(34,37,49,.94); border: 1px solid rgba(255,255,255,.1);
+    box-shadow: 0 6px 24px rgba(0,0,0,.28);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  }
+  .lm-map-controls .lm-back {
+    width: 42px; height: 42px;
+    border-color: transparent; background: transparent; box-shadow: none;
+  }
+  .lm-map-controls > .lm-layers {
+    flex: 1; min-width: 0; padding: 0 0 0 4px;
+    border: 0; border-left: 1px solid rgba(255,255,255,.1); border-radius: 0;
+    background: transparent; box-shadow: none;
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
+  .lm-map-controls .lm-layer { height: 42px; flex: 1 1 auto; }
+  .lm-zoom, .lm-detail { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
+  .lm-notice, .lm-page .lm-toast { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
+}
+
+.lm-page .lm-stage .lm-cities {
+  top: auto;
+  bottom: calc(98px + env(safe-area-inset-bottom, 0px));
+  left: 12px; right: 64px;
 }

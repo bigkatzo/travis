@@ -67,7 +67,7 @@ export function KeysApp() {
   }
 
   return (
-    <CompanionChrome title="Booking codes">
+    <CompanionChrome title="Keys">
       <p className="tc-lede">
         Check-in PINs, Wi-Fi, flight PNR, transfers, and event passes for the Madrid trip.
       </p>
