@@ -4,41 +4,29 @@ import { useEffect, useMemo, useState } from "react";
 import {
   FRIENDS,
   PAYMENT_APPS_SEED,
-  TRIP_LABEL,
-  WALLET_BOOKINGS,
-  bookingStageLabel,
-  formatSyncAgo,
   maskSecret,
   moneyUsd,
   type AppLink,
   type VaultSecrets,
-  type WalletBooking,
   type WalletTx,
 } from "@/lib/trip-companion/data";
 import {
   copyText,
   loadBalance,
   loadPaymentApps,
-  loadSyncApps,
   loadTx,
   loadVault,
   prependTx,
   saveBalance,
   savePaymentApps,
-  saveSyncApps,
 } from "@/lib/trip-companion/storage";
+import Link from "next/link";
+import { DEMO_TRIP_CONTEXT, tripSubpagePath } from "@/lib/trip-companion/trip-nav";
 import { CompanionChrome, CloseIcon } from "./CompanionChrome";
+import { useTripContext } from "./TripSubpageNav";
 import "./companion.css";
 
-type Tab = "bookings" | "vault" | "apps" | "activity";
-type Sheet = "fund" | "withdraw" | "send" | "booking" | "driver" | null;
-
-const TABS: { id: Tab; label: string }[] = [
-  { id: "bookings", label: "Bookings" },
-  { id: "vault", label: "Vault" },
-  { id: "apps", label: "Apps" },
-  { id: "activity", label: "Activity" },
-];
+type Sheet = "fund" | "withdraw" | "send" | null;
 
 function parseAmount(raw: string): number | null {
   const n = Number(String(raw).replace(/[^0-9.]/g, ""));
@@ -47,14 +35,12 @@ function parseAmount(raw: string): number | null {
 }
 
 export function WalletApp() {
+  const trip = useTripContext() || DEMO_TRIP_CONTEXT;
   const [balance, setBalance] = useState(0);
   const [tx, setTx] = useState<WalletTx[]>([]);
   const [vault, setVault] = useState<VaultSecrets | null>(null);
   const [payments, setPayments] = useState<AppLink[]>([]);
-  const [syncApps, setSyncApps] = useState<AppLink[]>([]);
-  const [tab, setTab] = useState<Tab>("bookings");
   const [sheet, setSheet] = useState<Sheet>(null);
-  const [booking, setBooking] = useState<WalletBooking | null>(null);
   const [amount, setAmount] = useState("");
   const [peerId, setPeerId] = useState(FRIENDS[0]?.id || "");
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
@@ -65,7 +51,6 @@ export function WalletApp() {
     setTx(loadTx());
     setVault(loadVault());
     setPayments(loadPaymentApps());
-    setSyncApps(loadSyncApps());
   }, []);
 
   function flash(msg: string) {
@@ -85,7 +70,6 @@ export function WalletApp() {
 
   function closeSheet() {
     setSheet(null);
-    setBooking(null);
     setAmount("");
   }
 
@@ -107,7 +91,7 @@ export function WalletApp() {
       entry = {
         id: `tx-${Date.now()}`,
         type: "fund",
-        title: "Funded Trip Wallet",
+        title: "Added money",
         subtitle: "From linked app",
         amountUsd: value,
         status: "settled",
@@ -144,41 +128,21 @@ export function WalletApp() {
     closeSheet();
   }
 
-  function toggleApp(list: "pay" | "sync", id: string) {
-    if (list === "pay") {
-      const next = payments.map((a) => (a.id === id ? { ...a, connected: !a.connected } : a));
-      setPayments(next);
-      savePaymentApps(next);
-      flash(next.find((a) => a.id === id)?.connected ? "Connected" : "Disconnected");
-      return;
-    }
-    const next = syncApps.map((a) =>
-      a.id === id
-        ? {
-            ...a,
-            connected: !a.connected,
-            lastSynced: !a.connected ? Date.now() : a.lastSynced,
-          }
-        : a,
+  function toggleApp(id: string) {
+    const next = (payments.length ? payments : PAYMENT_APPS_SEED).map((a) =>
+      a.id === id ? { ...a, connected: !a.connected } : a,
     );
-    setSyncApps(next);
-    saveSyncApps(next);
-    flash(next.find((a) => a.id === id)?.connected ? "Sync on" : "Sync off");
+    setPayments(next);
+    savePaymentApps(next);
+    flash(next.find((a) => a.id === id)?.connected ? "Connected" : "Disconnected");
   }
 
   const sheetTitle = useMemo(() => {
-    if (sheet === "fund") return "Fund wallet";
-    if (sheet === "withdraw") return "Withdraw";
-    if (sheet === "send") return "Send P2P";
-    if (sheet === "booking") return booking?.title || "Booking";
-    if (sheet === "driver") return "Show to driver";
+    if (sheet === "fund") return "Add money";
+    if (sheet === "withdraw") return "Cash out";
+    if (sheet === "send") return "Send";
     return "";
-  }, [sheet, booking]);
-
-  function openBooking(b: WalletBooking) {
-    setBooking(b);
-    setSheet("booking");
-  }
+  }, [sheet]);
 
   function vaultRows(v: VaultSecrets) {
     return [
@@ -197,65 +161,31 @@ export function WalletApp() {
   }
 
   return (
-    <CompanionChrome title="Trip Wallet">
+    <CompanionChrome title="Wallet" personal>
       <section className="tc-hero">
         <div className="tc-hero-top">
-          <div className="tc-kicker">{TRIP_LABEL}</div>
-          <span className="tc-secure">Secure</span>
+          <div className="tc-kicker">Balance</div>
+          <span className="tc-secure">Demo</span>
         </div>
         <div className="tc-balance">{moneyUsd(balance)}</div>
         <div className="tc-actions">
           <button type="button" className="tc-btn primary" onClick={() => openMoney("fund")}>
-            Fund
+            Add money
           </button>
           <button type="button" className="tc-btn" onClick={() => openMoney("withdraw")}>
-            Withdraw
+            Cash out
           </button>
           <button type="button" className="tc-btn" onClick={() => openMoney("send")}>
-            Send P2P
+            Send
           </button>
         </div>
       </section>
 
-      <div className="tc-tabs" role="tablist" aria-label="Wallet sections">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            className={`tc-tab${tab === t.id ? " active" : ""}`}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
 
-      {tab === "bookings" ? (
-        <div>
-          {WALLET_BOOKINGS.map((b) => (
-            <button
-              key={b.id}
-              type="button"
-              className="tc-booking"
-              style={{ ["--book-accent" as string]: b.accent }}
-              onClick={() => openBooking(b)}
-            >
-              <div className="tc-booking-stage" aria-hidden="true" />
-              <div>
-                <div className="tc-kicker">{bookingStageLabel(b.kind)}</div>
-                <div className="tc-title">{b.title}</div>
-                <div className="tc-sub">
-                  {b.subtitle} · {b.meta}
-                </div>
-              </div>
-            </button>
-          ))}
-        </div>
-      ) : null}
-
-      {tab === "vault" && vault ? (
+      <div className="tc-wallet-grid">
+      {vault ? (
+      <section className="tc-wallet-section tc-wallet-vault" aria-labelledby="wallet-vaults">
+        <h2 id="wallet-vaults">Vaults</h2>
         <section className="tc-card">
           {vaultRows(vault).map((row, i) => {
             const open = !!revealed[row.id];
@@ -281,55 +211,49 @@ export function WalletApp() {
             );
           })}
         </section>
+      </section>
       ) : null}
 
-      {tab === "apps" ? (
-        <div>
-          <section className="tc-card" style={{ marginBottom: 12 }}>
-            <div className="tc-kicker">Payment</div>
-            <div className="tc-title" style={{ marginBottom: 4 }}>
-              Linked payment apps
-            </div>
-            {(payments.length ? payments : PAYMENT_APPS_SEED).map((a, i) => (
-              <div key={a.id} className="tc-app-row" style={i === 0 ? { borderTop: 0 } : undefined}>
+      <section className="tc-wallet-section tc-wallet-payments" aria-labelledby="wallet-payments">
+        <h2 id="wallet-payments">Payment methods</h2>
+        <div className="tc-card">
+          {vault ? (
+            <div className="tc-app-row" style={{ borderTop: 0 }}>
+              <div className="tc-payment-method">
+                <span className="tc-payment-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="5" width="20" height="14" rx="3" /><path d="M2 10h20M6 15h4" /></svg></span>
                 <div>
-                  <div className="tc-title" style={{ fontSize: 14 }}>
-                    {a.label}
-                  </div>
-                  <div className="tc-sub">{a.connected ? "Connected" : "Not connected"}</div>
+                  <div className="tc-title" style={{ fontSize: 14 }}>{vault.card.brand} •••• {vault.card.last4}</div>
+                  <div className="tc-sub">Demo card</div>
                 </div>
-                <button type="button" className="tc-copy" onClick={() => toggleApp("pay", a.id)}>
-                  {a.connected ? "Unlink" : "Link"}
-                </button>
+              </div>
+            </div>
+          ) : null}
+          {(payments.length ? payments : PAYMENT_APPS_SEED)
+            .filter((a) => a.connected)
+            .map((a) => (
+              <div key={a.id} className="tc-app-row">
+                <PaymentMethod app={a} />
+                <button type="button" className="tc-copy" onClick={() => toggleApp(a.id)}>Unlink</button>
               </div>
             ))}
-          </section>
-          <section className="tc-card">
-            <div className="tc-kicker">Sync</div>
-            <div className="tc-title" style={{ marginBottom: 4 }}>
-              Syncing apps
-            </div>
-            {syncApps.map((a, i) => (
-              <div key={a.id} className="tc-app-row" style={i === 0 ? { borderTop: 0 } : undefined}>
-                <div>
-                  <div className="tc-title" style={{ fontSize: 14 }}>
-                    {a.label}
+          {(payments.length ? payments : PAYMENT_APPS_SEED).some((a) => !a.connected) ? (
+            <details className="tc-payment-more">
+              <summary>Add payment method</summary>
+              {(payments.length ? payments : PAYMENT_APPS_SEED)
+                .filter((a) => !a.connected)
+                .map((a) => (
+                  <div key={a.id} className="tc-app-row">
+                    <PaymentMethod app={a} />
+                    <button type="button" className="tc-copy" onClick={() => toggleApp(a.id)}>Link</button>
                   </div>
-                  <div className="tc-sub">
-                    {a.hint ? `${a.hint} · ` : ""}
-                    {formatSyncAgo(a.lastSynced)}
-                  </div>
-                </div>
-                <button type="button" className="tc-copy" onClick={() => toggleApp("sync", a.id)}>
-                  {a.connected ? "On" : "Off"}
-                </button>
-              </div>
-            ))}
-          </section>
+                ))}
+            </details>
+          ) : null}
         </div>
-      ) : null}
+      </section>
 
-      {tab === "activity" ? (
+      <section className="tc-wallet-section tc-wallet-activity" aria-labelledby="wallet-activity">
+        <h2 id="wallet-activity">Activity</h2>
         <section className="tc-card">
           {tx.map((t, i) => {
             const peer = t.toId ? FRIENDS.find((f) => f.id === t.toId) : null;
@@ -345,7 +269,7 @@ export function WalletApp() {
                 </div>
                 <div>
                   <div className="tc-title" style={{ fontSize: 14 }}>
-                    {t.title}
+                    {t.title === "Funded Trip Wallet" ? "Added money" : t.title}
                   </div>
                   <div className="tc-sub">{t.subtitle}</div>
                   <div className="tc-tx-status">{t.status}</div>
@@ -358,12 +282,25 @@ export function WalletApp() {
             );
           })}
         </section>
-      ) : null}
+      </section>
+      </div>
+
+
+      <Link href={tripSubpagePath("/keys", trip)} className="tc-wallet-keys">
+        <span className="tc-wallet-keys-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="7.5" cy="15.5" r="4.5" />
+            <path d="m10.7 12.3 9.8-9.8M17 6l3 3" />
+          </svg>
+        </span>
+        <span>Keys</span>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+      </Link>
 
       {sheet ? (
         <div className="tc-sheet-bg" role="presentation" onClick={closeSheet}>
           <div
-            className={`tc-sheet${sheet === "driver" ? " driver" : ""}`}
+            className="tc-sheet"
             role="dialog"
             aria-modal="true"
             aria-label={sheetTitle}
@@ -372,20 +309,6 @@ export function WalletApp() {
             <button type="button" className="tc-close" aria-label="Close" onClick={closeSheet}>
               <CloseIcon />
             </button>
-
-            {sheet === "driver" && booking?.kind === "transfer" ? (
-              <div className="tc-driver">
-                <div className="tc-kicker" style={{ color: "#9ca3af" }}>
-                  Show to driver
-                </div>
-                <div className="tc-driver-address">
-                  {String(booking.detail.dropoff || "")}
-                </div>
-                <div className="tc-sub" style={{ color: "#9ca3af" }}>
-                  Code {String(booking.detail.code)} · Plate {String(booking.detail.plate)}
-                </div>
-              </div>
-            ) : null}
 
             {(sheet === "fund" || sheet === "withdraw" || sheet === "send") && (
               <>
@@ -436,13 +359,6 @@ export function WalletApp() {
               </>
             )}
 
-            {sheet === "booking" && booking ? (
-              <BookingDetail
-                booking={booking}
-                onCopy={onCopy}
-                onDriver={() => setSheet("driver")}
-              />
-            ) : null}
           </div>
         </div>
       ) : null}
@@ -452,118 +368,20 @@ export function WalletApp() {
   );
 }
 
-function BookingDetail({
-  booking,
-  onCopy,
-  onDriver,
-}: {
-  booking: WalletBooking;
-  onCopy: (v: string, label: string) => void;
-  onDriver: () => void;
-}) {
-  const d = booking.detail as Record<string, unknown>;
-  if (booking.kind === "flight") {
-    return (
-      <>
-        <div className="tc-kicker">{bookingStageLabel(booking.kind)}</div>
-        <h3 className="tc-title">{booking.title}</h3>
-        <div className="tc-sub" style={{ marginBottom: 12 }}>
-          {String(d.airline)} · {String(d.code)} · {String(d.route)}
-        </div>
-        <div className="tc-pass-visual">
-          <div>
-            <div className="tc-secret-label">PNR</div>
-            <div className="tc-secret-value">{String(d.pnr)}</div>
-          </div>
-          <div className="tc-qr" aria-hidden="true">
-            <svg viewBox="0 0 52 52" width="44" height="44">
-              <rect x="4" y="4" width="16" height="16" fill="currentColor" />
-              <rect x="32" y="4" width="16" height="16" fill="currentColor" />
-              <rect x="4" y="32" width="16" height="16" fill="currentColor" />
-              <rect x="24" y="24" width="6" height="6" fill="currentColor" />
-              <rect x="34" y="34" width="10" height="10" fill="currentColor" />
-            </svg>
-          </div>
-        </div>
-        <button type="button" className="tc-btn primary" style={{ width: "100%", marginTop: 12 }} onClick={() => onCopy(String(d.pnr), "PNR")}>
-          Copy PNR
-        </button>
-      </>
-    );
-  }
-  if (booking.kind === "stay") {
-    return (
-      <>
-        <div className="tc-kicker">{bookingStageLabel(booking.kind)}</div>
-        <h3 className="tc-title">{booking.title}</h3>
-        <div className="tc-sub" style={{ marginBottom: 12 }}>
-          {String(d.property)} · {String(d.hood)}
-        </div>
-        <div className="tc-secret-row" style={{ borderTop: 0 }}>
-          <div>
-            <div className="tc-secret-label">Door PIN</div>
-            <div className="tc-secret-value">{String(d.doorPin)}</div>
-          </div>
-          <button type="button" className="tc-copy" onClick={() => onCopy(String(d.doorPin), "Door PIN")}>
-            Copy
-          </button>
-        </div>
-        <div className="tc-secret-row">
-          <div>
-            <div className="tc-secret-label">Wi-Fi · {String(d.wifiSsid)}</div>
-            <div className="tc-secret-value">{String(d.wifiPass)}</div>
-          </div>
-          <button type="button" className="tc-copy" onClick={() => onCopy(String(d.wifiPass), "Wi-Fi")}>
-            Copy
-          </button>
-        </div>
-      </>
-    );
-  }
-  if (booking.kind === "transfer") {
-    return (
-      <>
-        <div className="tc-kicker">{bookingStageLabel(booking.kind)}</div>
-        <h3 className="tc-title">{booking.title}</h3>
-        <div className="tc-sub" style={{ marginBottom: 12 }}>
-          {String(d.provider)} · {String(d.pickup)} → {String(d.dropoff)}
-        </div>
-        <button type="button" className="tc-btn green" style={{ width: "100%" }} onClick={onDriver}>
-          Show to driver
-        </button>
-        <button
-          type="button"
-          className="tc-btn"
-          style={{ width: "100%", marginTop: 8 }}
-          onClick={() => onCopy(String(d.code), "Transfer code")}
-        >
-          Copy code {String(d.code)}
-        </button>
-      </>
-    );
-  }
-  const events = (d.events as Array<{ name: string; when: string; code: string; detail: string }>) || [];
+function PaymentMethod({ app }: { app: AppLink }) {
   return (
-    <>
-      <div className="tc-kicker">{bookingStageLabel(booking.kind)}</div>
-      <h3 className="tc-title">{booking.title}</h3>
-      <div className="tc-sub" style={{ marginBottom: 12 }}>
-        {booking.subtitle}
+    <div className="tc-payment-method">
+      <span className="tc-payment-icon" aria-hidden="true">
+        {app.id === "bank" ? (
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18" /></svg>
+        ) : (
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="6" width="18" height="14" rx="3" /><path d="M21 10h-5a3 3 0 0 0 0 6h5" /></svg>
+        )}
+      </span>
+      <div>
+        <div className="tc-title" style={{ fontSize: 14 }}>{app.label}</div>
+        <div className="tc-sub">{app.connected ? "Connected" : "Not connected"}</div>
       </div>
-      {events.map((ev) => (
-        <div key={ev.code} className="tc-secret-row">
-          <div>
-            <div className="tc-secret-label">
-              {ev.name} · {ev.when}
-            </div>
-            <div className="tc-secret-value">{ev.code}</div>
-            <div className="tc-sub">{ev.detail}</div>
-          </div>
-          <button type="button" className="tc-copy" onClick={() => onCopy(ev.code, ev.name)}>
-            Copy
-          </button>
-        </div>
-      ))}
-    </>
+    </div>
   );
 }

@@ -6436,6 +6436,9 @@ window.addEventListener("travis:edit-trip-ready", () => {
 
 function wireHomeSummary(root) {
   if (!root) return;
+  root.querySelector("#homeMapCard")?.addEventListener("click", () => {
+    document.dispatchEvent(new Event("travis:open-home-map"));
+  });
   root.querySelector("#homeEditTripBtn")?.addEventListener("click", e => {
     e.preventDefault();
     e.stopPropagation();
@@ -6558,8 +6561,215 @@ function homeVotesHtml() {
 
 /** Last painted Summary markup — skip identical rebuilds so scroll/vote refresh never recreates images. */
 let lastHomeSummaryHtml = "";
+function homeCompanionHtml() {
+  const path = workspacePathname().match(/^\/t\/([A-Za-z0-9_-]+)/);
+  const code = embeddedLiveSlug() || live.slug || path?.[1] || "rafa-maia-madrid-2027";
+  const base = /^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027|demo-madrid)$/i.test(code)
+    ? "/demo/madrid"
+    : "/t/" + encodeURIComponent(code);
+  return '<div class="home-companions">' +
+    '<button type="button" class="home-companion home-companion-map" id="homeMapCard" aria-label="Map" aria-haspopup="dialog" aria-controls="homeMapOverlay">' +
+      '<svg class="home-companion-art" viewBox="0 0 140 110" aria-hidden="true">' +
+        '<path d="M8 32 45 18l43 16 43-15v72l-43 15-43-16-37 14Z" fill="#BFE8CE"/>' +
+        '<path d="m45 18 43 16v72l-43-16Z" fill="#8FD6AB"/>' +
+        '<path d="M16 64c17-18 29 5 46-6s22-27 59-23" fill="none" stroke="#F6F5EF" stroke-width="5" stroke-linecap="round"/>' +
+        '<path d="M25 79c20 5 28-6 39-17s15-13 23-15" fill="none" stroke="#073B30" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 6"/>' +
+        '<path d="M96 65S75 43 75 29a21 21 0 0 1 42 0c0 14-21 36-21 36Z" class="home-companion-ink"/>' +
+        '<circle cx="96" cy="28" r="7.5" fill="#F6F5EF"/>' +
+      '</svg>' +
+      '<span class="home-companion-label">Map</span>' +
+    '</button>' +
+    '<a class="home-companion home-companion-keys" id="homeKeysCard" href="' + esc(base + "/keys") + '" target="_top" aria-label="Keys">' +
+      '<svg class="home-companion-art" viewBox="0 0 140 110" aria-hidden="true">' +
+        '<rect x="46" y="8" width="65" height="83" rx="13" transform="rotate(16 78 49)" fill="#FFF3BA"/>' +
+        '<circle cx="79" cy="25" r="4" fill="#D9B93E"/>' +
+        '<g transform="translate(0 4)">' +
+          '<path d="M55 43h66v13h-8v15H99V56H91v11H78V56H55Z" class="home-companion-ink"/>' +
+          '<circle cx="43" cy="49" r="25" class="home-companion-ink"/>' +
+          '<circle cx="39" cy="49" r="10" fill="#FFE58A"/>' +
+        '</g>' +
+      '</svg>' +
+      '<span class="home-companion-label">Keys</span>' +
+    '</a>' +
+  '</div>';
+}
+
+/* ---------- Phase-aware Trip overview ---------- */
+const SUMMARY_PHASES = ["planning", "week", "during", "after"];
+
+function summaryPhaseOverride() {
+  const read = win => {
+    try {
+      const p = new URLSearchParams(win.location.search).get("phase");
+      return SUMMARY_PHASES.includes(p) ? p : null;
+    } catch { return null; }
+  };
+  const own = read(window);
+  if (own) return own;
+  try {
+    if (window.parent !== window && window.parent.location.origin === location.origin) return read(window.parent);
+  } catch {}
+  return null;
+}
+
+/** planning | week | during | after, from the trip's real dates (preview: ?phase=). */
+function summaryPhase(status = tripCountdownStatus()) {
+  const forced = summaryPhaseOverride();
+  if (forced) return forced;
+  if (!status.start || !status.end || status.phase === "unknown") return "planning";
+  if (status.phase === "past") return "after";
+  if (status.phase === "active") return "during";
+  return status.days <= 7 ? "week" : "planning";
+}
+
+function summaryNowMinutes() {
+  const n = new Date();
+  return n.getHours() * 60 + n.getMinutes();
+}
+
+/** All Plan calendar entries (wedding anchors, travel anchors, crew plans), in order. */
+function summaryPlanEntries() {
+  const system = calendarSystemEntries();
+  const wed = (WEDDING_EVENTS || []).filter(ev => ev && ev.date).map(ev => ({
+    id: ev.id,
+    date: ev.date,
+    start: ev.start || "",
+    title: ev.title,
+    place: ev.place || "",
+    category: "wedding",
+  }));
+  const user = (state.calEntries || []).filter(e => e && e.date && !e.locked && !String(e.id).startsWith("ev-") && !String(e.id).startsWith("sys-"));
+  const sys = (system || []).filter(e => e && e.id && e.date && e.title);
+  return [...wed, ...sys, ...user].sort((a, b) =>
+    String(a.date).localeCompare(String(b.date)) ||
+    (parseTimeToMinutes(a.start) ?? 0) - (parseTimeToMinutes(b.start) ?? 0));
+}
+
+function summaryRowHtml(chip, title, sub, attrs, extra = "", href = "") {
+  const inner = '<span class="home-next-ico' + (extra ? " " + extra : "") + '">' + esc(chip) + "</span>" +
+    '<span class="hp-copy"><span class="home-next-title">' + esc(title) + "</span>" +
+    (sub ? '<span class="hp-sub">' + esc(sub) + "</span>" : "") + "</span>" + HOME_CHEV;
+  if (href) return '<a class="home-next-row hp-row" href="' + esc(href) + '" ' + attrs + ">" + inner + "</a>";
+  return '<button type="button" class="home-next-row hp-row" ' + attrs + ">" + inner + "</button>";
+}
+
+function summaryHeading(label, right = "") {
+  return '<div class="hp-heading"><span class="home-votes-title">' + esc(label) + "</span>" + right + "</div>";
+}
+
+function summaryTodayHtml(status) {
+  const realToday = todayISODate();
+  const live = realToday >= status.start && realToday <= status.end;
+  const day = live ? realToday : status.start;
+  const entries = summaryPlanEntries().filter(e => e.date === day);
+  if (!entries.length) return { html: "", day };
+  const nowMin = summaryNowMinutes();
+  const rows = [];
+  if (live) {
+    for (const e of entries) {
+      const s = parseTimeToMinutes(e.start);
+      if (s == null) continue;
+      let end = parseTimeToMinutes(e.end);
+      if (end == null) end = s + (Number(e.durationMin) || DEFAULT_DURATION_MIN);
+      if (end < s) end = s + (Number(e.durationMin) || DEFAULT_DURATION_MIN);
+      if (s <= nowMin && nowMin < end && !rows.some(x => x.tag === "Now")) rows.push({ e, tag: "Now" });
+      else if (s > nowMin && !rows.some(x => x.tag === "Next")) rows.push({ e, tag: "Next" });
+    }
+  } else {
+    entries.slice(0, 2).forEach((e, i) => rows.push({ e, tag: i === 0 ? "Next" : "Later" }));
+  }
+  if (!rows.length) return { html: "", day };
+  return {
+    day,
+    html: '<section class="home-tile hp-card" aria-label="Today">' +
+      summaryHeading(live ? "Today" : "Today · Day 1",
+        '<button type="button" class="home-tile-pill pos hp-pill" data-hs-day="' + esc(day) + '">' +
+        esc(formatShortTripDate(day)) + "</button>") +
+      '<div class="hp-rows">' + rows.map(({ e, tag }) =>
+        summaryRowHtml(e.start || "", e.title, [tag, e.place].filter(Boolean).join(" · "),
+          'data-hs-map="1" aria-label="' + esc(e.title + ", open map") + '"', tag === "Now" ? "act" : "")).join("") +
+      "</div></section>",
+  };
+}
+
+function summarySettleHtml() {
+  const bal = tabBalances();
+  const debts = simplifyTabDebts(bal);
+  const me = state.profileId && bal[state.profileId] != null ? state.profileId : null;
+  const rows = me ? debts.filter(d => d.from === me || d.to === me) : debts;
+  const shown = rows.length ? rows : (!me || !rows.length ? debts : rows);
+  let content;
+  if (!(tabExpenses || []).length) {
+    content = '<div class="hp-sub">No expenses</div>';
+  } else if (!debts.length) {
+    content = '<div class="hp-sub">Everyone is settled</div>';
+  } else {
+    content = '<div class="hp-rows">' + shown.map(d => {
+      const fromLbl = profileLabel(d.from);
+      const toLbl = profileLabel(d.to);
+      const plural = /&/.test(fromLbl);
+      const line = me && d.from === me ? "You owe " + esc(toLbl)
+        : me && d.to === me ? esc(fromLbl) + " owe" + (plural ? "" : "s") + " you"
+        : esc(fromLbl) + " → " + esc(toLbl);
+      return '<button type="button" class="home-next-row hp-row" data-home-jump="tab"><span class="home-next-title">' + line +
+        '</span><span class="hp-code">' + formatTabMoney(d.amountMinor, TAB_BASE_CURRENCY) + "</span></button>";
+    }).join("") + "</div>";
+  }
+  return '<section class="home-tile hp-card" aria-label="Settle up">' +
+    summaryHeading("Settle up", '<button type="button" class="home-tile-pill pos hp-pill" data-home-jump="tab">Open Tab</button>') +
+    content + "</section>";
+}
+
+function summaryRecapHtml(status) {
+  if (!status.start || !status.end) return "";
+  const entries = summaryPlanEntries().filter(e => e.date >= status.start && e.date <= status.end);
+  const places = new Set(entries.map(e => String(e.place || "").trim()).filter(Boolean));
+  const stats = [{ n: dayDiffISO(status.start, status.end) + 1, label: "Days" }];
+  if (places.size) stats.push({ n: places.size, label: "Places" });
+  if (entries.length) stats.push({ n: entries.length, label: "Plan items" });
+  stats.push({ n: (tabExpenses || []).length, label: "Expenses" });
+  return '<section class="home-tile hp-card" aria-label="Recap">' + summaryHeading("Recap") +
+    '<div class="hp-stats">' + stats.map(s =>
+      '<div class="hp-stat"><span class="hp-stat-num">' + s.n + '</span><span class="hp-sub">' + esc(s.label) + "</span></div>").join("") +
+    "</div></section>";
+}
+
+function summaryPhaseTopHtml(status) {
+  const phase = summaryPhase(status);
+  if (phase === "week") return homeCompanionHtml();
+  if (phase === "during") {
+    const today = summaryTodayHtml(status).html;
+    return today ? '<div class="hp-during">' + today + homeCompanionHtml() + "</div>" : homeCompanionHtml();
+  }
+  if (phase === "after") {
+    return '<div class="hp-phase hp-after">' + summarySettleHtml() + summaryRecapHtml(status) + "</div>";
+  }
+  return "";
+}
+
+function wireSummaryPhase(root) {
+  if (!root) return;
+  root.querySelectorAll("[data-hs-day]").forEach(b => b.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    openCalDay(b.dataset.hsDay);
+  }));
+  root.querySelectorAll("[data-hs-map]").forEach(b => b.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    document.dispatchEvent(new Event("travis:open-home-map"));
+  }));
+  root.querySelectorAll("[data-hs-add-expense]").forEach(b => b.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    setNav("tab");
+    openTabExpenseSheet();
+  }));
+}
+
 function buildHomeSummaryHtml() {
   const status = tripCountdownStatus();
+  const phase = summaryPhase(status);
   const picks = homeLeadingPicks();
   const events = homeScheduleHighlights(2);
   const exp = homeExpenseSnapshot();
@@ -6592,20 +6802,24 @@ function buildHomeSummaryHtml() {
         '<div class="home-hero-meta">' + esc(tripMeta) + "</div>" +
       "</div>" +
     "</article>" +
+    summaryPhaseTopHtml(status) +
     '<div class="home-bento">' +
+      (phase === "during" ? '<div class="hp-tab">' : "") +
       '<button type="button" class="home-tile" data-home-jump="tab" aria-label="Open Tab">' +
         '<span class="home-tile-label">Tab<span class="home-tile-pill ' + balCls + '">' + balPill + "</span></span>" +
         '<span class="home-tile-value">' + spendHtml + "</span>" +
       "</button>" +
+      (phase === "during" ? '<button type="button" class="hp-add-expense" data-hs-add-expense="1" aria-label="Add expense" title="Add expense"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>' : "") +
       '<button type="button" class="home-tile" data-home-todo="1" aria-label="Open to-dos">' +
         '<span class="home-tile-label">To do</span>' +
         '<span class="home-tile-value">' + todoCount + "</span>" +
       "</button>" +
       homeVotesHtml() +
     "</div>" +
-    homeRouteHtml() +
     homePeopleHtml() +
     homeCrewInviteHtml() +
+    (phase === "week" || phase === "during" ? "" : homeCompanionHtml()) +
+    homeRouteHtml() +
     homePicksHtml(picks) +
     homeNextHtml(events, actions, personal) +
     myTripControlsHtml()
@@ -6620,6 +6834,7 @@ function renderSummaries({ force = false } = {}) {
   lastHomeSummaryHtml = html;
   home.innerHTML = html;
   wireHomeSummary(home);
+  wireSummaryPhase(home);
   warmVisiblePlanImages();
 }
 let homeCountdownTimer = null;
@@ -14138,6 +14353,15 @@ function playSplash() {
   document.getElementById("pickerOverlay")?.classList.add("hidden");
 
   if (!splash) {
+    if (needsProfile) showPicker();
+    return;
+  }
+
+  // Returning from Keys or Wallet goes straight into the trip.
+  if (window.__travisReturnFromCompanion) {
+    applyTripChrome();
+    splash.classList.add("hidden");
+    stopSplashMedia(splash);
     if (needsProfile) showPicker();
     return;
   }

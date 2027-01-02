@@ -521,9 +521,21 @@ function AppHomePage() {
 
         {apiLoading && trips.length === 0 ? (
           <section className="flex-1">
-            <h1 className="mb-4 font-display text-xl font-bold tracking-tight lg:mb-6 lg:text-3xl xl:text-4xl">
-              Trips
-            </h1>
+            <div className="mb-4 flex items-center justify-between gap-3 lg:mb-6">
+              <h1 className="font-display text-xl font-bold tracking-tight lg:text-3xl xl:text-4xl">
+                Trips
+              </h1>
+              <a
+                href="/wallet"
+                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--card)] px-3.5 text-sm font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))]"
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="6" width="18" height="14" rx="3" />
+                  <path d="M3 9V6a2 2 0 0 1 2-2h12v2M21 10h-5a3 3 0 0 0 0 6h5" />
+                </svg>
+                Wallet
+              </a>
+            </div>
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
               <TripCardSkeleton />
               <TripCardSkeleton />
@@ -531,9 +543,21 @@ function AppHomePage() {
           </section>
         ) : trips.length === 0 ? (
           <section className="flex-1">
-            <h1 className="mb-4 font-display text-xl font-bold tracking-tight lg:mb-6 lg:text-3xl xl:text-4xl">
-              Trips
-            </h1>
+            <div className="mb-4 flex items-center justify-between gap-3 lg:mb-6">
+              <h1 className="font-display text-xl font-bold tracking-tight lg:text-3xl xl:text-4xl">
+                Trips
+              </h1>
+              <a
+                href="/wallet"
+                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--card)] px-3.5 text-sm font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))]"
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="6" width="18" height="14" rx="3" />
+                  <path d="M3 9V6a2 2 0 0 1 2-2h12v2M21 10h-5a3 3 0 0 0 0 6h5" />
+                </svg>
+                Wallet
+              </a>
+            </div>
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
               {draftCards}
               <div className="flex flex-col items-center justify-center rounded-[1.5rem] border border-dashed border-[var(--border)] px-6 py-8 text-center">
@@ -558,9 +582,21 @@ function AppHomePage() {
           </section>
         ) : (
           <section className="flex-1">
-            <h1 className="mb-4 font-display text-xl font-bold tracking-tight lg:mb-6 lg:text-3xl xl:text-4xl">
-              Trips
-            </h1>
+            <div className="mb-4 flex items-center justify-between gap-3 lg:mb-6">
+              <h1 className="font-display text-xl font-bold tracking-tight lg:text-3xl xl:text-4xl">
+                Trips
+              </h1>
+              <a
+                href="/wallet"
+                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--card)] px-3.5 text-sm font-semibold text-[var(--foreground)] transition hover:bg-[color-mix(in_srgb,var(--muted)_35%,var(--card))]"
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="6" width="18" height="14" rx="3" />
+                  <path d="M3 9V6a2 2 0 0 1 2-2h12v2M21 10h-5a3 3 0 0 0 0 6h5" />
+                </svg>
+                Wallet
+              </a>
+            </div>
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
               {draftCards}
               <MadridDemoCard />

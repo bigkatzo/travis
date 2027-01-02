@@ -2,7 +2,6 @@
 
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import {
   DEMO_SELF_PIN,
   FRIENDS,
@@ -19,11 +18,11 @@ import {
   type LiveShareState,
 } from "@/lib/trip-companion/storage";
 import { CloseIcon } from "./CompanionChrome";
+import { markCompanionReturn } from "@/lib/trip-companion/companion-back";
 import { attachBasemap, clusterMapPlaces, layoutMapMarkers, loadLeafletMap, preloadMapbox, refreshMapSize } from "./mapbox-basemap";
 import { fitMapPoints, tripViewPoints } from "@/lib/trip-companion/map-view";
 import { TripSubpageMenu, useEmbeddedMapTrip } from "./TripSubpageNav";
 import navStyles from "./TripSubpageNav.module.css";
-import { tripSubpagePath } from "@/lib/trip-companion/trip-nav";
 import { MAP_ENTRY_KEY, MAP_HISTORY_KEY, currentMapTrip, mapBackFallback, previousMapTarget, tripForMapLocation } from "@/lib/trip-companion/map-back";
 import "./companion.css";
 import "./live-map.css";
@@ -1240,6 +1239,9 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
                   return;
                 }
                 const target = previousMapTarget(trip);
+                if (trip && !/(?:^|\/)(map|keys|wallet)\/?$/.test(new URL(target.url, window.location.origin).pathname)) {
+                  markCompanionReturn(trip);
+                }
                 if (target.steps) window.history.go(-target.steps);
                 else window.location.assign(target.url);
               }}
@@ -1286,7 +1288,6 @@ export function LiveMapApp({ mapboxToken = null }: { mapboxToken?: string | null
                 ) : null}
               </div>
             ) : null}
-            {!liveTrip && !embedded && ready ? <Link href={tripSubpagePath("/keys", navTrip)} className="lm-round lm-keys">Keys</Link> : null}
           </div>
         </div>
 

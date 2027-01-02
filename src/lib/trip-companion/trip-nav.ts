@@ -2,7 +2,7 @@ export const DEMO_TRIP_CONTEXT = "rafa-maia-madrid-2027";
 
 export type TripSubpage = "/map" | "/keys" | "/wallet" | "/terms" | "/privacy";
 export type TripNavEntry =
-  | "home" | "explore" | "plan" | "tab" | "votes" | "map" | "keys"
+  | "home" | "explore" | "plan" | "tab" | "votes" | "map" | "keys" | "wallet"
   | "trips" | "invite" | "settings" | "help" | "terms" | "privacy";
 
 const DEMO = /^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027|demo-madrid)$/i;
@@ -47,6 +47,7 @@ export function tripNavPath(trip: string, entry: TripNavEntry): string {
     case "votes": return base + "/" + entry;
     case "map": return tripSubpagePath("/map", trip);
     case "keys": return tripSubpagePath("/keys", trip);
+    case "wallet": return tripSubpagePath("/wallet", trip);
     case "terms": return tripSubpagePath("/terms", trip);
     case "privacy": return tripSubpagePath("/privacy", trip);
     case "trips": return "/app";
