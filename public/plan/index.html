@@ -7515,17 +7515,37 @@
     .home-map-loading::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 20%, rgba(255,255,255,.035) 45%, transparent 70%); animation: home-map-shimmer 1.6s infinite; }
     @keyframes home-map-shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
     @media (prefers-reduced-motion: reduce) { .home-map-loading::after { animation: none; } }
+    /* Only provides an exit while the embedded map is still loading. */
     .home-map-close {
-      position: absolute; z-index: 2; top: calc(16px + env(safe-area-inset-top, 0px)); right: 16px;
-      width: 44px; height: 44px; border-radius: 999px; border: 1px solid rgba(255,255,255,.12);
-      background: #222531; color: #f3f4f6; font-size: 22px; line-height: 1; cursor: pointer;
-      box-shadow: 0 6px 18px rgba(0,0,0,.3);
+      position: absolute; z-index: 2; left: 21px; bottom: calc(37px + env(safe-area-inset-bottom, 0px));
+      box-sizing: border-box; width: 42px; height: 42px; padding: 0; border-radius: 50%;
+      display: grid; place-items: center;
+      border: 1px solid rgba(255,255,255,.1); background: rgba(34,37,49,.94); color: #e4e6ee;
+      cursor: pointer; box-shadow: 0 6px 24px rgba(0,0,0,.25);
     }
-    .home-map-close:focus-visible { outline: 2px solid #19C76B; outline-offset: 2px; }
     @media (max-width: 700px) {
-      .home-map-close { top: calc(10px + env(safe-area-inset-top, 0px)); right: 10px; width: 40px; height: 42px; }
+      .home-map-close { left: 17px; bottom: calc(41px + env(safe-area-inset-bottom, 0px)); }
     }
+    .home-map-overlay:not(.is-loading) .home-map-close { display: none; }
+    .home-map-close:focus-visible { outline: 2px solid #19C76B; outline-offset: 2px; }
   
+    @media (min-width: 1024px) {
+      body.desk-rail-ready .home-map-overlay {
+        left: var(--desk-offset, 100px);
+        right: 0;
+        width: auto;
+        background: var(--bg, #f6f5ef);
+        color-scheme: light dark;
+      }
+      body.desk-rail-ready .home-map-overlay .home-map-close { display: none !important; }
+      body.desk-rail-ready .home-map-overlay .home-map-loading {
+        background:
+          linear-gradient(var(--card, #fff), var(--card, #fff)) left top / 380px 100% no-repeat,
+          #171921;
+      }
+      body.desk-rail-ready:has(#homeMapOverlay:not([hidden])) #deskRail { z-index: 960; }
+    }
+
     /* ---------- Mobile side panel (header Travis icon, below lg) ---------- */
     .mnav-backdrop, .mnav-panel { display: none; }
     @media (max-width: 1023px) {
@@ -8360,7 +8380,7 @@
   <script type="module" src="/plan/app.js"></script>
 
   <div class="home-map-overlay hidden" id="homeMapOverlay" hidden role="dialog" aria-label="Live map">
-    <button type="button" class="home-map-close" id="homeMapClose" aria-label="Close live map">&times;</button>
+    <button type="button" class="home-map-close" id="homeMapClose" aria-label="Leave map" title="Leave map"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg></button>
     <div class="home-map-loading" id="homeMapLoading" role="status" aria-label="Loading map"><i></i><i></i><i></i></div>
     <iframe id="homeMapFrame" title="Live map" allow="geolocation"></iframe>
   </div>
@@ -8385,6 +8405,17 @@
         loading.hidden = !on;
         overlay.setAttribute("aria-busy", on ? "true" : "false");
       }
+      var deskRail = document.getElementById("deskRail");
+      var desktopMap = window.matchMedia("(min-width: 1024px)");
+      if (deskRail) deskRail.addEventListener("click", function (e) {
+        if (overlay.hidden || !desktopMap.matches) return;
+        var target = e.target instanceof Element ? e.target : null;
+        if (!target) return;
+        var item = target.closest(".desk-rail-item, .desk-rail-link, [data-trip-sw-trigger]");
+        if (!item || item === railMap) return;
+        close();
+      }, true);
+
       function close() {
         if (overlay.hidden) return;
         overlay.hidden = true;
@@ -8422,7 +8453,8 @@
         var url = (live || "/demo/madrid") + "/map?embed=1";
         overlay.hidden = false;
         overlay.classList.remove("hidden");
-        overlay.setAttribute("aria-modal", "true");
+        if (desktopMap.matches) overlay.removeAttribute("aria-modal");
+        else overlay.setAttribute("aria-modal", "true");
         if (loadedUrl !== url || frame.getAttribute("src") !== url) {
           loadedUrl = url;
           setLoading(true);
@@ -8431,7 +8463,13 @@
           try { frame.contentWindow.postMessage({ type: "travis-map-open" }, location.origin); } catch (e) {}
         }
         syncRailMap();
-        document.getElementById("homeMapClose").focus({ preventScroll: true });
+        var exitButton = document.getElementById("homeMapClose");
+        if (desktopMap.matches) {
+          try { exitButton = frame.contentDocument.querySelector(".lm-desk-head h1") || exitButton; } catch (e) {}
+        } else if (!overlay.classList.contains("is-loading")) {
+          try { exitButton = frame.contentDocument.querySelector(".lm-back") || exitButton; } catch (e) {}
+        }
+        exitButton.focus({ preventScroll: true });
         refreshMap();
       }
       frame.addEventListener("load", refreshMap);
@@ -8455,9 +8493,25 @@
       });
       new MutationObserver(syncRailMap).observe(overlay, { attributes: true, attributeFilter: ["hidden"] });
       document.getElementById("homeMapClose").addEventListener("click", close);
+      desktopMap.addEventListener("change", function () {
+        if (overlay.hidden) return;
+        if (desktopMap.matches) overlay.removeAttribute("aria-modal");
+        else overlay.setAttribute("aria-modal", "true");
+        refreshMap();
+      });
       window.addEventListener("message", function (e) {
         if (e.origin !== location.origin || e.source !== frame.contentWindow || !e.data) return;
-        if (e.data.type === "travis-map-ready") { setLoading(false); refreshMap(); }
+        if (e.data.type === "travis-map-ready") {
+          var restoreFocus = document.activeElement === document.getElementById("homeMapClose");
+          setLoading(false);
+          if (restoreFocus && !overlay.hidden) {
+            try {
+              var back = frame.contentDocument.querySelector(desktopMap.matches ? ".lm-desk-head h1" : ".lm-back");
+              if (back) back.focus({ preventScroll: true });
+            } catch (err) {}
+          }
+          refreshMap();
+        }
         if (e.data.type === "travis-map-close") close();
       });
       document.addEventListener("keydown", function (e) {

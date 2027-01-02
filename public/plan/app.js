@@ -105,8 +105,13 @@ import {
   computeBalances,
 } from "/plan/tab-math.js";
 import {
+  clearOverlayMarker,
+  currentHistoryHref,
+  currentOverlayId,
   dismissOverlayViaHistory,
   historyWindow,
+  replaceCurrentHref,
+  reuseCurrentEntryOnNextPush,
   installNavHistory,
   isApplyingHistory,
   noteOverlayClosed,
@@ -114,6 +119,7 @@ import {
   parseWorkspaceLocation,
   pushOverlayHistory,
   syncViewHistory,
+  tripShellBase,
   workspacePathname,
 } from "/plan/nav-history.js";
 import { parseItemLink, parseItemValue, isItemParam, itemValue } from "/plan/item-links.js";
@@ -2497,7 +2503,7 @@ function liveMapCenter() {
 /** Places the Home live map shows for this trip. */
 window.__travisMapPlaces = function () {
   if (workspaceLeft || (isBootingLiveTrip() && !LIVE_EXPLORE)) return { places: [], center: null };
-  return buildLiveMapData({
+  const result = buildLiveMapData({
     profiles: PROFILES,
     live: live.enabled, explore: LIVE_EXPLORE, trip: TRIP, state, venue: VENUE,
     stays: STAYS, flights: FLIGHTS, activities: allExploreActivities(),
@@ -2507,6 +2513,11 @@ window.__travisMapPlaces = function () {
     stayCost: getStayCostForNights, groupSize, flightRoute: activeFlightRoute,
     resolve: id => resolveCatalogItem(id, state.customActivities) || resolveExplorePick(id) || RECOMMENDATIONS.find(r => r.id === id),
   });
+  return {
+    ...result,
+    title: (TRIP && TRIP.name) || (live.enabled ? "Your trip" : "Rafa & Maia · Madrid"),
+    subtitle: (TRIP && TRIP.dateLabel) || "",
+  };
 };
 function safeMapFx() { try { return FX; } catch { return {}; } }
 
@@ -4930,6 +4941,29 @@ function pushTripOverlay(overlayId) {
     exploreTab: state.exploreTab,
     canonicalizeCode: canonicalizeShareCodeLocal,
   });
+}
+
+/** Push a Map / Keys / Wallet screen entry with that screen's own trip URL. */
+function pushTripScreenOverlay(overlayId, section, extra) {
+  if (isApplyingHistory()) return;
+  const base = tripShellBase(canonicalizeShareCodeLocal);
+  pushOverlayHistory(overlayId, {
+    nav: state.nav,
+    exploreTab: state.exploreTab,
+    canonicalizeCode: canonicalizeShareCodeLocal,
+    href: `${base}/${section}`,
+    extra,
+  });
+}
+
+function tripScreenSectionFromHref(href) {
+  try {
+    const path = new URL(href, location.href).pathname.replace(/\/+$/, "");
+    const m = path.match(/\/(map|keys|wallet)$/);
+    return m ? m[1] : null;
+  } catch {
+    return null;
+  }
 }
 
 function closeTripOverlay(overlayId, closeImpl) {
@@ -14603,6 +14637,9 @@ function applyWorkspaceLocationFromHistory(travis) {
     try { close(); } catch { /* ignore */ }
   }
 
+  // Map, Keys and Wallet screens opened above the trip follow their history entry.
+  try { window.__travisScreenHistory?.sync(travis); } catch { /* ignore */ }
+
   const parsed = parseWorkspaceLocation(canonicalizeShareCodeLocal);
   const nextNav = (travis && travis.nav && VIEWS.includes(travis.nav))
     ? travis.nav
@@ -14620,6 +14657,139 @@ function applyWorkspaceLocationFromHistory(travis) {
 }
 
 installNavHistory();
+
+/* ---------------- Map / Keys / Wallet / side menu history ---------------- */
+(function installScreenHistory() {
+  const mapOverlay = document.getElementById("homeMapOverlay");
+  const menuPanel = document.getElementById("mobileNavPanel");
+  const companionOpen = () => !!document.getElementById("tripCompanionOverlay");
+  const companionSection = () => {
+    const frame = document.getElementById("tripCompanionFrame");
+    try {
+      const path = new URL(frame.contentWindow.location.href).pathname.replace(/\/+$/, "");
+      const m = path.match(/\/(keys|wallet)$/);
+      if (m) return m[1];
+    } catch { /* not loaded yet */ }
+    const src = frame?.getAttribute("src") || "";
+    return /wallet/.test(src) ? "wallet" : "keys";
+  };
+  const mapOpen = () => !!mapOverlay && !mapOverlay.hidden;
+  const menuOpen = () => !!menuPanel && menuPanel.classList.contains("is-open");
+
+  function closeMapSilently() {
+    if (mapOpen()) document.getElementById("homeMapClose")?.click();
+  }
+  function closeCompanionSilently() {
+    const host = window.__travisCompanionOverlay;
+    if (host) (host.hide || host.close)();
+  }
+
+  // Map overlay: opening pushes /<trip>/map, closing from the UI pops it.
+  if (mapOverlay) {
+    let wasOpen = mapOpen();
+    new MutationObserver(() => {
+      const open = mapOpen();
+      if (open === wasOpen) return;
+      wasOpen = open;
+      if (isApplyingHistory()) return;
+      if (open) {
+        if (currentOverlayId() !== "map") pushTripScreenOverlay("map", "map");
+      } else if (currentOverlayId() === "map" && tripScreenSectionFromHref(currentHistoryHref()) === "map") {
+        // Only when the UI closed it; a Back step has already left the map URL.
+        dismissOverlayViaHistory("map");
+      }
+    }).observe(mapOverlay, { attributes: true, attributeFilter: ["hidden"] });
+  }
+
+  // Side menu: opening pushes an entry so Back closes it.
+  window.__travisMenuHistory = {
+    opened() {
+      if (isApplyingHistory()) return;
+      if (currentOverlayId() !== "menu") pushTripOverlay("menu");
+    },
+    closed(navigating) {
+      if (isApplyingHistory()) return;
+      if (currentOverlayId() !== "menu") return;
+      // Picking a destination: drop the menu marker in place so Back skips the menu.
+      if (navigating) {
+        clearOverlayMarker("menu");
+        reuseCurrentEntryOnNextPush();
+      }
+      else dismissOverlayViaHistory("menu");
+    },
+  };
+
+  window.__travisScreenHistory = {
+    companionOpened(section) {
+      if (isApplyingHistory()) return;
+      pushTripScreenOverlay("companion", section === "wallet" ? "wallet" : "keys", { companion: section === "wallet" ? "wallet" : "keys" });
+    },
+    companionSwitched(section) {
+      if (isApplyingHistory()) return;
+      pushTripScreenOverlay("companion", section === "wallet" ? "wallet" : "keys");
+    },
+    companionLoaded(section) {
+      if (isApplyingHistory() || !companionOpen()) return;
+      const win = historyWindow();
+      const st = win.history.state && win.history.state.travis;
+      if (!st || st.overlay !== "companion") return;
+      const want = section === "wallet" ? "wallet" : "keys";
+      if (tripScreenSectionFromHref(currentHistoryHref()) === want) return;
+      if (!/\/(keys|wallet)$/.test(currentHistoryHref().split("?")[0].replace(/\/+$/, ""))) return;
+      // Keys <-> Wallet inside the overlay: a new entry for the other screen.
+      pushTripScreenOverlay("companion", want, { companion: want });
+    },
+    companionLeaving() {
+      if (currentOverlayId() !== "companion") return;
+      const base = tripShellBase(canonicalizeShareCodeLocal);
+      const parsed = parseWorkspaceLocation(canonicalizeShareCodeLocal);
+      const sec = parsed.section ? "/" + parsed.section : "";
+      const params = new URLSearchParams(historyWindow().location.search);
+      for (const key of [...params.keys()]) if (isItemParam(key)) params.delete(key);
+      if (!(parsed.section === "explore" && parsed.exploreTab && parsed.exploreTab !== "flights")) params.delete("sub");
+      const qs = params.toString();
+      replaceCurrentHref(base + sec + (qs ? "?" + qs : ""), null);
+      noteOverlayClosed("companion");
+    },
+    /** UI close of Keys/Wallet. Returns true when history.back() will close it. */
+    companionClosed() {
+      if (isApplyingHistory()) return false;
+      return currentOverlayId() === "companion" && dismissOverlayViaHistory("companion");
+    },
+    sync(travis) {
+      const overlay = travis?.overlay || null;
+      const section = tripScreenSectionFromHref(currentHistoryHref());
+      const wantMap = overlay === "map" || (!overlay && section === "map");
+      const wantCompanion = overlay === "companion" ? (travis.companion || section || "keys")
+        : (!overlay && (section === "keys" || section === "wallet") ? section : null);
+      if (wantMap) {
+        closeCompanionSilently();
+        if (!mapOpen()) document.dispatchEvent(new Event("travis:open-home-map"));
+      } else {
+        closeMapSilently();
+      }
+      if (wantCompanion) {
+        const host = window.__travisCompanionOverlay;
+        const base = tripShellBase(canonicalizeShareCodeLocal);
+        if (!companionOpen()) {
+          window.__travisOpenCompanion?.(`${base}/${wantCompanion}`);
+        } else if (host && companionSection() !== wantCompanion) {
+          host.show?.(`${base}/${wantCompanion}`);
+        }
+      } else if (companionOpen()) {
+        closeCompanionSilently();
+      }
+      if (menuPanel) {
+        if (overlay === "menu") {
+          if (!menuOpen()) mobileNav?.open();
+        } else if (menuOpen()) {
+          mobileNav?.close();
+        }
+      }
+    },
+  };
+
+})();
 
 function syncWorkspaceTripAddress() {
   if (workspaceLeft) return;
@@ -14988,6 +15158,9 @@ const mobileNav = (function initMobileNav() {
   function setOpen(next) {
     if (next === open) return;
     open = next;
+    if (open) window.__travisMenuHistory?.opened();
+    else window.__travisMenuHistory?.closed(!!panel.__travisMenuNavigating);
+    panel.__travisMenuNavigating = false;
     if (open) {
       build();
       lastFocus = document.activeElement;
@@ -15028,6 +15201,7 @@ const mobileNav = (function initMobileNav() {
     const source = sourceFor(item);
     if (source) {
       e.preventDefault();
+      panel.__travisMenuNavigating = true;
       setOpen(false);
       const mapOverlay = document.getElementById("homeMapOverlay");
       if (mapOverlay && !mapOverlay.hidden && item.getAttribute("aria-label") !== "Map") {
@@ -15037,6 +15211,7 @@ const mobileNav = (function initMobileNav() {
       return;
     }
     // Plain links (Keys, All my trips, Terms, Privacy) navigate on their own.
+    panel.__travisMenuNavigating = true;
     setOpen(false);
   });
   backdrop.addEventListener("click", () => setOpen(false));
@@ -15098,6 +15273,32 @@ window.addEventListener("keydown", e => {
       win.history.replaceState(win.history.state, "", url.pathname + url.search + url.hash);
     }
     document.querySelector('#deskRail [data-rail-action="' + action + '"]')?.click();
+  }, 200);
+})();
+
+/* Direct desktop map links open the same in-trip map and sidebar. */
+(function openLinkedDesktopMap() {
+  const top = tripSubpageLinks.topWindow();
+  const windows = [...new Set([top, window])];
+  if (!windows.some(win => new URLSearchParams(win.location.search).get("openMap") === "1")) return;
+  const visible = el => {
+    if (!el || el.hidden || el.classList.contains("hidden")) return false;
+    const style = getComputedStyle(el);
+    return style.display !== "none" && style.visibility !== "hidden";
+  };
+  const timer = window.setInterval(() => {
+    if (embeddedLiveSlug() && !live.enabled) return;
+    if (visible(document.getElementById("splash"))) return;
+    if (document.getElementById("tripLoadingSkeleton")) return;
+    if (visible(document.getElementById("pickerOverlay"))) return;
+    window.clearInterval(timer);
+    for (const win of windows) {
+      const url = new URL(win.location.href);
+      if (!url.searchParams.has("openMap")) continue;
+      url.searchParams.delete("openMap");
+      win.history.replaceState(win.history.state, "", url.pathname + url.search + url.hash);
+    }
+    document.getElementById("deskRailMap")?.click();
   }, 200);
 })();
 

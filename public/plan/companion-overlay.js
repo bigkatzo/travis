@@ -37,8 +37,11 @@
     var el = e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentElement;
     return el ? el.closest("a[href]") : null;
   }
+  var closingFromHistory = false;
   function close() {
     if (!overlay) return;
+    // A UI close (Back button, Escape) steps history back so the entry does not linger.
+    if (!closingFromHistory && window.__travisScreenHistory && window.__travisScreenHistory.companionClosed()) return;
     overlay.remove();
     overlay = null;
     frame = null;
@@ -70,7 +73,10 @@
     }
     if (!element) return false;
     var mapOverlay = document.getElementById("homeMapOverlay");
-    close();
+    // Leaving for another trip screen: drop the Keys/Wallet entry in place, then push the destination.
+    if (window.__travisScreenHistory) window.__travisScreenHistory.companionLeaving();
+    closingFromHistory = true;
+    try { close(); } finally { closingFromHistory = false; }
     if (target.section === "map" && mapOverlay && !mapOverlay.hidden) return true;
     if (mapOverlay && !mapOverlay.hidden) document.getElementById("homeMapClose").click();
     if (target.section !== "map" && !menu) {
@@ -79,6 +85,34 @@
     }
     element.click();
     return true;
+  }
+  function noteFrameRoute() {
+    if (!frame || !overlay) return;
+    try {
+      var shown = route(frame.contentWindow.location.href);
+      if (shown && (shown.section === "keys" || shown.section === "wallet") && window.__travisScreenHistory) {
+        window.__travisScreenHistory.companionLoaded(shown.section);
+      }
+    } catch (e) {}
+  }
+  function watchFrameHistory() {
+    // Keys <-> Wallet inside the overlay can be a Next.js client navigation (no load event).
+    try {
+      var w = frame.contentWindow;
+      if (!w || w.__travisCompanionWatched) return;
+      w.__travisCompanionWatched = true;
+      ["pushState", "replaceState"].forEach(function (m) {
+        var orig = w.history[m];
+        w.history[m] = function () {
+          // Keep the frame's own navigations out of the joint session history; the trip records them.
+          var fn = m === "pushState" ? w.history.replaceState : orig;
+          var r = fn.apply(w.history, [arguments[0], arguments[1], arguments[2]]);
+          setTimeout(noteFrameRoute, 0);
+          return r;
+        };
+      });
+      w.addEventListener("popstate", function () { setTimeout(noteFrameRoute, 0); });
+    } catch (e) {}
   }
   function bindFrame() {
     if (!frame) return;
@@ -100,6 +134,11 @@
           e.stopImmediatePropagation();
         }
       }, true);
+      watchFrameHistory();
+      var shown = route(doc.defaultView.location.href);
+      if (shown && (shown.section === "keys" || shown.section === "wallet") && window.__travisScreenHistory) {
+        window.__travisScreenHistory.companionLoaded(shown.section);
+      }
       doc.addEventListener("keydown", function (e) {
         if (e.key === "Escape" && !e.defaultPrevented && !doc.querySelector("[data-trip-menu]")) {
           e.preventDefault();
@@ -110,7 +149,7 @@
   }
   function open(url, trigger) {
     if (overlay) {
-      frame.src = url;
+      try { frame.contentWindow.location.replace(url); } catch (e) { frame.src = url; }
       return true;
     }
     try { sessionStorage.removeItem("travis_companion_entry"); } catch (e) {}
@@ -129,10 +168,23 @@
     frame.setAttribute("allow", "clipboard-write; payment; geolocation");
     frame.style.cssText = "display:block;width:100%;height:100%;border:0;";
     frame.addEventListener("load", bindFrame);
-    frame.src = url;
     overlay.appendChild(frame);
+    // Replace rather than assign so the frame load adds no joint-history entry on iOS.
+    try { frame.contentWindow.location.replace(url); } catch (e) { frame.src = url; }
     document.body.appendChild(overlay);
-    window.__travisCompanionOverlay = { frame: frame, close: close, navigate: hostRoute };
+    var opened = route(url);
+    if (window.__travisScreenHistory) window.__travisScreenHistory.companionOpened(opened && opened.section);
+    window.__travisCompanionOverlay = {
+      frame: frame,
+      // The Back button inside Keys/Wallet: step back when this screen owns the history entry.
+      close: function () {
+        if (window.__travisScreenHistory && window.__travisScreenHistory.companionClosed()) return;
+        closingFromHistory = true; try { close(); } finally { closingFromHistory = false; }
+      },
+      hide: function () { closingFromHistory = true; try { close(); } finally { closingFromHistory = false; } },
+      navigate: hostRoute,
+      show: function (url) { if (frame) { try { frame.contentWindow.location.replace(url); } catch (e) { frame.src = url; } } }
+    };
     frame.focus({ preventScroll: true });
     return true;
   }
@@ -146,6 +198,7 @@
     e.preventDefault();
     open(r.url.href, a);
   });
+  window.__travisOpenCompanion = function (url) { return open(url, null); };
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && overlay) {
       e.preventDefault();
