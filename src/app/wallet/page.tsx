@@ -3,8 +3,8 @@ import { TripContextGate, type TripSearchParams } from "@/components/trip-compan
 import { WalletApp } from "@/components/trip-companion/WalletApp";
 
 export const metadata: Metadata = {
-  title: "Trip Wallet",
-  description: "Trip wallet for balance, bookings, vault secrets, and activity.",
+  title: "Wallet",
+  description: "Your personal wallet for balance, vaults, payment methods, and activity.",
 };
 
 export default function WalletPage({ searchParams }: { searchParams: TripSearchParams }) {

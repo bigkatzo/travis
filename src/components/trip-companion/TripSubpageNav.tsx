@@ -27,10 +27,11 @@ const ICONS: Record<TripNavEntry, string> = {
   "help": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 5\"/><path d=\"M12 17h.01\"/>",
   "terms": "<path d=\"M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z\"/><path d=\"M14 3v5h5\"/>",
   "privacy": "<path d=\"M12 3 5 6v6c0 5 3.5 8.5 7 9 3.5-.5 7-4 7-9V6l-7-3Z\"/>",
+  "wallet": "<rect x=\"3\" y=\"6\" width=\"18\" height=\"14\" rx=\"3\"/><path d=\"M3 9V6a2 2 0 0 1 2-2h12v2\"/><path d=\"M21 10h-5a3 3 0 0 0 0 6h5\"/><circle cx=\"16\" cy=\"13\" r=\".6\"/>",
   "trips": "<rect x=\"3.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.8\"/><rect x=\"13.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.8\"/><rect x=\"13.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"1.8\"/><rect x=\"13.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"1.8\"/>"
 };
 
-const PRIMARY: TripNavEntry[] = ["home", "explore", "plan", "tab", "votes", "map", "keys"];
+const PRIMARY: TripNavEntry[] = ["home", "explore", "plan", "tab", "votes", "map", "keys", "wallet"];
 const LABELS: Record<TripNavEntry, string> = {
   home: "Trip",
   explore: "Explore",
@@ -39,6 +40,7 @@ const LABELS: Record<TripNavEntry, string> = {
   votes: "Votes",
   map: "Map",
   keys: "Keys",
+  wallet: "Wallet",
   trips: "All my trips",
   invite: "Invite",
   settings: "Settings",
@@ -167,7 +169,7 @@ export function TripSubpageMenu({
 
   function link(id: TripNavEntry) {
     const primary = PRIMARY.includes(id);
-    const active = (id === "map" && isCompanionPath(pathname, "map")) || (id === "keys" && isCompanionPath(pathname, "keys"));
+    const active = (id === "map" && isCompanionPath(pathname, "map")) || (id === "keys" && isCompanionPath(pathname, "keys")) || (id === "wallet" && isCompanionPath(pathname, "wallet"));
     const external = id === "terms" || id === "privacy";
     return (
       <a

@@ -7178,6 +7178,72 @@
     }
 
 
+    /* Trip overview shortcuts */
+    #homeSummary .home-companions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    #homeSummary .home-companion {
+      appearance: none;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: flex-start;
+      min-height: 83px;
+      padding: 14px;
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      color: var(--text);
+      font: inherit;
+      text-align: left;
+      text-decoration: none;
+      cursor: pointer;
+      box-shadow: var(--shadow-card);
+    }
+    #homeSummary .home-companion-map {
+      background: color-mix(in srgb, var(--travis-green) 13%, var(--card));
+    }
+    #homeSummary .home-companion-keys {
+      background: color-mix(in srgb, #FFDA55 25%, var(--card));
+    }
+    #homeSummary .home-companion-art {
+      position: absolute;
+      right: 6px;
+      bottom: 8px;
+      width: 82px;
+      height: 68px;
+      pointer-events: none;
+    }
+    #homeSummary .home-companion-ink { fill: #073B30; }
+    html[data-theme="dark"] #homeSummary .home-companion-ink { fill: #073B30; }
+    html[data-theme="dark"] #homeSummary .home-companion-keys {
+      background: color-mix(in srgb, #FFDA55 12%, var(--card));
+    }
+    #homeSummary .home-companion-label {
+      position: relative;
+      font-family: var(--font-display);
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    #homeSummary .home-companion:active { transform: scale(0.985); }
+    #homeSummary .home-companion:focus-visible {
+      outline: 2px solid var(--travis-green);
+      outline-offset: 2px;
+    }
+    @media (max-width: 375px) {
+      #homeSummary .home-companion { padding: 12px; }
+      #homeSummary .home-companion-art { right: 4px; bottom: 5px; width: 74px; height: 62px; }
+    }
+    @media (min-width: 1024px) {
+      #homeSummary .home-companions { grid-template-columns: repeat(2, 124px); justify-content: start; gap: 16px; }
+      #homeSummary .home-companion { width: 124px; height: 124px; min-height: 0; padding: 14px; align-items: flex-start; justify-content: flex-start; }
+      #homeSummary .home-companion-art { position: absolute; right: 6px; bottom: 6px; width: 78px; height: 62px; }
+      #homeSummary .home-companion-label { font-size: 17px; }
+    }
+
     /* ---------- Responsive Trip summary ---------- */
     #homeSummary .home-bento {
       row-gap: 18px;
@@ -7436,27 +7502,6 @@
       }
     }
 
-    /* Floating live map button: only on the Home trip summary. */
-    .home-map-fab {
-      position: fixed; z-index: 121;
-      right: max(16px, calc(50% - 179px + 0px));
-      bottom: calc(84px + env(safe-area-inset-bottom, 0px));
-      width: 48px; height: 48px; border-radius: 999px;
-      display: grid; place-items: center;
-      border: 1px solid var(--glass-border, rgba(0,0,0,0.08));
-      background: var(--glass, rgba(255,255,255,0.9));
-      -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px);
-      color: #073B30; box-shadow: var(--shadow-float, 0 10px 30px rgba(0,0,0,0.18));
-      cursor: pointer;
-    }
-    html[data-theme="dark"] .home-map-fab { color: #F4FBF7; }
-    .home-map-fab[hidden] { display: none !important; }
-    .home-map-fab svg { width: 22px; height: 22px; }
-    .home-map-fab:active { transform: scale(0.95); }
-    @media (min-width: 1024px) {
-      .home-map-fab { right: 30px; bottom: 104px; z-index: 129; }
-      body:has(.travis-fab[aria-pressed="true"]) .home-map-fab { display: none !important; }
-    }
     .home-map-overlay { position: fixed; inset: 0; z-index: 950; display: flex; flex-direction: column; width: 100%; height: 100vh; height: 100dvh; overflow: hidden; background: #171921; color-scheme: dark; }
     .home-map-overlay[hidden] { display: none !important; }
     .home-map-overlay iframe { position: absolute; inset: 0; z-index: 1; flex: 1 1 auto; width: 100%; height: 100%; border: 0; display: block; background: transparent; }
@@ -7546,6 +7591,57 @@
       body:has(#homeMapOverlay:not([hidden])) .mnav-backdrop { z-index: 960; }
       body:has(#homeMapOverlay:not([hidden])) .mnav-panel { z-index: 961; }
     }
+
+    /* Phase-specific overview cards */
+    .hp-phase { display: flex; flex-direction: column; gap: 18px; }
+    #homeSummary .hp-card { min-width: 0; text-decoration: none; font-family: inherit; gap: 8px; }
+    .hp-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    #homeSummary .hp-heading .home-votes-title { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; color: var(--text); }
+    .hp-pill { appearance: none; border: 0; font-family: inherit; cursor: pointer; }
+    .hp-rows { display: flex; flex-direction: column; margin: 0 -4px -4px; }
+    .hp-row { padding: 9px 4px; text-decoration: none; }
+    .hp-row + .hp-row { border-top: 1px solid var(--border); }
+    .hp-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .hp-copy > .home-next-title { flex: none; max-width: 100%; }
+    .hp-sub { font-size: 13px; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hp-code { font-family: var(--font-display); font-size: 18px; font-weight: 800; letter-spacing: -0.025em; overflow-wrap: anywhere; }
+    .hp-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 8px; padding: 4px 0; }
+    .hp-stat { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .hp-stat-num { font-family: var(--font-display); font-size: 30px; font-weight: 800; letter-spacing: -0.045em; line-height: 1; }
+
+    #homeSummary .hp-tab { position: relative; display: grid; min-width: 0; }
+    #homeSummary .hp-tab > .home-tile { width: 100%; }
+    #homeSummary .hp-tab .home-tile-label { min-height: 26px; padding-right: 32px; gap: 4px; }
+    #homeSummary .hp-add-expense {
+      appearance: none; position: absolute; top: 19px; right: 19px;
+      width: 26px; height: 26px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 0; border-radius: 50%;
+      background: var(--surface-2); color: var(--text);
+      cursor: pointer;
+    }
+    #homeSummary .hp-add-expense::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; }
+    #homeSummary .hp-add-expense svg { width: 15px; height: 15px; }
+    #homeSummary .hp-add-expense:focus-visible { outline: 2px solid var(--travis-green); outline-offset: 2px; }
+    @media (max-width: 375px) {
+      #homeSummary .hp-tab > .home-tile { padding-left: 12px; padding-right: 12px; }
+      #homeSummary .hp-add-expense { right: 13px; }
+    }
+    .hp-during { display: contents; }
+    @media (min-width: 1024px) {
+      #homeSummary .hp-during { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; }
+      #homeSummary .hp-during > .hp-card { align-self: stretch; justify-content: center; padding: 12px 14px 14px; }
+      #homeSummary .hp-during .hp-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
+      #homeSummary .hp-during .hp-row { min-width: 0; }
+      #homeSummary .hp-during .hp-row:only-child { grid-column: 1 / -1; }
+      #homeSummary .hp-after [aria-label="Recap"] .hp-stats { flex: 1; align-items: center; padding-bottom: 12px; }
+      .hp-phase { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+      .hp-phase > :only-child { grid-column: 1 / -1; }
+      .hp-after .hp-card { justify-content: flex-start; }
+      #homeSummary .hp-tab > .home-tile { min-height: 120px; padding: 18px 20px; justify-content: space-between; }
+      #homeSummary .hp-add-expense { right: 21px; }
+    }
+
 </style>
   <link rel="stylesheet" href="/plan/vendor/leaflet.css" />
   <link rel="stylesheet" href="/plan/trip-dates.css">
@@ -7630,6 +7726,41 @@
       </div>
     </div>
   </div>
+  <script>
+    /* A return from a directly opened Keys or Wallet page must not replay the splash. */
+    (function () {
+      var key = "travis_companion_return";
+      function norm(value) {
+        value = String(value || "").toLowerCase();
+        return /^(mad-?9k4x7p2q|madr27|rafa-maia-madrid-2027|demo-madrid)$/.test(value)
+          ? "rafa-maia-madrid-2027" : value;
+      }
+      window.addEventListener("pageshow", function (e) {
+        if (e.persisted) {
+          try { sessionStorage.removeItem(key); } catch (err) {}
+        }
+      });
+      try {
+        var raw = sessionStorage.getItem(key);
+        if (!raw) return;
+        sessionStorage.removeItem(key);
+        var flag = JSON.parse(raw);
+        if (!flag || typeof flag.time !== "number" || Date.now() - flag.time > 60000) return;
+        var path = location.pathname;
+        try { if (window.top) path = window.top.location.pathname; } catch (err) {}
+        var m = path.match(/^\/t\/([A-Za-z0-9_-]+)(?:\/|$)/);
+        var q = new URLSearchParams(location.search);
+        var candidates = [q.get("trip"), m ? m[1] : "", path.indexOf("/demo/madrid") === 0 ? "rafa-maia-madrid-2027" : ""];
+        if (!flag.trip || !candidates.some(function (c) { return c && norm(c) === norm(flag.trip); })) return;
+        window.__travisReturnFromCompanion = true;
+        var splash = document.getElementById("splash");
+        if (splash) {
+          splash.classList.add("hidden");
+          splash.querySelectorAll("video").forEach(function (v) { v.autoplay = false; v.pause(); });
+        }
+      } catch (err) {}
+    })();
+  </script>
   <script>
     /* Boot watchdog: the splash and the loading skeleton must never stay up forever.
        app.js sets window.__travisBooted once its boot finishes. If that never happens
@@ -7755,9 +7886,13 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>
           <span class="desk-rail-label">Map</span>
         </button>
-        <a class="desk-rail-item" id="deskRailKeys" href="/demo/madrid/keys" target="_top" aria-label="Keys">
+        <a class="desk-rail-item" id="deskRailKeys" href="/keys" target="_top" aria-label="Keys">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8"/><path d="m16.5 6.5 3.5 3.5"/><path d="m13.5 9.5 2.5 2.5"/></svg>
           <span class="desk-rail-label">Keys</span>
+        </a>
+        <a class="desk-rail-item" id="deskRailWallet" href="/wallet" target="_top" aria-label="Wallet">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 9V6a2 2 0 0 1 2-2h12v2"/><path d="M21 10h-5a3 3 0 0 0 0 6h5"/><circle cx="16" cy="13" r=".6"/></svg>
+          <span class="desk-rail-label">Wallet</span>
         </a>
       </nav>
       <div class="desk-rail-more">
@@ -8221,12 +8356,9 @@
   <script src="/plan/vendor/fflate.min.js"></script>
   <script src="/plan/demo-local.js"></script>
   <script src="/map-history.js"></script>
+  <script src="/plan/companion-overlay.js"></script>
   <script type="module" src="/plan/app.js"></script>
 
-  <!-- Live map: floating icon shown only on Home (trip summary) -->
-  <button type="button" class="home-map-fab" id="homeMapFab" aria-label="Open live map" hidden>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>
-  </button>
   <div class="home-map-overlay hidden" id="homeMapOverlay" hidden role="dialog" aria-label="Live map">
     <button type="button" class="home-map-close" id="homeMapClose" aria-label="Close live map">&times;</button>
     <div class="home-map-loading" id="homeMapLoading" role="status" aria-label="Loading map"><i></i><i></i><i></i></div>
@@ -8234,12 +8366,11 @@
   </div>
   <script>
     (function () {
-      var fab = document.getElementById("homeMapFab");
       var overlay = document.getElementById("homeMapOverlay");
       var frame = document.getElementById("homeMapFrame");
       var loading = document.getElementById("homeMapLoading");
       var home = document.getElementById("view-home");
-      if (!fab || !overlay || !home) return;
+      if (!overlay || !home) return;
       var railMap = document.getElementById("deskRailMap");
       var openedFromRail = false;
       var loadedUrl = "";
@@ -8260,7 +8391,10 @@
         overlay.classList.add("hidden");
         overlay.removeAttribute("aria-modal");
         if (openedFromRail && railMap && railMap.getClientRects().length) railMap.focus({ preventScroll: true });
-        else if (!fab.hidden) fab.focus({ preventScroll: true });
+        else {
+          var mapCard = document.getElementById("homeMapCard");
+          if (mapCard && mapCard.getClientRects().length) mapCard.focus({ preventScroll: true });
+        }
         openedFromRail = false;
         syncRailMap();
       }
@@ -8275,7 +8409,6 @@
       }
       function sync() {
         var onHome = !home.classList.contains("hidden");
-        fab.hidden = !onHome;
         if (!onHome && !overlay.hidden && !openedFromRail) close();
       }
       function openLiveMap() {
@@ -8312,7 +8445,7 @@
       window.addEventListener("pageshow", refreshMap);
       if (window.visualViewport) window.visualViewport.addEventListener("resize", refreshMap);
       if (window.ResizeObserver) new ResizeObserver(refreshMap).observe(overlay);
-      fab.addEventListener("click", function () {
+      document.addEventListener("travis:open-home-map", function () {
         openedFromRail = false;
         openLiveMap();
       });

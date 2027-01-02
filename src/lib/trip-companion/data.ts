@@ -257,7 +257,7 @@ export const WALLET_TX_SEED: WalletTx[] = [
   {
     id: "tx-fund",
     type: "fund",
-    title: "Funded Trip Wallet",
+    title: "Added money",
     subtitle: "From Wise",
     amountUsd: 900,
     status: "settled",
